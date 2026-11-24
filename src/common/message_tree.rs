@@ -2251,6 +2251,33 @@ pub struct IeRow {
     pub takes: &'static tree::Takes,
 }
 
+/// A message that ends before a mandatory IE, as far as it reads:
+/// `read_incomplete` of [`nas_5gs::Message`](crate::nas_5gs::Message::read_incomplete)
+/// and of [`nas_eps::Message`](crate::nas_eps::Message::read_incomplete) give it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Incomplete {
+    /// The tree of the message without the IEs that it lacks: its header,
+    /// its type and the mandatory IEs before its end, as the tree of a
+    /// message of its type has them.
+    pub tree: Value,
+    /// The mandatory IEs that the message ends before, by the names of its
+    /// table and in its order.
+    pub missing: Vec<crate::common::IeName>,
+}
+
+impl Incomplete {
+    /// The tree `tree` of a message whose IEs `missing` are blank, without
+    /// those IEs.
+    pub(crate) fn of(mut tree: Value, missing: Vec<crate::common::IeName>) -> Self {
+        if let Some(members) = tree.as_object_mut() {
+            for ie in &missing {
+                members.shift_remove(&ie.to_string());
+            }
+        }
+        Self { tree, missing }
+    }
+}
+
 /// The rows of the messages of the variants `kinds`, each IE once.
 pub(crate) fn ies(kinds: &[&str], ies: fn(&str) -> Option<&'static [IeRow]>) -> Vec<IeRow> {
     let mut rows: Vec<IeRow> = Vec::new();

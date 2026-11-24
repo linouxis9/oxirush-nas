@@ -666,6 +666,43 @@ macro_rules! nas_message {
             pub(crate) fn blank_message() -> Self {
                 Self::new($(<$mtype>::blank()),*)
             }
+
+            /// The message of `buffer` where it ends before a mandatory IE,
+            /// with a blank IE in the place of each mandatory IE that it ends
+            /// before, and those IEs, in the order of the table. `None` where
+            /// it has every mandatory IE, and where one that it has is cut
+            /// short or is not one of its type.
+            #[allow(unused_variables, unused_mut)]
+            pub(crate) fn decode_incomplete(
+                buffer: &mut &[u8],
+                faults: crate::common::Faults<'_, '_>,
+            ) -> Option<(Self, Vec<crate::common::IeName>)> {
+                #[allow(unused_imports)]
+                use crate::common::Reader;
+                let mut missing = Vec::new();
+                $(
+                    let $mfield = match missing.is_empty() {
+                        true => match nas_message!(@mandatory buffer, faults, $mfield, $mtype,
+                            [$($mattr)?], [$($mmin)?])
+                        {
+                            Ok(value) => value,
+                            Err(Error::InvalidMandatoryIe { ie, fault: crate::common::IeFault::Missing, .. }) => {
+                                missing.push(ie);
+                                <$mtype>::blank()
+                            }
+                            Err(_) => return None,
+                        },
+                        false => {
+                            missing.push(crate::common::IeName::of(stringify!($mfield)));
+                            <$mtype>::blank()
+                        }
+                    };
+                )*
+                match missing.is_empty() {
+                    true => None,
+                    false => Some((Self::new( $($mfield),* ), missing)),
+                }
+            }
         }
 
         impl crate::common::MessageBody for $name {
@@ -834,15 +871,8 @@ macro_rules! nas_message {
                 #[allow(unused_imports)]
                 use crate::common::Reader;
                 $(
-                    let $mfield = crate::common::decode_mandatory_ie(
-                        buffer,
-                        stringify!($mfield),
-                        nas_message!(@min $($mmin)?),
-                        |buffer| Ok(nas_message!(@decode_mand buffer, $mtype $(, $mattr)?)),
-                        |value: &$mtype| nas_message!(@receivable value, $mfield),
-                        |value: &$mtype| nas_message!(@reason value, $mfield),
-                        faults,
-                    )?;
+                    let $mfield = nas_message!(@mandatory buffer, faults, $mfield, $mtype,
+                        [$($mattr)?], [$($mmin)?])?;
                 )*
                 let mut message = Self::new( $($mfield),* );
                 // A value the receiver does not accept is treated as not
@@ -882,6 +912,21 @@ macro_rules! nas_message {
 
     (@canonical_iei $first:literal $(| $rest:literal)*) => {
         $first
+    };
+
+    // A mandatory IE from the front of the buffer, as `decode_mandatory_ie`
+    // reads it: the attribute of its half octet and its least length, if any.
+    (@mandatory $buffer:ident, $faults:ident, $mfield:ident, $mtype:ty,
+        [$($mattr:ident)?], [$($mmin:expr)?]) => {
+        crate::common::decode_mandatory_ie(
+            $buffer,
+            stringify!($mfield),
+            nas_message!(@min $($mmin)?),
+            |buffer| Ok(nas_message!(@decode_mand buffer, $mtype $(, $mattr)?)),
+            |value: &$mtype| nas_message!(@receivable value, $mfield),
+            |value: &$mtype| nas_message!(@reason value, $mfield),
+            $faults,
+        )
     };
 
     // Minimum whole-IE length a receiver enforces: that of `wire_len`, if any.
@@ -1220,6 +1265,25 @@ macro_rules! nas_messages {
                 match self {
                     $(Self::$variant(message) => &mut **message,)+
                     $($(Self::$svariant(message) => &mut **message,)+)*
+                }
+            }
+
+            /// The message of the type `kind` of `buffer`, where it ends
+            /// before a mandatory IE: its message with a blank IE in the
+            /// place of each that it ends before, and those IEs. A type that
+            /// several messages share has none: its direction tells which
+            /// message it is, and the caller reads that one.
+            #[cfg(feature = "tree")]
+            pub(crate) fn decode_incomplete(
+                kind: $kind,
+                buffer: &mut &[u8],
+                faults: $crate::common::Faults<'_, '_>,
+            ) -> Option<(Self, Vec<$crate::common::IeName>)> {
+                match kind {
+                    $($kind::$variant => <$body>::decode_incomplete(buffer, faults)
+                        .map(|(message, missing)| (Self::$variant(Box::new(message)), missing)),)+
+                    $($kind::$shared => None,)*
+                    $kind::Unknown(_) => None,
                 }
             }
 

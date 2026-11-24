@@ -97,7 +97,7 @@
 //! | Change a decoded message | the `set_*`, `with_*` and `clear_*` of a message, as [`nas_5gs::RegistrationReject::with_t3346_value`] |
 //! | Read a message's IE table and an IE's fields | [`nas_5gs::GmmMessageType::ies`], [`IeRow`], [`nas_5gs::GmmMessageType::cleartext_ies`], [`nas_5gs::GmmMessageType::timers`], [`nas_5gs::RegistrationType::set_registration_type`] |
 //! | Carry a 5GSM message in UL NAS TRANSPORT | [`nas_5gs::UlNasTransport`], [`nas_5gs::PayloadContainer`] |
-//! | Validate a message, and answer one that is faulty | [`Validate`], [`nas_5gs::Message::answer_to`], [`nas_5gs::Message::decode_lenient`] |
+//! | Validate a message, and answer one that is faulty | [`Validate`], [`nas_5gs::Message::answer_to`], [`nas_5gs::Message::decode_lenient`], [`nas_5gs::Message::read_incomplete`] |
 //! | Edit a message as JSON, and read and edit by path | [`paths`], [`Message::to_tree`], [`Message::with_tree`] |
 //!
 //! The four protocols:
@@ -258,7 +258,7 @@
 //! | Unknown IE | Skipped by its format, and kept in raw form for inspection and round-trip encoding. |
 //! | Repeated IE | The first is taken; the others are kept in raw form. |
 //! | Optional IE that is syntactically incorrect or out of sequence | Treated as absent, and kept in raw form. |
-//! | Mandatory IE that is missing, cut short, shorter than its message allows or syntactically incorrect | [`Error::InvalidMandatoryIe`], with the field and the fault. |
+//! | Mandatory IE that is missing, cut short, shorter than its message allows or syntactically incorrect | [`Error::InvalidMandatoryIe`], with the field and the fault. `decode_lenient` reads a message whose faulty IE has its octets, and `read_incomplete` one that ends before a mandatory IE. |
 //! | Unknown IE encoded as "comprehension required" | Kept when it is well framed, so that a tool can inspect the message: `unknown_ies()` returns it, [`UnknownIe::is_comprehension_required`] flags it, `validate()` reports it. The answer that §7.5.1 of TS 24.501 or TS 24.301 requires of a receiver is the caller's. One that is cut short is [`Error::UnknownIeCutShort`]. |
 //! | EPS DETACH REQUEST | One message type for the two directions (TS 24.301 §8.2.11). [`nas_eps::Message::decode`] tells them apart by their contents, which do not decide every case; [`nas_eps::Message::decode_with`] takes the direction in its [`DecodeOptions`]. |
 //! | Typed getters | The value a receiver must act on, with the receive fallbacks of the IE tables: `IdentityType::Imsi` for an undefined identity type of EPS, for example. `*_strict` and `*_raw` variants give the exact code. |

@@ -22,6 +22,13 @@ All notable changes to `oxirush-nas` are recorded here.
   clause) and its table. `timers()` of each message type gives the timers of
   a side that the sending of a message of the type starts, by the column
   "cause of start": T3510 and T3519 for a REGISTRATION REQUEST of the UE.
+- `read_incomplete()` of the 5GS and of the EPS `Message`, with the feature
+  `tree`: what a receiver reads of a plain message that ends before a
+  mandatory IE, which `decode` refuses with `IeFault::Missing` and
+  `decode_lenient` cannot give. `Incomplete` has the tree of the message as
+  far as it reads, its header, its type and the mandatory IEs before its
+  end, and the mandatory IEs that it lacks, by the names of its table. It is
+  `None` for any other octets, a message that ends inside an IE among them.
 
 ## 0.8.0 - 2026-11-16
 

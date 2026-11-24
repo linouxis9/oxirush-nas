@@ -494,6 +494,33 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 }
 ```
 
+`read_incomplete()` reads a message that ends before a mandatory IE, which
+`decode_lenient()` cannot give: the tree of what it has, and the IEs that it
+lacks.
+
+```rust
+use oxirush_nas::nas_5gs::Message;
+use oxirush_nas::{DecodeOptions, Direction, IeName, tree};
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    // REGISTRATION ACCEPT that ends before its 5GS registration result
+    let octets = [0x7e, 0x00, 0x42];
+    let read = Message::read_incomplete(&octets, DecodeOptions::STRICT).ok_or("not read")?;
+    assert_eq!(read.tree, tree!({"message-type": "registration-accept"}));
+    assert_eq!(read.missing, [IeName::of("fgs_registration_result")]);
+    assert_eq!(read.missing[0].to_string(), "5gs-registration-result");
+
+    // What the UE answers: 5GMM STATUS with cause #96
+    let received = Message::decode(&octets);
+    let answer = Message::answer_to(&octets, &received, Direction::Downlink).ok_or("no answer")?;
+    assert_eq!(
+        answer.to_string(),
+        "5GMM GmmStatus (5gmm-cause: #96 (Invalid mandatory information))"
+    );
+    Ok(())
+}
+```
+
 ## Edit a message as JSON
 
 With the `tree` feature, a message is a tree: its message type and the value

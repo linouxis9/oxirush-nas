@@ -1,8 +1,8 @@
 //! IEs as their clauses code them: each value is built and compared with the
 //! octets that the clause gives it, and those octets are decoded back to it; the
 //! security header types that a message goes under; the message types that each
-//! message type answers; and the timers of clause 10, with those that a message
-//! type starts.
+//! message type answers; the timers of clause 10, with those that a message
+//! type starts; and what a message that ends before a mandatory IE reads.
 
 #[path = "clauses/access_categories.rs"]
 mod access_categories;
@@ -35,6 +35,9 @@ mod feature_bits;
 mod feature_fields;
 #[path = "clauses/fields.rs"]
 mod fields;
+#[cfg(feature = "tree")]
+#[path = "clauses/incomplete.rs"]
+mod incomplete;
 #[path = "clauses/ladn.rs"]
 mod ladn;
 #[path = "clauses/mapped_eps_bearer_contexts.rs"]

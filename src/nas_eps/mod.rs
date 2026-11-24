@@ -75,6 +75,8 @@ pub(crate) mod timers;
 pub(crate) mod types;
 pub(crate) mod validate;
 
+#[cfg(feature = "tree")]
+pub use crate::common::message_tree::Incomplete;
 pub use ie::*;
 pub use message_types::*;
 pub use messages::*;

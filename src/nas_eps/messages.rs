@@ -2938,7 +2938,8 @@ impl Message {
     /// it reads what it rejects: its type, the IEs that are sound and the
     /// octets of the one that is not, to log them and to choose its answer.
     /// Every other error is one of `decode`: a mandatory IE that is missing
-    /// or cut short leaves no message to read.
+    /// or cut short leaves no message to read, and [`Self::read_incomplete`]
+    /// reads one that the message ends before.
     ///
     /// ```
     /// use oxirush_nas::nas_eps::{EmmMessage, Message};
@@ -2971,6 +2972,90 @@ impl Message {
             &mut crate::common::Reading::keeping(&mut faults, options),
         )?;
         Ok((message, faults))
+    }
+
+    /// What a receiver reads of a plain message that ends before a mandatory
+    /// IE, which [`Self::decode_with`] refuses with [`IeFault::Missing`]: the
+    /// tree of the message as far as it reads, and the mandatory IEs that it
+    /// lacks. The mandatory IEs of a message come first, in the order of its
+    /// table and without an IEI (TS 24.007 §11.2), so those that it lacks are
+    /// all that come after its end. A receiver refuses such a message (TS
+    /// 24.301 §7.5.1), and reads its type and the IEs that it has to log
+    /// them and to choose its answer; the typed message cannot be built
+    /// without its mandatory IEs, and [`Self::decode_lenient`] gives none.
+    ///
+    /// The tree is the tree of a message of its type without the IEs that it
+    /// lacks, and [`Self::from_tree`] refuses it, as any tree without a
+    /// mandatory IE. A DETACH REQUEST is the one of the direction of
+    /// `options`, and the network's where they give none, as `decode_with`
+    /// reads one that its octets do not tell apart. It is `None` for any
+    /// other octets: a message that `decode_with` reads, one that ends
+    /// inside an IE ([`IeFault::Truncated`]), one whose IE is wrong in
+    /// another way, one of an unknown type, one shorter than its header, one
+    /// under a security header, and a SERVICE REQUEST, which has a header
+    /// of its own. A security context verifies and deciphers a protected
+    /// message first, and gives the plain octets of one that does not decode
+    /// in [`Error::AuthenticMessageRefused`]. The message that a container
+    /// carries, as the ESM message container of an ATTACH ACCEPT, is read by
+    /// a second call.
+    ///
+    /// ```
+    /// use oxirush_nas::nas_eps::Message;
+    /// use oxirush_nas::{DecodeOptions, IeName, tree};
+    ///
+    /// // ATTACH ACCEPT that ends after its T3412 value, before its TAI list
+    /// let octets = [0x07, 0x42, 0x01, 0x21];
+    /// let read = Message::read_incomplete(&octets, DecodeOptions::STRICT).unwrap();
+    /// let missing = [IeName::of("tai_list"), IeName::of("esm_message_container")];
+    /// assert_eq!(read.missing, missing);
+    /// assert_eq!(
+    ///     read.tree,
+    ///     tree!({"message-type": "attach-accept", "eps-attach-result": "eps-only", "t3412-value": 60})
+    /// );
+    /// assert!(Message::from_tree(read.tree).is_err());
+    /// ```
+    ///
+    /// [`IeFault::Missing`]: crate::IeFault::Missing
+    /// [`IeFault::Truncated`]: crate::IeFault::Truncated
+    /// [`Error::AuthenticMessageRefused`]: crate::Error::AuthenticMessageRefused
+    #[cfg(feature = "tree")]
+    pub fn read_incomplete(
+        octets: &[u8],
+        options: crate::common::DecodeOptions,
+    ) -> Option<crate::common::message_tree::Incomplete> {
+        let mut buffer = octets;
+        let reading = &mut crate::common::Reading::with(options);
+        let message = match *octets.first()? & 0x0f {
+            EPS_ESM_PROTOCOL_DISCRIMINATOR => {
+                let header = EsmHeader::decode_from(&mut buffer).ok()?;
+                let (message, missing) =
+                    EsmMessage::decode_incomplete(header.message_type, &mut buffer, reading)?;
+                (Self::Esm(header, message), missing)
+            }
+            EPS_EMM_PROTOCOL_DISCRIMINATOR if octets[0] >> 4 == 0 => {
+                let header = EmmHeader::decode_from(&mut buffer).ok()?;
+                let (message, missing) = match (header.message_type, options.direction) {
+                    (EmmMessageType::DetachRequest, Some(Direction::Uplink)) => {
+                        let (request, missing) =
+                            DetachRequestUeOriginating::decode_incomplete(&mut buffer, reading)?;
+                        (request.into(), missing)
+                    }
+                    (EmmMessageType::DetachRequest, _) => {
+                        let (request, missing) =
+                            DetachRequestUeTerminated::decode_incomplete(&mut buffer, reading)?;
+                        (request.into(), missing)
+                    }
+                    (kind, _) => EmmMessage::decode_incomplete(kind, &mut buffer, reading)?,
+                };
+                (Self::Emm(header, message), missing)
+            }
+            _ => return None,
+        };
+        let (message, missing) = message;
+        Some(crate::common::message_tree::Incomplete::of(
+            message.to_tree(),
+            missing,
+        ))
     }
 
     /// The message that `octets` are, read by `reading`: as one of the
