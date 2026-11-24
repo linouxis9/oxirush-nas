@@ -22,6 +22,10 @@ All notable changes to `oxirush-nas` are recorded here.
   clause) and its table. `timers()` of each message type gives the timers of
   a side that the sending of a message of the type starts, by the column
   "cause of start": T3510 and T3519 for a REGISTRATION REQUEST of the UE.
+- `ServiceRequest::timers()` and `EmmMessageType::answers_service_request()`
+  of `nas_eps`, for the EPS SERVICE REQUEST, which has no message type:
+  the timers that its sending starts (T3417 of the UE), and whether a
+  message type answers it (SERVICE ACCEPT and SERVICE REJECT).
 - `read_incomplete()` of the 5GS and of the EPS `Message`, with the feature
   `tree`: what a receiver reads of a plain message that ends before a
   mandatory IE, which `decode` refuses with `IeFault::Missing` and

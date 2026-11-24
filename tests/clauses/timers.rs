@@ -7,7 +7,7 @@ use crate::directions::{self, Directions};
 use core::fmt::Debug;
 use oxirush_nas::nas_5gs::{self, GmmMessageType as Gmm, GsmMessageType as Gsm};
 use oxirush_nas::nas_5gs::{Timer, TimerSide};
-use oxirush_nas::nas_eps::{self, EmmMessageType as Emm, EsmMessageType as Esm};
+use oxirush_nas::nas_eps::{self, EmmMessageType as Emm, EsmMessageType as Esm, ServiceRequest};
 
 /// A row as its table writes it: the name, the value in seconds, whether the
 /// value is a default, and the value of each case that it names.
@@ -600,6 +600,22 @@ fn each_esm_message_type_starts_the_timers_of_its_table() {
     check_starts(STARTS, Esm::timers, nas_eps::TIMERS, &directions::ESM);
 }
 
+/// A SERVICE REQUEST of EPS has no message type, and its struct gives the
+/// timers that its sending starts: "SERVICE REQUEST sent" starts T3417 (TS
+/// 24.301 table 10.2.1), and no row of the network names it.
+#[test]
+fn an_eps_service_request_starts_t3417() {
+    let ue: Vec<_> = (ServiceRequest::timers(TimerSide::Ue).iter())
+        .map(|timer| timer.name)
+        .collect();
+    assert_eq!(ue, ["T3417"]);
+    for timer in ServiceRequest::timers(TimerSide::Ue) {
+        assert!(nas_eps::TIMERS.contains(timer), "{}", timer.name);
+        assert_eq!(timer.side, TimerSide::Ue);
+    }
+    assert!(ServiceRequest::timers(TimerSide::Network).is_empty());
+}
+
 /// The waits of a UE of the specification for the answer to a request: the
 /// first of the timers that its sending starts to expire, outside their
 /// cases.
@@ -628,6 +644,7 @@ fn the_first_timer_of_a_request_of_the_ue_to_expire() {
     assert_eq!(first(Emm::TrackingAreaUpdateRequest.timers(ue)), Some(15));
     assert_eq!(first(Emm::DetachRequest.timers(ue)), Some(15));
     assert_eq!(first(Emm::ExtendedServiceRequest.timers(ue)), Some(4));
+    assert_eq!(first(ServiceRequest::timers(ue)), Some(5));
     assert_eq!(first(Esm::PdnConnectivityRequest.timers(ue)), Some(8));
     assert_eq!(
         first(Esm::BearerResourceAllocationRequest.timers(ue)),

@@ -20,7 +20,7 @@
 //! when it is sent.
 
 use crate::common::timers::{NONE, Value, case, default, row, seconds};
-use crate::nas_eps::{EmmMessageType, EsmMessageType};
+use crate::nas_eps::{EmmMessageType, EsmMessageType, ServiceRequest};
 
 pub use crate::common::timers::{Timer, TimerCase, TimerSide};
 
@@ -205,10 +205,8 @@ impl EmmMessageType {
     ///
     /// The message type does not say what the last column asks: every timer
     /// of a row is given, and the caller who knows the message chooses. A
-    /// SERVICE REQUEST starts T3417 too, and has no message type: its
-    /// security header type names it, and it decodes as
-    /// [`Message::ServiceRequest`](crate::nas_eps::Message::ServiceRequest).
-    /// A timer that starts at something else than a transmission (T3416, at
+    /// SERVICE REQUEST starts T3417 too, and has no message type:
+    /// [`ServiceRequest::timers`] gives its timers. A timer that starts at something else than a transmission (T3416, at
     /// a challenge that the UE keeps; T3440, at a message received; the
     /// paging timer T3413) is in [`TIMERS`](crate::nas_eps::TIMERS) and in no
     /// result of this.
@@ -244,6 +242,30 @@ impl EmmMessageType {
             }
             (TimerSide::Network, Self::IdentityRequest) => &[T3470],
             _ => &[],
+        }
+    }
+}
+
+impl ServiceRequest {
+    /// The timers of `sender` that the transmission of a SERVICE REQUEST
+    /// starts, as the column "cause of start" of TS 24.301 tables 10.2.1 and
+    /// 10.2.2 has them: T3417 of the UE, in the cases of §5.6.1.1 that the
+    /// table names; none of the network, which does not send it. The message
+    /// has no message type, which [`EmmMessageType::timers`] is of: its
+    /// security header type names it, and it decodes as
+    /// [`Message::ServiceRequest`](crate::nas_eps::Message::ServiceRequest).
+    ///
+    /// ```
+    /// use oxirush_nas::nas_eps::{ServiceRequest, TimerSide};
+    ///
+    /// let [t3417] = ServiceRequest::timers(TimerSide::Ue) else { panic!() };
+    /// assert_eq!((t3417.name, t3417.seconds), ("T3417", Some(5)));
+    /// assert!(ServiceRequest::timers(TimerSide::Network).is_empty());
+    /// ```
+    pub const fn timers(sender: TimerSide) -> &'static [Timer] {
+        match sender {
+            TimerSide::Ue => &[T3417],
+            TimerSide::Network => &[],
         }
     }
 }

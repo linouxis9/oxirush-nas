@@ -113,9 +113,8 @@ impl EmmMessageType {
     /// | `SecurityModeReject` | `SecurityModeCommand` | §5.4.3.5 |
     ///
     /// SERVICE ACCEPT and SERVICE REJECT answer a SERVICE REQUEST too
-    /// (§5.6.1.4.1, §5.6.1.5), which has no message type: its security header
-    /// type names it, and it decodes as
-    /// [`Message::ServiceRequest`](crate::nas_eps::Message::ServiceRequest).
+    /// (§5.6.1.4.1, §5.6.1.5), which has no message type:
+    /// [`Self::answers_service_request`] says so of them.
     ///
     /// ```
     /// use oxirush_nas::nas_eps::EmmMessageType;
@@ -166,6 +165,24 @@ impl EmmMessageType {
             | Self::UplinkGenericNasTransport
             | Self::Unknown(_) => &[],
         }
+    }
+
+    /// Whether a message of this type answers a SERVICE REQUEST, which has
+    /// no message type for [`Self::answers`] to give: its security header
+    /// type names it, and it decodes as
+    /// [`Message::ServiceRequest`](crate::nas_eps::Message::ServiceRequest).
+    /// SERVICE ACCEPT and SERVICE REJECT answer it (§5.6.1.4.1, §5.6.1.5),
+    /// as they answer an EXTENDED SERVICE REQUEST; a SERVICE REQUEST starts
+    /// its procedure, and answers none.
+    ///
+    /// ```
+    /// use oxirush_nas::nas_eps::EmmMessageType;
+    ///
+    /// assert!(EmmMessageType::ServiceReject.answers_service_request());
+    /// assert!(!EmmMessageType::AttachAccept.answers_service_request());
+    /// ```
+    pub const fn answers_service_request(self) -> bool {
+        matches!(self, Self::ServiceAccept | Self::ServiceReject)
     }
 }
 

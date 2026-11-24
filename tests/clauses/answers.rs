@@ -300,6 +300,25 @@ fn each_emm_message_type_answers_what_its_clause_says() {
     .check(Emm::answers, |kind| matches!(kind, Emm::Unknown(_)));
 }
 
+/// SERVICE ACCEPT and SERVICE REJECT answer the SERVICE REQUEST, which has no
+/// message type (TS 24.301 §5.6.1.4.1, §5.6.1.5), as they answer an EXTENDED
+/// SERVICE REQUEST; every other code answers none, and the two are sent by the
+/// network, as the SERVICE REQUEST is sent by the UE.
+#[test]
+fn an_emm_service_accept_or_reject_answers_a_service_request() {
+    for kind in (0..=u8::MAX).map(Emm::from) {
+        let answers = matches!(kind, Emm::ServiceAccept | Emm::ServiceReject);
+        assert_eq!(kind.answers_service_request(), answers, "{kind:?}");
+        if answers {
+            assert!(directions::EMM.downlink.contains(&kind), "{kind:?}");
+            assert!(
+                kind.answers().contains(&Emm::ExtendedServiceRequest),
+                "{kind:?}"
+            );
+        }
+    }
+}
+
 #[test]
 fn each_esm_message_type_answers_what_its_clause_says() {
     Answers {

@@ -356,6 +356,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let values: Vec<_> = timers.iter().map(|timer| (timer.name, timer.seconds)).collect();
     assert_eq!(values, [("T3510", Some(15)), ("T3519", Some(60))]);
 
+    // The EPS SERVICE REQUEST has no message type: its struct gives its timers,
+    // and a SERVICE ACCEPT says that it answers one
+    let timers = oxirush_nas::nas_eps::ServiceRequest::timers(TimerSide::Ue);
+    let t3417 = timers.first().ok_or("no timer")?;
+    assert_eq!((t3417.name, t3417.seconds), ("T3417", Some(5)));
+    assert!(oxirush_nas::nas_eps::EmmMessageType::ServiceAccept.answers_service_request());
+
     // A field as the IE has it. `effective()` is how a receiver reads a value
     // that the table does not name: 0 is read as an initial registration
     let mut kind = RegistrationType::default();
