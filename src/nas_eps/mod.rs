@@ -71,6 +71,7 @@ pub(crate) mod message_types;
 pub(crate) mod messages;
 #[cfg(feature = "security")]
 pub(crate) mod security;
+pub(crate) mod timers;
 pub(crate) mod types;
 pub(crate) mod validate;
 
@@ -81,4 +82,5 @@ pub use messages::*;
 pub use oxirush_security::nas_eps::{KAsme, KNasEnc, KNasInt, Nh};
 #[cfg(feature = "security")]
 pub use security::{SecurityContext, Verified};
+pub use timers::*;
 pub use types::*;

@@ -326,7 +326,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 The IEs of each message come from its table, and the fields of an IE from
 the figure of its clause. A setter refuses a value that the bits of its
 field cannot hold, and writes nothing. A message type also gives the message
-types that it answers, by the clauses of its procedure.
+types that it answers, by the clauses of its procedure, and the timers that
+its sending starts, by the tables of clause 10.
 
 ```rust
 use oxirush_nas::nas_5gs::*;
@@ -349,6 +350,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let accept = GmmMessageType::RegistrationAccept;
     assert_eq!(GmmMessageType::RegistrationComplete.answers(), [accept]);
     assert_eq!(accept.answers(), [GmmMessageType::RegistrationRequest]);
+
+    // The REQUEST starts T3510 in the UE, and T3519 when it has a fresh SUCI
+    let timers = GmmMessageType::RegistrationRequest.timers(TimerSide::Ue);
+    let values: Vec<_> = timers.iter().map(|timer| (timer.name, timer.seconds)).collect();
+    assert_eq!(values, [("T3510", Some(15)), ("T3519", Some(60))]);
 
     // A field as the IE has it. `effective()` is how a receiver reads a value
     // that the table does not name: 0 is read as an initial registration

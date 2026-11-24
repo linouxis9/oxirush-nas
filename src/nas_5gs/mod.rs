@@ -27,6 +27,7 @@ pub(crate) mod message_tree;
 pub(crate) mod message_types;
 pub(crate) mod messages;
 pub(crate) mod payload;
+pub(crate) mod timers;
 pub(crate) mod types;
 pub(crate) mod validate;
 
@@ -37,6 +38,7 @@ pub use ie::*;
 pub use message_types::*;
 pub use messages::*;
 pub use payload::*;
+pub use timers::*;
 pub use types::*;
 
 #[cfg(feature = "security")]

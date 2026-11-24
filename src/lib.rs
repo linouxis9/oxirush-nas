@@ -95,7 +95,7 @@
 //! | Register a UE, from its REGISTRATION REQUEST to the ACCEPT | [`nas_5gs::Message`], [`nas_5gs::AuthenticationRequest`], [`nas_5gs::SecurityModeCommand`], [`nas_5gs::SecurityContext`], [`nas_5gs::RegistrationAccept`] |
 //! | Attach a UE to EPS | [`nas_eps::Message`], [`nas_eps::AuthenticationRequest`], [`nas_eps::SecurityContext`] |
 //! | Change a decoded message | the `set_*`, `with_*` and `clear_*` of a message, as [`nas_5gs::RegistrationReject::with_t3346_value`] |
-//! | Read a message's IE table and an IE's fields | [`nas_5gs::GmmMessageType::ies`], [`IeRow`], [`nas_5gs::GmmMessageType::cleartext_ies`], [`nas_5gs::RegistrationType::set_registration_type`] |
+//! | Read a message's IE table and an IE's fields | [`nas_5gs::GmmMessageType::ies`], [`IeRow`], [`nas_5gs::GmmMessageType::cleartext_ies`], [`nas_5gs::GmmMessageType::timers`], [`nas_5gs::RegistrationType::set_registration_type`] |
 //! | Carry a 5GSM message in UL NAS TRANSPORT | [`nas_5gs::UlNasTransport`], [`nas_5gs::PayloadContainer`] |
 //! | Validate a message, and answer one that is faulty | [`Validate`], [`nas_5gs::Message::answer_to`], [`nas_5gs::Message::decode_lenient`] |
 //! | Edit a message as JSON, and read and edit by path | [`paths`], [`Message::to_tree`], [`Message::with_tree`] |
@@ -286,7 +286,7 @@
 //!
 //! | Subject | Limit |
 //! |---------|-------|
-//! | Procedures | It is a codec: no NAS procedure, timer or transport. Its only state is that of a security context. |
+//! | Procedures | It is a codec: no NAS procedure, no running timer and no transport. Its only state is that of a security context. The timers are the rows of their tables, [`nas_5gs::TIMERS`] and [`nas_eps::TIMERS`], with those that a message type starts. |
 //! | Validity | `validate()` sees one message, not the state of a procedure. Encoding accepts every value a type can represent, so a message that encodes is not thereby valid. |
 //! | Security state | A context does not persist itself: the caller keeps the next COUNT values and restores it from them. |
 //! | JSON | 11 5GS and 19 EPS IE types have octets alone ([which][ie types with a value]). A tree computes no message authentication code. |

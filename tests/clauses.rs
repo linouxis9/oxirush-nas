@@ -1,7 +1,8 @@
 //! IEs as their clauses code them: each value is built and compared with the
 //! octets that the clause gives it, and those octets are decoded back to it; the
-//! security header types that a message goes under; and the message types that
-//! each message type answers.
+//! security header types that a message goes under; the message types that each
+//! message type answers; and the timers of clause 10, with those that a message
+//! type starts.
 
 #[path = "clauses/access_categories.rs"]
 mod access_categories;
@@ -21,6 +22,8 @@ mod ciot_small_data;
 mod ciphering_key_data;
 #[path = "clauses/codes.rs"]
 mod codes;
+#[path = "clauses/directions.rs"]
+mod directions;
 #[cfg(feature = "security")]
 #[path = "clauses/emm_transport.rs"]
 mod emm_transport;
@@ -73,6 +76,8 @@ mod snssai_validity;
 mod sor;
 #[path = "clauses/tft.rs"]
 mod tft;
+#[path = "clauses/timers.rs"]
+mod timers;
 #[path = "clauses/tracking_areas.rs"]
 mod tracking_areas;
 #[path = "clauses/transparent_containers.rs"]

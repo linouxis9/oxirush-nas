@@ -13,6 +13,15 @@ All notable changes to `oxirush-nas` are recorded here.
   REGISTRATION REQUEST. A message that starts a procedure, and a STATUS
   message, answer none. The documentation of each has its table, with the
   clause of each pair.
+- The timers of mobility and session management, as data: `TIMERS` of
+  `nas_5gs` and of `nas_eps` has every row of tables 10.2.1, 10.2.2, 10.3.1
+  and 10.3.2 of TS 24.501 and of TS 24.301, each a `Timer` with its name,
+  its side (`TimerSide::Ue` or `TimerSide::Network`), its value in seconds,
+  whether that value is a default, the values of the cases that the row
+  names (`TimerCase`: WB-N1/CE mode, a satellite NG-RAN cell, a case of a
+  clause) and its table. `timers()` of each message type gives the timers of
+  a side that the sending of a message of the type starts, by the column
+  "cause of start": T3510 and T3519 for a REGISTRATION REQUEST of the UE.
 
 ## 0.8.0 - 2026-11-16
 

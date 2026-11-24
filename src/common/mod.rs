@@ -40,6 +40,7 @@ mod plmn;
 pub(crate) mod readable;
 #[cfg(feature = "security")]
 mod security;
+pub(crate) mod timers;
 pub(crate) mod ts24008;
 pub(crate) mod ts24301;
 pub(crate) mod ts24501;

@@ -3,6 +3,7 @@
 //! and 6), and the direction of each message type, as its message definition
 //! in clause 8 gives it.
 
+use crate::directions::{self, Directions};
 use core::fmt::Debug;
 use oxirush_nas::nas_5gs::{GmmMessageType as Gmm, GsmMessageType as Gsm};
 use oxirush_nas::nas_eps::{EmmMessageType as Emm, EsmMessageType as Esm};
@@ -13,14 +14,11 @@ use oxirush_nas::nas_eps::{EmmMessageType as Emm, EsmMessageType as Esm};
 ///   clause that says so.
 /// - Every other code, those that the codec has no type of included, answers
 ///   none.
-/// - Every message type of the codec is in exactly one of `uplink`,
-///   `downlink` and `both`, and no type answers itself or a type of its own
-///   direction.
+/// - Every message type of the codec is in exactly one of the lists of
+///   `directions`, and no type answers itself or a type of its own direction.
 struct Answers<T: 'static> {
     answers: &'static [(T, &'static [T], &'static str)],
-    uplink: &'static [T],
-    downlink: &'static [T],
-    both: &'static [T],
+    directions: &'static Directions<T>,
 }
 
 impl<T: Copy + Eq + Debug + From<u8> + 'static> Answers<T> {
@@ -35,12 +33,13 @@ impl<T: Copy + Eq + Debug + From<u8> + 'static> Answers<T> {
             if unknown(kind) {
                 continue;
             }
-            let lists = [self.uplink, self.downlink, self.both];
+            let directions = self.directions;
+            let lists = [directions.uplink, directions.downlink, directions.both];
             let count = lists.iter().filter(|list| list.contains(&kind)).count();
             assert_eq!(count, 1, "{kind:?} has one direction, or both");
             for answered in answers(kind) {
                 assert_ne!(*answered, kind, "{kind:?} answers itself");
-                for one in [self.uplink, self.downlink] {
+                for one in [directions.uplink, directions.downlink] {
                     assert!(
                         !(one.contains(&kind) && one.contains(answered)),
                         "{kind:?} answers {answered:?}, of its own direction"
@@ -144,48 +143,7 @@ fn each_5gmm_message_type_answers_what_its_clause_says() {
                 "§5.5.4.5",
             ),
         ],
-        // TS 24.501 clause 8.2
-        uplink: &[
-            Gmm::AuthenticationResponse,
-            Gmm::AuthenticationFailure,
-            Gmm::RegistrationRequest,
-            Gmm::RegistrationComplete,
-            Gmm::UlNasTransport,
-            Gmm::DeregistrationRequestUeOriginating,
-            Gmm::DeregistrationAcceptUeTerminated,
-            Gmm::ServiceRequest,
-            Gmm::ConfigurationUpdateComplete,
-            Gmm::IdentityResponse,
-            Gmm::NotificationResponse,
-            Gmm::SecurityModeComplete,
-            Gmm::SecurityModeReject,
-            Gmm::ControlPlaneServiceRequest,
-            Gmm::NetworkSliceSpecificAuthenticationComplete,
-            Gmm::RelayKeyRequest,
-            Gmm::RelayAuthenticationResponse,
-        ],
-        downlink: &[
-            Gmm::AuthenticationRequest,
-            Gmm::AuthenticationResult,
-            Gmm::AuthenticationReject,
-            Gmm::RegistrationAccept,
-            Gmm::RegistrationReject,
-            Gmm::DlNasTransport,
-            Gmm::DeregistrationAcceptUeOriginating,
-            Gmm::DeregistrationRequestUeTerminated,
-            Gmm::ServiceAccept,
-            Gmm::ServiceReject,
-            Gmm::ConfigurationUpdateCommand,
-            Gmm::IdentityRequest,
-            Gmm::Notification,
-            Gmm::SecurityModeCommand,
-            Gmm::NetworkSliceSpecificAuthenticationCommand,
-            Gmm::NetworkSliceSpecificAuthenticationResult,
-            Gmm::RelayKeyAccept,
-            Gmm::RelayKeyReject,
-            Gmm::RelayAuthenticationRequest,
-        ],
-        both: &[Gmm::FiveGmmStatus],
+        directions: &directions::GMM,
     }
     .check(Gmm::answers, |kind| matches!(kind, Gmm::Unknown(_)));
 }
@@ -255,31 +213,7 @@ fn each_5gsm_message_type_answers_what_its_clause_says() {
                 "§6.6.2.3",
             ),
         ],
-        // TS 24.501 clause 8.3
-        uplink: &[
-            Gsm::PduSessionEstablishmentRequest,
-            Gsm::PduSessionAuthenticationComplete,
-            Gsm::PduSessionModificationRequest,
-            Gsm::PduSessionModificationComplete,
-            Gsm::PduSessionModificationCommandReject,
-            Gsm::PduSessionReleaseRequest,
-            Gsm::PduSessionReleaseComplete,
-            Gsm::ServiceLevelAuthenticationComplete,
-            Gsm::RemoteUeReport,
-        ],
-        downlink: &[
-            Gsm::PduSessionEstablishmentAccept,
-            Gsm::PduSessionEstablishmentReject,
-            Gsm::PduSessionAuthenticationCommand,
-            Gsm::PduSessionAuthenticationResult,
-            Gsm::PduSessionModificationReject,
-            Gsm::PduSessionModificationCommand,
-            Gsm::PduSessionReleaseReject,
-            Gsm::PduSessionReleaseCommand,
-            Gsm::ServiceLevelAuthenticationCommand,
-            Gsm::RemoteUeReportResponse,
-        ],
-        both: &[Gsm::FiveGsmStatus],
+        directions: &directions::GSM,
     }
     .check(Gsm::answers, |kind| matches!(kind, Gsm::Unknown(_)));
 }
@@ -361,42 +295,7 @@ fn each_emm_message_type_answers_what_its_clause_says() {
                 "§5.4.3.5",
             ),
         ],
-        // TS 24.301 clause 8.2
-        uplink: &[
-            Emm::AttachComplete,
-            Emm::AttachRequest,
-            Emm::AuthenticationFailure,
-            Emm::AuthenticationResponse,
-            Emm::ExtendedServiceRequest,
-            Emm::GutiReallocationComplete,
-            Emm::IdentityResponse,
-            Emm::SecurityModeComplete,
-            Emm::SecurityModeReject,
-            Emm::TrackingAreaUpdateComplete,
-            Emm::TrackingAreaUpdateRequest,
-            Emm::UplinkNasTransport,
-            Emm::UplinkGenericNasTransport,
-            Emm::ControlPlaneServiceRequest,
-        ],
-        downlink: &[
-            Emm::AttachAccept,
-            Emm::AttachReject,
-            Emm::AuthenticationReject,
-            Emm::AuthenticationRequest,
-            Emm::CsServiceNotification,
-            Emm::DownlinkNasTransport,
-            Emm::EmmInformation,
-            Emm::GutiReallocationCommand,
-            Emm::IdentityRequest,
-            Emm::SecurityModeCommand,
-            Emm::ServiceReject,
-            Emm::TrackingAreaUpdateAccept,
-            Emm::TrackingAreaUpdateReject,
-            Emm::DownlinkGenericNasTransport,
-            Emm::ServiceAccept,
-        ],
-        // A DETACH REQUEST and a DETACH ACCEPT of either direction share their type
-        both: &[Emm::DetachAccept, Emm::DetachRequest, Emm::EmmStatus],
+        directions: &directions::EMM,
     }
     .check(Emm::answers, |kind| matches!(kind, Emm::Unknown(_)));
 }
@@ -500,36 +399,7 @@ fn each_esm_message_type_answers_what_its_clause_says() {
                 "§6.6.3.3",
             ),
         ],
-        // TS 24.301 clause 8.3
-        uplink: &[
-            Esm::ActivateDedicatedEpsBearerContextAccept,
-            Esm::ActivateDedicatedEpsBearerContextReject,
-            Esm::ActivateDefaultEpsBearerContextAccept,
-            Esm::ActivateDefaultEpsBearerContextReject,
-            Esm::BearerResourceAllocationRequest,
-            Esm::BearerResourceModificationRequest,
-            Esm::DeactivateEpsBearerContextAccept,
-            Esm::EsmInformationResponse,
-            Esm::ModifyEpsBearerContextAccept,
-            Esm::ModifyEpsBearerContextReject,
-            Esm::PdnConnectivityRequest,
-            Esm::PdnDisconnectRequest,
-            Esm::RemoteUeReport,
-        ],
-        downlink: &[
-            Esm::ActivateDedicatedEpsBearerContextRequest,
-            Esm::ActivateDefaultEpsBearerContextRequest,
-            Esm::BearerResourceAllocationReject,
-            Esm::BearerResourceModificationReject,
-            Esm::DeactivateEpsBearerContextRequest,
-            Esm::EsmInformationRequest,
-            Esm::ModifyEpsBearerContextRequest,
-            Esm::Notification,
-            Esm::PdnConnectivityReject,
-            Esm::PdnDisconnectReject,
-            Esm::RemoteUeReportResponse,
-        ],
-        both: &[Esm::EsmDummyMessage, Esm::EsmStatus, Esm::EsmDataTransport],
+        directions: &directions::ESM,
     }
     .check(Esm::answers, |kind| matches!(kind, Esm::Unknown(_)));
 }
