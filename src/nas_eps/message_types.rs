@@ -15,10 +15,12 @@
    limitations under the License.
 */
 
-//! The security header type of an EPS message (TS 24.301 table 9.3.1). The
-//! message types are those of the tables of the messages.
+//! The security header type of an EPS message (TS 24.301 table 9.3.1), and
+//! the message types that each message type answers. The message types are
+//! those of the tables of the messages.
 
 use crate::common::{Error, Result};
+use crate::nas_eps::{EmmMessageType, EsmMessageType};
 use core::convert::TryFrom;
 
 /// EPS Mobility Management protocol discriminator.
@@ -80,6 +82,179 @@ impl TryFrom<u8> for SecurityHeaderType {
             12..=15 => Self::SecurityHeaderForTheServiceRequestMessage,
             other => return Err(Error::ReservedSecurityHeaderType(other)),
         })
+    }
+}
+
+impl EmmMessageType {
+    /// The message types that a message of this type answers: those that its
+    /// procedure makes it the reply to, as a response, an accept, a reject, a
+    /// complete or a failure (TS 24.301 clause 5). Each is of the other
+    /// direction; a DETACH REQUEST and its DETACH ACCEPT have one type for
+    /// both. A message that starts a procedure answers none, and so does EMM
+    /// STATUS, which reports an error in a message of any type (§5.7).
+    ///
+    /// | Message type | Answers | TS 24.301 |
+    /// | --- | --- | --- |
+    /// | `AttachAccept` | `AttachRequest` | §5.5.1.2.4, §5.5.1.3.4 |
+    /// | `AttachReject` | `AttachRequest` | §5.5.1.2.5, §5.5.1.3.5 |
+    /// | `AttachComplete` | `AttachAccept` | §5.5.1.2.4 |
+    /// | `DetachAccept` | `DetachRequest` | §5.5.2.2.2, §5.5.2.3.2 |
+    /// | `TrackingAreaUpdateAccept` | `TrackingAreaUpdateRequest` | §5.5.3.2.4, §5.5.3.3.4 |
+    /// | `TrackingAreaUpdateReject` | `TrackingAreaUpdateRequest` | §5.5.3.2.5, §5.5.3.3.5 |
+    /// | `TrackingAreaUpdateComplete` | `TrackingAreaUpdateAccept` | §5.5.3.2.4 |
+    /// | `ServiceAccept` | `ExtendedServiceRequest`, `ControlPlaneServiceRequest` | §5.6.1.4.1, §5.6.1.4.2 |
+    /// | `ServiceReject` | `ExtendedServiceRequest`, `ControlPlaneServiceRequest` | §5.6.1.5 |
+    /// | `GutiReallocationComplete` | `GutiReallocationCommand` | §5.4.1.3 |
+    /// | `AuthenticationResponse` | `AuthenticationRequest` | §5.4.2.3 |
+    /// | `AuthenticationFailure` | `AuthenticationRequest` | §5.4.2.6 |
+    /// | `AuthenticationReject` | `AuthenticationResponse`, `AuthenticationFailure` | §5.4.2.5, §5.4.2.7 |
+    /// | `IdentityResponse` | `IdentityRequest` | §5.4.4.3 |
+    /// | `SecurityModeComplete` | `SecurityModeCommand` | §5.4.3.3 |
+    /// | `SecurityModeReject` | `SecurityModeCommand` | §5.4.3.5 |
+    ///
+    /// SERVICE ACCEPT and SERVICE REJECT answer a SERVICE REQUEST too
+    /// (§5.6.1.4.1, §5.6.1.5), which has no message type: its security header
+    /// type names it, and it decodes as
+    /// [`Message::ServiceRequest`](crate::nas_eps::Message::ServiceRequest).
+    ///
+    /// ```
+    /// use oxirush_nas::nas_eps::EmmMessageType;
+    ///
+    /// let complete = EmmMessageType::AttachComplete;
+    /// assert_eq!(complete.answers(), [EmmMessageType::AttachAccept]);
+    /// let accept = EmmMessageType::DetachAccept;
+    /// assert_eq!(accept.answers(), [EmmMessageType::DetachRequest]);
+    /// assert!(EmmMessageType::EmmStatus.answers().is_empty());
+    /// ```
+    pub const fn answers(self) -> &'static [Self] {
+        match self {
+            Self::AttachAccept | Self::AttachReject => &[Self::AttachRequest],
+            Self::AttachComplete => &[Self::AttachAccept],
+            Self::DetachAccept => &[Self::DetachRequest],
+            Self::TrackingAreaUpdateAccept | Self::TrackingAreaUpdateReject => {
+                &[Self::TrackingAreaUpdateRequest]
+            }
+            Self::TrackingAreaUpdateComplete => &[Self::TrackingAreaUpdateAccept],
+            Self::ServiceAccept | Self::ServiceReject => &[
+                Self::ExtendedServiceRequest,
+                Self::ControlPlaneServiceRequest,
+            ],
+            Self::GutiReallocationComplete => &[Self::GutiReallocationCommand],
+            Self::AuthenticationResponse | Self::AuthenticationFailure => {
+                &[Self::AuthenticationRequest]
+            }
+            Self::AuthenticationReject => {
+                &[Self::AuthenticationResponse, Self::AuthenticationFailure]
+            }
+            Self::IdentityResponse => &[Self::IdentityRequest],
+            Self::SecurityModeComplete | Self::SecurityModeReject => &[Self::SecurityModeCommand],
+            Self::AttachRequest
+            | Self::DetachRequest
+            | Self::TrackingAreaUpdateRequest
+            | Self::ExtendedServiceRequest
+            | Self::ControlPlaneServiceRequest
+            | Self::GutiReallocationCommand
+            | Self::AuthenticationRequest
+            | Self::IdentityRequest
+            | Self::SecurityModeCommand
+            | Self::EmmStatus
+            | Self::EmmInformation
+            | Self::DownlinkNasTransport
+            | Self::UplinkNasTransport
+            | Self::CsServiceNotification
+            | Self::DownlinkGenericNasTransport
+            | Self::UplinkGenericNasTransport
+            | Self::Unknown(_) => &[],
+        }
+    }
+}
+
+impl EsmMessageType {
+    /// The message types that a message of this type answers: those that its
+    /// procedure makes it the reply to, as a response, an accept or a reject
+    /// (TS 24.301 clause 6). Each is of the other direction. A request of the
+    /// network answers the request of the UE that it accepts, and is answered
+    /// in turn. A message that starts a procedure answers none, and so do ESM
+    /// STATUS, which reports an error in a message of any type (§6.7), and ESM
+    /// DUMMY MESSAGE, which an attach carries in place of a PDN connectivity
+    /// that the UE does not request.
+    ///
+    /// | Message type | Answers | TS 24.301 |
+    /// | --- | --- | --- |
+    /// | `ActivateDefaultEpsBearerContextRequest` | `PdnConnectivityRequest` | §6.5.1.3 |
+    /// | `ActivateDefaultEpsBearerContextAccept` | `ActivateDefaultEpsBearerContextRequest` | §6.4.1.3 |
+    /// | `ActivateDefaultEpsBearerContextReject` | `ActivateDefaultEpsBearerContextRequest` | §6.4.1.4 |
+    /// | `ActivateDedicatedEpsBearerContextRequest` | `BearerResourceAllocationRequest`, `BearerResourceModificationRequest` | §6.5.3.3, §6.5.4.3 |
+    /// | `ActivateDedicatedEpsBearerContextAccept` | `ActivateDedicatedEpsBearerContextRequest` | §6.4.2.3 |
+    /// | `ActivateDedicatedEpsBearerContextReject` | `ActivateDedicatedEpsBearerContextRequest` | §6.4.2.4 |
+    /// | `ModifyEpsBearerContextRequest` | `BearerResourceAllocationRequest`, `BearerResourceModificationRequest` | §6.5.3.3, §6.5.4.3 |
+    /// | `ModifyEpsBearerContextAccept` | `ModifyEpsBearerContextRequest` | §6.4.3.3 |
+    /// | `ModifyEpsBearerContextReject` | `ModifyEpsBearerContextRequest` | §6.4.3.4 |
+    /// | `DeactivateEpsBearerContextRequest` | `PdnDisconnectRequest`, `BearerResourceModificationRequest` | §6.5.2.3, §6.5.4.3 |
+    /// | `DeactivateEpsBearerContextAccept` | `DeactivateEpsBearerContextRequest` | §6.4.4.3 |
+    /// | `PdnConnectivityReject` | `PdnConnectivityRequest` | §6.5.1.4.1 |
+    /// | `PdnDisconnectReject` | `PdnDisconnectRequest` | §6.5.2.4 |
+    /// | `BearerResourceAllocationReject` | `BearerResourceAllocationRequest` | §6.5.3.4.1 |
+    /// | `BearerResourceModificationReject` | `BearerResourceModificationRequest` | §6.5.4.4.1 |
+    /// | `EsmInformationResponse` | `EsmInformationRequest` | §6.6.1.2.3 |
+    /// | `RemoteUeReportResponse` | `RemoteUeReport` | §6.6.3.3 |
+    ///
+    /// ESM INFORMATION REQUEST starts a procedure of its own (§6.6.1.2.2), and
+    /// answers none, although it has the PTI of the PDN CONNECTIVITY REQUEST
+    /// that asked for it.
+    ///
+    /// ```
+    /// use oxirush_nas::nas_eps::EsmMessageType;
+    ///
+    /// // The request of the network accepts the request of the UE
+    /// let activate = EsmMessageType::ActivateDefaultEpsBearerContextRequest;
+    /// assert_eq!(activate.answers(), [EsmMessageType::PdnConnectivityRequest]);
+    /// let accept = EsmMessageType::ActivateDefaultEpsBearerContextAccept;
+    /// assert_eq!(accept.answers(), [activate]);
+    /// assert!(EsmMessageType::EsmInformationRequest.answers().is_empty());
+    /// ```
+    pub const fn answers(self) -> &'static [Self] {
+        match self {
+            Self::ActivateDefaultEpsBearerContextRequest => &[Self::PdnConnectivityRequest],
+            Self::ActivateDefaultEpsBearerContextAccept
+            | Self::ActivateDefaultEpsBearerContextReject => {
+                &[Self::ActivateDefaultEpsBearerContextRequest]
+            }
+            Self::ActivateDedicatedEpsBearerContextRequest
+            | Self::ModifyEpsBearerContextRequest => &[
+                Self::BearerResourceAllocationRequest,
+                Self::BearerResourceModificationRequest,
+            ],
+            Self::ActivateDedicatedEpsBearerContextAccept
+            | Self::ActivateDedicatedEpsBearerContextReject => {
+                &[Self::ActivateDedicatedEpsBearerContextRequest]
+            }
+            Self::ModifyEpsBearerContextAccept | Self::ModifyEpsBearerContextReject => {
+                &[Self::ModifyEpsBearerContextRequest]
+            }
+            Self::DeactivateEpsBearerContextRequest => &[
+                Self::PdnDisconnectRequest,
+                Self::BearerResourceModificationRequest,
+            ],
+            Self::DeactivateEpsBearerContextAccept => &[Self::DeactivateEpsBearerContextRequest],
+            Self::PdnConnectivityReject => &[Self::PdnConnectivityRequest],
+            Self::PdnDisconnectReject => &[Self::PdnDisconnectRequest],
+            Self::BearerResourceAllocationReject => &[Self::BearerResourceAllocationRequest],
+            Self::BearerResourceModificationReject => &[Self::BearerResourceModificationRequest],
+            Self::EsmInformationResponse => &[Self::EsmInformationRequest],
+            Self::RemoteUeReportResponse => &[Self::RemoteUeReport],
+            Self::PdnConnectivityRequest
+            | Self::PdnDisconnectRequest
+            | Self::BearerResourceAllocationRequest
+            | Self::BearerResourceModificationRequest
+            | Self::EsmInformationRequest
+            | Self::Notification
+            | Self::EsmDummyMessage
+            | Self::EsmStatus
+            | Self::RemoteUeReport
+            | Self::EsmDataTransport
+            | Self::Unknown(_) => &[],
+        }
     }
 }
 

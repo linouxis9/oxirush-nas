@@ -1,11 +1,14 @@
 //! IEs as their clauses code them: each value is built and compared with the
-//! octets that the clause gives it, and those octets are decoded back to it; and
-//! the security header types that a message goes under.
+//! octets that the clause gives it, and those octets are decoded back to it; the
+//! security header types that a message goes under; and the message types that
+//! each message type answers.
 
 #[path = "clauses/access_categories.rs"]
 mod access_categories;
 #[path = "clauses/algorithms.rs"]
 mod algorithms;
+#[path = "clauses/answers.rs"]
+mod answers;
 #[path = "clauses/bit_rates.rs"]
 mod bit_rates;
 #[path = "clauses/cag_information.rs"]

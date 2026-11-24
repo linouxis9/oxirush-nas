@@ -2,6 +2,18 @@
 
 All notable changes to `oxirush-nas` are recorded here.
 
+## Unreleased
+
+### Added
+
+- `answers()` of each message type (`GmmMessageType`, `GsmMessageType`,
+  `EmmMessageType`, `EsmMessageType`): the message types that a message of
+  the type answers, as the clauses of its procedure make it the reply. A
+  REGISTRATION COMPLETE answers the REGISTRATION ACCEPT, which answers the
+  REGISTRATION REQUEST. A message that starts a procedure, and a STATUS
+  message, answer none. The documentation of each has its table, with the
+  clause of each pair.
+
 ## 0.8.0 - 2026-11-16
 
 The fields of most IEs come from the tables of their figures, with the macros of

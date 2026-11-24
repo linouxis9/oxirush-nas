@@ -325,7 +325,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 The IEs of each message come from its table, and the fields of an IE from
 the figure of its clause. A setter refuses a value that the bits of its
-field cannot hold, and writes nothing.
+field cannot hold, and writes nothing. A message type also gives the message
+types that it answers, by the clauses of its procedure.
 
 ```rust
 use oxirush_nas::nas_5gs::*;
@@ -343,6 +344,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     // The IEs that a SERVICE REQUEST sends in clear, outside its container
     let cleartext = GmmMessageType::ServiceRequest.cleartext_ies();
     assert_eq!(cleartext, Some(&["ngksi", "service-type", "5g-s-tmsi"][..]));
+
+    // A REGISTRATION COMPLETE answers the ACCEPT, which answers the REQUEST
+    let accept = GmmMessageType::RegistrationAccept;
+    assert_eq!(GmmMessageType::RegistrationComplete.answers(), [accept]);
+    assert_eq!(accept.answers(), [GmmMessageType::RegistrationRequest]);
 
     // A field as the IE has it. `effective()` is how a receiver reads a value
     // that the table does not name: 0 is read as an initial registration
