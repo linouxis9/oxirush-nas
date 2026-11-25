@@ -449,6 +449,8 @@ mod common;
 #[cfg(all(test, feature = "tree"))]
 mod dictionary_tests;
 #[cfg(all(test, feature = "tree"))]
+mod free5gc_tests;
+#[cfg(all(test, feature = "tree"))]
 mod message_tree_tests;
 pub mod nas_5gs;
 pub mod nas_eps;

@@ -201,7 +201,7 @@ impl Tree for nas_eps::Message {
 }
 
 /// What the crate reads of `octets`, as one object of JSON.
-fn reading(system: &str, octets: &[u8]) -> Value {
+pub(super) fn reading(system: &str, octets: &[u8]) -> Value {
     let mut entry = json!({"system": system, "octets": hex::encode(octets)});
     let unknown = |ies: &crate::UnknownIes| -> Value {
         ies.iter()

@@ -1,0 +1,77 @@
+name: free5GC
+
+# The crate beside the NAS library of free5GC, on the same 5GS messages: src/free5gc_tests.rs
+# writes what the crate reads of each, the program of tests/free5gc/ what free5GC's library
+# reads, and tests/free5gc/compare.py compares the two IE by IE. The library is
+# github.com/free5gc/nas v1.3.0, that of the AMF of free5GC v4.3.0, which tests/free5gc/go.mod
+# pins, and which tests/free5gc/known.tsv was triaged with. A difference that known.tsv does
+# not explain fails the job, and so does a run in which nothing is compared. The messages
+# are those of the comparison with Wireshark, and the corpora of the fuzz targets
+# decode_5gs and tree_5gs that the Fuzz workflow keeps in the cache of the repository. Each
+# Tuesday at 05:43 UTC; the report is kept for 30 days.
+on:
+  schedule:
+    - cron: "43 5 * * 2"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  free5gc:
+    name: free5GC nas v1.3.0
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: tests/free5gc/go.mod
+          cache-dependency-path: tests/free5gc/go.sum
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      # The corpus of each target as its last run kept it: the key is none of the keys,
+      # and the newest cache whose key begins with the prefix is restored
+      - uses: actions/cache/restore@v4
+        with:
+          path: fuzz/corpus/decode_5gs
+          key: fuzz-corpus-decode_5gs-none
+          restore-keys: fuzz-corpus-decode_5gs-
+      - uses: actions/cache/restore@v4
+        with:
+          path: fuzz/corpus/tree_5gs
+          key: fuzz-corpus-tree_5gs-none
+          restore-keys: fuzz-corpus-tree_5gs-
+      - name: The messages
+        run: |
+          mkdir -p fuzz/corpus/decode_5gs fuzz/corpus/tree_5gs
+          python3 -I tests/wireshark/extract.py \
+            --tsv auto tests/wireshark/corpus.tsv \
+            --tsv 5gs tests/fixtures/nas-5gs.tsv \
+            --tsv auto tests/fixtures/captured.tsv:9 \
+            --tsv auto tests/fixtures/captured.tsv:10 \
+            --tsv 5gs tests/fixtures/initial-nas.tsv:6 \
+            --tsv 5gs tests/fixtures/initial-nas.tsv:7 \
+            --tsv 5gs fuzz/seeds-5gs.tsv \
+            --raw 5gs fuzz/corpus/decode_5gs \
+            --raw 5gs fuzz/corpus/tree_5gs \
+            --output "$RUNNER_TEMP/messages.tsv"
+      - name: Compare
+        env:
+          NAS_FREE5GC_CORPUS: ${{ runner.temp }}/messages.tsv
+          NAS_FREE5GC_OUTPUT: ${{ runner.temp }}/free5gc
+        run: cargo test --release --features tree --lib free5gc -- --ignored --nocapture
+      - name: Something was compared
+        if: always()
+        run: |
+          summary=$RUNNER_TEMP/free5gc/summary.txt
+          test -s "$summary" || { echo "::error::nothing was compared with free5GC"; exit 1; }
+          { echo '```'; cat "$summary"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: free5gc
+          path: ${{ runner.temp }}/free5gc
+          retention-days: 30
