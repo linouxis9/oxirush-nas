@@ -406,6 +406,10 @@ pub(crate) trait MessageBody: crate::common::Encode + crate::common::Validate {
     /// the message does not have, and its place among the IEs of the message.
     #[cfg(feature = "tree")]
     fn absent(&self, visit: &mut dyn FnMut(&'static str, usize));
+    /// Give `visit` the name, as a tree prints it, of each IE that the
+    /// message has, in the order of its table.
+    #[cfg(feature = "tree")]
+    fn present(&self, visit: &mut dyn FnMut(&'static str));
     /// Give the message the IEs `unknown_ies` for those that its table has
     /// no place for, after the optional IEs of its table, in their order.
     #[cfg(feature = "tree")]
@@ -756,6 +760,23 @@ macro_rules! nas_message {
                 $(
                     if self.$ofield.is_none() {
                         visit(printed[place], place);
+                    }
+                    place += 1;
+                )*
+            }
+            #[cfg(feature = "tree")]
+            #[allow(unused_variables, unused_mut, unused_assignments)]
+            fn present(&self, visit: &mut dyn FnMut(&'static str)) {
+                let printed = Self::PRINTED_FIELDS;
+                let mut place = 0;
+                $(
+                    let _ = stringify!($mfield);
+                    visit(printed[place]);
+                    place += 1;
+                )*
+                $(
+                    if self.$ofield.is_some() {
+                        visit(printed[place]);
                     }
                     place += 1;
                 )*
@@ -1184,6 +1205,18 @@ macro_rules! nas_messages {
                     $(Self::$variant(_) => $kind::$variant,)+
                     $($(Self::$svariant(_) => $kind::$shared,)+)*
                 }
+            }
+
+            /// The IEs that the message has, by the names that its tree prints
+            /// them with, in the order of its table: each mandatory IE, then
+            /// each optional IE that it has. An IE that the codec does not
+            /// know is not among them: the message keeps it in its
+            /// `unknown_ies`.
+            #[cfg(feature = "tree")]
+            pub fn present_ies(&self) -> Vec<&'static str> {
+                let mut names = Vec::new();
+                self.body().present(&mut |name| names.push(name));
+                names
             }
 
             /// The message struct of the variant.

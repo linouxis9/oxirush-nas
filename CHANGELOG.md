@@ -6,6 +6,10 @@ All notable changes to `oxirush-nas` are recorded here.
 
 ### Added
 
+- `present_ies()` of each message enum (`GmmMessage`, `GsmMessage`, `EmmMessage`,
+  `EsmMessage`), with the `tree` feature: the IEs that a message has, by the names
+  that its tree prints, in the order of its table. A receiver tells by it an IE
+  that it does not expect without building the tree of the message.
 - The tests compare the crate with the NAS library of free5GC, v1.3.0 of free5GC
   v4.3.0's AMF, IE by IE, on the 5GS messages of the fixtures and the corpora of the
   fuzz targets, each week (the workflow `free5gc`, CONTRIBUTING.md).

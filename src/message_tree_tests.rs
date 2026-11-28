@@ -3908,3 +3908,30 @@ fn an_edit_of_a_security_header_by_its_tree_keeps_what_the_system_decides() {
         "7e01aabbccdd067e006416"
     );
 }
+
+/// `present_ies()` names the IEs that a message has, as its tree prints them,
+/// in the order of its table: each mandatory IE, then each optional IE that
+/// it has; an IE that the codec does not know is not among them.
+#[test]
+fn present_ies_names_the_ies_that_a_message_has() {
+    use f::{AuthenticationParameterRand, AuthenticationRequest, GmmMessage};
+    let ngksi = f::KeySetIdentifier::new(0);
+    let request = AuthenticationRequest::new(ngksi, f::Abba::new(vec![0, 0]))
+        .with_authentication_parameter_rand(AuthenticationParameterRand::from_rand([0x23; 16]));
+    let message = GmmMessage::AuthenticationRequest(Box::new(request));
+    assert_eq!(
+        message.present_ies(),
+        ["ngksi", "abba", "authentication-parameter-rand"]
+    );
+    // The same message with an IE of an IEI that the table does not have.
+    let mut octets = f::Message::new_5gmm(message).encode().unwrap();
+    octets.extend_from_slice(&[0x4f, 0x01, 0x00]);
+    let read = f::Message::decode(&octets).unwrap();
+    let f::Message::Gmm(_, read) = read else {
+        panic!("a 5GMM message");
+    };
+    assert_eq!(
+        read.present_ies(),
+        ["ngksi", "abba", "authentication-parameter-rand"]
+    );
+}
