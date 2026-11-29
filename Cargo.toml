@@ -36,7 +36,7 @@ tree = ["std", "oxirush-utils/tree"]
 [dependencies]
 pastey = "0.2"
 # The identities of the OxiRush crates: PLMN, digits, GUTI, TAI, SUPI, SUCI
-oxirush-utils = { version = "0.3.0", default-features = false, features = ["alloc", "fields"] }
+oxirush-utils = { version = "0.4", default-features = false, features = ["alloc", "fields"] }
 
 # Optional: NAS security envelope (integrity + ciphering). `alloc` for
 # `build_s`, which returns a `Vec`.
@@ -76,10 +76,7 @@ required-features = ["tree"]
 all-features = true
 rustdoc-args = ["--cfg", "docsrs"]
 
-# tree::Takes and the fields of oxirush-utils, and its trees that hold the names of the
-# crate without copying them, are not released yet: every crate of the build takes
-# oxirush-utils from this revision until its next release.
 [patch.crates-io]
-# oxirush-security at the revision that has `wiped`, until its release.
-oxirush-security = { git = "https://github.com/linouxis9/oxirush-security", rev = "da6901be039b1a7fbcbad606930d16806b76fce3" }
-oxirush-utils = { git = "https://github.com/linouxis9/oxirush-utils", rev = "5d22965aee97b66f962dcc72d7fbbd2d682c0a7f" }
+# oxirush-security at the revision that has `wiped` and takes oxirush-utils 0.4, until its
+# release.
+oxirush-security = { git = "https://github.com/linouxis9/oxirush-security", rev = "99a6962393e0d6edf708c88617dd8849fcb1a098" }
