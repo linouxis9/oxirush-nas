@@ -111,6 +111,6 @@ doc = false
 bench = false
 
 [patch.crates-io]
-# oxirush-security at the revision that has `wiped` and takes oxirush-utils 0.4, until its
+# oxirush-security at the revision that has `wiped` and takes oxirush-utils 0.5, until its
 # release.
-oxirush-security = { git = "https://github.com/linouxis9/oxirush-security", rev = "99a6962393e0d6edf708c88617dd8849fcb1a098" }
+oxirush-security = { git = "https://github.com/linouxis9/oxirush-security", rev = "8a2e82989007af39f5f267303e777308b2efed9f" }
