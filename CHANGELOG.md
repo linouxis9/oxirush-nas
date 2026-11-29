@@ -41,6 +41,13 @@ All notable changes to `oxirush-nas` are recorded here.
   end, and the mandatory IEs that it lacks, by the names of its table. It is
   `None` for any other octets, a message that ends inside an IE among them.
 
+### Changed
+
+- A context made from keys clears the stack and the registers after its keys
+  are in their place with `wiped` of oxirush-security, rather than with a
+  clearing of the stack of its own, which left the registers. It needs an
+  oxirush-security that has `wiped`.
+
 ## 0.8.0 - 2026-11-16
 
 The fields of most IEs come from the tables of their figures, with the macros of

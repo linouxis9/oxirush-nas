@@ -22,12 +22,6 @@ additional_cargo_test_args = ["--lib", "--tests"]
 # Mutants that the tests of `cargo test` cannot see, each with why. A mutant here
 # is not one that no test checks: say which test does, or why none can.
 exclude_re = [
-    # The stack under a key derivation is set to zero once the keys are in their
-    # place. Only tests/key_wiping.rs sees it, a program of its own that reads the
-    # memory of its process in an optimized build; `cargo test` does not run it.
-    # The job `key-wiping` of .github/workflows/mutants.yml runs these mutants
-    # with it, in release.
-    'src/common/security\.rs:.*: replace (<impl Drop for ClearStack>::drop|clear_stack) with \(\)',
     # The BEARER of EPS NAS is 0 (TS 33.401 §8.1.1), which `Bearer::default()`
     # is too: the mutant is the same function.
     'src/nas_eps/security\.rs:.*: replace <impl System for Eps>::bearer -> oxirush_security::Bearer with Default::default\(\)',

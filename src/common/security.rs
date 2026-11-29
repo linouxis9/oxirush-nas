@@ -68,50 +68,6 @@ impl<I, E> core::ops::Deref for Held<I, E> {
     }
 }
 
-/// The octets of stack that are set to zero after keys were made: more
-/// than a key derivation of oxirush-security and the frames of this crate
-/// above it use.
-const WIPED: usize = 8192;
-
-/// Run `work`, which makes or replaces keys, in a frame of its own, then
-/// set to zero the stack below the caller.
-///
-/// A key is a type that is wiped when it is dropped, and a value that is
-/// moved is not dropped where it was: what a derivation returns goes over
-/// the stack on its way to the heap. Those octets are below the caller
-/// once `work` has returned, and are cleared there.
-#[inline(always)]
-pub(crate) fn wiped<R>(work: impl FnOnce() -> R) -> R {
-    let _clear = ClearStack;
-    below(work)
-}
-
-/// `work`, in a frame that is not that of the caller.
-#[inline(never)]
-fn below<R>(work: impl FnOnce() -> R) -> R {
-    work()
-}
-
-/// Clears the stack below the function that holds it, when it is dropped:
-/// after the result of the work is where the caller wants it.
-struct ClearStack;
-
-impl Drop for ClearStack {
-    #[inline(always)]
-    fn drop(&mut self) {
-        clear_stack();
-    }
-}
-
-/// Set to zero [`WIPED`] octets of the stack below the caller: the frame of
-/// this function is where those of the work were.
-#[inline(never)]
-fn clear_stack() {
-    let mut area = [0u8; WIPED];
-    // The compiler cannot tell that nothing reads the zeros
-    core::hint::black_box(&mut area);
-}
-
 /// The most COUNTs below the highest one that a context accepted in a
 /// direction that its replay window can hold: one bit each, in a `u64`.
 pub const MAX_REPLAY_WINDOW: u8 = 64;
@@ -339,7 +295,9 @@ impl<S: System> Core<S> {
         derive: impl FnOnce(Algorithm, Algorithm) -> Keys<S::IntegrityKey, S::CipheringKey>,
     ) -> Result<Self, Error> {
         Self::check_algorithms(integrity, ciphering)?;
-        let keys = wiped(|| Box::new(Held::of(derive(integrity, ciphering), integrity, ciphering)));
+        let keys = oxirush_security::wiped(|| {
+            Box::new(Held::of(derive(integrity, ciphering), integrity, ciphering))
+        });
         Self::new(keys, integrity, ciphering)
     }
 
@@ -354,7 +312,9 @@ impl<S: System> Core<S> {
     ) -> Result<(), Error> {
         Self::check_algorithms(integrity, ciphering)?;
         let keys = &mut *self.keys;
-        wiped(|| *keys = Held::of(derive(integrity, ciphering), integrity, ciphering));
+        oxirush_security::wiped(|| {
+            *keys = Held::of(derive(integrity, ciphering), integrity, ciphering)
+        });
         self.integrity = integrity;
         self.ciphering = ciphering;
         Ok(())

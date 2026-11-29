@@ -63,7 +63,7 @@
 //! `protect_opaque_payload` ciphers and integrity-protects any inner octets
 //! under security header types 1 to 4.
 
-use crate::common::{Core, Direction, Error, Keys, NextCount, Result, System, wiped};
+use crate::common::{Core, Direction, Error, Keys, NextCount, Result, System};
 use crate::nas_eps::{EPS_EMM_PROTOCOL_DISCRIMINATOR, SecurityHeaderType};
 use crate::prelude::*;
 use core::convert::TryFrom;
@@ -568,7 +568,7 @@ impl SecurityContext {
         let ul_count = ul_nas_count_used
             .next()
             .map_err(|_| Error::NasCountExhausted)?;
-        let mut context = wiped(|| {
+        let mut context = oxirush_security::wiped(|| {
             let kasme = derive_mapped_kasme_idle(kamf, ul_nas_count_used);
             Self::from_fresh_kasme(&kasme, integrity, ciphering)
         })?;
@@ -588,7 +588,7 @@ impl SecurityContext {
         let dl_count = dl_nas_count_used
             .next()
             .map_err(|_| Error::NasCountExhausted)?;
-        let mut context = wiped(|| {
+        let mut context = oxirush_security::wiped(|| {
             let kasme = derive_mapped_kasme_handover(kamf, dl_nas_count_used);
             Self::from_fresh_kasme(&kasme, integrity, ciphering)
         })?;

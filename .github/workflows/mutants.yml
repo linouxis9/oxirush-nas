@@ -47,27 +47,3 @@ jobs:
       full: ${{ inputs.full }}
       parallel: ${{ inputs.parallel || '2' }}
       recheck: ${{ inputs.recheck }}
-
-  # The functions that wipe what a key derivation leaves on the stack, which
-  # .cargo/mutants.toml leaves out: only tests/key_wiping.rs, which reads the memory
-  # of its process in an optimized build, sees what they do.
-  key-wiping:
-    name: Mutants of the stack wiping (release)
-    # Every mutant, as the shards, beside them
-    if: inputs.full && inputs.recheck == ''
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: taiki-e/install-action@v2
-        with:
-          tool: cargo-mutants@27.1.0
-      - run: >-
-          cargo mutants --no-config -j 2 --profile release --features security
-          -f src/common/security.rs -F 'ClearStack|clear_stack'
-          -- --test key_wiping
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: mutants.out-key-wiping
-          path: mutants.out

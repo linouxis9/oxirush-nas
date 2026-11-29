@@ -84,7 +84,7 @@
 //! `protect_opaque_payload` ciphers and integrity-protects any inner octets
 //! under security header types 1 to 4.
 
-use crate::common::{Core, Direction, Keys, NextCount, System, wiped};
+use crate::common::{Core, Direction, Keys, NextCount, System};
 use crate::nas_5gs::AccessTypeValue;
 use crate::nas_5gs::MessageContainer;
 use crate::nas_5gs::SecurityHeaderType;
@@ -680,7 +680,7 @@ impl SecurityContext {
         integrity: Algorithm,
         ciphering: Algorithm,
     ) -> Result<Self> {
-        wiped(|| {
+        oxirush_security::wiped(|| {
             let kamf = derive_mapped_kamf_idle(kasme, tau_ul_nas_count);
             Self::from_fresh_kamf(&kamf, integrity, ciphering)
         })
@@ -695,7 +695,7 @@ impl SecurityContext {
         integrity: Algorithm,
         ciphering: Algorithm,
     ) -> Result<Self> {
-        wiped(|| {
+        oxirush_security::wiped(|| {
             let kamf = derive_mapped_kamf_handover(kasme, nh);
             Self::from_fresh_kamf(&kamf, integrity, ciphering)
         })

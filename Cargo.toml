@@ -80,5 +80,6 @@ rustdoc-args = ["--cfg", "docsrs"]
 # crate without copying them, are not released yet: every crate of the build takes
 # oxirush-utils from this revision until its next release.
 [patch.crates-io]
-oxirush-security = { git = "https://github.com/linouxis9/oxirush-security", rev = "c7b5888dfcbb101eb569031f401d9cc02696db3d" }
+# oxirush-security at the revision that has `wiped`, until its release.
+oxirush-security = { git = "https://github.com/linouxis9/oxirush-security", rev = "da6901be039b1a7fbcbad606930d16806b76fce3" }
 oxirush-utils = { git = "https://github.com/linouxis9/oxirush-utils", rev = "5d22965aee97b66f962dcc72d7fbbd2d682c0a7f" }
