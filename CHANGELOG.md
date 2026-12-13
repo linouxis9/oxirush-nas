@@ -6,6 +6,13 @@ All notable changes to `oxirush-nas` are recorded here.
 
 ### Added
 
+- `select_at()` of `nas_5gs::Message` and `nas_eps::Message`, with the `tree` feature:
+  `select()` of a path read once (`tree::Path`), which builds the tree of the header
+  and of the IE that the path names alone. It selects what `select()` selects, and
+  reports the same errors.
+- `set_ie()` of the same messages: the message with one IE as a value of its tree writes
+  it, or without the IE, as `with_tree()` writes the whole tree with that member. The
+  other IEs keep their octets.
 - `present_ies()` of each message enum (`GmmMessage`, `GsmMessage`, `EmmMessage`,
   `EsmMessage`), with the `tree` feature: the IEs that a message has, by the names
   that its tree prints, in the order of its table. A receiver tells by it an IE
