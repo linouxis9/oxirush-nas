@@ -1326,6 +1326,174 @@ fn every_path_of_every_fixture_selects_its_value() {
     }
 }
 
+/// `select_at`, which builds the tree of the IE that a path names alone, selects what
+/// `select` selects, and reports the same errors: for every path of every fixture, the
+/// octets and the joined names of each IE, every IE at once, and paths that select
+/// nothing or are refused.
+#[test]
+fn select_at_reads_what_select_reads() {
+    use crate::paths;
+    fn compare(
+        name: &str,
+        tree: &Value,
+        select: &dyn Fn(&str) -> Result<Vec<Value>, tree::Error>,
+        select_at: &dyn Fn(&tree::Path) -> Result<Vec<Value>, tree::Error>,
+    ) {
+        let mut texts: Vec<String> = paths::paths(tree)
+            .into_iter()
+            .map(|(path, _)| path)
+            .collect();
+        let ies: Vec<String> = (tree
+            .as_object()
+            .into_iter()
+            .flat_map(|members| members.keys()))
+        .map(|ie| format!("/nas/{}", tree::escape(ie)))
+        .collect();
+        for ie in &ies {
+            texts.extend([
+                format!("{ie}/octets"),
+                format!("{ie}/value"),
+                ie.to_uppercase(),
+            ]);
+        }
+        texts.extend(
+            [
+                "/nas/*",
+                "/nas/*/octets",
+                "/nas",
+                "",
+                "/nas/t3512-value",
+                "/nas/t3512",
+                "/nas/fgs_mobile_identity",
+                "/other",
+                "/nas/unknown-ies",
+            ]
+            .map(String::from),
+        );
+        for text in texts {
+            let path = tree::Path::new(&text).unwrap();
+            assert_eq!(select_at(&path), select(&text), "{name} {text}");
+        }
+    }
+    for (name, wire) in fixtures(include_str!("../tests/fixtures/nas-5gs.tsv")) {
+        let message = f::Message::decode(&wire).unwrap();
+        compare(
+            name,
+            &message.to_tree(),
+            &|path| message.select(path),
+            &|path| message.select_at(path),
+        );
+    }
+    for (name, wire) in fixtures(include_str!("../tests/fixtures/nas-eps.tsv")) {
+        let message = eps_fixture(name, &wire);
+        compare(
+            name,
+            &message.to_tree(),
+            &|path| message.select(path),
+            &|path| message.select_at(path),
+        );
+    }
+}
+
+/// `set_ie` writes the message that `with_tree` writes from the tree with that one
+/// member changed, or the same error: for each IE of every fixture, as it is, by its
+/// octets, and taken out.
+#[test]
+fn set_ie_writes_what_with_tree_writes() {
+    /// The octets of an edited message, or the error that refused the edit.
+    type Encoded = Result<Vec<u8>, String>;
+    fn compare<M: Clone + core::fmt::Debug>(
+        name: &str,
+        message: &M,
+        tree: &Value,
+        with_tree: &dyn Fn(&M, Value) -> Encoded,
+        set_ie: &dyn Fn(&mut M, &str, Option<Value>) -> Encoded,
+        octets: &dyn Fn(&M, &str) -> Option<Value>,
+    ) {
+        let Some(members) = tree.as_object() else {
+            return;
+        };
+        for (ie, value) in members.iter() {
+            let by_octets = octets(message, ie).map(|octets| tree!({ "octets": octets }));
+            for written in [Some(value.clone()), by_octets, None] {
+                let mut edited = tree.clone();
+                let edited_members = edited.as_object_mut().unwrap();
+                match &written {
+                    Some(written) => {
+                        edited_members.insert(ie.to_string().into(), written.clone());
+                    }
+                    None => {
+                        edited_members.shift_remove(ie);
+                    }
+                }
+                let mut set = message.clone();
+                let by_set = set_ie(&mut set, &ie.to_uppercase(), written.clone());
+                assert_eq!(
+                    by_set.is_ok(),
+                    with_tree(message, edited.clone()).is_ok(),
+                    "{name} {ie} {written:?}"
+                );
+                if let (Ok(by_set), Ok(by_tree)) = (by_set, with_tree(message, edited)) {
+                    assert_eq!(by_set, by_tree, "{name} {ie} {written:?}");
+                }
+            }
+        }
+    }
+    let error = |error: crate::Error| error.to_string();
+    for (name, wire) in fixtures(include_str!("../tests/fixtures/nas-5gs.tsv")) {
+        let message = f::Message::decode(&wire).unwrap();
+        compare(
+            name,
+            &message,
+            &message.to_tree(),
+            &|message, tree| {
+                message
+                    .with_tree(tree)
+                    .and_then(|edited| edited.encode())
+                    .map_err(error)
+            },
+            &|message, ie, value| {
+                message
+                    .set_ie(ie, value)
+                    .and_then(|()| message.encode())
+                    .map_err(error)
+            },
+            &|message, ie| {
+                message
+                    .select(&format!("/nas/{}/octets", tree::escape(ie)))
+                    .ok()?
+                    .pop()
+            },
+        );
+    }
+    for (name, wire) in fixtures(include_str!("../tests/fixtures/nas-eps.tsv")) {
+        let message = eps_fixture(name, &wire);
+        compare(
+            name,
+            &message,
+            &message.to_tree(),
+            &|message, tree| {
+                message
+                    .with_tree(tree)
+                    .and_then(|edited| edited.encode())
+                    .map_err(error)
+            },
+            &|message, ie, value| {
+                message
+                    .set_ie(ie, value)
+                    .and_then(|()| message.encode())
+                    .map_err(error)
+            },
+            &|message, ie| {
+                message
+                    .select(&format!("/nas/{}/octets", tree::escape(ie)))
+                    .ok()?
+                    .pop()
+            },
+        );
+    }
+}
+
 #[test]
 fn a_path_names_an_ie_however_it_is_written_and_what_is_not_there_is_nothing() {
     use crate::paths;
