@@ -754,33 +754,39 @@ impl Family for Trees {
 /// Whether a message of the type `kind` can have the IE `name`: one of the messages of
 /// that name has it, or no message has that name.
 fn can_have(kind: &str, name: &str) -> bool {
-    use crate::common::message_tree::names;
     use crate::{nas_5gs, nas_eps};
+    // The IEs of a type of message, from its name.
+    type FieldsNamed = fn(&str) -> Option<&'static [&'static str]>;
     // The protocols have types of the same name, with other IEs.
-    let of_the_type = [
-        names(
+    let of_the_type: [(&[&str], FieldsNamed); 4] = [
+        (
             &nas_5gs::message_tree::GMM_HEADER,
-            &[kind],
             nas_5gs::GmmMessage::fields_named,
         ),
-        names(
+        (
             &nas_5gs::message_tree::GSM_HEADER,
-            &[kind],
             nas_5gs::GsmMessage::fields_named,
         ),
-        names(
+        (
             &nas_eps::message_tree::EMM_HEADER,
-            &[kind],
             nas_eps::EmmMessage::fields_named,
         ),
-        names(
+        (
             &nas_eps::message_tree::ESM_HEADER,
-            &[kind],
             nas_eps::EsmMessage::fields_named,
         ),
-    ]
-    .concat();
-    of_the_type.is_empty() || tree::named(&of_the_type, name).is_some()
+    ];
+    let mut typed = false;
+    for (header, fields_named) in of_the_type {
+        let Some(ies) = fields_named(kind) else {
+            continue;
+        };
+        if tree::named(header, name).is_some() || tree::named(ies, name).is_some() {
+            return true;
+        }
+        typed = true;
+    }
+    !typed
 }
 
 /// The values at `path` in the tree of a message, in the order of the tree. An IE that

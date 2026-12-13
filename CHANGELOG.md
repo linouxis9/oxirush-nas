@@ -58,6 +58,10 @@ All notable changes to `oxirush-nas` are recorded here.
   are in their place with `wiped` of oxirush-security, rather than with a
   clearing of the stack of its own, which left the registers. It needs an
   oxirush-security that has `wiped`.
+- A path that names an IE that a message does not have is read without lists of
+  names: whether the type of the message can have the IE is told from the tables of
+  its type, which `select()`, `select_in()` and `select_at()` asked by building and
+  joining the lists of the names of every type of that name.
 
 ## 0.8.0 - 2026-11-16
 
