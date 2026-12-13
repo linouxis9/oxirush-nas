@@ -789,38 +789,7 @@ impl Message {
         tree: &oxirush_utils::tree::Value,
         path: &str,
     ) -> core::result::Result<Vec<oxirush_utils::tree::Value>, oxirush_utils::tree::Error> {
-        let path = oxirush_utils::tree::Path::new(path)?;
-        crate::paths::of_message(tree, &path, |ie| message_tree::ie_octets(self, ie))
-    }
-
-    /// [`Self::select`] of a path read once, which builds the tree of the
-    /// IE that the path names alone, and of the header: what it selects, and
-    /// the errors that it reports, are those of [`Self::select`]. A path that
-    /// names every IE (`*`), or that is not a path of a message, builds the
-    /// whole tree.
-    ///
-    /// ```
-    /// use oxirush_nas::nas_eps::Message;
-    /// use oxirush_nas::tree;
-    ///
-    /// // ATTACH REJECT with EMM cause #3
-    /// let reject = Message::decode(&[0x07, 0x44, 0x03]).unwrap();
-    /// let cause = tree::Path::new("/nas/emm-cause")?;
-    /// assert_eq!(reject.select_at(&cause)?, reject.select("/nas/emm-cause")?);
-    /// assert_eq!(reject.select_at(&cause)?, [tree!("illegal-ue")]);
-    /// # Ok::<(), tree::Error>(())
-    /// ```
-    ///
-    /// # Errors
-    ///
-    /// Those of [`Self::select`].
-    pub fn select_at(
-        &self,
-        path: &oxirush_utils::tree::Path,
-    ) -> core::result::Result<Vec<oxirush_utils::tree::Value>, oxirush_utils::tree::Error> {
-        let named = message_tree::ie_of_path(path);
-        let tree = message_tree::tree_of(self, message_tree::Scope::NONE, named);
-        crate::paths::of_message(&tree, path, |ie| message_tree::ie_octets(self, ie))
+        crate::paths::of_message(tree, path, |ie| message_tree::ie_octets(self, ie))
     }
 
     /// The message that an edited tree of this one writes: this message, with
@@ -889,46 +858,6 @@ impl Message {
             edited.encode()?;
         }
         Ok(edited)
-    }
-
-    /// The message with the IE `name` as `value` writes it, as
-    /// [`Self::with_tree`] writes the tree with that member: `None` takes an
-    /// optional IE out. Only the tree of that IE and of the header is built;
-    /// the other IEs keep their octets. `name` is the name of the IE in the
-    /// tree, written however a path writes it.
-    ///
-    /// ```
-    /// use oxirush_nas::nas_eps::Message;
-    /// use oxirush_nas::tree;
-    ///
-    /// // ATTACH REJECT with EMM cause #3
-    /// let mut reject = Message::decode(&[0x07, 0x44, 0x03]).unwrap();
-    /// reject.set_ie("emm-cause", Some(tree!("congestion"))).unwrap();
-    /// assert_eq!(reject.encode().unwrap(), [0x07, 0x44, 0x16]);
-    /// ```
-    ///
-    /// # Errors
-    ///
-    /// Those of [`Self::with_tree`]; the message is then as it was.
-    pub fn set_ie(&mut self, name: &str, value: Option<oxirush_utils::tree::Value>) -> Result<()> {
-        // A message without a table is written from its whole tree.
-        if matches!(self, Self::ServiceRequest(_) | Self::EmmTransport(_)) {
-            let tree = message_tree::with_member(&self.to_tree(), name, value);
-            *self = self.with_tree(tree)?;
-            return Ok(());
-        }
-        let scope = message_tree::Scope::NONE;
-        let before = message_tree::tree_of(self, scope, Some(name));
-        let tree = message_tree::with_member(&before, name, value);
-        let edits =
-            message_tree::edits::<Self>(before, tree, scope).map_err(Error::EncodingError)?;
-        let edited = message_tree::with_edits(self, edits, scope).map_err(Error::EncodingError)?;
-        // A message that the IE leaves as it is stays as it is.
-        if edited != *self {
-            edited.encode()?;
-            *self = edited;
-        }
-        Ok(())
     }
 }
 

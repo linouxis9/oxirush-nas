@@ -1267,26 +1267,6 @@ fn undecided<M: TreeMessage>(header: Value, container: Option<&str>) -> Map {
 /// table has no place for. A tree is one that a message is written from,
 /// and the message that is written means what `message` means ([`meant`]).
 pub(crate) fn tree<M: TreeMessage>(message: &M, scope: Scope) -> Value {
-    tree_of(message, scope, None)
-}
-
-/// The IE of a message that a path names, after `/nas`: `None` for a path that names
-/// none, or several (`*`), or that is not a path of a message, whose whole tree a
-/// selection walks.
-pub(crate) fn ie_of_path(path: &oxirush_utils::tree::Path) -> Option<&str> {
-    match path.segments() {
-        [nas, ie, ..] if oxirush_utils::tree::same_name(nas, "nas") && ie != "*" => Some(ie),
-        _ => None,
-    }
-}
-
-/// [`tree`], with its header and, of its IEs, only those that `wanted` names as a path
-/// writes the name of an IE: a selection of a path that names one IE reads the same
-/// values, and makes the tree of that IE alone. The tree of each IE is the one that
-/// [`tree`] makes.
-pub(crate) fn tree_of<M: TreeMessage>(message: &M, scope: Scope, wanted: Option<&str>) -> Value {
-    let wants =
-        |name: &str| wanted.is_none_or(|wanted| oxirush_utils::tree::same_name(wanted, name));
     let mut tree = Map::new();
     if let Some((header, ciphered)) = message.protection() {
         let header = undecided::<M>(header, Some(SECURITY_HEADER));
@@ -1301,9 +1281,6 @@ pub(crate) fn tree_of<M: TreeMessage>(message: &M, scope: Scope, wanted: Option<
     };
     tree.extend(undecided::<M>(header, None));
     message.ies(scope, &mut |field| {
-        if !wants(field.printed) {
-            return;
-        }
         let value = (field.ie)
             .and_then(|ie| ie.shown_value(field.scope))
             .map_or_else(
@@ -1312,7 +1289,7 @@ pub(crate) fn tree_of<M: TreeMessage>(message: &M, scope: Scope, wanted: Option<
             );
         tree.insert(field.printed.into(), value);
     });
-    let unknown = (message.body().filter(|_| wants(UNKNOWN_IES))).map(|body| body.unknown_ies());
+    let unknown = message.body().map(|body| body.unknown_ies());
     if let Some(unknown) = unknown.filter(|unknown| !unknown.is_empty()) {
         tree.insert(UNKNOWN_IES.into(), unknown_text(unknown).into());
     }
@@ -1406,31 +1383,6 @@ pub(crate) fn security_header<H: Readable>(
 /// each with the value that it is written with, or `None` where it is taken
 /// out ([`edits`]).
 pub(crate) type Edits = Vec<(Cow<'static, str>, Option<Value>)>;
-
-/// `tree`, the tree of a message, with its member `name`, found however it is written,
-/// as `value`, or without it for `None`.
-pub(crate) fn with_member(tree: &Value, name: &str, value: Option<Value>) -> Value {
-    let mut tree = tree.clone();
-    if let Value::Object(members) = &mut tree {
-        let known = members
-            .keys()
-            .find(|key| same_name(key, name))
-            .map(|key| key.to_string());
-        match (known, value) {
-            (Some(known), Some(value)) => {
-                members.insert(known.into(), value);
-            }
-            (Some(known), None) => {
-                members.shift_remove(&known);
-            }
-            (None, Some(value)) => {
-                members.insert(name.to_string().into(), value);
-            }
-            (None, None) => {}
-        }
-    }
-    tree
-}
 
 /// The members that the tree `tree` writes as an edit of a message of `M`
 /// whose tree is `before`: each member that the tree changes, as the tree

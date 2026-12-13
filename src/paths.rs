@@ -877,13 +877,11 @@ pub fn insert(tree: &mut Value, path: &str, value: Value) -> Result<(), Error> {
 /// selects: `ie_octets` gives those that the message has, by the path of the IE.
 pub(crate) fn of_message(
     tree: &Value,
-    path: &tree::Path,
+    path: &str,
     ie_octets: impl Fn(&str) -> Result<Option<Vec<u8>>, Error>,
 ) -> Result<Vec<Value>, Error> {
     let trees = Trees::of_message();
-    let places = tree::places_in(&trees, tree, path);
-    let path = path.as_str();
-    let places = trees.joined(places, tree, path)?;
+    let places = trees.joined(tree::places_in(&trees, tree, path), tree, path)?;
     let mut selected = Vec::new();
     for place in places {
         match (place.value(), place.shape()) {
