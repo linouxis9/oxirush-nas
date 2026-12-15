@@ -44,7 +44,7 @@ debug = true
 [patch.crates-io]
 # oxirush-utils at the revision that has `tree::Path`, which `select_at` takes, until its
 # release.
-oxirush-utils = { git = "https://github.com/linouxis9/oxirush-utils", rev = "54654a04d1915aa668206d9dd3388f436d3267ae" }
+oxirush-utils = { git = "https://github.com/linouxis9/oxirush-utils", rev = "301024bb7993ba3d6502f2e43fec6d753cfd6c9f" }
 # oxirush-security at the revision that has `wiped` and takes oxirush-utils 0.5, until its
 # release.
-oxirush-security = { git = "https://github.com/linouxis9/oxirush-security", rev = "8a2e82989007af39f5f267303e777308b2efed9f" }
+oxirush-security = { git = "https://github.com/linouxis9/oxirush-security", rev = "c6935cc04c4b201447c17c3b1c63511d0618e773" }
