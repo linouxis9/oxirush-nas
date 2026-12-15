@@ -4,7 +4,8 @@
 //! a receiver reads the rest to refuse it (TS 24.501 and TS 24.301 §7.5.1).
 //! Each message of the fixtures is cut after each of its octets, and
 //! `read_incomplete` reads the cuts that `decode` refuses with
-//! `IeFault::Missing`, and no other.
+//! `IeFault::Missing`, and no other; `write_incomplete` writes each tree
+//! that it reads back to the octets of the cut.
 
 use oxirush_nas::nas_5gs::{GmmMessageType as Gmm, GsmMessageType as Gsm};
 use oxirush_nas::nas_eps::{EmmMessageType as Emm, EsmMessageType as Esm};
@@ -43,6 +44,8 @@ struct System<M> {
     decode: fn(&[u8], DecodeOptions) -> Result<M>,
     decode_lenient: fn(&[u8], DecodeOptions) -> Lenient<M>,
     read_incomplete: fn(&[u8], DecodeOptions) -> Option<oxirush_nas::nas_5gs::Incomplete>,
+    write_incomplete: fn(Value) -> Result<Vec<u8>>,
+    encode: fn(&M) -> Result<Vec<u8>>,
     to_tree: fn(&M) -> Value,
     from_tree: fn(Value) -> Result<M>,
     plain: fn(&M) -> Plain,
@@ -55,6 +58,8 @@ struct Counts {
     read: Vec<String>,
     /// The cuts that end inside an IE.
     inside: usize,
+    /// The cuts written back to their octets.
+    written: usize,
 }
 
 impl<M: core::fmt::Debug> System<M> {
@@ -71,6 +76,11 @@ impl<M: core::fmt::Debug> System<M> {
                 "{name} whole"
             );
             let tree = (self.to_tree)(&whole);
+            // The tree of the message writes its octets: a value of an IE
+            // that more than one encoding has (a timer in seconds) does not
+            let exact = (self.from_tree)(tree.clone())
+                .and_then(|written| (self.encode)(&written))
+                .is_ok_and(|written| written == octets);
             let object = tree.as_object().unwrap();
             // The mandatory IEs of the message, in their order: the rows of a
             // DETACH REQUEST of EPS are those of both of its messages
@@ -125,6 +135,17 @@ impl<M: core::fmt::Debug> System<M> {
                     members.shift_remove(ie);
                 }
                 assert_eq!(read.tree, expected, "{name} cut at {cut}");
+                // write_incomplete writes the tree back: to the octets of the
+                // cut where the tree of the message writes its octets, and to
+                // octets that read as the same tree
+                let written = (self.write_incomplete)(read.tree.clone())
+                    .unwrap_or_else(|error| panic!("{name} cut at {cut}: {error}"));
+                if exact {
+                    assert_eq!(written, part, "{name} cut at {cut}");
+                }
+                let again = (self.read_incomplete)(&written, options).map(|again| again.tree);
+                assert_eq!(again.as_ref(), Some(&read.tree), "{name} cut at {cut}");
+                counts.written += usize::from(exact);
                 assert!((self.from_tree)(read.tree).is_err(), "{name} cut at {cut}");
 
                 // decode_lenient refuses it as decode does
@@ -147,6 +168,8 @@ const FIVE_GS: System<nas_5gs::Message> = System {
     decode: nas_5gs::Message::decode_with,
     decode_lenient: nas_5gs::Message::decode_lenient,
     read_incomplete: nas_5gs::Message::read_incomplete,
+    write_incomplete: nas_5gs::Message::write_incomplete,
+    encode: nas_5gs::Message::encode,
     to_tree: nas_5gs::Message::to_tree,
     from_tree: nas_5gs::Message::from_tree,
     plain: |message| match message {
@@ -166,6 +189,8 @@ const EPS: System<nas_eps::Message> = System {
     decode: nas_eps::Message::decode_with,
     decode_lenient: nas_eps::Message::decode_lenient,
     read_incomplete: nas_eps::Message::read_incomplete,
+    write_incomplete: nas_eps::Message::write_incomplete,
+    encode: nas_eps::Message::encode,
     to_tree: nas_eps::Message::to_tree,
     from_tree: nas_eps::Message::from_tree,
     plain: |message| match message {
@@ -195,6 +220,7 @@ fn each_5gs_message_is_read_where_it_ends_before_a_mandatory_ie() {
     let mut counts = Counts::default();
     FIVE_GS.check(include_str!("../fixtures/nas-5gs.tsv"), &mut counts);
     assert!(counts.inside > 0);
+    assert!(counts.written > 0);
     for kind in with_mandatory_ies::<Gmm>(|kind| kind.ies())
         .into_iter()
         .chain(with_mandatory_ies::<Gsm>(|kind| kind.ies()))
@@ -208,6 +234,7 @@ fn each_eps_message_is_read_where_it_ends_before_a_mandatory_ie() {
     let mut counts = Counts::default();
     EPS.check(include_str!("../fixtures/nas-eps.tsv"), &mut counts);
     assert!(counts.inside > 0);
+    assert!(counts.written > 0);
     for kind in with_mandatory_ies::<Emm>(|kind| kind.ies())
         .into_iter()
         .chain(with_mandatory_ies::<Esm>(|kind| kind.ies()))
@@ -295,4 +322,65 @@ fn an_eps_detach_request_is_the_one_of_its_direction() {
     assert!(nas_eps::Message::read_incomplete(&octets, downlink).is_none());
     let read = nas_eps::Message::read_incomplete(&octets, uplink).unwrap();
     assert_eq!(names(read), ["eps-mobile-identity"]);
+}
+
+/// `write_incomplete` refuses a tree that ends before a mandatory IE and
+/// writes an IE after it, mandatory or optional; a tree that has every
+/// mandatory IE; one that ends inside the octet of two half octets; and one
+/// under a security header.
+#[test]
+fn a_message_that_does_not_end_where_it_lacks_an_ie_is_not_written() {
+    let refused = |tree: Value| match nas_5gs::Message::write_incomplete(tree) {
+        Err(Error::EncodingError(error)) => error,
+        other => panic!("{other:?}"),
+    };
+    // AUTHENTICATION REQUEST without its ngKSI, with its ABBA
+    let error =
+        refused(tree!({"message-type": "authentication-request", "abba": {"octets": "0000"}}));
+    assert_eq!(
+        error,
+        "a NAS message that lacks `ngksi` ends before it: `abba` is written after it"
+    );
+    // ... without its ABBA, with an optional IE
+    let error = refused(tree!({
+        "message-type": "authentication-request",
+        "ngksi": {"native": 1},
+        "authentication-parameter-rand": {"octets": "00000000000000000000000000000000"}
+    }));
+    assert_eq!(
+        error,
+        "a NAS message that lacks `abba` ends before it: `authentication-parameter-rand` is \
+         written after it"
+    );
+    // ... with every mandatory IE
+    let error = refused(tree!({
+        "message-type": "authentication-request",
+        "ngksi": {"native": 1},
+        "abba": {"octets": "0000"}
+    }));
+    assert!(error.contains("every mandatory IE"), "{error}");
+    // REGISTRATION REQUEST with its registration type and without its ngKSI,
+    // the other half of its octet
+    let error = refused(tree!({
+        "message-type": "registration-request",
+        "5gs-registration-type": {"registration-type": "initial-registration", "follow-on-request": false}
+    }));
+    assert!(error.contains("shares its octet"), "{error}");
+    // Under a security header
+    let error = refused(tree!({
+        "security-header": {"security-header-type": "integrity-protected", "message-authentication-code": 0, "sequence-number": 0},
+        "message-type": "authentication-request",
+        "ngksi": {"native": 1}
+    }));
+    assert!(error.contains("written plain"), "{error}");
+
+    // ATTACH REQUEST with its attach type and without its eKSI
+    let error = match nas_eps::Message::write_incomplete(tree!({
+        "message-type": "attach-request",
+        "eps-attach-type": "eps-attach"
+    })) {
+        Err(Error::EncodingError(error)) => error,
+        other => panic!("{other:?}"),
+    };
+    assert!(error.contains("shares its octet"), "{error}");
 }

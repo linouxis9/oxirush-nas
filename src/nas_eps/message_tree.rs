@@ -312,6 +312,103 @@ impl Message {
         .map_err(Error::EncodingError)
         .and_then(sendable)
     }
+
+    /// The octets of the plain message that a tree writes, which ends
+    /// before a mandatory IE: the tree leaves out that IE and each mandatory
+    /// IE after it, and has no optional IE. These are the octets that
+    /// [`Self::read_incomplete`] reads as that tree, which
+    /// [`Self::from_tree`] refuses.
+    ///
+    /// The mandatory IEs of a message come first, in the order of its table
+    /// and without an IEI (TS 24.007 §11.2), so a message that lacks one
+    /// ends before it. A receiver refuses such a message (TS 24.301
+    /// §7.5.1): a UE sends one on purpose alone. A SERVICE REQUEST, whose
+    /// header is of its own, is not written so.
+    ///
+    /// ```
+    /// use oxirush_nas::nas_eps::Message;
+    /// use oxirush_nas::{DecodeOptions, tree};
+    ///
+    /// // ATTACH ACCEPT that ends after its T3412 value of one minute, before
+    /// // its TAI list
+    /// let t3412 = tree!({"octets": "21"});
+    /// let tree = tree!({"message-type": "attach-accept", "eps-attach-result": "eps-only", "t3412-value": t3412});
+    /// let octets = Message::write_incomplete(tree).unwrap();
+    /// assert_eq!(octets, [0x07, 0x42, 0x01, 0x21]);
+    /// let read = Message::read_incomplete(&octets, DecodeOptions::STRICT).unwrap();
+    /// assert_eq!(read.tree["t3412-value"], tree!(60));
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// A tree that [`Self::from_tree`] refuses for another reason than a
+    /// mandatory IE that it leaves out; a tree that has every mandatory IE;
+    /// one that writes an IE after the first mandatory IE that it lacks,
+    /// mandatory or optional; one whose message would end inside an octet
+    /// (before a half octet that shares its octet with the IE before it);
+    /// one without a `message-type`; and one under a security header: a
+    /// security context protects the octets of the plain message.
+    pub fn write_incomplete(tree: oxirush_utils::tree::Value) -> Result<Vec<u8>> {
+        let (protection, tree) = message_tree::protection_of(tree).map_err(Error::EncodingError)?;
+        if protection.is_some() {
+            return Err(Error::EncodingError(
+                "a message that ends before a mandatory IE is written plain: a security \
+                 context protects its octets"
+                    .into(),
+            ));
+        }
+        let (members, named) = message_tree::typed_members::<Self>(tree, message_tree::Scope::NONE)
+            .map_err(Error::EncodingError)?;
+        let named = named.ok_or_else(|| {
+            Error::EncodingError(
+                "a message that ends before a mandatory IE is written from a tree whose \
+                 `message-type` names it"
+                    .into(),
+            )
+        })?;
+        let incomplete = |family: &str, kind: &str| {
+            message_tree::incomplete::<Self>(
+                &[family],
+                kind,
+                members.clone(),
+                message_tree::Scope::NONE,
+            )
+            .and_then(|(message, missing)| {
+                let body = message.body().ok_or("a plain message has a body")?;
+                let count = message_tree::ends_before(body, &missing)?;
+                Ok((message, count))
+            })
+        };
+        let (message, count) = match message_type_place(&named) {
+            Some((0, place)) => match emm_types().nth(place) {
+                // A tree of neither message is refused as each of the two.
+                Some(EmmMessageType::DetachRequest) => {
+                    incomplete("Emm", "DetachRequestUeOriginating").or_else(|from_ue| {
+                        let to_ue = incomplete("Emm", "DetachRequestUeTerminated");
+                        to_ue.map_err(|to_ue| format!("from the UE: {from_ue}; to the UE: {to_ue}"))
+                    })
+                }
+                Some(kind) => incomplete("Emm", &format!("{kind:?}")),
+                None => Err(format!("no message `{named}`")),
+            },
+            Some((_, place)) => match esm_types().nth(place) {
+                Some(kind) => incomplete("Esm", &format!("{kind:?}")),
+                None => Err(format!("no message `{named}`")),
+            },
+            None => Err(no_message(&named)),
+        }
+        .map_err(Error::EncodingError)?;
+        let mut octets = Vec::new();
+        match &message {
+            Self::Emm(header, _) => header.encode_into(&mut octets)?,
+            Self::Esm(header, _) => header.encode_into(&mut octets)?,
+            _ => return Err(Error::EncodingError("a plain message has a header".into())),
+        }
+        let body = (message.body())
+            .ok_or_else(|| Error::EncodingError("a plain message has a body".into()))?;
+        body.encode_mandatory(&mut octets, count)?;
+        Ok(octets)
+    }
 }
 
 /// The fields of the header of an EMM message, as a tree names them.

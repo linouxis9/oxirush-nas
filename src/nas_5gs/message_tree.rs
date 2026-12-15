@@ -315,6 +315,17 @@ impl Message {
     /// The plain message that a tree writes alone, which its `message-type`
     /// names.
     fn plain(tree: oxirush_utils::tree::Value) -> Result<Self> {
+        let (members, family, kind) = Self::typed(tree)?;
+        message_tree::alone(&[family], &kind, members, message_tree::Scope::NONE)
+            .map_err(Error::EncodingError)
+            .and_then(sendable)
+    }
+
+    /// The members of the tree of a plain message, the family of its type
+    /// and the name of its type.
+    fn typed(
+        tree: oxirush_utils::tree::Value,
+    ) -> Result<(oxirush_utils::tree::Map, &'static str, String)> {
         let (members, named) = message_tree::typed_members::<Self>(tree, message_tree::Scope::NONE)
             .map_err(Error::EncodingError)?;
         let named = named.ok_or_else(|| {
@@ -334,9 +345,73 @@ impl Message {
             None => return Err(Error::EncodingError(no_message(&named))),
         };
         let kind = kind.ok_or_else(|| Error::EncodingError(format!("no message `{named}`")))?;
-        message_tree::alone(&[family], &kind, members, message_tree::Scope::NONE)
-            .map_err(Error::EncodingError)
-            .and_then(sendable)
+        Ok((members, family, kind))
+    }
+
+    /// The octets of the plain message that a tree writes, which ends
+    /// before a mandatory IE: the tree leaves out that IE and each mandatory
+    /// IE after it, and has no optional IE. These are the octets that
+    /// [`Self::read_incomplete`] reads as that tree, which
+    /// [`Self::from_tree`] refuses.
+    ///
+    /// The mandatory IEs of a message come first, in the order of its table
+    /// and without an IEI (TS 24.007 §11.2), so a message that lacks one
+    /// ends before it. A receiver refuses such a message (TS 24.501
+    /// §7.5.1): a UE sends one on purpose alone.
+    ///
+    /// ```
+    /// use oxirush_nas::nas_5gs::Message;
+    /// use oxirush_nas::{DecodeOptions, tree};
+    ///
+    /// // AUTHENTICATION REQUEST that ends after its ngKSI, before its ABBA
+    /// let tree = tree!({"message-type": "authentication-request", "ngksi": {"native": 1}});
+    /// let octets = Message::write_incomplete(tree.clone()).unwrap();
+    /// assert_eq!(octets, [0x7e, 0x00, 0x56, 0x01]);
+    /// let read = Message::read_incomplete(&octets, DecodeOptions::STRICT).unwrap();
+    /// assert_eq!(read.tree, tree);
+    ///
+    /// // A mandatory IE after one that it lacks is refused
+    /// let tree = tree!({"message-type": "authentication-request", "abba": {"octets": "0000"}});
+    /// assert!(Message::write_incomplete(tree).is_err());
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// A tree that [`Self::from_tree`] refuses for another reason than a
+    /// mandatory IE that it leaves out; a tree that has every mandatory IE;
+    /// one that writes an IE after the first mandatory IE that it lacks,
+    /// mandatory or optional; one whose message would end inside an octet
+    /// (before a half octet that shares its octet with the IE before it);
+    /// and one under a security header: a security context protects the
+    /// octets of the plain message.
+    pub fn write_incomplete(tree: oxirush_utils::tree::Value) -> Result<Vec<u8>> {
+        let (protection, tree) = message_tree::protection_of(tree).map_err(Error::EncodingError)?;
+        if protection.is_some() {
+            return Err(Error::EncodingError(
+                "a message that ends before a mandatory IE is written plain: a security \
+                 context protects its octets"
+                    .into(),
+            ));
+        }
+        let (members, family, kind) = Self::typed(tree)?;
+        let (message, missing) =
+            message_tree::incomplete::<Self>(&[family], &kind, members, message_tree::Scope::NONE)
+                .map_err(Error::EncodingError)?;
+        let mut octets = Vec::new();
+        let body = match &message {
+            Self::Gmm(header, body) => {
+                header.encode_into(&mut octets)?;
+                body.body()
+            }
+            Self::Gsm(header, body) => {
+                header.encode_into(&mut octets)?;
+                body.body()
+            }
+            _ => return Err(Error::EncodingError("a plain message has a header".into())),
+        };
+        let count = message_tree::ends_before(body, &missing).map_err(Error::EncodingError)?;
+        body.encode_mandatory(&mut octets, count)?;
+        Ok(octets)
     }
 }
 

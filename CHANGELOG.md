@@ -6,6 +6,12 @@ All notable changes to `oxirush-nas` are recorded here.
 
 ### Added
 
+- `write_incomplete()` of `nas_5gs::Message` and `nas_eps::Message`, with the `tree`
+  feature: the octets of a plain message that ends before a mandatory IE, from a tree
+  that leaves out that IE and each mandatory IE after it, and has no optional IE. It
+  writes back the tree that `read_incomplete()` reads. A tree that writes an IE after
+  the first mandatory IE that it lacks, that has every mandatory IE, that would end
+  inside the octet of two half octets, or that is under a security header is refused.
 - `select_at()` of `nas_5gs::Message` and `nas_eps::Message`, with the `tree` feature:
   `select()` of a path read once (`tree::Path`), which builds the tree of the header
   and of the IE that the path names alone. It selects what `select()` selects, and

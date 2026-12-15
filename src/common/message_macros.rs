@@ -417,6 +417,12 @@ pub(crate) trait MessageBody: crate::common::Encode + crate::common::Validate {
     /// The field whose IE prints as `name`, to write it.
     #[cfg(feature = "tree")]
     fn slot(&mut self, name: &str) -> Option<&mut dyn crate::common::message_tree::Slot>;
+    /// Encode the first `count` mandatory IEs of the message, in the order
+    /// of its table: the message that ends before the next one. A mandatory
+    /// IE of half an octet that shares its octet with the IE before it
+    /// cannot be the first that the message lacks.
+    #[cfg(feature = "tree")]
+    fn encode_mandatory(&self, buffer: &mut Vec<u8>, count: usize) -> Result<()>;
 }
 
 // ── Macros ─────────────────────────────────────────────────────────────────────
@@ -788,6 +794,19 @@ macro_rules! nas_message {
             }
             #[cfg(feature = "tree")]
             #[allow(unused_variables, unused_mut, unused_assignments)]
+            fn encode_mandatory(&self, buffer: &mut Vec<u8>, count: usize) -> Result<()> {
+                let mut place = 0;
+                $(
+                    if place == count {
+                        return nas_message!(@end_before $mfield $(, $mattr)?);
+                    }
+                    nas_message!(@encode_mand buffer, self, $mfield $(, $mattr)?);
+                    place += 1;
+                )*
+                Ok(())
+            }
+            #[cfg(feature = "tree")]
+            #[allow(unused_variables, unused_mut, unused_assignments)]
             fn slot(&mut self, name: &str) -> Option<&mut dyn crate::common::message_tree::Slot> {
                 let at = Self::PRINTED_FIELDS.iter().position(|printed| *printed == name)?;
                 let mut place = 0;
@@ -1048,6 +1067,19 @@ macro_rules! nas_message {
     };
     (@encode_mand $buf:ident, $self:ident, $field:ident) => {
         $self.$field.encode_into($buf)?;
+    };
+
+    // A message ends before a mandatory IE where an octet ends: not before
+    // the half octet of bits 8 to 5, which shares its octet with the one
+    // before it.
+    (@end_before $field:ident, high_half_last) => {
+        Err(Error::EncodingError(format!(
+            "a message cannot end before `{}`: it shares its octet with the IE before it",
+            crate::common::names::name!(stringify!($field))
+        )))
+    };
+    (@end_before $field:ident $(, $attr:ident)?) => {
+        Ok(())
     };
 
     // ── Internal decode rules ──────────────────────────────────────────────

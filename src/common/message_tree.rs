@@ -1098,6 +1098,9 @@ impl<'v> Form<'v> {
 enum Mode {
     /// The tree of a message that it describes alone.
     Alone,
+    /// The tree of a message that it describes alone, and that may end
+    /// before a mandatory IE: each mandatory IE that it leaves out is blank.
+    Incomplete,
     /// The members of the tree of the message that an edit changes
     /// ([`edits`]): every other member is the one of the message.
     Edit,
@@ -1198,10 +1201,74 @@ pub(crate) fn alone<M: TreeMessage>(
 ) -> Result<M, String> {
     for family in families {
         if let Some(blank) = M::blank_of(family, kind) {
-            return written(&blank.prepared(&members), members, Mode::Alone, scope);
+            return written(
+                &blank.prepared(&members),
+                members,
+                Mode::Alone,
+                scope,
+                &mut Vec::new(),
+            );
         }
     }
     Err(format!("no message `{kind}`"))
+}
+
+/// [`alone`] of the tree of a message that may end before a mandatory IE:
+/// the message, with a blank IE in the place of each mandatory IE that the
+/// tree leaves out, and the names of those IEs, in the order of its table.
+pub(crate) fn incomplete<M: TreeMessage>(
+    families: &[&str],
+    kind: &str,
+    members: Map,
+    scope: Scope,
+) -> Result<(M, Vec<&'static str>), String> {
+    for family in families {
+        if let Some(blank) = M::blank_of(family, kind) {
+            let mut missing = Vec::new();
+            let blank = blank.prepared(&members);
+            let message = written(&blank, members, Mode::Incomplete, scope, &mut missing)?;
+            return Ok((message, missing));
+        }
+    }
+    Err(format!("no message `{kind}`"))
+}
+
+/// The number of mandatory IEs of `body` that a message has where it ends
+/// before the first of `missing`, the mandatory IEs that its tree leaves
+/// out: those IEs are the last of its table, and the tree writes no IE
+/// after them, mandatory or optional.
+pub(crate) fn ends_before(
+    body: &dyn crate::common::MessageBody,
+    missing: &[&'static str],
+) -> Result<usize, String> {
+    let Some(first) = missing.first() else {
+        return Err(
+            "the tree writes every mandatory IE of the message: `from_tree` writes it".into(),
+        );
+    };
+    let (mut mandatory, mut optional) = (Vec::new(), Vec::new());
+    body.ies(Scope::NONE, &mut |field| match field.optional {
+        true => optional.push(field.printed),
+        false => mandatory.push(field.printed),
+    });
+    let at = (mandatory.iter())
+        .position(|name| name == first)
+        .unwrap_or(mandatory.len());
+    let after = (mandatory[at..].iter())
+        .find(|name| !missing.contains(name))
+        .or(optional.first());
+    if let Some(after) = after {
+        return Err(format!(
+            "a NAS message that lacks `{first}` ends before it: `{after}` is written after it"
+        ));
+    }
+    if !body.unknown_ies().is_empty() {
+        return Err(format!(
+            "a NAS message that lacks `{first}` ends before it: `{UNKNOWN_IES}` are written \
+             after it"
+        ));
+    }
+    Ok(at)
 }
 
 /// The message that the tree `tree` of a container writes alone: its
@@ -1494,7 +1561,7 @@ pub(crate) fn with_edits<M: TreeMessage>(
         return Ok(original.clone());
     }
     let entries = Entries::of(edits)?;
-    written_entries(original, entries, Mode::Edit, scope)
+    written_entries(original, entries, Mode::Edit, scope, &mut Vec::new())
 }
 
 /// What the IE that `names` names in a message has, found by [`ie_octets`]:
@@ -1705,9 +1772,10 @@ fn written<M: TreeMessage>(
     members: Map,
     mode: Mode,
     scope: Scope,
+    missing: &mut Vec<&'static str>,
 ) -> Result<M, String> {
     let entries = Entries::of(members.into_iter().map(|(name, entry)| (name, Some(entry))))?;
-    written_entries(original, entries, mode, scope)
+    written_entries(original, entries, mode, scope, missing)
 }
 
 /// [`written`] of the members `entries`.
@@ -1716,8 +1784,9 @@ fn written_entries<M: TreeMessage>(
     mut entries: Entries,
     mode: Mode,
     scope: Scope,
+    missing: &mut Vec<&'static str>,
 ) -> Result<M, String> {
-    let (alone, edit) = (mode == Mode::Alone, mode == Mode::Edit);
+    let (alone, edit) = (mode != Mode::Edit, mode == Mode::Edit);
     // The message is edited in place: each field that the tree writes is
     // checked first, and then written, in the order of the fields of the
     // message, header first.
@@ -1845,6 +1914,7 @@ fn written_entries<M: TreeMessage>(
             Taken::Kept => return,
             Taken::Written(written) => written,
             Taken::Out if optional => return cleared.push(name),
+            Taken::Out if mode == Mode::Incomplete => return missing.push(name),
             Taken::Out if alone => return failure = Some(format!("`{name}` is not written")),
             Taken::Out => return failure = Some(format!("`{name}` is mandatory: it stays")),
         };
