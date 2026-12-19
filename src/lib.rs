@@ -488,7 +488,7 @@ pub use oxirush_utils::identity;
 pub use oxirush_utils::tree;
 
 #[cfg(feature = "tree")]
-pub use common::message_tree::IeRow;
+pub use common::message_tree::{IeRow, Incomplete};
 
 #[cfg(test)]
 mod tests {

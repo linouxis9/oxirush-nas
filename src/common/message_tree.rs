@@ -2372,6 +2372,21 @@ pub struct IeRow {
 /// A message that ends before a mandatory IE, as far as it reads:
 /// `read_incomplete` of [`nas_5gs::Message`](crate::nas_5gs::Message::read_incomplete)
 /// and of [`nas_eps::Message`](crate::nas_eps::Message::read_incomplete) give it.
+///
+/// ```
+/// use oxirush_nas::nas_eps::Message;
+/// use oxirush_nas::{DecodeOptions, Incomplete, tree};
+///
+/// // ATTACH REQUEST that ends after its EPS attach type and its NAS key set
+/// // identifier, before its EPS mobile identity
+/// let read: Incomplete = Message::read_incomplete(&[0x07, 0x41, 0x71], DecodeOptions::STRICT)
+///     .unwrap();
+/// assert_eq!(read.missing[0].to_string(), "eps-mobile-identity");
+/// assert_eq!(read.tree.get("eps-attach-type"), Some(&tree!("eps-attach")));
+///
+/// // It writes back the octets that it was read from
+/// assert_eq!(Message::write_incomplete(read.tree).unwrap(), [0x07, 0x41, 0x71]);
+/// ```
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Incomplete {
     /// The tree of the message without the IEs that it lacks: its header,
