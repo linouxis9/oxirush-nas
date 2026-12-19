@@ -57,6 +57,9 @@ All notable changes to `oxirush-nas` are recorded here.
 
 ### Changed
 
+- Breaking: `Encode` has `encoded_len()`, the number of octets that `encode_into()`
+  appends, which an implementation of the trait writes. `encode()` allocates its octets
+  once, at their length: a message of more than 64 octets took two allocations or more.
 - A receiver checks a SUCI of an IMSI without an allocation, with
   `check_nas_octets_tolerant` of oxirush-utils 0.6: the decode of an initial
   REGISTRATION REQUEST allocates once, in place of three times.

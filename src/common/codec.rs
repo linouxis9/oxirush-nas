@@ -363,9 +363,12 @@ pub trait Encode {
     /// Append the octets of `self` to `out`.
     fn encode_into(&self, out: &mut Vec<u8>) -> Result<()>;
 
-    /// The octets of `self`.
+    /// How many octets [`encode_into`](Self::encode_into) appends, when it succeeds.
+    fn encoded_len(&self) -> usize;
+
+    /// The octets of `self`, in one allocation of their length.
     fn encode(&self) -> Result<Vec<u8>> {
-        let mut out = Vec::new();
+        let mut out = Vec::with_capacity(self.encoded_len());
         self.encode_into(&mut out)?;
         Ok(out)
     }

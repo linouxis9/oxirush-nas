@@ -97,6 +97,9 @@ macro_rules! nas_ie_v {
                 buffer.push(self.value);
                 Ok(())
             }
+            fn encoded_len(&self) -> usize {
+                1
+            }
         }
         impl Decode for $name {
             fn decode_from(buffer: &mut &[u8]) -> Result<Self> {
@@ -118,6 +121,9 @@ macro_rules! nas_ie_v_u16 {
             fn encode_into(&self, buffer: &mut Vec<u8>) -> Result<()> {
                 buffer.extend_from_slice(&self.value.to_be_bytes());
                 Ok(())
+            }
+            fn encoded_len(&self) -> usize {
+                2
             }
         }
         impl Decode for $name {
@@ -148,6 +154,9 @@ macro_rules! nas_ie_v_fixed {
                 buffer.extend_from_slice(&self.value);
                 Ok(())
             }
+            fn encoded_len(&self) -> usize {
+                self.value.len()
+            }
         }
         impl Decode for $name {
             fn decode_from(buffer: &mut &[u8]) -> Result<Self> {
@@ -171,6 +180,9 @@ macro_rules! nas_ie_lv {
                 buffer.push(length);
                 buffer.extend_from_slice(&self.value);
                 Ok(())
+            }
+            fn encoded_len(&self) -> usize {
+                1 + self.value.len()
             }
         }
         impl Decode for $name {
@@ -206,6 +218,9 @@ macro_rules! nas_ie_lve {
                 buffer.extend_from_slice(&length.to_be_bytes());
                 buffer.extend_from_slice(&self.value);
                 Ok(())
+            }
+            fn encoded_len(&self) -> usize {
+                2 + self.value.len()
             }
         }
         impl Decode for $name {

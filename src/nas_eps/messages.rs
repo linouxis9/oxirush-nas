@@ -73,6 +73,10 @@ impl Encode for SecurityHeader {
         buffer.put_u8(self.sequence_number);
         Ok(())
     }
+
+    fn encoded_len(&self) -> usize {
+        EPS_SECURITY_HEADER_LEN
+    }
 }
 
 impl Decode for SecurityHeader {
@@ -1269,6 +1273,10 @@ impl Encode for EmmMessage {
     fn encode_into(&self, buffer: &mut Vec<u8>) -> Result<()> {
         self.body().encode_into(buffer)
     }
+
+    fn encoded_len(&self) -> usize {
+        self.body().encoded_len()
+    }
 }
 impl TryFrom<(EmmMessageType, &mut &[u8])> for EmmMessage {
     type Error = Error;
@@ -1354,6 +1362,10 @@ impl EsmMessage {
 impl Encode for EsmMessage {
     fn encode_into(&self, buffer: &mut Vec<u8>) -> Result<()> {
         self.body().encode_into(buffer)
+    }
+
+    fn encoded_len(&self) -> usize {
+        self.body().encoded_len()
     }
 }
 impl TryFrom<(EsmMessageType, &mut &[u8])> for EsmMessage {
@@ -2025,6 +2037,10 @@ impl Encode for EmmHeader {
         buffer.put_u8(u8::from(self.message_type));
         Ok(())
     }
+
+    fn encoded_len(&self) -> usize {
+        2
+    }
 }
 
 impl Decode for EmmHeader {
@@ -2091,6 +2107,10 @@ impl Encode for EsmHeader {
         buffer.put_u8(u8::from(self.message_type));
         Ok(())
     }
+
+    fn encoded_len(&self) -> usize {
+        3
+    }
 }
 
 impl Decode for EsmHeader {
@@ -2146,6 +2166,10 @@ impl Encode for ServiceRequest {
         buffer.put_u8(self.ksi_and_sequence_number);
         buffer.put_u16(self.message_authentication_code);
         Ok(())
+    }
+
+    fn encoded_len(&self) -> usize {
+        4
     }
 }
 
@@ -2270,6 +2294,10 @@ impl Encode for EmmTransport {
             ));
         }
         Ok(())
+    }
+
+    fn encoded_len(&self) -> usize {
+        EPS_SECURITY_HEADER_LEN + self.protected_payload.as_ref().map_or(0, Vec::len)
     }
 }
 
@@ -2528,10 +2556,17 @@ impl Message {
 }
 
 impl Encode for Message {
-    fn encode(&self) -> Result<Vec<u8>> {
-        let mut out = Vec::with_capacity(Self::ENCODED);
-        self.encode_into(&mut out)?;
-        Ok(out)
+    fn encoded_len(&self) -> usize {
+        match self {
+            Self::Emm(header, message) => header.encoded_len() + message.encoded_len(),
+            Self::Esm(header, message) => header.encoded_len() + message.encoded_len(),
+            Self::SecurityProtected(header, message) => {
+                header.encoded_len() + message.encoded_len()
+            }
+            Self::ServiceRequest(message) => message.encoded_len(),
+            Self::EmmTransport(message) => message.encoded_len(),
+            Self::Opaque(data) => data.len(),
+        }
     }
 
     fn encode_into(&self, buffer: &mut Vec<u8>) -> Result<()> {
@@ -2764,10 +2799,6 @@ impl Message {
     pub fn encode(&self) -> Result<Vec<u8>> {
         <Self as Encode>::encode(self)
     }
-
-    /// What a message is first given to be encoded in: most signalling
-    /// messages are shorter, and one that is longer takes more.
-    pub(crate) const ENCODED: usize = 64;
 
     /// The message that TS 24.301 clause 7 has a receiver answer with, to
     /// `octets` that [`Self::decode`] refused with `error`. `direction` is

@@ -17,7 +17,8 @@
 
 #![no_main]
 //! Whatever the octets, decoding returns, and what it returns is a message
-//! that the codec keeps: it encodes to the octets that it was decoded from.
+//! that the codec keeps: it encodes to the octets that it was decoded from,
+//! as many as its `encoded_len` says.
 //!
 //! Octets that are the same after a decode and an encode would only show
 //! that the encoder writes what the decoder happened to read. This target
@@ -53,6 +54,11 @@ fuzz_target!(|octets: &[u8]| {
     assert_eq!(
         encoded, octets,
         "a decoded message encodes to other octets: {message:?}"
+    );
+    assert_eq!(
+        oxirush_nas::Encode::encoded_len(&message),
+        encoded.len(),
+        "encoded_len of {message:?}"
     );
     let again = match Message::decode(&encoded) {
         Ok(again) => again,

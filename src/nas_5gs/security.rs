@@ -737,7 +737,8 @@ impl SecurityContext {
         direction: Direction,
         connection: NasConnection,
     ) -> Result<Vec<u8>> {
-        let mut out = Vec::with_capacity(PROTECTED_HEADER + Message::ENCODED);
+        let mut out =
+            Vec::with_capacity(PROTECTED_HEADER + crate::common::Encode::encoded_len(inner));
         self.protect_into(inner, sht, direction, connection, &mut out)?;
         Ok(out)
     }

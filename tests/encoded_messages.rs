@@ -29,6 +29,7 @@ fn every_supported_5gs_message_has_a_canonical_exact_byte_fixture() {
             .collect();
         assert!(errors.is_empty(), "{name}: {errors:?}");
         assert_eq!(pdu.encode().unwrap(), wire, "{name}");
+        assert_eq!(oxirush_nas::Encode::encoded_len(&pdu), wire.len(), "{name}");
         match pdu {
             f::Message::Gmm(header, _) => {
                 gmm.insert(u8::from(header.message_type));
@@ -71,6 +72,7 @@ fn every_supported_eps_message_has_a_canonical_exact_byte_fixture() {
             .collect();
         assert!(errors.is_empty(), "{name}: {errors:?}");
         assert_eq!(pdu.encode().unwrap(), wire, "{name}");
+        assert_eq!(oxirush_nas::Encode::encoded_len(&pdu), wire.len(), "{name}");
         match pdu {
             e::Message::Emm(header, _) => {
                 emm.insert(u8::from(header.message_type));

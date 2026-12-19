@@ -121,6 +121,10 @@ impl Encode for GmmHeader {
         buffer.put_u8(u8::from(self.message_type));
         Ok(())
     }
+
+    fn encoded_len(&self) -> usize {
+        3
+    }
 }
 
 impl Decode for GmmHeader {
@@ -208,6 +212,10 @@ impl Encode for GsmHeader {
         buffer.put_u8(self.procedure_transaction_identity);
         buffer.put_u8(u8::from(self.message_type));
         Ok(())
+    }
+
+    fn encoded_len(&self) -> usize {
+        4
     }
 }
 
@@ -319,6 +327,10 @@ impl Encode for SecurityHeader {
         buffer.put_u32(self.message_authentication_code);
         buffer.put_u8(self.sequence_number);
         Ok(())
+    }
+
+    fn encoded_len(&self) -> usize {
+        7
     }
 }
 
@@ -1537,6 +1549,10 @@ impl Encode for GmmMessage {
     fn encode_into(&self, buffer: &mut Vec<u8>) -> Result<()> {
         self.body().encode_into(buffer)
     }
+
+    fn encoded_len(&self) -> usize {
+        self.body().encoded_len()
+    }
 }
 
 impl TryFrom<(GmmMessageType, &mut &[u8])> for GmmMessage {
@@ -1614,6 +1630,10 @@ impl GsmMessage {
 impl Encode for GsmMessage {
     fn encode_into(&self, buffer: &mut Vec<u8>) -> Result<()> {
         self.body().encode_into(buffer)
+    }
+
+    fn encoded_len(&self) -> usize {
+        self.body().encoded_len()
     }
 }
 
@@ -1920,10 +1940,15 @@ impl Message {
 }
 
 impl Encode for Message {
-    fn encode(&self) -> Result<Vec<u8>> {
-        let mut out = Vec::with_capacity(Self::ENCODED);
-        self.encode_into(&mut out)?;
-        Ok(out)
+    fn encoded_len(&self) -> usize {
+        match self {
+            Message::Gmm(header, message) => header.encoded_len() + message.encoded_len(),
+            Message::Gsm(header, message) => header.encoded_len() + message.encoded_len(),
+            Message::SecurityProtected(header, message) => {
+                header.encoded_len() + message.encoded_len()
+            }
+            Message::Opaque(data) => data.len(),
+        }
     }
 
     fn encode_into(&self, buffer: &mut Vec<u8>) -> Result<()> {
@@ -2447,10 +2472,6 @@ impl Message {
     pub fn encode(&self) -> Result<Vec<u8>> {
         <Self as Encode>::encode(self)
     }
-
-    /// What a message is first given to be encoded in: most signalling
-    /// messages are shorter, and one that is longer takes more.
-    pub(crate) const ENCODED: usize = 64;
 }
 
 /// The system and the header of a message, then the message.

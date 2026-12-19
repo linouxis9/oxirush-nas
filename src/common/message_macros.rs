@@ -879,6 +879,18 @@ macro_rules! nas_message {
                     &known,
                 )
             }
+
+            #[allow(unused_mut)]
+            fn encoded_len(&self) -> usize {
+                let mut length = 0;
+                $( length += nas_message!(@len_mand self, $mfield $(, $mattr)?); )*
+                $(
+                    if let Some(value) = &self.$ofield {
+                        length += nas_message!(@len_opt value $(, $oattr)?);
+                    }
+                )*
+                length + self.unknown_ies.iter().map(|ie| 1 + ie.data.len()).sum::<usize>()
+            }
         }
 
         impl crate::common::Keeping for $name {
@@ -1025,6 +1037,13 @@ macro_rules! nas_message {
     };
 
     // ── Internal encode rules ──────────────────────────────────────────────
+
+    // What @encode_opt and @encode_mand write.
+    (@len_opt $value:ident) => { 1 + $value.encoded_len() };
+    (@len_opt $value:ident, tv1) => {{ let _ = $value; 1 }};
+    (@len_mand $self:ident, $field:ident, low_half_first) => { 1 };
+    (@len_mand $self:ident, $field:ident, high_half_last) => { 0 };
+    (@len_mand $self:ident, $field:ident) => { $self.$field.encoded_len() };
 
     // An optional IE of type 3, 4 or 6: its IEI, then the IE as its type
     // encodes it.
