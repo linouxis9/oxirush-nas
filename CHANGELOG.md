@@ -57,6 +57,9 @@ All notable changes to `oxirush-nas` are recorded here.
 
 ### Changed
 
+- A receiver checks a SUCI of an IMSI without an allocation, with
+  `check_nas_octets_tolerant` of oxirush-utils 0.6: the decode of an initial
+  REGISTRATION REQUEST allocates once, in place of three times.
 - Built on oxirush-utils 0.6: the identities, fields and trees that the crate
   takes and gives are those of oxirush-utils 0.6.0, whose identities and trees are
   those of 0.3, and whose `bits!` also writes `fields::Read` for the values of the

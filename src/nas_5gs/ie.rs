@@ -292,7 +292,8 @@ impl MobileIdentity {
         match self.identity_type() {
             Some(MobileIdentityType5gs::NoIdentity) => self.value.as_slice() == [0x00],
             Some(MobileIdentityType5gs::Suci) => match self.supi_type() {
-                Some(SupiType::Imsi) => ImsiSuci::from_nas_octets(&self.value).is_ok(),
+                Some(SupiType::Imsi) => ImsiSuci::check_nas_octets_tolerant(&self.value)
+                    .is_ok_and(|faults| faults.is_empty()),
                 Some(_) => NaiSuci::from_nas_octets(&self.value).is_ok(),
                 None => false,
             },
@@ -317,7 +318,9 @@ impl MobileIdentity {
     pub(crate) fn receiver_syntax_is_valid(&self) -> bool {
         match self.identity_type() {
             Some(MobileIdentityType5gs::NoIdentity) => !self.value.is_empty(),
-            Some(MobileIdentityType5gs::Suci) => self.as_suci().is_some(),
+            Some(MobileIdentityType5gs::Suci) => {
+                Suci::check_nas_octets_tolerant(&self.value).is_ok()
+            }
             Some(MobileIdentityType5gs::Guti) => self.as_guti().is_some(),
             Some(MobileIdentityType5gs::Imei) => self.as_imei().is_some(),
             Some(MobileIdentityType5gs::STmsi) => self.as_s_tmsi().is_some(),
