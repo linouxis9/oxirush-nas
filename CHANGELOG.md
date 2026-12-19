@@ -57,10 +57,10 @@ All notable changes to `oxirush-nas` are recorded here.
 
 ### Changed
 
-- Built on oxirush-utils 0.5: the identities, fields and trees that the crate
-  takes and gives are those of oxirush-utils 0.5.0, whose identities and trees are
+- Built on oxirush-utils 0.6: the identities, fields and trees that the crate
+  takes and gives are those of oxirush-utils 0.6.0, whose identities and trees are
   those of 0.3, and whose `bits!` also writes `fields::Read` for the values of the
-  crate that it writes. It needs an oxirush-security on oxirush-utils 0.5.
+  crate that it writes. It needs an oxirush-security on oxirush-utils 0.6.
 - A context made from keys clears the stack and the registers after its keys
   are in their place with `wiped` of oxirush-security, rather than with a
   clearing of the stack of its own, which left the registers. It needs an
