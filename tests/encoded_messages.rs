@@ -30,6 +30,13 @@ fn every_supported_5gs_message_has_a_canonical_exact_byte_fixture() {
         assert!(errors.is_empty(), "{name}: {errors:?}");
         assert_eq!(pdu.encode().unwrap(), wire, "{name}");
         assert_eq!(oxirush_nas::Encode::encoded_len(&pdu), wire.len(), "{name}");
+        // Each message of the fixtures is encoded in one allocation
+        let capacity = oxirush_nas::Encode::encoded_capacity(&pdu);
+        assert!(
+            capacity >= wire.len(),
+            "{name}: {capacity} < {}",
+            wire.len()
+        );
         match pdu {
             f::Message::Gmm(header, _) => {
                 gmm.insert(u8::from(header.message_type));
@@ -73,6 +80,13 @@ fn every_supported_eps_message_has_a_canonical_exact_byte_fixture() {
         assert!(errors.is_empty(), "{name}: {errors:?}");
         assert_eq!(pdu.encode().unwrap(), wire, "{name}");
         assert_eq!(oxirush_nas::Encode::encoded_len(&pdu), wire.len(), "{name}");
+        // Each message of the fixtures is encoded in one allocation
+        let capacity = oxirush_nas::Encode::encoded_capacity(&pdu);
+        assert!(
+            capacity >= wire.len(),
+            "{name}: {capacity} < {}",
+            wire.len()
+        );
         match pdu {
             e::Message::Emm(header, _) => {
                 emm.insert(u8::from(header.message_type));
@@ -310,5 +324,62 @@ fn every_message_of_the_fixtures_prints_its_ies() {
             assert_eq!(lines.next(), Some((*name, text.as_str())), "{file}");
         }
         assert_eq!(lines.next(), None, "{file}");
+    }
+}
+
+/// What `encode_into` appends to an empty buffer, or its error.
+fn appended(message: &impl oxirush_nas::Encode) -> Result<Vec<u8>, String> {
+    let mut out = Vec::new();
+    message
+        .encode_into(&mut out)
+        .map(|()| out)
+        .map_err(|error| error.to_string())
+}
+
+/// `encode()` writes a plain message in an envelope by a path of its own: it gives what
+/// `encode_into` gives, for each security header type, ciphered or not, around each
+/// message of the fixtures.
+#[test]
+fn a_message_in_an_envelope_encodes_as_encode_into_writes_it() {
+    for (name, wire) in rows(include_str!("fixtures/nas-5gs.tsv")) {
+        let plain = f::Message::decode(&wire).unwrap();
+        for security_header_type in [
+            f::SecurityHeaderType::IntegrityProtected,
+            f::SecurityHeaderType::IntegrityProtectedWithNewFiveGNasSecurityContext,
+            f::SecurityHeaderType::IntegrityProtectedAndCiphered,
+        ] {
+            let header = f::SecurityHeader {
+                extended_protocol_discriminator: 0x7e,
+                security_header_type,
+                spare_half_octet: 0,
+                message_authentication_code: 0x0102_0304,
+                sequence_number: 5,
+            };
+            let protected = f::Message::SecurityProtected(header, Box::new(plain.clone()));
+            let encoded = protected.encode().map_err(|error| error.to_string());
+            assert_eq!(encoded, appended(&protected), "{name}");
+        }
+    }
+    for (name, wire) in rows(include_str!("fixtures/nas-eps.tsv")) {
+        let Ok(plain) = e::Message::decode_with(
+            &wire,
+            oxirush_nas::DecodeOptions::STRICT.with_direction(oxirush_nas::Direction::Uplink),
+        ) else {
+            continue;
+        };
+        for security_header_type in [
+            e::SecurityHeaderType::IntegrityProtected,
+            e::SecurityHeaderType::IntegrityProtectedAndCiphered,
+            e::SecurityHeaderType::SecurityHeaderForTheEmmTransportMessage,
+        ] {
+            let header = e::SecurityHeader {
+                security_header_type,
+                message_authentication_code: 0x0102_0304,
+                sequence_number: 5,
+            };
+            let protected = e::Message::SecurityProtected(header, Box::new(plain.clone()));
+            let encoded = protected.encode().map_err(|error| error.to_string());
+            assert_eq!(encoded, appended(&protected), "{name}");
+        }
     }
 }

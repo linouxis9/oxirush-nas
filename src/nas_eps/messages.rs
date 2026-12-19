@@ -1277,6 +1277,10 @@ impl Encode for EmmMessage {
     fn encoded_len(&self) -> usize {
         self.body().encoded_len()
     }
+
+    fn encoded_capacity(&self) -> usize {
+        self.body().encoded_capacity()
+    }
 }
 impl TryFrom<(EmmMessageType, &mut &[u8])> for EmmMessage {
     type Error = Error;
@@ -1366,6 +1370,10 @@ impl Encode for EsmMessage {
 
     fn encoded_len(&self) -> usize {
         self.body().encoded_len()
+    }
+
+    fn encoded_capacity(&self) -> usize {
+        self.body().encoded_capacity()
     }
 }
 impl TryFrom<(EsmMessageType, &mut &[u8])> for EsmMessage {
@@ -2569,6 +2577,61 @@ impl Encode for Message {
         }
     }
 
+    fn encoded_capacity(&self) -> usize {
+        match self {
+            Self::Emm(header, message) => header.encoded_len() + message.encoded_capacity(),
+            Self::Esm(header, message) => header.encoded_len() + message.encoded_capacity(),
+            Self::SecurityProtected(header, message) => {
+                header.encoded_len() + message.encoded_capacity()
+            }
+            Self::ServiceRequest(message) => message.encoded_len(),
+            Self::EmmTransport(message) => message.encoded_len(),
+            Self::Opaque(data) => data.len(),
+        }
+    }
+
+    fn encode(&self) -> Result<Vec<u8>> {
+        // A plain message, alone or in an envelope that is not ciphered, finds its body
+        // once
+        let (envelope, plain) = match self {
+            Self::SecurityProtected(header, inner) if carries_plain(header) => {
+                (Some(header), inner.as_ref())
+            }
+            _ => (None, self),
+        };
+        let envelope_len = envelope.map_or(0, |header| header.encoded_len());
+        let mut out;
+        match plain {
+            Self::Emm(header, message) if header.message_type == message.message_type() => {
+                let body = message.body();
+                out = Vec::with_capacity(
+                    envelope_len + header.encoded_len() + body.encoded_capacity(),
+                );
+                if let Some(envelope) = envelope {
+                    envelope.encode_into(&mut out)?;
+                }
+                header.encode_into(&mut out)?;
+                body.encode_into(&mut out)?;
+            }
+            Self::Esm(header, message) if header.message_type == message.message_type() => {
+                let body = message.body();
+                out = Vec::with_capacity(
+                    envelope_len + header.encoded_len() + body.encoded_capacity(),
+                );
+                if let Some(envelope) = envelope {
+                    envelope.encode_into(&mut out)?;
+                }
+                header.encode_into(&mut out)?;
+                body.encode_into(&mut out)?;
+            }
+            _ => {
+                out = Vec::with_capacity(self.encoded_capacity());
+                self.encode_into(&mut out)?;
+            }
+        }
+        Ok(out)
+    }
+
     fn encode_into(&self, buffer: &mut Vec<u8>) -> Result<()> {
         match self {
             Self::Emm(header, message) => {
@@ -2601,13 +2664,7 @@ impl Encode for Message {
                         "invalid EPS protected message body".into(),
                     ));
                 }
-                if matches!(
-                    header.security_header_type,
-                    SecurityHeaderType::IntegrityProtectedAndCiphered
-                        | SecurityHeaderType::IntegrityProtectedAndCipheredWithNewEpsSecurityContext
-                        | SecurityHeaderType::IntegrityProtectedAndPartiallyCipheredNasMessage
-                ) && !matches!(message.as_ref(), Self::Opaque(_))
-                {
+                if !carries_plain(header) && !matches!(message.as_ref(), Self::Opaque(_)) {
                     return Err(Error::EncodingError(
                         "ciphered EPS security envelope requires opaque ciphertext".into(),
                     ));
@@ -2626,6 +2683,18 @@ impl Encode for Message {
             }
         }
     }
+}
+
+/// Whether a security header of an envelope carries a plain EMM or ESM message: it is
+/// neither that of an EMM TRANSPORT message nor one that says the message is ciphered.
+fn carries_plain(header: &SecurityHeader) -> bool {
+    !matches!(
+        header.security_header_type,
+        SecurityHeaderType::SecurityHeaderForTheEmmTransportMessage
+            | SecurityHeaderType::IntegrityProtectedAndCiphered
+            | SecurityHeaderType::IntegrityProtectedAndCipheredWithNewEpsSecurityContext
+            | SecurityHeaderType::IntegrityProtectedAndPartiallyCipheredNasMessage
+    )
 }
 
 impl Message {

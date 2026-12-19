@@ -231,13 +231,13 @@ pub(crate) fn encode_optional_ies(
     buffer: &mut Vec<u8>,
     table: IeiTable,
     index: &IeiIndex,
-    present: u128,
+    present: u64,
     unknown_ies: &UnknownIes,
     decoded: &IeOrder,
     known: &dyn Fn(&mut Vec<u8>, u8) -> Result<()>,
 ) -> Result<()> {
     // The places of the table that the decoded order has an IE of.
-    let mut ordered = 0_u128;
+    let mut ordered = 0_u64;
     for entry in decoded.iter() {
         if let Placed::Known(iei) = entry
             && index[usize::from(iei)] != NO_IE
@@ -862,9 +862,11 @@ macro_rules! nas_message {
                 // the table.
                 #[allow(unused_mut, unused_variables, unused_assignments)]
                 let present = {
-                    let (mut present, mut place) = (0_u128, 0_u32);
+                    // A table has at most 64 optional IEs: one bit each
+                    const _: () = assert!($name::OPTIONAL_IEIS.len() <= 64);
+                    let (mut present, mut place) = (0_u64, 0_u32);
                     $(
-                        present |= u128::from(self.$ofield.is_some()) << place;
+                        present |= u64::from(self.$ofield.is_some()) << place;
                         place += 1;
                     )*
                     present
@@ -886,6 +888,24 @@ macro_rules! nas_message {
                 $( length += nas_message!(@len_mand self, $mfield $(, $mattr)?); )*
                 $(
                     if let Some(value) = &self.$ofield {
+                        length += nas_message!(@len_opt value $(, $oattr)?);
+                    }
+                )*
+                length + self.unknown_ies.iter().map(|ie| 1 + ie.data.len()).sum::<usize>()
+            }
+
+            #[allow(unused_mut)]
+            fn encoded_capacity(&self) -> usize {
+                // The optional IEs of a length of one octet, each at its longest,
+                // up to 128 octets in all
+                const SHORT: usize = {
+                    let all = 0 $( + nas_message!(@short $($omax)?) )*;
+                    if all < 128 { all } else { 128 }
+                };
+                let mut length = SHORT;
+                $( length += nas_message!(@len_mand self, $mfield $(, $mattr)?); )*
+                $(
+                    if nas_message!(@long $($omax)?) && let Some(value) = &self.$ofield {
                         length += nas_message!(@len_opt value $(, $oattr)?);
                     }
                 )*
@@ -1044,6 +1064,12 @@ macro_rules! nas_message {
     (@len_mand $self:ident, $field:ident, low_half_first) => { 1 };
     (@len_mand $self:ident, $field:ident, high_half_last) => { 0 };
     (@len_mand $self:ident, $field:ident) => { $self.$field.encoded_len() };
+    // An optional IE whose table gives it at most 257 octets, a length of one
+    // octet: its longest, which encoded_capacity counts without reading it.
+    (@short $max:expr) => { if $max <= 257 { $max } else { 0 } };
+    (@short) => { 0 };
+    (@long $max:expr) => { $max > 257 };
+    (@long) => { true };
 
     // An optional IE of type 3, 4 or 6: its IEI, then the IE as its type
     // encodes it.

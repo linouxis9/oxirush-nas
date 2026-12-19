@@ -366,9 +366,20 @@ pub trait Encode {
     /// How many octets [`encode_into`](Self::encode_into) appends, when it succeeds.
     fn encoded_len(&self) -> usize;
 
-    /// The octets of `self`, in one allocation of their length.
+    /// The octets that [`encode`](Self::encode) reserves: [`encoded_len`](Self::encoded_len),
+    /// or a bound that costs less to find. A message reads its mandatory IEs and each
+    /// optional IE that its table allows more than 257 octets, and counts the others at the
+    /// longest that its table allows, present or not, up to 128 octets in all: a message of
+    /// the most common kinds has no IE read but a few, and encodes in one allocation unless
+    /// its shorter IEs take more than 128 octets.
+    fn encoded_capacity(&self) -> usize {
+        self.encoded_len()
+    }
+
+    /// The octets of `self`, in one allocation while they fit
+    /// [`encoded_capacity`](Self::encoded_capacity).
     fn encode(&self) -> Result<Vec<u8>> {
-        let mut out = Vec::with_capacity(self.encoded_len());
+        let mut out = Vec::with_capacity(self.encoded_capacity());
         self.encode_into(&mut out)?;
         Ok(out)
     }

@@ -1553,6 +1553,10 @@ impl Encode for GmmMessage {
     fn encoded_len(&self) -> usize {
         self.body().encoded_len()
     }
+
+    fn encoded_capacity(&self) -> usize {
+        self.body().encoded_capacity()
+    }
 }
 
 impl TryFrom<(GmmMessageType, &mut &[u8])> for GmmMessage {
@@ -1634,6 +1638,10 @@ impl Encode for GsmMessage {
 
     fn encoded_len(&self) -> usize {
         self.body().encoded_len()
+    }
+
+    fn encoded_capacity(&self) -> usize {
+        self.body().encoded_capacity()
     }
 }
 
@@ -1951,6 +1959,59 @@ impl Encode for Message {
         }
     }
 
+    fn encoded_capacity(&self) -> usize {
+        match self {
+            Message::Gmm(header, message) => header.encoded_len() + message.encoded_capacity(),
+            Message::Gsm(header, message) => header.encoded_len() + message.encoded_capacity(),
+            Message::SecurityProtected(header, message) => {
+                header.encoded_len() + message.encoded_capacity()
+            }
+            Message::Opaque(data) => data.len(),
+        }
+    }
+
+    fn encode(&self) -> Result<Vec<u8>> {
+        // A plain message, alone or in an envelope that is not ciphered, finds its body
+        // once
+        let (envelope, plain) = match self {
+            Message::SecurityProtected(header, inner) if !ciphered(header) => {
+                (Some(header), inner.as_ref())
+            }
+            _ => (None, self),
+        };
+        let envelope_len = envelope.map_or(0, |header| header.encoded_len());
+        let mut out;
+        match plain {
+            Message::Gmm(header, message) if header.message_type == message.message_type() => {
+                let body = message.body();
+                out = Vec::with_capacity(
+                    envelope_len + header.encoded_len() + body.encoded_capacity(),
+                );
+                if let Some(envelope) = envelope {
+                    envelope.encode_into(&mut out)?;
+                }
+                header.encode_into(&mut out)?;
+                body.encode_into(&mut out)?;
+            }
+            Message::Gsm(header, message) if header.message_type == message.message_type() => {
+                let body = message.body();
+                out = Vec::with_capacity(
+                    envelope_len + header.encoded_len() + body.encoded_capacity(),
+                );
+                if let Some(envelope) = envelope {
+                    envelope.encode_into(&mut out)?;
+                }
+                header.encode_into(&mut out)?;
+                body.encode_into(&mut out)?;
+            }
+            _ => {
+                out = Vec::with_capacity(self.encoded_capacity());
+                self.encode_into(&mut out)?;
+            }
+        }
+        Ok(out)
+    }
+
     fn encode_into(&self, buffer: &mut Vec<u8>) -> Result<()> {
         match self {
             Message::Gmm(header, message) => {
@@ -1976,11 +2037,7 @@ impl Encode for Message {
                 message.encode_into(buffer)?;
             }
             Message::SecurityProtected(header, message) => {
-                let ciphered = matches!(
-                    header.security_header_type,
-                    SecurityHeaderType::IntegrityProtectedAndCiphered
-                        | SecurityHeaderType::IntegrityProtectedAndCipheredWithNewFiveGNasSecurityContext
-                );
+                let ciphered = ciphered(header);
                 match message.as_ref() {
                     Message::Opaque(data) if ciphered && !data.is_empty() => {}
                     Message::Opaque(_) => {
@@ -2009,6 +2066,15 @@ impl Encode for Message {
 
         Ok(())
     }
+}
+
+/// Whether a security header says that the message that it carries is ciphered.
+fn ciphered(header: &SecurityHeader) -> bool {
+    matches!(
+        header.security_header_type,
+        SecurityHeaderType::IntegrityProtectedAndCiphered
+            | SecurityHeaderType::IntegrityProtectedAndCipheredWithNewFiveGNasSecurityContext
+    )
 }
 
 impl Decode for Message {

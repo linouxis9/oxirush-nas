@@ -58,8 +58,18 @@ All notable changes to `oxirush-nas` are recorded here.
 ### Changed
 
 - Breaking: `Encode` has `encoded_len()`, the number of octets that `encode_into()`
-  appends, which an implementation of the trait writes. `encode()` allocates its octets
-  once, at their length: a message of more than 64 octets took two allocations or more.
+  appends, which an implementation of the trait writes, and `encoded_capacity()`, a
+  bound that costs less to find, which defaults to `encoded_len()`. `encode()` and
+  `protect()` reserve `encoded_capacity()`: a message counts each optional IE of at most
+  257 octets at its longest, present or not, up to 128 octets in all, and reads the
+  others. A message of more than 64 octets took two allocations or more; one now takes
+  one, unless its short optional IEs take more than 128 octets, as in a REGISTRATION
+  ACCEPT with many, which takes two. A message of the 5GS fixtures reserves 63 octets
+  on average, for 19 that it writes. A loop that encodes messages of many kinds in turn
+  takes more time: 10 % more on the 57 kinds of the 5GS fixtures. Each message runs a
+  second function of its kind, `encoded_capacity()`, and the code of so many kinds does
+  not stay in the instruction cache. A message encoded again and again takes at most
+  9 ns more, and one of more than 64 octets takes less.
 - A receiver checks a SUCI of an IMSI without an allocation, with
   `check_nas_octets_tolerant` of oxirush-utils 0.6: the decode of an initial
   REGISTRATION REQUEST allocates once, in place of three times.
