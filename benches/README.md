@@ -7,7 +7,12 @@ profilers.
 
 ```sh
 cargo bench
+cargo build --release && taskset -c 1 target/release/measure decode registration-request 1000000
 ```
+
+`measure` times `decode`, `encode` or `encode_into` of each message of a 5GS input,
+ROUNDS times: a program to run in turns with another build, where criterion's runs are
+too long.
 
 ## The crate alone
 

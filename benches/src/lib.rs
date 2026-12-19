@@ -160,6 +160,26 @@ fn fixtures(file: &str) -> Vec<(&str, Vec<u8>)> {
         .collect()
 }
 
+/// The message of the 5GS fixtures of a name.
+fn fixture(name: &str) -> Vec<u8> {
+    fixtures(include_str!("../../tests/fixtures/nas-5gs.tsv"))
+        .into_iter()
+        .find(|(known, _)| *known == name)
+        .map(|(_, octets)| octets)
+        .unwrap()
+}
+
+/// The octets of the 5GS messages of an input, by its name: what `measure` times.
+pub fn octets_5gs(name: &str) -> Vec<Vec<u8>> {
+    let input = inputs().into_iter().find(|input| input.name == name);
+    match input.map(|input| input.messages) {
+        Some(Messages::FiveGs(messages)) => {
+            messages.into_iter().map(|(octets, _)| octets).collect()
+        }
+        _ => panic!("no 5GS input {name}"),
+    }
+}
+
 /// Octets written in hexadecimal, with spaces between the IEs.
 fn octets(hexadecimal: &str) -> Vec<u8> {
     hex::decode(hexadecimal.replace(' ', "")).unwrap()
@@ -313,9 +333,24 @@ pub fn inputs() -> Vec<Input> {
             registration_accept(),
         ),
         single(
+            "registration-request",
+            "initial REGISTRATION REQUEST of a lab, with a SUCI",
+            fixture("RegistrationRequest-lab"),
+        ),
+        single(
+            "security-mode-command",
+            "SECURITY MODE COMMAND with its optional IEs",
+            fixture("SecurityModeCommand-optional"),
+        ),
+        single(
             "dl-nas-transport",
             "protected DL NAS TRANSPORT of a PDU SESSION ESTABLISHMENT ACCEPT",
             dl_nas_transport(),
+        ),
+        single(
+            "dl-nas-transport-plain",
+            "DL NAS TRANSPORT of a PDU SESSION ESTABLISHMENT ACCEPT",
+            dl_nas_transport()[7..].to_vec(),
         ),
         single("containers-8", "a NAS message container 8 deep", nested(8)),
         single(
