@@ -89,7 +89,7 @@ fn lists_refuse_counts_that_are_out_of_range() {
     assert!(TrackingAreaIdentity::from_plmn_tac(&plmn, 1).is_ok());
     assert!(TrackingAreaIdentity::from_plmn_tac(&plmn, 0xff_fffe).is_err());
     // One to sixteen tracking areas.
-    type TaiList = TrackingAreaIdentityList;
+    type TaiList = TrackingAreaIdentityList<'static>;
     assert!(TaiList::from_plmn_tacs(&plmn, &[1; 16]).is_ok());
     assert!(TaiList::from_plmn_tacs(&plmn, &[]).is_err());
     assert!(TaiList::from_plmn_tacs(&plmn, &[1; 17]).is_err());
@@ -162,12 +162,12 @@ fn values_refuse_what_their_field_cannot_hold() {
     assert!(GmmCapability::from_octets(vec![]).is_err());
     assert!(GmmCapability::from_octets(vec![0; 14]).is_err());
     // A paging subgroup ID up to 7 and paging probability information up to 20.
-    type Peips = PeipsAssistanceInformation;
+    type Peips = PeipsAssistanceInformation<'static>;
     assert!(Peips::from_paging_subgroup_id(7).is_ok());
     assert!(Peips::from_paging_subgroup_id(8).is_err());
     assert!(Peips::from_ue_paging_probability_information(21).is_err());
     assert!(Peips::from_entries(&[]).is_err());
-    type LpWusps = LpWuspsAssistanceInformation;
+    type LpWusps = LpWuspsAssistanceInformation<'static>;
     assert!(LpWusps::from_paging_subgroup_id(30).is_ok());
     assert!(LpWusps::from_paging_subgroup_id(31).is_err());
     assert!(LpWusps::from_ue_paging_probability_information(21).is_err());
@@ -188,7 +188,7 @@ fn values_refuse_what_their_field_cannot_hold() {
     assert_eq!(truncated.value, [0xa5]);
     let algorithms = SecurityAlgorithms::from_algorithms(Algorithm::Aes, Algorithm::Aes);
     let ksi = KeySetIdentifier::new(1);
-    type S1ToN1 = S1ModeToN1ModeNasTransparentContainer;
+    type S1ToN1 = S1ModeToN1ModeNasTransparentContainer<'static>;
     assert!(S1ToN1::from_fields(1, algorithms, 7, ksi).is_ok());
     assert!(S1ToN1::from_fields(1, algorithms, 8, ksi).is_err());
 }
@@ -438,7 +438,7 @@ fn a_refusal_says_the_member_what_it_was_given_and_the_limit() {
     use oxirush_nas::{ValueError, ValueFault};
 
     // `?` carries the refusal of any constructor.
-    fn identities(mcc: &str, imei: &str) -> Result<(Plmn, MobileIdentity), ValueError> {
+    fn identities(mcc: &str, imei: &str) -> Result<(Plmn, MobileIdentity<'static>), ValueError> {
         Ok((Plmn::new(mcc, "93")?, MobileIdentity::from_imei(imei)?))
     }
     assert!(identities("208", "356092040793011").is_ok());

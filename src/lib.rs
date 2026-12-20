@@ -206,7 +206,8 @@
 //! use oxirush_nas::nas_5gs::Message;
 //! use oxirush_nas::tree;
 //!
-//! let reject = Message::decode(&hex::decode("7e0044165f012a").unwrap()).unwrap();
+//! let octets = hex::decode("7e0044165f012a").unwrap();
+//! let reject = Message::decode(&octets).unwrap();
 //! let tree = tree!({
 //!     "message-type": "registration-reject",
 //!     "5gmm-cause": "congestion",
@@ -477,6 +478,11 @@ pub use common::{MAX_REPLAY_WINDOW, replayed_count};
 /// `oxirush-security` that this crate is built with.
 #[cfg(feature = "security")]
 pub use oxirush_security::{NasCount, SecurityError};
+/// What a decoded value is made of and how it is kept, of the `oxirush-utils`
+/// that this crate is built with: [`Octets`] borrows what it is decoded from,
+/// [`IntoOwned`] copies it into a value of `'static`, and [`Borrowing`] and
+/// [`Copying`] are the two ways of [`Decode::decode_from_with`].
+pub use oxirush_utils::fields::{Borrowing, Copying, IntoOwned, MakeOctets, OwnedOctets};
 /// The identities of the OxiRush crates: those of both systems, which
 /// [`nas_5gs`] and [`nas_eps`] name as their system does.
 pub use oxirush_utils::identity;

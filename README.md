@@ -214,7 +214,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let subscriber = Milenage::new(&k, &opc);
 
     // ATTACH REQUEST, plain, with an IMSI
-    let attach = Message::decode(&hex::decode("07410108298039000000001002e0e000040201d031")?)?;
+    let octets = hex::decode("07410108298039000000001002e0e000040201d031")?;
+    let attach = Message::decode(&octets)?;
     assert_eq!(
         attach.to_string(),
         "EMM AttachRequest (eps-attach-type: eps-attach, nas-key-set-identifier: 0, \
@@ -297,7 +298,8 @@ use oxirush_nas::nas_5gs::*;
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     // REGISTRATION REJECT: cause #22 and a T3346 value of ten minutes
-    let mut msg = Message::decode(&hex::decode("7e0044165f012a")?)?;
+    let octets = hex::decode("7e0044165f012a")?;
+    let mut msg = Message::decode(&octets)?;
 
     if let Message::Gmm(_, GmmMessage::RegistrationReject(reject)) = &mut msg {
         // Read a mandatory IE, an optional IE that is there and one that is not
@@ -418,6 +420,47 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     assert_eq!(kind, PayloadContainerKind::N1SmInformation);
     assert_eq!(transport.pdu_session_id.map(|id| id.pdu_session_id()), Some(5));
     assert_eq!(transport.payload_container.decode_as_n1_sm_message()?, request);
+    Ok(())
+}
+```
+
+## Receive messages into one buffer
+
+`Message::decode` borrows the octets of each IE from the buffer that it reads,
+and copies none of them. `into_owned()` copies them for a message that you keep
+after the buffer is reused: an `OwnedMessage` is `Send + 'static`, and octets of
+up to 22 are kept in place. `OwnedMessage::decode_owned` decodes a message to
+keep in one pass, copying each value as it reads it. A message that a container
+carries borrows the container, and a security context gives an `OwnedMessage`,
+since it decodes the octets that it deciphers.
+
+```rust
+use oxirush_nas::nas_5gs::*;
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    // Two NAS PDUs that arrive one after the other into one buffer: a
+    // REGISTRATION REJECT, cause #22, and a 5GMM STATUS, cause #22
+    let arriving: [&[u8]; 2] = [&[0x7e, 0x00, 0x44, 0x16], &[0x7e, 0x00, 0x64, 0x16]];
+    let mut buffer = Vec::with_capacity(1500);
+    let mut kept: Vec<OwnedMessage> = Vec::new();
+    for pdu in arriving {
+        buffer.clear();
+        buffer.extend_from_slice(pdu);
+        // Read in place: the message borrows the buffer
+        let message = Message::decode(&buffer)?;
+        if let Message::Gmm(_, GmmMessage::RegistrationReject(reject)) = &message {
+            let congestion = GmmCause::from_cause(GmmCauseValue::Congestion);
+            assert_eq!(reject.fgmm_cause, congestion);
+        }
+        // Keep it after the next PDU overwrites the buffer
+        kept.push(message.into_owned());
+    }
+    assert_eq!(kept[1].encode()?, [0x7e, 0x00, 0x64, 0x16]);
+
+    // A message to keep, decoded in one pass, goes to another thread
+    let status = OwnedMessage::decode_owned(&[0x7e, 0x00, 0x64, 0x16])?;
+    let printed = std::thread::spawn(move || status.to_string()).join().unwrap();
+    assert_eq!(printed, "5GMM GmmStatus (5gmm-cause: #22 (Congestion))");
     Ok(())
 }
 ```
@@ -546,7 +589,8 @@ use oxirush_nas::tree;
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     // REGISTRATION REJECT: cause #22 and a T3346 value of ten minutes
-    let reject = Message::decode(&hex::decode("7e0044165f012a")?)?;
+    let octets = hex::decode("7e0044165f012a")?;
+    let reject = Message::decode(&octets)?;
     let tree = tree!({
         "message-type": "registration-reject",
         "5gmm-cause": "congestion",

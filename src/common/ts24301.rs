@@ -391,7 +391,7 @@ macro_rules! ue_network_capability_ie {
             non_sat_lsp: 9, 1;
         });
 
-        impl $name {
+        impl $name<'_> {
             /// UMTS encryption algorithms octet (UEA0 to UEA7), if present.
             pub fn uea_byte(&self) -> Option<u8> {
                 self.value.get(2).copied()
@@ -456,7 +456,7 @@ macro_rules! ue_security_capability_ie {
             eps_upip: 1, 1;
         });
 
-        impl $name {
+        impl $name<'_> {
             /// UMTS encryption algorithms octet (UEA0 to UEA7), if present.
             pub fn uea_byte(&self) -> Option<u8> {
                 self.value.get(2).copied()
@@ -583,7 +583,7 @@ macro_rules! ue_security_capability_ie {
 /// capability and UE security capability IEs.
 macro_rules! eps_algorithm_octets_ie {
     ($name:ident) => {
-        impl $name {
+        impl $name<'_> {
             /// Build the two-octet form from the EEA and EIA octets.
             pub fn from_eea_eia(eea: u8, eia: u8) -> Self {
                 Self::new(vec![eea, eia])
@@ -810,14 +810,14 @@ pub(crate) fn eps_extended_unit_value(
 
 /// Authentication response parameter (TS 24.301 §9.9.3.4): RES of 4 to 16
 /// octets for EPS AKA, or the 16-octet RES* that TS 24.501 §9.11.3.17 carries.
-impl AuthenticationResponseParameter {
+impl<'a> AuthenticationResponseParameter<'a> {
     /// The RES octets.
     pub fn res(&self) -> &[u8] {
         &self.value
     }
 
     /// Build from RES octets, 4 to 16 of them.
-    pub fn from_res(res: &[u8]) -> core::result::Result<Self, crate::common::ValueError> {
+    pub fn from_res(res: &'a [u8]) -> core::result::Result<Self, crate::common::ValueError> {
         crate::common::sized("res", "octets", res.len(), 4, 16)?;
         Ok(Self::new(res))
     }
@@ -830,7 +830,7 @@ impl AuthenticationResponseParameter {
 
     /// Build from RES* octets, 4 to 16 of them.
     pub fn from_res_star_bytes(
-        res_star: &[u8],
+        res_star: &'a [u8],
     ) -> core::result::Result<Self, crate::common::ValueError> {
         Self::from_res(res_star).map_err(|error| error.of_member("res-star"))
     }
@@ -845,7 +845,7 @@ impl AuthenticationResponseParameter {
 ///
 /// Value octet 1 bits 2 to 8 carry EBI(1) to EBI(7) and octet 2 carries
 /// EBI(8) to EBI(15). EBI(0) is spare.
-impl EpsBearerContextStatus {
+impl EpsBearerContextStatus<'_> {
     /// Whether EBI 1 to 15 is marked active. Missing octets read as
     /// inactive; other EBIs are never active.
     pub fn is_active(&self, ebi: u8) -> bool {
@@ -905,7 +905,7 @@ impl EpsBearerContextStatus {
 ///
 /// A 16-bit count of uplink messages per 6 minutes, at least 10. The value
 /// `0xFFFF` means no restriction.
-impl ServingPlmnRateControl {
+impl ServingPlmnRateControl<'_> {
     /// Rate from the first two octets; `None` below 10 or if truncated.
     pub fn rate(&self) -> Option<u16> {
         let rate = u16::from_be_bytes([*self.value.first()?, *self.value.get(1)?]);
@@ -1063,7 +1063,7 @@ crate::common::enums::values_readable!(IpHdrCompAdditionalSetupType);
 /// parameters (type and container of at most 251 octets).
 macro_rules! header_compression_configuration_ie {
     ($name:ident) => {
-        impl $name {
+        impl $name<'_> {
             /// ROHC profiles; all clear if the value is empty.
             pub fn profiles(&self) -> IpHdrCompProfiles {
                 IpHdrCompProfiles::from_u8(self.value.first().copied().unwrap_or(0))
@@ -1164,7 +1164,7 @@ crate::common::readable::serde_by_readable!(ExtendedEmergencyNumber);
 /// Extended emergency number list (TS 24.301 §9.9.3.37A, TS 24.501
 /// §9.11.3.26): the validity flag, then numbers with GSM 7-bit coded
 /// sub-services.
-impl ExtendedEmergencyNumberList {
+impl ExtendedEmergencyNumberList<'_> {
     /// Validity (EENLV): `true` when the list is valid only in the
     /// PLMN it came from, `false` for the whole country.
     pub fn valid_only_in_plmn(&self) -> Option<bool> {
@@ -1298,7 +1298,7 @@ impl UePagingProbability {
 
 /// WUS assistance information (TS 24.301 §9.9.3.62, TS 24.501 §9.11.3.71):
 /// the type of information and the UE paging probability.
-impl WusAssistanceInformation {
+impl WusAssistanceInformation<'_> {
     /// Type of information (bits 8-6); only 0 is defined.
     pub fn information_type(&self) -> Option<u8> {
         self.value.first().map(|octet| octet >> 5)
@@ -1341,13 +1341,13 @@ crate::common::enums::values_readable!(UeRequestTypeValue);
 // UE request type (TS 24.301 §9.9.3.65, TS 24.501 §9.11.3.76).
 oxirush_utils::bits! {
     over [crate::common::field_table::Row, field_row]
-    impl UeRequestType (value) "" octets 1 {
+    impl UeRequestType<'_> (value) "" octets 1 {
         request_type "REQUEST-TYPE": 0 1 4 as UeRequestTypeValue,
     }
 }
 crate::common::field_table::table_ie!(UeRequestType, octets, 1..=1, receives 1, name);
 
-impl UeRequestType {
+impl UeRequestType<'_> {
     /// Build with the spare bits clear.
     pub fn from_request_type(request_type: UeRequestTypeValue) -> Self {
         Self::new(vec![u8::from(request_type)])
@@ -1370,7 +1370,7 @@ pub(crate) fn read_time_duration(octets: &[u8]) -> Option<u32> {
 
 /// Unavailability information (TS 24.301 §9.9.3.69, TS 24.501 §9.11.2.20),
 /// sent by the UE.
-impl UnavailabilityInformation {
+impl UnavailabilityInformation<'_> {
     /// Whether the unavailability is due to discontinuous coverage;
     /// spare type values are read as "due to UE reasons".
     pub fn due_to_discontinuous_coverage(&self) -> Option<bool> {
@@ -1442,7 +1442,7 @@ impl UnavailabilityInformation {
 
 /// Unavailability configuration (TS 24.301 §9.9.3.70, TS 24.501
 /// §9.11.2.21), sent by the network.
-impl UnavailabilityConfiguration {
+impl UnavailabilityConfiguration<'_> {
     /// Whether the UE must report the end of the unavailability
     /// period (EUPR bit clear).
     pub fn end_of_period_report_needed(&self) -> Option<bool> {
@@ -1509,7 +1509,7 @@ impl UnavailabilityConfiguration {
 /// Access technology utilization control (TS 24.301 §9.9.3.3A, TS 24.501
 /// §9.11.3.110). An empty value asks the UE to remove the stored
 /// information.
-impl AccessTechnologyUtilizationControl {
+impl AccessTechnologyUtilizationControl<'_> {
     /// Whether the value removes the stored restriction information.
     pub fn is_removal(&self) -> bool {
         self.value.is_empty()
@@ -1532,7 +1532,7 @@ impl AccessTechnologyUtilizationControl {
 
 oxirush_utils::bits! {
     over [crate::common::field_table::Row, field_row]
-    impl AccessTechnologyUtilizationControl (value) "9.9.3.3A" octets 3 {
+    impl AccessTechnologyUtilizationControl<'_> (value) "9.9.3.3A" octets 3 {
         geran_restricted "GERAN": 1 1 1,
         utran_restricted "UTRAN": 1 2 1,
         eutran_restricted "E-UTRAN": 1 3 1,
@@ -1543,7 +1543,7 @@ oxirush_utils::bits! {
 }
 crate::common::field_table::table_ie!(AccessTechnologyUtilizationControl, octets, 2..=3, receives 0, trailing);
 
-impl AccessTechnologyUtilizationControl {
+impl AccessTechnologyUtilizationControl<'_> {
     /// Build a restriction list with octets 3 and 4: the bitmap has
     /// six bits.
     pub fn from_restrictions(
@@ -1682,7 +1682,7 @@ macro_rules! tai_list_ie {
             const MAX_TAC: $tac = (u64::MAX >> (64 - 8 * $tac_len)) as $tac;
         }
 
-        impl $ie {
+        impl $ie<'_> {
             /// The TAC of `octets`.
             fn tac_at(octets: &[u8]) -> $tac {
                 (octets.iter()).fold(0, |tac: $tac, &octet| tac << 8 | <$tac>::from(octet))
@@ -2021,7 +2021,7 @@ macro_rules! paging_restriction_ie {
             }
         }
 
-        impl $ie {
+        impl $ie<'_> {
             /// The restriction type of bits 4 to 1; `None` for a reserved
             /// one.
             pub fn restriction_type(&self) -> Option<$kind> {
@@ -2103,7 +2103,7 @@ crate::common::enums::values_readable!(PagingRestrictionDecision);
 /// restriction decision in bits 2 to 1, and spare bits.
 macro_rules! additional_request_result_ie {
     ($ie:ident) => {
-        impl $ie {
+        impl $ie<'_> {
             /// The paging restriction decision of bits 2 to 1; `None` for
             /// the reserved code or an IE without a value.
             pub fn paging_restriction_decision(

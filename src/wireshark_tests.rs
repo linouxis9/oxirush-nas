@@ -188,13 +188,13 @@ trait Tree {
     fn tree(&self) -> crate::tree::Value;
 }
 
-impl Tree for nas_5gs::Message {
+impl Tree for nas_5gs::Message<'_> {
     fn tree(&self) -> crate::tree::Value {
         self.to_tree()
     }
 }
 
-impl Tree for nas_eps::Message {
+impl Tree for nas_eps::Message<'_> {
     fn tree(&self) -> crate::tree::Value {
         self.to_tree()
     }

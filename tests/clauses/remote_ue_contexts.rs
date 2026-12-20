@@ -11,7 +11,7 @@ use oxirush_nas::nas_5gs::{
     RemoteUeIdentifier as Id, RemoteUeProtocolInformation as Protocol,
 };
 
-fn list(octets: &str) -> RemoteUeContextList {
+fn list(octets: &str) -> RemoteUeContextList<'static> {
     RemoteUeContextList::new(hex::decode(octets.split_whitespace().collect::<String>()).unwrap())
 }
 

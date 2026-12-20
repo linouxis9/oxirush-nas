@@ -161,14 +161,14 @@ nas_ie_lv!(
     AuthenticationResponseParameter, own_debug
 );
 /// RES and RES\*, by their length.
-impl core::fmt::Debug for AuthenticationResponseParameter {
+impl core::fmt::Debug for AuthenticationResponseParameter<'_> {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         crate::common::display::hidden_octets(f, "AuthenticationResponseParameter", &self.value)
     }
 }
 
 /// A key by its length alone: `hidden (16 octets)`.
-impl core::fmt::Display for AuthenticationResponseParameter {
+impl core::fmt::Display for AuthenticationResponseParameter<'_> {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         core::fmt::Display::fmt(&crate::common::display::Hidden(self.value.len()), f)
     }
@@ -237,7 +237,7 @@ nas_ie_lv!(
 
 // ── Methods beyond the grammars ──
 
-impl RegistrationWaitRange {
+impl RegistrationWaitRange<'_> {
     /// Minimum registration wait time as a GPRS timer.
     pub fn min_timer(&self) -> Option<GprsTimer> {
         self.value.first().copied().map(GprsTimer::new)
@@ -254,20 +254,20 @@ impl RegistrationWaitRange {
     }
 }
 
-impl Default for TimeZoneAndTime {
+impl Default for TimeZoneAndTime<'_> {
     /// Default: all-zero 7-byte payload (year=0, month=0, ... tz=0).
     fn default() -> Self {
         Self::new(vec![0u8; 7])
     }
 }
 
-impl Default for ExtendedDrxParameters {
+impl Default for ExtendedDrxParameters<'_> {
     fn default() -> Self {
         Self::new(vec![0])
     }
 }
 
-impl Default for NetworkName {
+impl Default for NetworkName<'_> {
     /// Default: extension bit set, GSM 7-bit coding, no Add CI, no spare bits, empty name.
     fn default() -> Self {
         Self::new(vec![0x80])
@@ -279,40 +279,40 @@ impl Default for NetworkName {
 // The rules of the IE types that `validate()` checks: the value lengths of
 // their clauses, the values that a sender sets, and a receiver's grammar.
 crate::common::ie_rules! {
-    AccessTechnologyUtilizationControl: lengths(0, 3), sender;
-    AuthenticationFailureParameter: lengths(14, 14), display;
-    AuthenticationParameterAutn: lengths(16, 16), display;
-    AuthenticationParameterRand: display;
-    AuthenticationResponseParameter: lengths(4, 16), display;
-    DaylightSavingTime: lengths(1, 1), sender;
-    EmergencyNumberList: lengths(3, 48), sender;
-    EpsBearerContextStatus: lengths(2, 2), sender, display;
-    ExtendedDrxParameters: lengths(1, 2), sender;
-    ExtendedEmergencyNumberList: lengths(4, 65535), sender;
-    ExtendedProtocolConfigurationOptions: lengths(1, 65535);
+    AccessTechnologyUtilizationControl<'_>: lengths(0, 3), sender;
+    AuthenticationFailureParameter<'_>: lengths(14, 14), display;
+    AuthenticationParameterAutn<'_>: lengths(16, 16), display;
+    AuthenticationParameterRand<'_>: display;
+    AuthenticationResponseParameter<'_>: lengths(4, 16), display;
+    DaylightSavingTime<'_>: lengths(1, 1), sender;
+    EmergencyNumberList<'_>: lengths(3, 48), sender;
+    EpsBearerContextStatus<'_>: lengths(2, 2), sender, display;
+    ExtendedDrxParameters<'_>: lengths(1, 2), sender;
+    ExtendedEmergencyNumberList<'_>: lengths(4, 65535), sender;
+    ExtendedProtocolConfigurationOptions<'_>: lengths(1, 65535);
     GprsTimer: display;
-    GprsTimer2: lengths(1, 1), sender, display;
-    GprsTimer3: lengths(1, 1), sender, display;
+    GprsTimer2<'_>: lengths(1, 1), sender, display;
+    GprsTimer3<'_>: lengths(1, 1), sender, display;
     ImeisvRequest: sender(0 | 1);
-    ListOfPlmnsToBeUsedInDisasterCondition: lengths(0, usize::MAX), sender;
-    MobileStationClassmark2: lengths(3, 3), sender;
-    NetworkName: lengths(1, usize::MAX), sender, display;
+    ListOfPlmnsToBeUsedInDisasterCondition<'_>: lengths(0, usize::MAX), sender;
+    MobileStationClassmark2<'_>: lengths(3, 3), sender;
+    NetworkName<'_>: lengths(1, usize::MAX), sender, display;
     Non3GppNwProvidedPolicies: sender(0 | 1);
-    PlmnIdentity: lengths(3, 3), sender;
-    PlmnList: lengths(3, 45), sender;
-    RegistrationWaitRange: lengths(2, 2), sender;
+    PlmnIdentity<'_>: lengths(3, 3), sender;
+    PlmnList<'_>: lengths(3, 45), sender;
+    RegistrationWaitRange<'_>: lengths(2, 2), sender;
     ReleaseAssistanceIndication: sender(0..=2);
-    ServingPlmnRateControl: lengths(2, 2), sender;
-    SupportedCodecList: lengths(3, usize::MAX), sender;
+    ServingPlmnRateControl<'_>: lengths(2, 2), sender;
+    SupportedCodecList<'_>: lengths(3, usize::MAX), sender;
     TimeZone: sender, display;
-    TimeZoneAndTime: sender;
-    UeRadioCapabilityId: lengths(1, usize::MAX);
+    TimeZoneAndTime<'_>: sender;
+    UeRadioCapabilityId<'_>: lengths(1, usize::MAX);
     UeRadioCapabilityIdDeletionIndication;
-    UeRequestType: lengths(1, 1), sender;
-    UeStatus: lengths(1, 1), sender;
-    UnavailabilityConfiguration: lengths(1, 7), sender;
-    UnavailabilityInformation: lengths(1, 7), sender;
-    WusAssistanceInformation: lengths(1, 1), sender;
+    UeRequestType<'_>: lengths(1, 1), sender;
+    UeStatus<'_>: lengths(1, 1), sender;
+    UnavailabilityConfiguration<'_>: lengths(1, 7), sender;
+    UnavailabilityInformation<'_>: lengths(1, 7), sender;
+    WusAssistanceInformation<'_>: lengths(1, 1), sender;
 }
 
 #[cfg(test)]

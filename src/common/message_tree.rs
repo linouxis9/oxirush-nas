@@ -35,7 +35,7 @@ use readable::Readable;
 
 /// An IE type whose octets have a value: what its typed accessors return,
 /// in the readable form of [`readable`].
-pub(crate) trait Decoded: Readable + Clone + PartialEq + 'static {
+pub(crate) trait Decoded: Readable + Valued + Clone + PartialEq {
     /// What the value of the IE takes, as [`with_decoded`](Self::with_decoded)
     /// reads it.
     const VALUE_TAKES: &'static tree::Takes;
@@ -127,7 +127,7 @@ impl<T: Decoded> Ie for T {
     }
 
     fn encoded_ie(&self, value: &Value, scope: Scope) -> Result<Box<dyn Any>, String> {
-        Ok(Box::new(self.with_decoded(value, scope)?))
+        Ok(Box::new(self.with_decoded(value, scope)?.kept()))
     }
 
     #[cfg(test)]
@@ -146,7 +146,7 @@ impl<T: Decoded> Ie for T {
 
     fn meant(&self, scope: Scope) -> Option<Box<dyn Any>> {
         let meant = Decoded::meant(self, scope);
-        (meant != *self).then(|| Box::new(meant) as Box<dyn Any>)
+        (meant != *self).then(|| Box::new(meant.kept()) as Box<dyn Any>)
     }
 
     fn octets_inside(&self, names: &[String], scope: Scope) -> Option<Found> {
@@ -247,8 +247,10 @@ pub(crate) fn ie_written<T: Valued>(value: &Value, writer: Option<Writer<T>>) ->
 /// it back and its octets otherwise; and the octets of the IE as a message
 /// writes them. `$blank` is the IE without a value.
 macro_rules! ie_tree {
-    ($name:ty, $blank:expr) => {
-        impl $crate::common::message_tree::Valued for $name {
+    ($name:ident $(<$life:lifetime>)?, $blank:expr) => {
+        impl$(<$life>)? $crate::common::message_tree::Valued for $name$(<$life>)? {
+            type Kept = <Self as oxirush_utils::fields::IntoOwned>::Owned;
+
             fn blank() -> Self {
                 $blank
             }
@@ -256,9 +258,17 @@ macro_rules! ie_tree {
             fn octets(&mut self) -> &mut dyn $crate::common::message_tree::Shown {
                 &mut self.value
             }
+
+            fn kept(self) -> Self::Kept {
+                oxirush_utils::fields::IntoOwned::into_owned(self)
+            }
+
+            fn from_kept(kept: Self::Kept) -> Self {
+                kept
+            }
         }
 
-        impl oxirush_utils::tree::Tree for $name {
+        impl$(<$life>)? oxirush_utils::tree::Tree for $name$(<$life>)? {
             const NAME: &'static str = stringify!($name);
 
             fn to_tree(&self) -> oxirush_utils::tree::Value {
@@ -282,7 +292,7 @@ macro_rules! ie_tree {
             }
         }
 
-        oxirush_utils::impl_serde!($name);
+        oxirush_utils::impl_serde!($name$(<$life>)?);
     };
 }
 
@@ -363,7 +373,7 @@ impl Shown for Vec<u8> {
     }
 }
 
-impl Shown for crate::common::Octets {
+impl Shown for crate::common::Octets<'_> {
     fn size(&self) -> usize {
         usize::MAX
     }
@@ -373,7 +383,7 @@ impl Shown for crate::common::Octets {
     }
 
     fn set(&mut self, octets: &[u8]) {
-        *self = octets.into();
+        *self = crate::common::Octets::from(octets).into_owned();
     }
 }
 
@@ -395,12 +405,22 @@ pub(crate) fn octets_value(octets: &Value, size: usize) -> Result<Vec<u8>, Strin
 pub(crate) type Visit<'a> = dyn FnMut(Field<'_>) + 'a;
 
 /// An IE type, as a message holds it: [`ie_tree`] implements it.
-pub(crate) trait Valued: Sized + 'static {
+pub(crate) trait Valued: Sized {
+    /// The IE that borrows nothing, which a tree writes into a message as a
+    /// value of `'static`.
+    type Kept: 'static;
+
     /// The IE without octets.
     fn blank() -> Self;
 
     /// The value field of the IE.
     fn octets(&mut self) -> &mut dyn Shown;
+
+    /// The IE, which borrows nothing.
+    fn kept(self) -> Self::Kept;
+
+    /// The IE of `kept`.
+    fn from_kept(kept: Self::Kept) -> Self;
 }
 
 /// A field of a message struct that a tree writes: a mandatory IE, or an
@@ -422,7 +442,9 @@ pub(crate) trait Slot {
 
 impl<T: Valued> Slot for T {
     fn put(&mut self, ie: Box<dyn Any>) -> bool {
-        ie.downcast().map(|ie| *self = *ie).is_ok()
+        ie.downcast::<T::Kept>()
+            .map(|ie| *self = T::from_kept(*ie))
+            .is_ok()
     }
 
     fn clear(&mut self) {}
@@ -436,7 +458,9 @@ impl<T: Valued> Slot for T {
 
 impl<T: Valued> Slot for Option<T> {
     fn put(&mut self, ie: Box<dyn Any>) -> bool {
-        ie.downcast().map(|ie| *self = Some(*ie)).is_ok()
+        ie.downcast::<T::Kept>()
+            .map(|ie| *self = Some(T::from_kept(*ie)))
+            .is_ok()
     }
 
     fn clear(&mut self) {
@@ -2488,7 +2512,7 @@ pub(crate) trait FlagOctets {
     fn flip(&mut self, bit: usize);
 }
 
-impl FlagOctets for crate::common::Octets {
+impl FlagOctets for crate::common::Octets<'_> {
     fn none(&self) -> bool {
         self.is_empty()
     }
@@ -2740,7 +2764,7 @@ macro_rules! code_ie {
                 _: $crate::common::message_tree::Scope,
             ) -> Option<oxirush_utils::tree::Value> {
                 let name: fn(&$ie) -> Option<$code> = $name;
-                let from: fn($code) -> $ie = $from;
+                let from: fn($code) -> _ = $from;
                 let name = name(self).filter(|code| from(*code).value == self.value);
                 let code = $crate::common::message_tree::Code::of(name, self.value);
                 $crate::common::readable::to_value(&code).ok()
@@ -2752,7 +2776,7 @@ macro_rules! code_ie {
                 scope: $crate::common::message_tree::Scope,
             ) -> core::result::Result<Self, String> {
                 use $crate::common::message_tree::Code;
-                let from: fn($code) -> $ie = $from;
+                let from: fn($code) -> _ = $from;
                 match $crate::common::readable::from_value::<Code<$code>>(value)? {
                     Code::Name(code) => {
                         let written =
@@ -2784,11 +2808,11 @@ macro_rules! named_ie {
             $ie: $name,
             |ie| {
                 let get: fn(&$ie) -> Option<$name> = $get;
-                let from: fn($name) -> $ie = $from;
+                let from: fn($name) -> _ = $from;
                 get(ie).filter(|name| from(*name).value == ie.value)
             },
             |_, name| {
-                let from: fn($name) -> $ie = $from;
+                let from: fn($name) -> _ = $from;
                 Ok(from(name))
             }
         );
@@ -2802,14 +2826,14 @@ macro_rules! named_ie {
 /// octets that the members do not give back have no value: those of digits
 /// that are no digits.
 macro_rules! fields_ie {
-    ($ie:ident { $($key:literal: $get:expr, $set:expr;)* } $($flags:ident)?) => {
-        impl $crate::common::message_tree::Fields for $ie {
+    ($ie:ident $(<$life:lifetime>)? { $($key:literal: $get:expr, $set:expr;)* } $($flags:ident)?) => {
+        impl $crate::common::message_tree::Fields for $ie$(<$life>)? {
             fn octets(&mut self) -> &mut dyn $crate::common::message_tree::FlagOctets {
                 &mut self.value
             }
         }
 
-        impl $ie {
+        impl $ie$(<$life>)? {
             /// `onto` with the members of this IE written in it, as a value
             /// that has them writes them: every member where `built`, and
             /// else those that differ. `None` where a member is not written
@@ -2833,7 +2857,7 @@ macro_rules! fields_ie {
             }
         }
 
-        impl $crate::common::message_tree::Decoded for $ie {
+        impl $crate::common::message_tree::Decoded for $ie$(<$life>)? {
             const VALUE_TAKES: &'static oxirush_utils::tree::Takes =
                 $crate::common::message_tree::fields_ie!(@takes $ie { $($key: $get;)* } $($flags)?);
 
@@ -3175,14 +3199,14 @@ macro_rules! listed_ie {
             |ie| {
                 let encode: fn(
                     &[$entry],
-                ) -> core::result::Result<$ie, $crate::common::ValueError> = $encode;
+                ) -> core::result::Result<_, $crate::common::ValueError> = $encode;
                 let entries = ie.$decode();
                 (encode(&entries).ok()?.value == ie.value).then_some(entries)
             },
             |_, entries| {
                 let encode: fn(
                     &[$entry],
-                ) -> core::result::Result<$ie, $crate::common::ValueError> = $encode;
+                ) -> core::result::Result<_, $crate::common::ValueError> = $encode;
                 encode(&entries)
             }
         );
@@ -3313,14 +3337,14 @@ mod shared_types {
     #[cfg(feature = "tree")]
     crate::common::readable::readable!(struct NetworkNameForm { name, add_ci });
 
-    configuration_options_ie!(ExtendedProtocolConfigurationOptions);
+    configuration_options_ie!(ExtendedProtocolConfigurationOptions<'_>);
     named_ie!(
-        WusAssistanceInformation,
+        WusAssistanceInformation<'_>,
         UePagingProbability,
         |ie| ie.paging_probability(),
         WusAssistanceInformation::from_paging_probability
     );
-    fields_ie!(TimeZoneAndTime {
+    fields_ie!(TimeZoneAndTime<'_> {
         "year": |ie| ie.year(), |ie, year: u8| {
             ie.set_year(year);
         };
@@ -3343,57 +3367,57 @@ mod shared_types {
             |ie| ie.timezone_quarter_hours(),
             |ie, quarters: i8| ie.set_timezone_quarter_hours(quarters).map(|_| ());
     } exact);
-    built_ie!(RegistrationWaitRange, Self::from_range, {
+    built_ie!(RegistrationWaitRange<'_>, Self::from_range, {
         min_seconds: u64 = |ie| ie.min_seconds(),
         max_seconds: u64 = |ie| ie.max_seconds(),
     });
     decoded_ie!(
-        PlmnList: Vec<message_tree::PlmnText>,
+        PlmnList<'_>: Vec<message_tree::PlmnText>,
         |ie| ie.is_well_formed().then(|| message_tree::plmn_texts(ie.plmns())),
         |_, plmns| PlmnList::from_plmns(&message_tree::plmns(&plmns))
     );
     decoded_ie!(
-        PlmnIdentity: message_tree::PlmnText,
+        PlmnIdentity<'_>: message_tree::PlmnText,
         |ie| ie.plmn().map(message_tree::PlmnText),
         |_, plmn| Ok(PlmnIdentity::from_plmn(&plmn.0))
     );
     timer_ie!(GprsTimer);
-    timer_ie!(GprsTimer2);
-    timer_ie!(GprsTimer3);
+    timer_ie!(GprsTimer2<'_>);
+    timer_ie!(GprsTimer3<'_>);
     decoded_ie!(
         TimeZone: i8,
         |ie| ie.is_well_formed().then(|| ie.quarter_hours()),
         |_, quarter_hours| TimeZone::from_quarter_hours(quarter_hours)
     );
     decoded_ie!(
-        SupportedCodecList: Vec<(u8, Vec<u8>)>,
+        SupportedCodecList<'_>: Vec<(u8, Vec<u8>)>,
         |ie| ie.codec_bitmaps(),
         |_, bitmaps| SupportedCodecList::from_codec_bitmaps(&bitmaps)
     );
-    built_ie!(UnavailabilityInformation, Self::from_fields, {
+    built_ie!(UnavailabilityInformation<'_>, Self::from_fields, {
         due_to_discontinuous_coverage: bool = |ie| ie.due_to_discontinuous_coverage(),
         period_duration: Option<u32> = |ie| Some(ie.period_duration()),
         start_of_period: Option<u32> = |ie| Some(ie.start_of_period()),
     });
-    built_ie!(UnavailabilityConfiguration, Self::from_fields, {
+    built_ie!(UnavailabilityConfiguration<'_>, Self::from_fields, {
         end_of_period_report_needed: bool = |ie| ie.end_of_period_report_needed(),
         period_duration: Option<u32> = |ie| Some(ie.period_duration()),
         start_of_period: Option<u32> = |ie| Some(ie.start_of_period()),
     });
     decoded_ie!(
-        ListOfPlmnsToBeUsedInDisasterCondition: Vec<crate::common::message_tree::PlmnText>,
+        ListOfPlmnsToBeUsedInDisasterCondition<'_>: Vec<crate::common::message_tree::PlmnText>,
         |ie| ie.is_well_formed().then(|| crate::common::message_tree::plmn_texts(ie.plmns())),
         |_, plmns| ListOfPlmnsToBeUsedInDisasterCondition::from_plmns(
             &crate::common::message_tree::plmns(&plmns)
         )
     );
     decoded_ie!(
-        UeRadioCapabilityId: String,
+        UeRadioCapabilityId<'_>: String,
         |ie| ie.id_string(),
         |_, id| UeRadioCapabilityId::from_id_string(&id)
     );
     decoded_ie!(
-        NetworkName: NetworkNameForm,
+        NetworkName<'_>: NetworkNameForm,
         |ie| Some(NetworkNameForm {
             name: ie.name()?,
             add_ci: ie.add_ci(),
@@ -3401,22 +3425,22 @@ mod shared_types {
         |_, name| Ok(NetworkName::from_name(&name.name, name.add_ci))
     );
     decoded_ie!(
-        EmergencyNumberList: Vec<EmergencyNumber>,
+        EmergencyNumberList<'_>: Vec<EmergencyNumber>,
         |ie| ie.numbers(),
         |_, numbers| EmergencyNumberList::from_numbers(&numbers)
     );
     decoded_ie!(
-        ServingPlmnRateControl: u16,
+        ServingPlmnRateControl<'_>: u16,
         |ie| ie.rate(),
         |_, rate| ServingPlmnRateControl::from_rate(rate)
     );
     decoded_ie!(
-        EpsBearerContextStatus: Vec<u16>,
+        EpsBearerContextStatus<'_>: Vec<u16>,
         |ie| Some(numbers(&ie.active_bearers())),
         |_, bearers| EpsBearerContextStatus::from_bearers(&octets("eps-bearer-identity", &bearers, 1, 15)?)
     );
     decoded_ie!(
-        ExtendedEmergencyNumberList: crate::common::message_tree::ExtendedEmergencyNumbers,
+        ExtendedEmergencyNumberList<'_>: crate::common::message_tree::ExtendedEmergencyNumbers,
         |ie| {
             Some(crate::common::message_tree::ExtendedEmergencyNumbers {
                 valid_only_in_plmn: ie.valid_only_in_plmn()?,
@@ -3543,7 +3567,7 @@ pub(crate) mod tests {
         }
     }
 
-    impl Octet for crate::common::Octets {
+    impl Octet for crate::common::Octets<'_> {
         fn of(octet: u8) -> Self {
             [octet].into()
         }

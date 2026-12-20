@@ -10,7 +10,7 @@ use oxirush_nas::nas_5gs::{
     ServiceLevelAaResponseResult as Slar,
 };
 
-fn container(octets: &[u8]) -> ServiceLevelAaContainer {
+fn container(octets: &[u8]) -> ServiceLevelAaContainer<'static> {
     ServiceLevelAaContainer::new(octets.to_vec())
 }
 

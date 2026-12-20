@@ -20,8 +20,9 @@
 
 use crate::common::{Error, Reader, Result};
 use crate::nas_5gs::{
-    Dnn, GmmCause, GprsTimer3, MaPduSessionInformation, PduSessionIdentity2,
-    ReleaseAssistanceIndication, RequestType, SNssai,
+    Dnn, GmmCause, GprsTimer3, MaPduSessionInformation, OwnedAdditionalInformation, OwnedDnn,
+    OwnedGprsTimer3, OwnedSNssai, PduSessionIdentity2, ReleaseAssistanceIndication, RequestType,
+    SNssai,
 };
 use crate::prelude::*;
 
@@ -32,19 +33,19 @@ pub enum MultiplePayloadOptionalIe {
     /// PDU session identifier.
     PduSessionId(PduSessionIdentity2),
     /// Additional information.
-    AdditionalInformation(crate::nas_5gs::AdditionalInformation),
+    AdditionalInformation(OwnedAdditionalInformation),
     /// 5GMM cause.
     FiveGmmCause(GmmCause),
     /// Back-off timer value.
-    BackOffTimerValue(GprsTimer3),
+    BackOffTimerValue(OwnedGprsTimer3),
     /// Old PDU session identifier.
     OldPduSessionId(PduSessionIdentity2),
     /// Request type.
     RequestType(RequestType),
     /// S-NSSAI.
-    SNssai(SNssai),
+    SNssai(OwnedSNssai),
     /// DNN.
-    Dnn(Dnn),
+    Dnn(OwnedDnn),
     /// Release assistance indication.
     ReleaseAssistanceIndication(ReleaseAssistanceIndication),
     /// MA PDU session information.

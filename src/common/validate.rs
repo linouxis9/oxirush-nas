@@ -208,8 +208,8 @@ pub(crate) trait IeRules {
 ///   type without one is shown by its tree. An IE that holds a key has one,
 ///   which does not show the key.
 macro_rules! ie_rules {
-    ($($name:ident $(: $($rule:ident $(($($argument:tt)*))?),+)?;)*) => {$(
-        impl $crate::common::IeRules for $name {
+    ($($name:ident $(<$life:lifetime>)? $(: $($rule:ident $(($($argument:tt)*))?),+)?;)*) => {$(
+        impl $crate::common::IeRules for $name$(<$life>)? {
             $($($crate::common::ie_rules!(@$rule $(($($argument)*))?);)+)?
             $crate::common::ie_rules!(@show [$($($rule)+)?]);
         }
@@ -334,7 +334,8 @@ pub(crate) trait ReceiverSyntaxCheck {
 /// use oxirush_nas::nas_5gs::Message;
 ///
 /// // A REGISTRATION REJECT whose T3346 value is there twice
-/// let reject = Message::decode(&hex::decode("7e0044165f012a5f012a").unwrap()).unwrap();
+/// let octets = hex::decode("7e0044165f012a5f012a").unwrap();
+/// let reject = Message::decode(&octets).unwrap();
 /// let findings = reject.validate();
 /// assert_eq!(findings[0].to_string(), "[Error] unknown_ies: IEI 0x5f was ignored as repeated");
 /// ```

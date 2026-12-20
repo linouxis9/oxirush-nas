@@ -300,21 +300,21 @@ pub(crate) fn hidden_octets(f: &mut fmt::Formatter<'_>, name: &str, octets: &[u8
 // ── The IEs of TS 24.008 that both systems have, one type for both ──
 
 /// RAND, whole: it travels in clear.
-impl fmt::Display for AuthenticationParameterRand {
+impl fmt::Display for AuthenticationParameterRand<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         Hex(&self.value).fmt(f)
     }
 }
 
 /// AUTN, whole: it travels in clear.
-impl fmt::Display for AuthenticationParameterAutn {
+impl fmt::Display for AuthenticationParameterAutn<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         Hex(&self.value).fmt(f)
     }
 }
 
 /// AUTS, the authentication failure parameter, whole: it travels in clear.
-impl fmt::Display for AuthenticationFailureParameter {
+impl fmt::Display for AuthenticationFailureParameter<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         Hex(&self.value).fmt(f)
     }
@@ -328,21 +328,21 @@ impl fmt::Display for GprsTimer {
 }
 
 /// A GPRS timer 2: `10 min`, `deactivated`.
-impl fmt::Display for GprsTimer2 {
+impl fmt::Display for GprsTimer2<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         timer(f, self.value(), &self.value)
     }
 }
 
 /// A GPRS timer 3: `1 h`, `deactivated`.
-impl fmt::Display for GprsTimer3 {
+impl fmt::Display for GprsTimer3<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         timer(f, self.value(), &self.value)
     }
 }
 
 /// A network name in quotes: `"Open5GS"`.
-impl fmt::Display for NetworkName {
+impl fmt::Display for NetworkName<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self.name() {
             Some(name) => write!(f, "{name:?}"),
@@ -362,7 +362,7 @@ impl fmt::Display for TimeZone {
 }
 
 /// The EPS bearers that an EPS bearer context status has active: `[5, 6]`.
-impl fmt::Display for EpsBearerContextStatus {
+impl fmt::Display for EpsBearerContextStatus<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         List(&self.active_bearers()).fmt(f)
     }
@@ -427,7 +427,7 @@ impl ValueOctets for u16 {
 }
 
 #[cfg(not(feature = "tree"))]
-impl ValueOctets for crate::common::Octets {
+impl ValueOctets for crate::common::Octets<'_> {
     fn show(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         Octets(self).fmt(f)
     }

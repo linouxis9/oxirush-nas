@@ -13,7 +13,7 @@ use oxirush_nas::nas_5gs::{
     ProtocolDescriptionTransportProtocol as Transport,
 };
 
-fn description(octets: &str) -> ProtocolDescription {
+fn description(octets: &str) -> ProtocolDescription<'static> {
     ProtocolDescription::new(hex::decode(octets.split_whitespace().collect::<String>()).unwrap())
 }
 

@@ -264,7 +264,7 @@ fn an_nbifom_status_is_one_of_table_6_1_3_1() {
 /// An NBIFOM container of one routing rules parameter with one rule: the
 /// identifier, the routing access and operation code, the priority, and the
 /// routing filter.
-fn routing_rule(rule: &[u8]) -> NbifomContainer {
+fn routing_rule(rule: &[u8]) -> NbifomContainer<'static> {
     let mut contents = vec![rule.len() as u8];
     contents.extend_from_slice(rule);
     let mut value = vec![
@@ -277,7 +277,7 @@ fn routing_rule(rule: &[u8]) -> NbifomContainer {
 
 /// A rule of 3GPP access to create, with the four flag octets of its filter and
 /// the fields that they indicate.
-fn rule_with(flags: [u8; 4], fields: &[u8]) -> NbifomContainer {
+fn rule_with(flags: [u8; 4], fields: &[u8]) -> NbifomContainer<'static> {
     let mut rule = vec![1, 0x41, 7];
     rule.extend_from_slice(&flags);
     rule.extend_from_slice(fields);

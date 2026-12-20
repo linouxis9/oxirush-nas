@@ -34,7 +34,7 @@ use crate::prelude::*;
 
 pub(crate) use crate::common::Plmn;
 use crate::common::field_table::field_row;
-use crate::common::{counted, sized, within};
+use crate::common::{Octets, counted, sized, within};
 use crate::nas_5gs::*;
 
 /// How an S-NSSAI is made, for the refusal of one that is not.
@@ -56,7 +56,7 @@ pub(crate) use oxirush_utils::identity::{
     Suci, SupiType,
 };
 
-impl MobileIdentity {
+impl MobileIdentity<'_> {
     /// The type of identity: bits 3 to 1 of the first octet.
     pub fn identity_type(&self) -> Option<MobileIdentityType5gs> {
         MobileIdentityType5gs::of(*self.value.first()?).ok()
@@ -758,7 +758,7 @@ impl GsmCause {
 pub use crate::common::ts24008::{GprsTimer3Unit, GprsTimerUnit, GprsTimerValue};
 pub use crate::common::ts24301::PreferredCiotBehavior;
 
-impl T3512Value {
+impl T3512Value<'_> {
     /// Unit and value of the first value octet; extra octets are ignored.
     pub fn timer(&self) -> Option<(GprsTimer3Unit, u8)> {
         let octet = *self.value.first()?;
@@ -1095,7 +1095,7 @@ crate::common::enums::values_readable!(MaxDataRate);
 // UE Security Capability (§9.11.3.54)
 // ---------------------------------------------------------------------------
 
-impl UeSecurityCapability {
+impl UeSecurityCapability<'_> {
     /// 5GS encryption algorithms byte (EA0-EA7). Byte 0 of value.
     pub fn ea_byte(&self) -> u8 {
         self.value.first().copied().unwrap_or(0)
@@ -1169,7 +1169,7 @@ impl UeSecurityCapability {
 // PDU Session Status (§9.11.3.44)
 // ---------------------------------------------------------------------------
 
-impl PduSessionStatus {
+impl PduSessionStatus<'_> {
     /// Whether a given PDU session identity (`1..=15`) is active.
     pub fn is_active(&self, session_id: u8) -> bool {
         if !(1..=15).contains(&session_id) {
@@ -1261,7 +1261,7 @@ impl SNssaiContents {
     /// The members are a combination that has one of these lengths: a
     /// mapped SD is written with a mapped SST and with an SD (§9.11.2.8
     /// Table 9.11.2.8.1).
-    pub fn to_snssai(&self) -> core::result::Result<SNssai, ValueError> {
+    pub fn to_snssai(&self) -> core::result::Result<OwnedSNssai, ValueError> {
         // Reject illegal combinations.
         if self.mapped_sd.is_some() && self.mapped_sst.is_none() {
             return Err(ValueError::combination(
@@ -1286,7 +1286,7 @@ impl SNssaiContents {
     }
 }
 
-impl SNssai {
+impl SNssai<'_> {
     /// Parse the S-NSSAI value bytes into structured fields.
     pub fn parse(&self) -> Option<SNssaiContents> {
         if self.value.is_empty() {
@@ -1401,7 +1401,7 @@ crate::common::enums::values_readable!(DeregistrationAccessType);
 
 oxirush_utils::bits! {
     over [crate::common::field_table::Row, field_row]
-    impl RegistrationResult (value) "9.11.3.6" octets 1 {
+    impl RegistrationResult<'_> (value) "9.11.3.6" octets 1 {
         result "5GS registration result value": 0 1 3 as RegistrationResultValue,
         sms_allowed "SMS allowed": 0 4 1,
         nssaa_performed "NSSAA Performed": 0 5 1,
@@ -1411,7 +1411,7 @@ oxirush_utils::bits! {
 }
 crate::common::field_table::table_ie!(RegistrationResult, octets, 1..=1, receives 1);
 
-impl RegistrationResult {
+impl RegistrationResult<'_> {
     /// The IE of a registration result, with none of its flags set:
     /// `from_result(RegistrationResultValue::ThreeGppAccess)`.
     pub fn from_result(result: RegistrationResultValue) -> Self {
@@ -1419,7 +1419,7 @@ impl RegistrationResult {
     }
 }
 
-impl RegistrationResult {
+impl RegistrationResult<'_> {
     /// The sender rule that [`Self::is_well_formed`] checks, as `validate()` says it.
     pub(crate) const SENDER_RULE: &'static str = "one octet with bit 8 clear and a defined result";
     /// Whether this mandatory LV has its exact sender length and defined value.
@@ -1428,7 +1428,7 @@ impl RegistrationResult {
     }
 }
 
-impl Default for RegistrationResult {
+impl Default for RegistrationResult<'_> {
     /// Default: 3GPP access registration result, no flags set.
     fn default() -> Self {
         Self::new(vec![u8::from(RegistrationResultValue::ThreeGppAccess)])
@@ -1472,9 +1472,9 @@ impl ServiceType {
 // NAS Message Container (§9.11.3.33) — recursive decode
 // ---------------------------------------------------------------------------
 
-impl MessageContainer {
+impl MessageContainer<'_> {
     /// Decode the plain NAS message that the container carries.
-    pub fn decode_as_nas_message(&self) -> crate::nas_5gs::Result<crate::nas_5gs::Message> {
+    pub fn decode_as_nas_message(&self) -> crate::nas_5gs::Result<crate::nas_5gs::Message<'_>> {
         crate::nas_5gs::Message::decode(&self.value)
     }
 
@@ -1489,11 +1489,11 @@ impl MessageContainer {
 // Payload Container (§9.11.3.39)
 // ---------------------------------------------------------------------------
 
-impl PayloadContainer {
+impl<'a> PayloadContainer<'a> {
     /// Decode the payload as an N1 SM message: the 5GSM message of a payload
     /// container of the type "N1 SM information". The IE does not say its
     /// type, which the payload container type beside it does.
-    pub fn decode_as_n1_sm_message(&self) -> crate::nas_5gs::Result<crate::nas_5gs::Message> {
+    pub fn decode_as_n1_sm_message(&self) -> crate::nas_5gs::Result<crate::nas_5gs::Message<'_>> {
         crate::nas_5gs::Message::decode(&self.value)
     }
 
@@ -1505,7 +1505,7 @@ impl PayloadContainer {
     /// Decode the payload as a SOR transparent container (§9.11.3.39 / §9.11.3.51).
     pub fn decode_as_sor_transparent_container(
         &self,
-    ) -> crate::nas_5gs::Result<SorTransparentContainer> {
+    ) -> crate::nas_5gs::Result<SorTransparentContainer<'_>> {
         let container = SorTransparentContainer::new(self.value.clone());
         if !container.receiver_syntax_is_valid() {
             return Err(Error::DecodingError(
@@ -1516,14 +1516,14 @@ impl PayloadContainer {
     }
 
     /// Build from a SOR transparent container payload.
-    pub fn from_sor_transparent_container(container: &SorTransparentContainer) -> Self {
+    pub fn from_sor_transparent_container(container: &SorTransparentContainer<'a>) -> Self {
         Self::new(container.value.clone())
     }
 
     /// Decode the payload as a UE parameters update transparent container (§9.11.3.39 / §9.11.3.53A).
     pub fn decode_as_ue_parameters_update_container(
         &self,
-    ) -> crate::nas_5gs::Result<UeParametersUpdateTransparentContainer> {
+    ) -> crate::nas_5gs::Result<UeParametersUpdateTransparentContainer<'_>> {
         let container = UeParametersUpdateTransparentContainer::new(self.value.clone());
         if container.parse().is_none() {
             return Err(Error::DecodingError(
@@ -1535,7 +1535,7 @@ impl PayloadContainer {
 
     /// Build from a UE parameters update transparent container payload.
     pub fn from_ue_parameters_update_container(
-        container: &UeParametersUpdateTransparentContainer,
+        container: &UeParametersUpdateTransparentContainer<'a>,
     ) -> Self {
         Self::new(container.value.clone())
     }
@@ -1548,21 +1548,21 @@ impl PayloadContainer {
     }
 
     /// Build a CIoT user data container payload from user data.
-    pub fn from_ciot_user_data_container(user_data: &[u8]) -> Self {
+    pub fn from_ciot_user_data_container(user_data: &'a [u8]) -> Self {
         Self::new(user_data)
     }
 
     /// Decode the payload as a service-level-AA container (§9.11.3.39 / §9.11.2.10).
     pub fn decode_as_service_level_aa_container(
         &self,
-    ) -> crate::nas_5gs::Result<ServiceLevelAaContainer> {
+    ) -> crate::nas_5gs::Result<ServiceLevelAaContainer<'_>> {
         let container = ServiceLevelAaContainer::new(self.value.clone());
         container.validate_strict()?;
         Ok(container)
     }
 
     /// Build from a service-level-AA container payload.
-    pub fn from_service_level_aa_container(container: &ServiceLevelAaContainer) -> Self {
+    pub fn from_service_level_aa_container(container: &ServiceLevelAaContainer<'a>) -> Self {
         Self::new(container.value.clone())
     }
 
@@ -1599,7 +1599,7 @@ impl PayloadContainer {
 // NSSAI list (§9.11.3.37) — multi-S-NSSAI parsing and building
 // ---------------------------------------------------------------------------
 
-impl Nssai {
+impl Nssai<'_> {
     /// Parse all S-NSSAI entries, returning `None` for malformed framing or values.
     pub fn try_parse_all(&self) -> Option<Vec<SNssaiContents>> {
         if self.value.is_empty() {
@@ -1761,7 +1761,7 @@ crate::common::readable::readable!(enum ReceivedTrackingAreaIdentity { Assigned(
 #[cfg(feature = "tree")]
 crate::common::readable::serde_by_readable!(ReceivedTrackingAreaIdentity);
 
-impl TrackingAreaIdentity {
+impl TrackingAreaIdentity<'_> {
     /// The TAI: PLMN (3 octets TBCD) and TAC (3 octets); `None` for a
     /// deleted one.
     pub fn tai(&self) -> Option<Tai5gs> {
@@ -1832,7 +1832,7 @@ crate::common::ts24301::tai_list_ie!(TrackingAreaIdentityList, Tai5gs, u32, 3);
 // Allowed PDU Session Status (§9.11.3.13) — same bitmask as PDU Session Status
 // ---------------------------------------------------------------------------
 
-impl AllowedPduSessionStatus {
+impl AllowedPduSessionStatus<'_> {
     /// Whether a given PDU session identity (`1..=15`) is allowed.
     pub fn is_allowed(&self, session_id: u8) -> bool {
         if !(1..=15).contains(&session_id) {
@@ -1915,7 +1915,7 @@ impl SessionAmbrUnit {
     }
 }
 
-impl SessionAmbr {
+impl SessionAmbr<'_> {
     fn ensure_len(&mut self) {
         if self.value.len() < 6 {
             self.value.resize(6, 0);
@@ -2142,7 +2142,7 @@ crate::common::enums::values_readable!(RestrictionOnEnhancedCoverage);
 
 oxirush_utils::bits! {
     over [crate::common::field_table::Row, field_row]
-    impl NetworkFeatureSupport (value) "9.11.3.5" octets 4 {
+    impl NetworkFeatureSupport<'_> (value) "9.11.3.5" octets 4 {
         emc "EMC": 0 3 2 as EmergencyServiceSupport,
         emf "EMF": 0 5 2 as EmergencyFallbackSupport,
         restrict_ec "RestrictEC": 1 3 2 as RestrictionOnEnhancedCoverage,
@@ -2174,7 +2174,7 @@ oxirush_utils::bits! {
 }
 crate::common::field_table::table_ie!(NetworkFeatureSupport, octets, 1..=4, receives 0, trailing);
 
-impl NetworkFeatureSupport {
+impl NetworkFeatureSupport<'_> {
     /// Return access identity 1 valid.
     pub fn access_identity_1_valid(&self) -> bool {
         self.mpsi()
@@ -2237,7 +2237,7 @@ impl NetworkFeatureSupport {
     }
 }
 
-impl NetworkFeatureSupport {
+impl NetworkFeatureSupport<'_> {
     /// The sender rule that [`Self::is_well_formed`] checks, as `validate()` says it.
     pub(crate) const SENDER_RULE: &'static str = "one to four value octets";
     /// Whether this IE has the sender-permitted one-to-four value octets.
@@ -2246,7 +2246,7 @@ impl NetworkFeatureSupport {
     }
 }
 
-impl Default for NetworkFeatureSupport {
+impl Default for NetworkFeatureSupport<'_> {
     fn default() -> Self {
         Self::new(vec![0])
     }
@@ -2662,7 +2662,7 @@ impl IntegrityProtectionMaximumDataRate {
     }
 }
 
-impl MaximumNumberOfSupportedPacketFilters {
+impl MaximumNumberOfSupportedPacketFilters<'_> {
     /// Maximum number of supported packet filters (11 bits from bytes 0-1).
     pub fn max_filters(&self) -> u16 {
         if self.value.len() < 2 {
@@ -2719,7 +2719,7 @@ impl MaximumNumberOfSupportedPacketFilters {
 // LV types
 // ---------------------------------------------------------------------------
 
-impl Abba {
+impl Abba<'_> {
     /// The raw ABBA value bytes.
     pub fn abba(&self) -> &[u8] {
         &self.value
@@ -2732,14 +2732,14 @@ impl Abba {
 
 oxirush_utils::bits! {
     over [crate::common::field_table::Row, field_row]
-    impl Additional5gSecurityInformation (value) "" octets 1 {
+    impl Additional5gSecurityInformation<'_> (value) "" octets 1 {
         rinmr "RINMR": 0 2 1,
         hdp "HDP": 0 1 1,
     }
 }
 crate::common::field_table::table_ie!(Additional5gSecurityInformation, octets, 1..=1, receives 1);
 
-impl Additional5gSecurityInformation {
+impl Additional5gSecurityInformation<'_> {
     /// Construct a value from flags.
     pub fn from_flags(rinmr: bool, hdp: bool) -> Self {
         let mut v: u8 = 0;
@@ -2753,7 +2753,7 @@ impl Additional5gSecurityInformation {
     }
 }
 
-impl IntraN1ModeNasTransparentContainer {
+impl IntraN1ModeNasTransparentContainer<'_> {
     fn ensure_value_len(&mut self) -> &mut [u8] {
         self.value.resize(7, 0);
         &mut self.value
@@ -2836,7 +2836,7 @@ impl IntraN1ModeNasTransparentContainer {
     }
 }
 
-impl S1ModeToN1ModeNasTransparentContainer {
+impl S1ModeToN1ModeNasTransparentContainer<'_> {
     fn ensure_value_len(&mut self) -> &mut [u8] {
         self.value.resize(8, 0);
         &mut self.value
@@ -2924,7 +2924,7 @@ impl S1ModeToN1ModeNasTransparentContainer {
     }
 }
 
-impl TimeDuration {
+impl TimeDuration<'_> {
     /// Time duration in seconds per TS 24.501 §9.11.2.19 / TS 24.301 §9.9.3.68.
     pub fn seconds(&self) -> Option<u32> {
         crate::common::ts24301::read_time_duration(&self.value)
@@ -2940,7 +2940,9 @@ impl TimeDuration {
     /// Build the IE from a time duration in seconds.
     pub fn from_seconds(seconds: u32) -> core::result::Result<Self, ValueError> {
         within("seconds", seconds, 0, 0x00FF_FFFF)?;
-        Ok(Self::new(&seconds.to_be_bytes()[1..]))
+        Ok(Self::new(
+            Octets::from(&seconds.to_be_bytes()[1..]).into_owned(),
+        ))
     }
 }
 
@@ -2951,7 +2953,7 @@ const FGMM_CAPABILITY_SPARE_ONLY_START_INDEX: usize = 11;
 // the bit as numbered in TS 24.501 §9.11.3.1 (bit 8 is the most significant).
 oxirush_utils::bits! {
     over [crate::common::field_table::Row, field_row]
-    impl GmmCapability (value) "9.11.3.1" octets 13 {
+    impl GmmCapability<'_> (value) "9.11.3.1" octets 13 {
         sgc "SGC": 0 8 1,
         iphc_cp_ciot "5G-IPHC-CP CIoT": 0 7 1,
         n3_data "N3 data": 0 6 1,
@@ -3040,7 +3042,7 @@ oxirush_utils::bits! {
 }
 crate::common::field_table::table_ie!(GmmCapability, octets, 1..=13, receives 0, trailing);
 
-impl GmmCapability {
+impl GmmCapability<'_> {
     // ──────────────────────────────────────────────────────────────────
     // Construction / raw access
     // ──────────────────────────────────────────────────────────────────
@@ -3165,13 +3167,13 @@ crate::common::enums::values_readable!(DrxValue);
 
 oxirush_utils::bits! {
     over [crate::common::field_table::Row, field_row]
-    impl DrxParameters (value) "" octets 1 {
+    impl DrxParameters<'_> (value) "" octets 1 {
         drx_value "DRX-VALUE": 0 1 4 as DrxValue,
     }
 }
 crate::common::field_table::table_ie!(DrxParameters, octets, 1..=1, receives 1, name);
 
-impl DrxParameters {
+impl DrxParameters<'_> {
     /// Construct a value from drx value.
     pub fn from_drx_value(drx: DrxValue) -> Self {
         Self::new(vec![u8::from(drx)])
@@ -3180,7 +3182,7 @@ impl DrxParameters {
 
 oxirush_utils::bits! {
     over [crate::common::field_table::Row, field_row]
-    impl UpdateType (value) "9.11.3.9A" octets 1 {
+    impl UpdateType<'_> (value) "9.11.3.9A" octets 1 {
         sms_requested "SMS requested": 0 1 1,
         ng_ran_rcu "NG-RAN-RCU": 0 2 1,
         pnb_ciot "5GS PNB-CIoT": 0 3 2 as PreferredCiotBehavior,
@@ -3189,7 +3191,7 @@ oxirush_utils::bits! {
 }
 crate::common::field_table::table_ie!(UpdateType, octets, 1..=1, receives 1);
 
-impl Default for UpdateType {
+impl Default for UpdateType<'_> {
     fn default() -> Self {
         Self::new(vec![0])
     }
@@ -3198,7 +3200,7 @@ impl Default for UpdateType {
 // The 5GSM capability (TS 24.501 §9.11.4.1): its fields, then its flags.
 oxirush_utils::bits! {
     over [crate::common::field_table::Row, field_row]
-    impl GsmCapability (value) "9.11.4.1" octets 13 {
+    impl GsmCapability<'_> (value) "9.11.4.1" octets 13 {
         atsss_st "ATSSS-ST": 0 4 4 as AtsssSteeringFunctionality,
         atsss_ll "ATSSS-LL": 1 4 2 as AtsssLowLayerFunctionality,
         tpmic "TPMIC": 0 8 1,
@@ -3217,7 +3219,7 @@ oxirush_utils::bits! {
 }
 crate::common::field_table::table_ie!(GsmCapability, octets, 1..=13, receives 0, trailing);
 
-impl GsmCapability {
+impl GsmCapability<'_> {
     /// Build a single-octet 5GSM capability with the most common Rel-15 flags.
     pub fn from_flags(
         tpmic: bool,
@@ -3275,7 +3277,7 @@ impl GsmCapability {
     }
 }
 
-impl Default for GsmCapability {
+impl Default for GsmCapability<'_> {
     fn default() -> Self {
         Self::new(vec![0])
     }
@@ -3305,14 +3307,14 @@ crate::common::enums::values_readable!(AtsssLowLayerFunctionality);
 
 oxirush_utils::bits! {
     over [crate::common::field_table::Row, field_row]
-    impl GsmCongestionReAttemptIndicator (value) "" octets 1 {
+    impl GsmCongestionReAttemptIndicator<'_> (value) "" octets 1 {
         abo "ABO": 0 1 1,
         catbo "CATBO": 0 2 1,
     }
 }
 crate::common::field_table::table_ie!(GsmCongestionReAttemptIndicator, octets, 1..=1, receives 1);
 
-impl GsmCongestionReAttemptIndicator {
+impl GsmCongestionReAttemptIndicator<'_> {
     /// Build from both flags.
     pub fn from_flags(abo: bool, catbo: bool) -> Self {
         let mut b = 0u8;
@@ -3328,14 +3330,14 @@ impl GsmCongestionReAttemptIndicator {
 
 oxirush_utils::bits! {
     over [crate::common::field_table::Row, field_row]
-    impl GsmNetworkFeatureSupport (value) "9.11.4.18" octets 1 {
+    impl GsmNetworkFeatureSupport<'_> (value) "9.11.4.18" octets 1 {
         ept_s1 "EPT-S1": 0 1 1,
         naps "NAPS": 0 2 1,
     }
 }
 crate::common::field_table::table_ie!(GsmNetworkFeatureSupport, octets, 1..=1, receives 1);
 
-impl GsmNetworkFeatureSupport {
+impl GsmNetworkFeatureSupport<'_> {
     /// Build from both flags.
     pub fn from_flags(ept_s1: bool, naps: bool) -> Self {
         let mut b = 0u8;
@@ -3349,7 +3351,7 @@ impl GsmNetworkFeatureSupport {
     }
 }
 
-impl MappedNssai {
+impl MappedNssai<'_> {
     /// Parse every complete mapped S-NSSAI entry.
     ///
     /// This IE only carries the SST-only and SST+SD entry forms. A framed but
@@ -3414,7 +3416,7 @@ impl MappedNssai {
     }
 }
 
-impl PduAddress {
+impl PduAddress<'_> {
     /// Typed PDU session type (bits 1-3 of first byte).
     pub fn session_type(&self) -> Option<PduSessionTypeValue> {
         match self.session_type_raw() {
@@ -3590,7 +3592,7 @@ oxirush_utils::named_values! {
 }
 crate::common::enums::values_readable!(PduAddressTypeValue);
 
-impl PduSessionReactivationResult {
+impl PduSessionReactivationResult<'_> {
     /// Whether reactivation was unsuccessful or not performed for a PDU session in 1..=15.
     pub fn reactivation_failed(&self, session_id: u8) -> bool {
         if !(1..=15).contains(&session_id) {
@@ -3628,18 +3630,18 @@ oxirush_utils::named_values! {
 }
 crate::common::enums::values_readable!(RejectedNssaiCause);
 
-impl RejectedNssai {
-    fn try_entries_raw(&self) -> Option<Vec<(u8, SNssai)>> {
+impl RejectedNssai<'_> {
+    fn try_entries_raw(&self) -> Option<Vec<(u8, SNssai<'_>)>> {
         self.parse_entries(usize::MAX)
     }
 
     /// The first eight entries, which a receiver stores; the octets after
     /// them are ignored (TS 24.501 §9.11.3.46).
-    fn receiver_entries_raw(&self) -> Option<Vec<(u8, SNssai)>> {
+    fn receiver_entries_raw(&self) -> Option<Vec<(u8, SNssai<'_>)>> {
         self.parse_entries(8)
     }
 
-    fn parse_entries(&self, limit: usize) -> Option<Vec<(u8, SNssai)>> {
+    fn parse_entries(&self, limit: usize) -> Option<Vec<(u8, SNssai<'_>)>> {
         let mut result = Vec::new();
         let mut pos = 0;
         while pos < self.value.len() && result.len() < limit {
@@ -3735,20 +3737,20 @@ impl RejectedNssai {
 
 oxirush_utils::bits! {
     over [crate::common::field_table::Row, field_row]
-    impl UeUsageSetting (value) "" octets 1 {
+    impl UeUsageSetting<'_> (value) "" octets 1 {
         data_centric "DATA-CENTRIC": 0 1 1,
     }
 }
 crate::common::field_table::table_ie!(UeUsageSetting, octets, 1..=1, receives 1);
 
-impl UeUsageSetting {
+impl UeUsageSetting<'_> {
     /// Construct a value from data centric.
     pub fn from_data_centric(data_centric: bool) -> Self {
         Self::new(vec![if data_centric { 0x01 } else { 0x00 }])
     }
 }
 
-impl UplinkDataStatus {
+impl UplinkDataStatus<'_> {
     /// Whether a given assigned PSI bit (`1..=15`) has pending uplink data.
     pub fn has_data(&self, session_id: u8) -> bool {
         if !(1..=15).contains(&session_id) {
@@ -3786,14 +3788,14 @@ impl UplinkDataStatus {
 
 oxirush_utils::bits! {
     over [crate::common::field_table::Row, field_row]
-    impl ReAttemptIndicator (value) "9.11.4.17" octets 1 {
+    impl ReAttemptIndicator<'_> (value) "9.11.4.17" octets 1 {
         ratc_not_allowed "RATC": 0 1 1,
         eplmnc_not_allowed "EPLMNC": 0 2 1,
     }
 }
 crate::common::field_table::table_ie!(ReAttemptIndicator, octets, 1..=1, receives 0, trailing);
 
-impl ReAttemptIndicator {
+impl ReAttemptIndicator<'_> {
     /// Build from spec-polarity flags: `eplmnc_not_allowed`, `ratc_not_allowed`.
     pub fn from_flags(eplmnc_not_allowed: bool, ratc_not_allowed: bool) -> Self {
         let mut v: u8 = 0;
@@ -3823,7 +3825,7 @@ oxirush_utils::named_values! {
 }
 crate::common::enums::values_readable!(RsnValue);
 
-impl Rsn {
+impl Rsn<'_> {
     /// Typed RSN value.
     pub fn rsn(&self) -> Option<RsnValue> {
         self.value.first().and_then(|b| RsnValue::named(*b))
@@ -3872,7 +3874,7 @@ oxirush_utils::named_values! {
 }
 crate::common::enums::values_readable!(EapCode);
 
-impl EapMessage {
+impl EapMessage<'_> {
     /// Check the EAP packet size and its internal length (TS 24.501 §9.11.2.2).
     pub fn validate_strict(&self) -> Result<()> {
         if !(4..=1500).contains(&self.value.len())
@@ -3910,7 +3912,7 @@ impl EapMessage {
 /// (RFC 4186 §8.1, RFC 4187 §8.1, RFC 5448 §3), then the length of its
 /// octets. The attributes are left out: an EAP-AKA' response holds RES in
 /// AT_RES (RFC 4187 §9.4).
-impl core::fmt::Debug for EapMessage {
+impl core::fmt::Debug for EapMessage<'_> {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         let mut debug = f.debug_struct("EapMessage");
         match (self.eap_code(), self.value.first()) {
@@ -3938,7 +3940,7 @@ impl core::fmt::Debug for EapMessage {
     }
 }
 
-impl EpsNasMessageContainer {
+impl EpsNasMessageContainer<'_> {
     /// Decode the carried EPS NAS message (TS 24.501 §8.2.6.16, §9.11.3.24).
     ///
     /// The container carries a complete ATTACH REQUEST or TRACKING AREA
@@ -3948,7 +3950,7 @@ impl EpsNasMessageContainer {
     /// known. TS 24.501 §7.5.2 limits the AMF's own diagnosis of this IE to
     /// presence and length, so a decoding error does not by itself make the
     /// REGISTRATION REQUEST invalid.
-    pub fn decode_as_eps_message(&self) -> crate::common::Result<crate::nas_eps::Message> {
+    pub fn decode_as_eps_message(&self) -> crate::common::Result<crate::nas_eps::Message<'_>> {
         let message = crate::nas_eps::Message::decode_with(
             &self.value,
             crate::DecodeOptions::STRICT.with_direction(crate::common::Direction::Uplink),
@@ -5287,7 +5289,7 @@ fn parse_qos_rule_body(rule_id: u8, body: &[u8]) -> core::result::Result<QosRule
     })
 }
 
-impl QosRules {
+impl QosRules<'_> {
     /// Parse the IE into structured QoS rules.
     pub fn rules(&self) -> Vec<QosRule> {
         let data = &self.value;
@@ -5864,7 +5866,7 @@ fn mfbr_is_zero_in_both_directions(params: &[QosFlowParameter]) -> bool {
     zero(true) && zero(false)
 }
 
-impl QosFlowDescriptions {
+impl QosFlowDescriptions<'_> {
     /// Parse the complete IE into structured QoS flow descriptions.
     ///
     /// Unknown parameter identifiers are preserved. Returns `None` for an
@@ -6134,7 +6136,7 @@ crate::common::readable::readable!(enum ServiceLevelAaParameter { DeviceId(Strin
 #[cfg(feature = "tree")]
 crate::common::readable::serde_by_readable!(ServiceLevelAaParameter);
 
-impl ServiceLevelAaContainer {
+impl ServiceLevelAaContainer<'_> {
     /// Decode the container into structured parameters.
     pub fn parameters(&self) -> Result<Vec<ServiceLevelAaParameter>> {
         self.try_parameters()
@@ -6570,7 +6572,7 @@ impl ServiceLevelAaContainer {
     }
 }
 
-impl SmPduDnRequestContainer {
+impl<'a> SmPduDnRequestContainer<'a> {
     /// Decode the container as a UTF-8 string. Returns `None` if the bytes are not
     /// valid UTF-8.
     pub fn as_utf8_str(&self) -> Option<&str> {
@@ -6579,7 +6581,7 @@ impl SmPduDnRequestContainer {
 
     /// Build from a UTF-8 string per TS 24.501 §9.11.4.15.
     #[allow(clippy::should_implement_trait)]
-    pub fn from_str(s: &str) -> Self {
+    pub fn from_str(s: &'a str) -> Self {
         Self::new(s.as_bytes())
     }
 }
@@ -6855,7 +6857,7 @@ fn sor_information_body_is_valid(data: &[u8], header: u8, canonical: bool) -> bo
     position == data.len()
 }
 
-impl SorTransparentContainer {
+impl SorTransparentContainer<'_> {
     /// Raw SOR header octet.
     pub fn sor_header(&self) -> Option<u8> {
         self.value.first().copied()
@@ -7302,7 +7304,7 @@ impl MappedEpsBearerContext {
     }
 }
 
-impl MappedEpsBearerContexts {
+impl MappedEpsBearerContexts<'_> {
     /// Parse every mapped EPS bearer context while preserving unknown parameters.
     ///
     /// This receiver view checks complete length/count framing and ignores
@@ -7807,7 +7809,7 @@ fn encode_mbs_nr_cgis(
     Ok(())
 }
 
-impl ReceivedMbsContainer {
+impl ReceivedMbsContainer<'_> {
     /// Parse all received-session records with receiver fallbacks.
     pub fn try_sessions(&self) -> Option<Vec<ReceivedMbsSession>> {
         if self.value.len() < 6 {
@@ -8060,7 +8062,7 @@ impl ReceivedMbsContainer {
     }
 }
 
-impl RequestedMbsContainer {
+impl RequestedMbsContainer<'_> {
     /// Parse all requested-session records.
     pub fn try_sessions(&self) -> Option<Vec<RequestedMbsSession>> {
         if self.value.len() < 5 {
@@ -8209,7 +8211,7 @@ pub struct ExtendedRejectedNssaiPartialList {
     /// 0 = no associated back-off timer, 1 = one timer applied to all entries.
     pub type_of_list: u8,
     /// Optional GPRS Timer 3 back-off timer octet (only present when `type_of_list != 0`).
-    pub back_off_timer: Option<GprsTimer3>,
+    pub back_off_timer: Option<OwnedGprsTimer3>,
     /// Rejected S-NSSAI entries.
     pub rejected: Vec<ExtendedRejectedSNssai>,
 }
@@ -8224,7 +8226,7 @@ impl ExtendedRejectedNssaiPartialList {
     /// member that this leaves at its default.
     pub fn new(
         type_of_list: u8,
-        back_off_timer: Option<GprsTimer3>,
+        back_off_timer: Option<OwnedGprsTimer3>,
         rejected: Vec<ExtendedRejectedSNssai>,
     ) -> Self {
         Self {
@@ -8235,7 +8237,7 @@ impl ExtendedRejectedNssaiPartialList {
     }
 }
 
-impl ExtendedRejectedNssai {
+impl ExtendedRejectedNssai<'_> {
     fn try_partial_lists(&self) -> Option<Vec<ExtendedRejectedNssaiPartialList>> {
         let data = &self.value;
         let mut out = Vec::new();
@@ -8418,7 +8420,7 @@ impl NsagInfoEntry {
     }
 }
 
-impl NsagInformation {
+impl NsagInformation<'_> {
     /// Parse the first 32 complete NSAG entries.
     pub fn entries(&self) -> Vec<NsagInfoEntry> {
         let mut out = Vec::new();
@@ -8540,7 +8542,7 @@ crate::common::readable::readable!(struct NssrgInfoEntry { s_nssai as s_nssai_oc
 #[cfg(feature = "tree")]
 crate::common::readable::serde_by_readable!(NssrgInfoEntry);
 
-impl NssrgInformation {
+impl NssrgInformation<'_> {
     /// Parse complete entries, retaining at most the first sixteen NSSRG
     /// values for each S-NSSAI as required on reception.
     pub fn entries(&self) -> Vec<NssrgInfoEntry> {
@@ -8688,7 +8690,7 @@ impl OperatorAccessCategoryDefinition {
     }
 }
 
-impl OperatorDefinedAccessCategoryDefinitions {
+impl OperatorDefinedAccessCategoryDefinitions<'_> {
     /// Parse all definitions, returning `None` for incomplete/reserved grammar.
     pub fn try_definitions(&self) -> Option<Vec<OperatorAccessCategoryDefinition>> {
         let data = &self.value;
@@ -8926,7 +8928,7 @@ impl OperatorDefinedAccessCategoryDefinitions {
 
 // ── LADN IEs ────────────────────────────────────────────────────────────────
 
-impl LadnIndication {
+impl LadnIndication<'_> {
     /// Parse the first eight complete DNN values. Malformed/trailing octets
     /// remain in the value.
     pub fn dnn_values(&self) -> Vec<Vec<u8>> {
@@ -8994,7 +8996,7 @@ crate::common::readable::readable!(struct LadnInfoEntry { dnn as dnn_octets, tai
 #[cfg(feature = "tree")]
 crate::common::readable::serde_by_readable!(LadnInfoEntry);
 
-impl LadnInformation {
+impl LadnInformation<'_> {
     /// Parse the first eight complete LADNs. Malformed/trailing octets remain
     /// in the value.
     pub fn entries(&self) -> Vec<LadnInfoEntry> {
@@ -9410,7 +9412,7 @@ fn build_cag_information_list(
     Ok(value)
 }
 
-impl CagInformationList {
+impl CagInformationList<'_> {
     /// Parse the IE per TS 24.501 §9.11.3.18A.
     pub fn entries(&self) -> Vec<CagInformationEntry> {
         parse_cag_information_list(&self.value, false)
@@ -9430,7 +9432,7 @@ impl CagInformationList {
     }
 }
 
-impl ExtendedCagInformationList {
+impl ExtendedCagInformationList<'_> {
     /// Parse the IE per TS 24.501 §9.11.3.86.
     pub fn entries(&self) -> Vec<CagInformationEntry> {
         parse_cag_information_list(&self.value, true)
@@ -9523,8 +9525,8 @@ impl CipheringDataSet {
     }
 
     /// The tracking areas of the set, or `None` for the whole serving PLMN.
-    pub fn tai_list_value(&self) -> Option<TrackingAreaIdentityList> {
-        (!self.tai_list.is_empty()).then(|| TrackingAreaIdentityList::new(self.tai_list.clone()))
+    pub fn tai_list_value(&self) -> Option<TrackingAreaIdentityList<'_>> {
+        (!self.tai_list.is_empty()).then(|| TrackingAreaIdentityList::new(&self.tai_list))
     }
 }
 
@@ -9541,7 +9543,7 @@ fn valid_ciphering_start_time(value: [u8; 5]) -> bool {
         && bcd(value[4]).is_some_and(|minute| minute <= 59)
 }
 
-impl CipheringKeyData {
+impl CipheringKeyData<'_> {
     /// Decode up to the first sixteen complete ciphering data sets.
     ///
     /// Spare bits and future bitmap octets are tolerated on reception. Decoding
@@ -9687,7 +9689,7 @@ impl CipheringKeyData {
 
 // ── PDU Session IEs ─────────────────────────────────────────────────────────
 
-impl PduSessionPairId {
+impl PduSessionPairId<'_> {
     /// The PDU session pair ID value.
     pub fn pair_id(&self) -> Option<u8> {
         self.value.first().copied()
@@ -9699,7 +9701,7 @@ impl PduSessionPairId {
     }
 }
 
-impl PduSessionReactivationResultErrorCause {
+impl PduSessionReactivationResultErrorCause<'_> {
     /// The pairs with a known cause, as a receiver acts on them.
     ///
     /// Unknown cause octets are omitted from the typed view and remain visible
@@ -9811,13 +9813,13 @@ crate::common::enums::values_readable!(EthHdrCompCidLen);
 
 oxirush_utils::bits! {
     over [crate::common::field_table::Row, field_row]
-    impl EthernetHeaderCompressionConfiguration (value) "" octets 1 {
+    impl EthernetHeaderCompressionConfiguration<'_> (value) "" octets 1 {
         cid_length "CID-LENGTH": 0 1 2 as EthHdrCompCidLen,
     }
 }
 crate::common::field_table::table_ie!(EthernetHeaderCompressionConfiguration, octets, 1..=1, receives 1, name);
 
-impl EthernetHeaderCompressionConfiguration {
+impl EthernetHeaderCompressionConfiguration<'_> {
     /// Build from a typed CID length value.
     pub fn from_cid_length(cid: EthHdrCompCidLen) -> Self {
         Self::new(vec![u8::from(cid)])
@@ -9828,13 +9830,13 @@ impl EthernetHeaderCompressionConfiguration {
 
 oxirush_utils::bits! {
     over [crate::common::field_table::Row, field_row]
-    impl AdditionalInformationRequested (value) "9.11.3.12A" octets 1 {
+    impl AdditionalInformationRequested<'_> (value) "9.11.3.12A" octets 1 {
         cipher_key_data_requested "CipherKey": 0 1 1,
     }
 }
 crate::common::field_table::table_ie!(AdditionalInformationRequested, octets, 1..=1, receives 1);
 
-impl AdditionalInformationRequested {
+impl AdditionalInformationRequested<'_> {
     /// Build from the ciphering-key-data-requested flag.
     pub fn from_cipher_key_data_requested(requested: bool) -> Self {
         Self::new(vec![if requested { 0x01 } else { 0x00 }])
@@ -9848,7 +9850,7 @@ impl AdditionalInformationRequested {
     }
 }
 
-impl DsTtEthernetPortMacAddress {
+impl DsTtEthernetPortMacAddress<'_> {
     /// The 6-byte DS-TT Ethernet port MAC address.
     pub fn mac_address(&self) -> Option<[u8; 6]> {
         if self.value.len() >= 6 {
@@ -9922,7 +9924,7 @@ crate::common::readable::readable!(enum ServiceAreaListEntry { OnePlmnNonConsecu
 #[cfg(feature = "tree")]
 crate::common::readable::serde_by_readable!(ServiceAreaListEntry);
 
-impl ServiceAreaList {
+impl ServiceAreaList<'_> {
     /// Parse the IE into typed partial service area list entries per TS 24.501 §9.11.3.49.
     /// The returned entries preserve the exact wire form of each partial list.
     pub fn entries(&self) -> Vec<ServiceAreaListEntry> {
@@ -10285,20 +10287,20 @@ crate::common::enums::values_readable!(NbN1DrxValue);
 
 oxirush_utils::bits! {
     over [crate::common::field_table::Row, field_row]
-    impl NbN1ModeDrxParameters (value) "" octets 1 {
+    impl NbN1ModeDrxParameters<'_> (value) "" octets 1 {
         drx_value "DRX-VALUE": 0 1 4 as NbN1DrxValue,
     }
 }
 crate::common::field_table::table_ie!(NbN1ModeDrxParameters, octets, 1..=1, receives 1, name);
 
-impl NbN1ModeDrxParameters {
+impl NbN1ModeDrxParameters<'_> {
     /// Build from typed DRX value.
     pub fn from_drx_value(drx: NbN1DrxValue) -> Self {
         Self::new(vec![u8::from(drx)])
     }
 }
 
-impl Nid {
+impl Nid<'_> {
     /// Raw assignment mode (low nibble of octet 1).
     pub fn assignment_mode_raw(&self) -> u8 {
         self.value.first().map(|b| b & 0x0F).unwrap_or(0)
@@ -10340,14 +10342,14 @@ impl Nid {
 
 oxirush_utils::bits! {
     over [crate::common::field_table::Row, field_row]
-    impl Truncated5gSTmsiConfiguration (value) "9.11.3.70" octets 1 {
+    impl Truncated5gSTmsiConfiguration<'_> (value) "9.11.3.70" octets 1 {
         truncated_amf_set_id_length "Truncated AMF Set ID value": 0 5 4,
         truncated_amf_pointer_length "Truncated AMF Pointer value": 0 1 4,
     }
 }
 crate::common::field_table::table_ie!(Truncated5gSTmsiConfiguration, octets, 1..=1, receives 1);
 
-impl Truncated5gSTmsiConfiguration {
+impl Truncated5gSTmsiConfiguration<'_> {
     /// Receiver interpretation of the AMF Set ID length.
     pub fn effective_amf_set_id_length(&self) -> Option<u8> {
         self.value
@@ -10436,7 +10438,7 @@ impl Truncated5gSTmsiConfiguration {
     }
 }
 
-impl Default for Truncated5gSTmsiConfiguration {
+impl Default for Truncated5gSTmsiConfiguration<'_> {
     fn default() -> Self {
         Self::new(vec![0])
     }
@@ -10478,7 +10480,7 @@ impl DsTtCorrectionField {
     }
 }
 
-impl UeDsTtResidenceTime {
+impl UeDsTtResidenceTime<'_> {
     /// Typed correctionField, ignoring receiver-tolerated excess octets.
     pub fn correction_field(&self) -> Option<DsTtCorrectionField> {
         Some(DsTtCorrectionField::from_wire_bytes(
@@ -10510,7 +10512,7 @@ impl UeDsTtResidenceTime {
     }
 }
 
-impl PeipsAssistanceInformation {
+impl PeipsAssistanceInformation<'_> {
     /// Parse the single PEIPS assistance information parameter.
     pub fn entry(&self) -> Option<PeipsAssistanceInformationEntry> {
         (self.value.len() == 1).then(|| PeipsAssistanceInformationEntry::from_byte(self.value[0]))
@@ -10777,7 +10779,7 @@ pub enum UeParametersUpdateDataSet {
     /// The secured packet is intentionally opaque at the NAS layer.
     RoutingIndicatorUpdateData(Vec<u8>),
     /// Default configured NSSAI update data.
-    DefaultConfiguredNssaiUpdateData(Nssai),
+    DefaultConfiguredNssaiUpdateData(OwnedNssai),
     /// Disaster roaming information update data.
     DisasterRoamingInformationUpdateData(UeParametersUpdateDisasterRoamingInformation),
     /// ME routing indicator update data.
@@ -10885,7 +10887,7 @@ crate::common::readable::readable!(
 #[cfg(feature = "tree")]
 crate::common::readable::serde_by_readable!(UeParametersUpdateTransparentContainerContents);
 
-impl UeParametersUpdateTransparentContainer {
+impl UeParametersUpdateTransparentContainer<'_> {
     /// Return header octet.
     pub fn header_octet(&self) -> Option<u8> {
         self.value.first().copied()
@@ -10951,7 +10953,9 @@ impl UeParametersUpdateTransparentContainer {
                         UeParametersUpdateDataSetType::DefaultConfiguredNssaiUpdateData => {
                             let nssai = Nssai::new(contents);
                             nssai.try_parse_all()?;
-                            UeParametersUpdateDataSet::DefaultConfiguredNssaiUpdateData(nssai)
+                            UeParametersUpdateDataSet::DefaultConfiguredNssaiUpdateData(
+                                nssai.into_owned(),
+                            )
                         }
                         UeParametersUpdateDataSetType::DisasterRoamingInformationUpdateData => {
                             if contents.len() != 1 {
@@ -11174,7 +11178,7 @@ oxirush_utils::named_values! {
 }
 crate::common::enums::values_readable!(EcsSpatialValidityType);
 
-impl EcsAddress {
+impl EcsAddress<'_> {
     /// First content octet (octet 4 in the wire format) — type fields.
     fn type_octet(&self) -> Option<u8> {
         self.value.first().copied()
@@ -11658,7 +11662,7 @@ impl N3QaiEntry {
     }
 }
 
-impl N3Qai {
+impl N3Qai<'_> {
     /// Spec-tolerant N3QAI entries.
     ///
     /// Unsupported N3QAI parameter identifiers are discarded as required by
@@ -11919,7 +11923,7 @@ impl Non3GppDeviceInformationEntry {
     }
 }
 
-impl Non3GppDeviceInformation {
+impl Non3GppDeviceInformation<'_> {
     /// Return PDU session type.
     pub fn pdu_session_type(&self) -> Option<PduSessionTypeValue> {
         match self.value.first().copied().unwrap_or(0) & 0x07 {
@@ -12601,7 +12605,7 @@ impl RemoteUeContext {
     }
 }
 
-impl RemoteUeContextList {
+impl RemoteUeContextList<'_> {
     /// The remote UE contexts, or `None` when the value does not parse.
     pub fn contexts(&self) -> Option<Vec<RemoteUeContext>> {
         let data = &self.value;
@@ -12889,7 +12893,7 @@ impl Non3GppDelayBudgetEntry {
     }
 }
 
-impl Non3GppDelayBudget {
+impl Non3GppDelayBudget<'_> {
     /// Return entries.
     pub fn entries(&self) -> Vec<Non3GppDelayBudgetEntry> {
         parse_non_3gpp_delay_budget_entries(&self.value).unwrap_or_default()
@@ -13087,7 +13091,7 @@ impl UrspRuleEnforcementReport {
     }
 }
 
-impl UrspRuleEnforcementReports {
+impl UrspRuleEnforcementReports<'_> {
     /// Return reports.
     pub fn reports(&self) -> Vec<UrspRuleEnforcementReport> {
         let mut reports = Vec::new();
@@ -13336,7 +13340,7 @@ crate::common::readable::readable!(enum ProtocolDescriptionEntry { Delete { qri 
 #[cfg(feature = "tree")]
 crate::common::readable::serde_by_readable!(ProtocolDescriptionEntry);
 
-impl ProtocolDescription {
+impl ProtocolDescription<'_> {
     /// Return entries.
     pub fn entries(&self) -> Vec<ProtocolDescriptionEntry> {
         let data = &self.value;
@@ -13609,7 +13613,7 @@ crate::common::readable::readable!(enum CiotSmallDataContainerContents { Control
 #[cfg(feature = "tree")]
 crate::common::readable::serde_by_readable!(CiotSmallDataContainerContents);
 
-impl CiotSmallDataContainer {
+impl CiotSmallDataContainer<'_> {
     /// Parse the typed contents.
     pub fn parse(&self) -> Option<CiotSmallDataContainerContents> {
         if self.value.len() > 255 {
@@ -13832,11 +13836,11 @@ impl ProseRelayTransactionIdentity {
 /// Typed representation of extended LADN information entry.
 pub struct ExtendedLadnInformationEntry {
     /// DNN.
-    pub dnn: Dnn,
+    pub dnn: OwnedDnn,
     /// S-NSSAI.
-    pub s_nssai: SNssai,
+    pub s_nssai: OwnedSNssai,
     /// TAI list.
-    pub tai_list: TrackingAreaIdentityList,
+    pub tai_list: OwnedTrackingAreaIdentityList,
 }
 
 #[cfg(feature = "tree")]
@@ -13847,7 +13851,11 @@ crate::common::readable::serde_by_readable!(ExtendedLadnInformationEntry);
 impl ExtendedLadnInformationEntry {
     /// The value of its members, in their order. A later version may add a
     /// member that this leaves at its default.
-    pub fn new(dnn: Dnn, s_nssai: SNssai, tai_list: TrackingAreaIdentityList) -> Self {
+    pub fn new(
+        dnn: OwnedDnn,
+        s_nssai: OwnedSNssai,
+        tai_list: OwnedTrackingAreaIdentityList,
+    ) -> Self {
         Self {
             dnn,
             s_nssai,
@@ -13856,7 +13864,7 @@ impl ExtendedLadnInformationEntry {
     }
 }
 
-impl ExtendedLadnInformation {
+impl ExtendedLadnInformation<'_> {
     fn receiver_syntax_is_valid(&self) -> bool {
         let mut pos = 0;
         let mut count = 0;
@@ -13904,7 +13912,7 @@ impl ExtendedLadnInformation {
             if pos + dnn_len > data.len() {
                 break;
             }
-            let dnn = Dnn::new(&data[pos..pos + dnn_len]);
+            let dnn = Dnn::new(&data[pos..pos + dnn_len]).into_owned();
             pos += dnn_len;
 
             let s_nssai_len = match data.get(pos) {
@@ -13929,7 +13937,8 @@ impl ExtendedLadnInformation {
             if pos + tai_list_len > data.len() {
                 break;
             }
-            let tai_list = TrackingAreaIdentityList::new(&data[pos..pos + tai_list_len]);
+            let tai_list =
+                TrackingAreaIdentityList::new(&data[pos..pos + tai_list_len]).into_owned();
             pos += tai_list_len;
 
             out.push(ExtendedLadnInformationEntry {
@@ -13971,13 +13980,13 @@ impl ExtendedLadnInformation {
 #[non_exhaustive]
 pub enum Type6IeContainerEntry {
     /// Extended LADN information.
-    ExtendedLadnInformation(ExtendedLadnInformation),
+    ExtendedLadnInformation(OwnedExtendedLadnInformation),
     /// S-NSSAI location validity information.
-    SNssaiLocationValidityInformation(SNssaiLocationValidityInformation),
+    SNssaiLocationValidityInformation(OwnedSNssaiLocationValidityInformation),
     /// Partially allowed NSSAI.
-    PartiallyAllowedNssai(PartialNssai),
+    PartiallyAllowedNssai(OwnedPartialNssai),
     /// Partially rejected NSSAI.
-    PartiallyRejectedNssai(PartialNssai),
+    PartiallyRejectedNssai(OwnedPartialNssai),
 }
 
 #[cfg(feature = "tree")]
@@ -14000,7 +14009,7 @@ fn take_nested_lv<'a>(data: &'a [u8], pos: &mut usize) -> Option<&'a [u8]> {
     Some(contents)
 }
 
-impl Type6IeContainer {
+impl Type6IeContainer<'_> {
     /// Return entries.
     pub fn entries(&self) -> Vec<Type6IeContainerEntry> {
         let data = &self.value;
@@ -14156,7 +14165,7 @@ crate::common::readable::serde_by_readable!(SNssaiLocationValidityNrCgi);
 /// Typed representation of s NSSAI location validity entry.
 pub struct SNssaiLocationValidityEntry {
     /// S-NSSAI.
-    pub s_nssai: SNssai,
+    pub s_nssai: OwnedSNssai,
     /// NR CGIs.
     pub nr_cgis: Vec<SNssaiLocationValidityNrCgi>,
 }
@@ -14169,12 +14178,12 @@ crate::common::readable::serde_by_readable!(SNssaiLocationValidityEntry);
 impl SNssaiLocationValidityEntry {
     /// The value of its members, in their order. A later version may add a
     /// member that this leaves at its default.
-    pub fn new(s_nssai: SNssai, nr_cgis: Vec<SNssaiLocationValidityNrCgi>) -> Self {
+    pub fn new(s_nssai: OwnedSNssai, nr_cgis: Vec<SNssaiLocationValidityNrCgi>) -> Self {
         Self { s_nssai, nr_cgis }
     }
 }
 
-impl SNssaiLocationValidityInformation {
+impl SNssaiLocationValidityInformation<'_> {
     fn receiver_syntax_is_valid(&self) -> bool {
         if self.value.len() < 14 {
             return false;
@@ -14395,7 +14404,7 @@ impl SNssaiTimeWindow {
 /// Typed representation of s NSSAI time validity entry.
 pub struct SNssaiTimeValidityEntry {
     /// S-NSSAI.
-    pub s_nssai: SNssai,
+    pub s_nssai: OwnedSNssai,
     /// Time windows.
     pub time_windows: Vec<SNssaiTimeWindow>,
 }
@@ -14408,7 +14417,7 @@ crate::common::readable::serde_by_readable!(SNssaiTimeValidityEntry);
 impl SNssaiTimeValidityEntry {
     /// The value of its members, in their order. A later version may add a
     /// member that this leaves at its default.
-    pub fn new(s_nssai: SNssai, time_windows: Vec<SNssaiTimeWindow>) -> Self {
+    pub fn new(s_nssai: OwnedSNssai, time_windows: Vec<SNssaiTimeWindow>) -> Self {
         Self {
             s_nssai,
             time_windows,
@@ -14416,7 +14425,7 @@ impl SNssaiTimeValidityEntry {
     }
 }
 
-impl SNssaiTimeValidityInformation {
+impl SNssaiTimeValidityInformation<'_> {
     /// Return entries.
     pub fn entries(&self) -> Vec<SNssaiTimeValidityEntry> {
         let data = &self.value;
@@ -14434,7 +14443,7 @@ impl SNssaiTimeValidityInformation {
             if pos + s_nssai_len > entry_end {
                 break;
             }
-            let s_nssai = SNssai::new(&data[pos..pos + s_nssai_len]);
+            let s_nssai = SNssai::new(&data[pos..pos + s_nssai_len]).into_owned();
             pos += s_nssai_len;
             let time_info_len = match data.get(pos) {
                 Some(length) => *length as usize,
@@ -14583,7 +14592,7 @@ crate::common::readable::readable!(enum N3iwfAddress { Ipv4([u8; 4]), Ipv6([u8; 
 #[cfg(feature = "tree")]
 crate::common::readable::serde_by_readable!(N3iwfAddress);
 
-impl N3iwfIdentifier {
+impl N3iwfIdentifier<'_> {
     /// Decoded address-type discriminant (octet 1).
     pub fn id_type(&self) -> Option<N3iwfIdentifierType> {
         self.value
@@ -14655,7 +14664,7 @@ impl N3iwfIdentifier {
 
 // ── 9.11.3.94 TNAN information ──────────────────────────────────────────────
 
-impl TnanInformation {
+impl TnanInformation<'_> {
     /// The value with these subfields: an error for a TNGF identifier of more
     /// than 255 octets or an SSID of more than 32.
     fn encode_value(
@@ -14785,13 +14794,13 @@ impl TnanInformation {
 
 oxirush_utils::bits! {
     over [crate::common::field_table::Row, field_row]
-    impl RanTimingSynchronization (value) "9.11.3.95" octets 1 {
+    impl RanTimingSynchronization<'_> (value) "9.11.3.95" octets 1 {
         recreation_request "Rec Req": 0 1 1,
     }
 }
 crate::common::field_table::table_ie!(RanTimingSynchronization, octets, 1..=1, receives 1);
 
-impl RanTimingSynchronization {
+impl RanTimingSynchronization<'_> {
     /// Construct a value from recreation request.
     pub fn from_recreation_request(req: bool) -> Self {
         Self::new(vec![if req { 0x01 } else { 0x00 }])
@@ -14802,13 +14811,13 @@ impl RanTimingSynchronization {
 
 oxirush_utils::bits! {
     over [crate::common::field_table::Row, field_row]
-    impl Non3GppAccessPathSwitchingIndication (value) "" octets 1 {
+    impl Non3GppAccessPathSwitchingIndication<'_> (value) "" octets 1 {
         naps "NAPS": 0 1 1,
     }
 }
 crate::common::field_table::table_ie!(Non3GppAccessPathSwitchingIndication, octets, 1..=1, receives 1);
 
-impl Non3GppAccessPathSwitchingIndication {
+impl Non3GppAccessPathSwitchingIndication<'_> {
     /// Construct a value from naps.
     pub fn from_naps(naps: bool) -> Self {
         Self::new(vec![if naps { 0x01 } else { 0x00 }])
@@ -14819,13 +14828,13 @@ impl Non3GppAccessPathSwitchingIndication {
 
 oxirush_utils::bits! {
     over [crate::common::field_table::Row, field_row]
-    impl Non3GppPathSwitchingInformation (value) "" octets 1 {
+    impl Non3GppPathSwitchingInformation<'_> (value) "" octets 1 {
         nsonr "NSONR": 0 1 1,
     }
 }
 crate::common::field_table::table_ie!(Non3GppPathSwitchingInformation, octets, 1..=1, receives 1);
 
-impl Non3GppPathSwitchingInformation {
+impl Non3GppPathSwitchingInformation<'_> {
     /// Construct a value from nsonr.
     pub fn from_nsonr(nsonr: bool) -> Self {
         Self::new(vec![if nsonr { 0x01 } else { 0x00 }])
@@ -14836,13 +14845,13 @@ impl Non3GppPathSwitchingInformation {
 
 oxirush_utils::bits! {
     over [crate::common::field_table::Row, field_row]
-    impl Aun3Indication (value) "9.11.3.104" octets 1 {
+    impl Aun3Indication<'_> (value) "9.11.3.104" octets 1 {
         aun3reg "AUN3REG": 0 1 1,
     }
 }
 crate::common::field_table::table_ie!(Aun3Indication, octets, 1..=1, receives 1);
 
-impl Aun3Indication {
+impl Aun3Indication<'_> {
     /// Construct a value from aun 3 reg.
     pub fn from_aun3reg(aun3reg: bool) -> Self {
         Self::new(vec![if aun3reg { 0x01 } else { 0x00 }])
@@ -14863,14 +14872,14 @@ crate::common::enums::values_readable!(FeatureAuthMbsraiValue);
 
 oxirush_utils::bits! {
     over [crate::common::field_table::Row, field_row]
-    impl FeatureAuthorizationIndication (value) "9.11.3.105" octets 1 {
+    impl FeatureAuthorizationIndication<'_> (value) "9.11.3.105" octets 1 {
         hpase "HPASE": 0 3 1,
         mbsrai "MBSRAI": 0 1 2 as FeatureAuthMbsraiValue,
     }
 }
 crate::common::field_table::table_ie!(FeatureAuthorizationIndication, octets, 1..=1, receives 1);
 
-impl FeatureAuthorizationIndication {
+impl FeatureAuthorizationIndication<'_> {
     /// Construct a value from its HPASE bit (1: high priority access UEs are not
     /// exempt from service area restrictions) and its MBSRAI.
     pub fn from_flags(hpase: bool, mbsrai: FeatureAuthMbsraiValue) -> Self {
@@ -14908,7 +14917,7 @@ oxirush_utils::named_values! {
 }
 crate::common::enums::values_readable!(Aun3DeviceSecurityKeyType);
 
-impl Aun3DeviceSecurityKey {
+impl Aun3DeviceSecurityKey<'_> {
     /// Decoded ASKT (octet 1, bits 1-2, mask 0x03).
     pub fn askt(&self) -> Option<Aun3DeviceSecurityKeyType> {
         self.value
@@ -14972,7 +14981,7 @@ impl OnDemandNssaiEntry {
     }
 }
 
-impl OnDemandNssai {
+impl OnDemandNssai<'_> {
     /// Parse the IE per TS 24.501 §9.11.3.108.
     pub fn entries(&self) -> Vec<OnDemandNssaiEntry> {
         let data = &self.value;
@@ -15046,13 +15055,13 @@ impl OnDemandNssai {
 
 oxirush_utils::bits! {
     over [crate::common::field_table::Row, field_row]
-    impl ExtendedGmmCause (value) "" octets 1 {
+    impl ExtendedGmmCause<'_> (value) "" octets 1 {
         satellite_nr_not_allowed "SATELLITE-NR-NOT-ALLOWED": 0 1 1,
     }
 }
 crate::common::field_table::table_ie!(ExtendedGmmCause, octets, 1..=1, receives 1);
 
-impl ExtendedGmmCause {
+impl ExtendedGmmCause<'_> {
     /// SAT_NR — Satellite NG-RAN allowed in PLMN (bit 1, mask 0x01).
     pub fn satellite_nr_allowed(&self) -> bool {
         !self.satellite_nr_not_allowed()
@@ -15095,7 +15104,7 @@ oxirush_utils::named_values! {
 }
 crate::common::enums::values_readable!(LpWuspsAssistanceInformationType);
 
-impl LpWuspsAssistanceInformation {
+impl LpWuspsAssistanceInformation<'_> {
     fn first_octet(&self) -> u8 {
         self.value.first().copied().unwrap_or(0)
     }
@@ -15199,7 +15208,7 @@ crate::common::readable::readable!(struct PartialNssaiEntry { s_nssai as s_nssai
 #[cfg(feature = "tree")]
 crate::common::readable::serde_by_readable!(PartialNssaiEntry);
 
-impl PartialNssai {
+impl PartialNssai<'_> {
     fn receiver_syntax_is_valid(&self) -> bool {
         let mut pos = 0;
         let mut count = 0;
@@ -15324,7 +15333,7 @@ crate::common::readable::readable!(struct AlternativeNssaiEntry { replaced, alte
 #[cfg(feature = "tree")]
 crate::common::readable::serde_by_readable!(AlternativeNssaiEntry);
 
-impl AlternativeNssai {
+impl AlternativeNssai<'_> {
     /// Return entries.
     pub fn entries(&self) -> Vec<AlternativeNssaiEntry> {
         let data = &self.value;
@@ -15405,7 +15414,7 @@ crate::common::readable::readable!(struct SnpnListEntry { plmn as plmn, nid });
 #[cfg(feature = "tree")]
 crate::common::readable::serde_by_readable!(SnpnListEntry);
 
-impl SnpnList {
+impl SnpnList<'_> {
     /// Return entries.
     pub fn entries(&self) -> Vec<SnpnListEntry> {
         let data = &self.value;
@@ -15470,7 +15479,7 @@ impl RelayKeyRequestParametersValue {
     }
 }
 
-impl RelayKeyRequestParameters {
+impl RelayKeyRequestParameters<'_> {
     /// Parse the typed contents.
     pub fn parse(&self) -> Option<RelayKeyRequestParametersValue> {
         let data = &self.value;
@@ -15548,7 +15557,7 @@ impl RelayKeyResponseParametersValue {
     }
 }
 
-impl RelayKeyResponseParameters {
+impl RelayKeyResponseParameters<'_> {
     /// Parse the typed contents.
     pub fn parse(&self) -> Option<RelayKeyResponseParametersValue> {
         let data = &self.value;
@@ -15583,19 +15592,19 @@ impl RelayKeyResponseParameters {
 
 // ── 9.11.4.40 ECN marking for L4S indication ────────────────────────────────
 
-impl EcnMarkingForL4sIndication {
+impl<'a> EcnMarkingForL4sIndication<'a> {
     /// Per-flow QRI bytes — one octet per QoS flow per TS 24.501 §9.11.4.40.
     pub fn qri_values(&self) -> &[u8] {
         &self.value
     }
 
     /// Construct a value from qri values.
-    pub fn from_qri_values(qris: &[u8]) -> Self {
+    pub fn from_qri_values(qris: &'a [u8]) -> Self {
         Self::new(qris)
     }
 
     /// Build from QRI values of 1 to 255: 0 is none.
-    pub fn try_from_qri_values(qris: &[u8]) -> core::result::Result<Self, ValueError> {
+    pub fn try_from_qri_values(qris: &'a [u8]) -> core::result::Result<Self, ValueError> {
         for (at, qri) in qris.iter().enumerate() {
             within("qri", *qri, 1, 255).map_err(|error| error.at(at))?;
         }
@@ -15670,7 +15679,7 @@ mod shown {
 
     /// The algorithms of a UE security capability: `EA0 EA2 / IA2`, and those
     /// of EPS after a `+` when it has one.
-    impl fmt::Display for UeSecurityCapability {
+    impl fmt::Display for UeSecurityCapability<'_> {
         fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
             let ea = |number| self.supports_ea(number);
             let ia = |number| self.supports_ia(number);
@@ -15689,7 +15698,7 @@ mod shown {
     /// it: `suci-0-208-93-0-0-0-0000000001`, `5g-guti-...`, `5g-s-tmsi-...`,
     /// `imei-...`, `imeisv-...`, `mac-...`, `eui-...` or `no identity`. One
     /// whose octets do not read as its type shows them.
-    impl fmt::Display for MobileIdentity {
+    impl fmt::Display for MobileIdentity<'_> {
         fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
             let octets = &self.value[..];
             let shown = match self.identity_type() {
@@ -15725,7 +15734,7 @@ mod shown {
     }
 
     /// A list of tracking areas: `[208-93-000001, 208-93-000002]`.
-    impl fmt::Display for TrackingAreaIdentityList {
+    impl fmt::Display for TrackingAreaIdentityList<'_> {
         fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
             let tais: Vec<Tai5gs> = (self.entries().iter())
                 .flat_map(TaiListEntry::tracking_area_identities)
@@ -15738,7 +15747,7 @@ mod shown {
     }
 
     /// A tracking area identity: `208-93-000001`.
-    impl fmt::Display for TrackingAreaIdentity {
+    impl fmt::Display for TrackingAreaIdentity<'_> {
         fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
             match self.tai() {
                 Some(tai) => tai.fmt(f),
@@ -15766,7 +15775,7 @@ mod shown {
     }
 
     /// An S-NSSAI: `1/0000ff`.
-    impl fmt::Display for SNssai {
+    impl fmt::Display for SNssai<'_> {
         fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
             match self.parse() {
                 Some(s_nssai) => s_nssai.fmt(f),
@@ -15776,7 +15785,7 @@ mod shown {
     }
 
     /// An NSSAI: `[1, 1/000001]`.
-    impl fmt::Display for Nssai {
+    impl fmt::Display for Nssai<'_> {
         fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
             match self.try_parse_all() {
                 Some(s_nssais) => display::List(&s_nssais).fmt(f),
@@ -15787,7 +15796,7 @@ mod shown {
 
     /// A rejected NSSAI: each S-NSSAI with the cause of its rejection,
     /// `[1/000001 NotAvailableInRegistrationArea]`.
-    impl fmt::Display for RejectedNssai {
+    impl fmt::Display for RejectedNssai<'_> {
         fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
             struct Rejected(RejectedNssaiCause, SNssaiContents);
             impl fmt::Display for Rejected {
@@ -15807,14 +15816,14 @@ mod shown {
 
     /// A T3512 value, as a UE reads it in an integrity protected message:
     /// `54 min`.
-    impl fmt::Display for T3512Value {
+    impl fmt::Display for T3512Value<'_> {
         fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
             display::timer(f, self.value(), &self.value)
         }
     }
 
     /// A DNN: `internet`.
-    impl fmt::Display for Dnn {
+    impl fmt::Display for Dnn<'_> {
         fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
             match self.as_string() {
                 Some(name) => f.write_str(&name),
@@ -15824,7 +15833,7 @@ mod shown {
     }
 
     /// A PDU address: `IPv4 10.45.0.2`.
-    impl fmt::Display for PduAddress {
+    impl fmt::Display for PduAddress<'_> {
         fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
             match (self.ipv4(), self.ipv6_interface_id()) {
                 (None, None) => display::Octets(&self.value).fmt(f),
@@ -15834,14 +15843,14 @@ mod shown {
     }
 
     /// A session-AMBR: `DL 100 Mbps UL 50 Mbps`.
-    impl fmt::Display for SessionAmbr {
+    impl fmt::Display for SessionAmbr<'_> {
         fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
             display::rates(f, self.downlink_kbps(), self.uplink_kbps(), &self.value)
         }
     }
 
     /// An EAP message by its code: `Request`, `Success`.
-    impl fmt::Display for EapMessage {
+    impl fmt::Display for EapMessage<'_> {
         fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
             match self.eap_code() {
                 Some(code) => write!(f, "{code:?}"),
@@ -15851,7 +15860,7 @@ mod shown {
     }
 
     /// An ABBA in hexadecimal: `0000`.
-    impl fmt::Display for Abba {
+    impl fmt::Display for Abba<'_> {
         fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
             display::Hex(&self.value).fmt(f)
         }
@@ -15885,28 +15894,28 @@ mod shown {
     }
 
     /// The PDU sessions that a status IE says are active: `[1, 5]`.
-    impl fmt::Display for PduSessionStatus {
+    impl fmt::Display for PduSessionStatus<'_> {
         fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
             display::List(&self.active_sessions()).fmt(f)
         }
     }
 
     /// The PDU sessions that have uplink data: `[1]`.
-    impl fmt::Display for UplinkDataStatus {
+    impl fmt::Display for UplinkDataStatus<'_> {
         fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
             display::List(&self.sessions_with_data()).fmt(f)
         }
     }
 
     /// The PDU sessions that are allowed over the other access: `[1]`.
-    impl fmt::Display for AllowedPduSessionStatus {
+    impl fmt::Display for AllowedPduSessionStatus<'_> {
         fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
             display::List(&self.allowed_sessions()).fmt(f)
         }
     }
 
     /// The PDU sessions whose user-plane resources failed to be set up: `[]`.
-    impl fmt::Display for PduSessionReactivationResult {
+    impl fmt::Display for PduSessionReactivationResult<'_> {
         fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
             display::List(&self.failed_sessions()).fmt(f)
         }
@@ -15915,7 +15924,7 @@ mod shown {
     /// What a payload container carries: the 5GSM message that it decodes
     /// to, or its octets. The container is read as either: its type is
     /// another IE.
-    impl fmt::Display for PayloadContainer {
+    impl fmt::Display for PayloadContainer<'_> {
         fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
             match self.decode_as_n1_sm_message() {
                 Ok(message) => message.fmt(f),
@@ -15926,7 +15935,7 @@ mod shown {
 
     /// What a NAS message container carries: the message that it decodes to,
     /// or its octets, as those of a message that is ciphered.
-    impl fmt::Display for MessageContainer {
+    impl fmt::Display for MessageContainer<'_> {
         fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
             match self.decode_as_nas_message() {
                 Ok(message) => message.fmt(f),
@@ -17869,9 +17878,9 @@ mod tests {
         // LADN information (§9.11.3.30) and NSAG information (§9.11.3.87)
         // code their TAI lists "as the length and value part of the 5GS
         // tracking area identity list IE", whose header bit 8 is spare.
-        fn accept(hex: &str) -> crate::nas_5gs::RegistrationAccept {
+        fn accept(hex: &str) -> crate::nas_5gs::RegistrationAccept<'static> {
             let wire = hex::decode(hex.replace(' ', "")).unwrap();
-            match crate::nas_5gs::Message::decode(&wire).unwrap() {
+            match crate::nas_5gs::Message::decode_owned(&wire).unwrap() {
                 crate::nas_5gs::Message::Gmm(
                     _,
                     crate::nas_5gs::GmmMessage::RegistrationAccept(accept),
@@ -17897,9 +17906,9 @@ mod tests {
         // spare"), Figure 9.11.3.38.2 (octet 6 bits 7-6, octet a bits 8-6),
         // Figure 9.11.3.18A.2 (octet q+4 bits 8-2), and Figure 9.11.3.86.2
         // (octet q+5 bits 8-5 and 2).
-        fn accept(ie: &str) -> crate::nas_5gs::RegistrationAccept {
+        fn accept(ie: &str) -> crate::nas_5gs::RegistrationAccept<'static> {
             let wire = hex::decode(format!("7e00420101{}", ie.replace(' ', ""))).unwrap();
-            match crate::nas_5gs::Message::decode(&wire).unwrap() {
+            match crate::nas_5gs::Message::decode_owned(&wire).unwrap() {
                 crate::nas_5gs::Message::Gmm(
                     _,
                     crate::nas_5gs::GmmMessage::RegistrationAccept(accept),
@@ -18814,7 +18823,7 @@ mod tests {
             ("2e0500cb790009012042010109070151", "012042010109070150"),
         ] {
             let descriptions =
-                match crate::nas_5gs::Message::decode(&hex::decode(hex).unwrap()).unwrap() {
+                match crate::nas_5gs::Message::decode_owned(&hex::decode(hex).unwrap()).unwrap() {
                     crate::nas_5gs::Message::Gsm(
                         _,
                         crate::nas_5gs::GsmMessage::PduSessionModificationRequest(request),
@@ -19048,8 +19057,8 @@ mod tests {
         // TS 24.501 Figures 9.11.4.13.2 to 9.11.4.13.4 and Table
         // 9.11.4.13.1 mark these bits spare; a receiver ignores them and
         // validate() reports them to the sender.
-        fn authorized_qos_rules(hex: &str) -> QosRules {
-            match crate::nas_5gs::Message::decode(&hex::decode(hex).unwrap()).unwrap() {
+        fn authorized_qos_rules(hex: &str) -> QosRules<'static> {
+            match crate::nas_5gs::Message::decode_owned(&hex::decode(hex).unwrap()).unwrap() {
                 crate::nas_5gs::Message::Gsm(
                     _,
                     crate::nas_5gs::GsmMessage::PduSessionEstablishmentAccept(accept),

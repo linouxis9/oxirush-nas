@@ -549,9 +549,10 @@ fn a_finding_on_an_ie_says_the_rule_that_it_breaks() {
     };
     // REGISTRATION REQUEST with a 5G-GUTI whose spare bits are 0000, which
     // a receiver reads and a sender sets to 1111
-    let request =
-        f::Message::decode(&hex::decode("7e004179000b0202f839cafe00112233442e02a020").unwrap())
-            .unwrap();
+    let request = f::Message::decode_owned(
+        &hex::decode("7e004179000b0202f839cafe00112233442e02a020").unwrap(),
+    )
+    .unwrap();
     let message = rule(request.validate(), "fgs_mobile_identity");
     assert!(
         message.starts_with(
@@ -560,8 +561,9 @@ fn a_finding_on_an_ie_says_the_rule_that_it_breaks() {
         "{message}"
     );
     // ATTACH REQUEST with a DRX parameter whose split PG cycle code is 99
+    let octets = hex::decode("07410108298039000000001002e0e000040201d0315c6300").unwrap();
     let attach = e::Message::decode_with(
-        &hex::decode("07410108298039000000001002e0e000040201d0315c6300").unwrap(),
+        &octets,
         oxirush_nas::DecodeOptions::STRICT.with_direction(oxirush_nas::Direction::Uplink),
     )
     .unwrap();
@@ -755,7 +757,7 @@ fn a_tree_out_of_range_is_refused_in_the_words_of_the_crate() {
         refused.ends_with("300 is not a number from 0 to 255"),
         "{refused}"
     );
-    let reject = f::Message::decode(&hex::decode("7e0044165f012a").unwrap()).unwrap();
+    let reject = f::Message::decode_owned(&hex::decode("7e0044165f012a").unwrap()).unwrap();
     let mut edit = reject.to_tree();
     edit["5gmm-cause"] = tree!({"octets": "ffff"});
     assert_eq!(

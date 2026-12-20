@@ -21,6 +21,7 @@ use crate::common::Direction;
 use crate::common::names::printed;
 use crate::prelude::*;
 use core::fmt;
+use oxirush_utils::fields::{Borrowing, MakeOctets};
 
 /// Errors that can occur during NAS message encoding or decoding.
 ///
@@ -387,6 +388,9 @@ pub trait Encode {
 
 /// Decode a NAS IE or message: what [`Encode`] writes.
 ///
+/// A value of octets borrows them from the input: `decode` copies nothing, and
+/// `into_owned()` of the value copies them when it is to be kept.
+///
 /// ```
 /// use oxirush_nas::Decode;
 /// use oxirush_nas::nas_5gs::Dnn;
@@ -399,14 +403,22 @@ pub trait Encode {
 /// assert_eq!(input, [0xff]);
 /// assert!(Dnn::decode(&octets).is_err());
 /// ```
-pub trait Decode: Sized {
+pub trait Decode<'a>: Sized {
+    /// Read `Self` from the front of `input`, which is left at the octets
+    /// that follow it, with each value of octets made by `M`: borrowed from
+    /// `input` ([`Borrowing`]) or copied ([`Copying`](crate::Copying), for a value of
+    /// `'static`).
+    fn decode_from_with<'i, M: MakeOctets<'i, 'a>>(input: &mut &'i [u8]) -> Result<Self>;
+
     /// Read `Self` from the front of `input`, which is left at the octets
     /// that follow it.
-    fn decode_from(input: &mut &[u8]) -> Result<Self>;
+    fn decode_from(input: &mut &'a [u8]) -> Result<Self> {
+        Self::decode_from_with::<Borrowing>(input)
+    }
 
     /// The value that `octets` are, all of them: octets that follow it are
     /// an error.
-    fn decode(mut octets: &[u8]) -> Result<Self> {
+    fn decode(mut octets: &'a [u8]) -> Result<Self> {
         let value = Self::decode_from(&mut octets)?;
         match octets.len() {
             0 => Ok(value),
@@ -414,16 +426,24 @@ pub trait Decode: Sized {
         }
     }
 
-    /// Read `Self` from the front of `input` as [`Self::decode_from`] does,
-    /// and keep what it refuses of a mandatory IE that has its octets: the
-    /// IE comes back as it is, and the refusal is added to `faults`, the
+    /// Read `Self` from the front of `input` as [`Self::decode_from_with`]
+    /// does, and keep what it refuses of a mandatory IE that has its octets:
+    /// the IE comes back as it is, and the refusal is added to `faults`, the
     /// [`Error::InvalidMandatoryIe`] that `decode_from` returns for it.
     /// A message does this for its mandatory IEs, so that a receiver can
     /// read the rest of a message that it is to reject (TS 24.501 and
     /// TS 24.301 §7.5); a type that has none decodes as `decode_from`.
-    fn decode_lenient_from(input: &mut &[u8], faults: &mut Vec<Error>) -> Result<Self> {
+    fn decode_lenient_from_with<'i, M: MakeOctets<'i, 'a>>(
+        input: &mut &'i [u8],
+        faults: &mut Vec<Error>,
+    ) -> Result<Self> {
         let _ = faults;
-        Self::decode_from(input)
+        Self::decode_from_with::<M>(input)
+    }
+
+    /// [`Self::decode_lenient_from_with`], borrowing the octets.
+    fn decode_lenient_from(input: &mut &'a [u8], faults: &mut Vec<Error>) -> Result<Self> {
+        Self::decode_lenient_from_with::<Borrowing>(input, faults)
     }
 }
 
@@ -508,15 +528,22 @@ impl<'b> Reading<'b> {
 pub(crate) type Faults<'a, 'b> = &'a mut Reading<'b>;
 
 /// A message, which is read by a [`Reading`].
-pub(crate) trait Keeping: Sized {
-    /// Read the message from the front of `buffer` by `faults`.
-    fn decode_reading(buffer: &mut &[u8], faults: Faults<'_, '_>) -> Result<Self>;
+pub(crate) trait Keeping<'a>: Sized {
+    /// Read the message from the front of `buffer` by `faults`, with each
+    /// value of octets made by `M`.
+    fn decode_reading<'i, M: MakeOctets<'i, 'a>>(
+        buffer: &mut &'i [u8],
+        faults: Faults<'_, '_>,
+    ) -> Result<Self>;
 }
 
 /// Decode the message `T` from the front of `buffer` by the reading
 /// `faults`: strictly or keeping its faults, with the options of a receiver.
-pub(crate) fn decode_keeping<T: Keeping>(buffer: &mut &[u8], faults: Faults<'_, '_>) -> Result<T> {
-    T::decode_reading(buffer, faults)
+pub(crate) fn decode_keeping<'i, 'a, T: Keeping<'a>, M: MakeOctets<'i, 'a>>(
+    buffer: &mut &'i [u8],
+    faults: Faults<'_, '_>,
+) -> Result<T> {
+    T::decode_reading::<M>(buffer, faults)
 }
 
 /// [`Error::BufferTooShort`], for `ok_or_else`: the error is made when

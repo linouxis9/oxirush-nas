@@ -29,26 +29,26 @@ macro_rules! nas_ie_struct {
     // Octets of which the IE type writes its own `Debug`: one that holds a key
     // prints their length alone, as `Display` does.
     ($(#[$meta:meta])* $name:ident, $doc:literal, octets, own_debug) => {
-        crate::common::nas_ie_struct!(@struct [$(#[$meta])* #[derive(Clone, PartialEq, Eq)]]
-            $name, $doc, crate::common::Octets, octets);
+        crate::common::nas_ie_struct!(@octets [$(#[$meta])* #[derive(Clone, PartialEq, Eq)]]
+            $name, $doc);
     };
     ($(#[$meta:meta])* $name:ident, $doc:literal, octets) => {
-        crate::common::nas_ie_struct!(@struct [$(#[$meta])* #[derive(Debug, Clone, PartialEq, Eq)]]
-            $name, $doc, crate::common::Octets, octets);
+        crate::common::nas_ie_struct!(@octets [$(#[$meta])* #[derive(Debug, Clone, PartialEq, Eq)]]
+            $name, $doc);
     };
     // A value of one or two octets: the IE is `Copy`, as its value is.
     ($(#[$meta:meta])* $name:ident, $doc:literal, $value:ty) => {
-        crate::common::nas_ie_struct!(@struct [$(#[$meta])* #[derive(Debug, Clone, Copy, PartialEq, Eq)]]
-            $name, $doc, $value, $value);
-    };
-    (@struct [$($attributes:tt)*] $name:ident, $doc:literal, $value:ty, $new:tt) => {
-        $($attributes)*
+        $(#[$meta])*
+        #[derive(Debug, Clone, Copy, PartialEq, Eq)]
         pub struct $name {
             #[doc = $doc]
             pub value: $value,
         }
         impl $name {
-            crate::common::nas_ie_struct!(@new $new);
+            /// Build the IE from its value.
+            pub fn new(value: $value) -> Self {
+                Self { value }
+            }
 
             /// The IE without a value yet.
             #[allow(dead_code)]
@@ -56,31 +56,54 @@ macro_rules! nas_ie_struct {
                 Self { value: Default::default() }
             }
         }
+        oxirush_utils::owned_as_itself!($name);
         #[cfg(feature = "tree")]
         crate::common::readable::readable!(struct $name { value });
         #[cfg(feature = "tree")]
         crate::common::message_tree::ie_tree!($name, <$name>::blank());
     };
-    (@new octets) => {
-        /// Build the IE from its value.
-        pub fn new(value: impl Into<crate::common::Octets>) -> Self {
-            Self { value: value.into() }
+    // Octets, which a decoded IE borrows from what it is decoded from.
+    (@octets [$($attributes:tt)*] $name:ident, $doc:literal) => {
+        $($attributes)*
+        pub struct $name<'a> {
+            #[doc = $doc]
+            pub value: crate::common::Octets<'a>,
         }
-    };
-    (@new $value:ty) => {
-        /// Build the IE from its value.
-        pub fn new(value: $value) -> Self {
-            Self { value }
+        pastey::paste! {
+            #[doc = concat!("[`", stringify!($name), "`] that borrows nothing; see `into_owned`.")]
+            pub type [<Owned $name>] = $name<'static>;
         }
+        impl<'a> $name<'a> {
+            /// Build the IE from its value, which it borrows when it is a
+            /// slice.
+            pub fn new(value: impl Into<crate::common::Octets<'a>>) -> Self {
+                Self { value: value.into() }
+            }
+
+            /// The IE without a value yet.
+            #[allow(dead_code)]
+            pub(crate) fn blank() -> Self {
+                Self { value: Default::default() }
+            }
+
+            /// The same IE, which borrows nothing: its octets are copied.
+            pub fn into_owned(self) -> $name<'static> {
+                $name { value: self.value.into_owned() }
+            }
+        }
+        impl oxirush_utils::fields::IntoOwned for $name<'_> {
+            type Owned = $name<'static>;
+            fn into_owned(self) -> $name<'static> {
+                $name::into_owned(self)
+            }
+        }
+        #[cfg(feature = "tree")]
+        crate::common::readable::readable!(struct $name<'a> { value });
+        #[cfg(feature = "tree")]
+        crate::common::message_tree::ie_tree!($name<'a>, $name::blank());
     };
 }
 
-/// An IE whose value is one octet: a type 3 IE of one octet, or a type 1 IE,
-/// whose value is a half octet, bits 4 to 1 of an octet that has its IEI or
-/// another half octet in bits 8 to 5. A message puts the half octet beside
-/// its IEI, or beside the half octet that shares its octet. An IE that has a
-/// mandatory octet to itself is that octet, with the spare half octet in bits
-/// 8 to 5 of its value: this is what the type encodes and decodes alone.
 macro_rules! nas_ie_v {
     ($(#[$meta:meta])* $name:ident) => {
         crate::common::nas_ie_struct!(
@@ -101,8 +124,10 @@ macro_rules! nas_ie_v {
                 1
             }
         }
-        impl Decode for $name {
-            fn decode_from(buffer: &mut &[u8]) -> Result<Self> {
+        impl<'a> Decode<'a> for $name {
+            fn decode_from_with<'i, M: oxirush_utils::fields::MakeOctets<'i, 'a>>(
+                buffer: &mut &'i [u8],
+            ) -> Result<Self> {
                 Ok(Self { value: buffer.take(1)?[0] })
             }
         }
@@ -126,8 +151,10 @@ macro_rules! nas_ie_v_u16 {
                 2
             }
         }
-        impl Decode for $name {
-            fn decode_from(buffer: &mut &[u8]) -> Result<Self> {
+        impl<'a> Decode<'a> for $name {
+            fn decode_from_with<'i, M: oxirush_utils::fields::MakeOctets<'i, 'a>>(
+                buffer: &mut &'i [u8],
+            ) -> Result<Self> {
                 let octets = buffer.take(2)?;
                 Ok(Self { value: u16::from_be_bytes([octets[0], octets[1]]) })
             }
@@ -140,10 +167,10 @@ macro_rules! nas_ie_v_fixed {
     ($(#[$meta:meta])* $name:ident, $len:expr) => {
         crate::common::nas_ie_struct!($(#[$meta])* $name, "Value octets.", octets);
         #[cfg(all(test, feature = "tree"))]
-        impl crate::common::IeFormat for $name {
+        impl crate::common::IeFormat for $name<'_> {
             const FORMAT: &'static str = "v_fixed";
         }
-        impl Encode for $name {
+        impl Encode for $name<'_> {
             fn encode_into(&self, buffer: &mut Vec<u8>) -> Result<()> {
                 if self.value.len() != $len {
                     return Err(Error::EncodingError(format!(
@@ -158,9 +185,11 @@ macro_rules! nas_ie_v_fixed {
                 self.value.len()
             }
         }
-        impl Decode for $name {
-            fn decode_from(buffer: &mut &[u8]) -> Result<Self> {
-                Ok(Self { value: buffer.take($len)?.into() })
+        impl<'a> Decode<'a> for $name<'a> {
+            fn decode_from_with<'i, M: oxirush_utils::fields::MakeOctets<'i, 'a>>(
+                buffer: &mut &'i [u8],
+            ) -> Result<Self> {
+                Ok(Self { value: M::octets(buffer.take($len)?) })
             }
         }
     };
@@ -169,7 +198,7 @@ macro_rules! nas_ie_v_fixed {
 /// An IE whose value follows a length indicator of one octet (type 4).
 macro_rules! nas_ie_lv {
     (@codec $name:ident) => {
-        impl Encode for $name {
+        impl Encode for $name<'_> {
             fn encode_into(&self, buffer: &mut Vec<u8>) -> Result<()> {
                 let Ok(length) = u8::try_from(self.value.len()) else {
                     return Err(Error::EncodingError(format!(
@@ -185,10 +214,12 @@ macro_rules! nas_ie_lv {
                 1 + self.value.len()
             }
         }
-        impl Decode for $name {
-            fn decode_from(buffer: &mut &[u8]) -> Result<Self> {
+        impl<'a> Decode<'a> for $name<'a> {
+            fn decode_from_with<'i, M: oxirush_utils::fields::MakeOctets<'i, 'a>>(
+                buffer: &mut &'i [u8],
+            ) -> Result<Self> {
                 let length = usize::from(buffer.take(1)?[0]);
-                Ok(Self { value: buffer.take(length)?.into() })
+                Ok(Self { value: M::octets(buffer.take(length)?) })
             }
         }
     };
@@ -198,7 +229,7 @@ macro_rules! nas_ie_lv {
         crate::common::nas_ie_struct!($(#[$meta])* $name, "Value octets.", octets $(, $own_debug)?);
         crate::common::nas_ie_lv!(@codec $name);
         #[cfg(all(test, feature = "tree"))]
-        impl crate::common::IeFormat for $name {
+        impl crate::common::IeFormat for $name<'_> {
             const FORMAT: &'static str = "lv";
         }
     };
@@ -207,7 +238,7 @@ macro_rules! nas_ie_lv {
 /// An IE whose value follows a length indicator of two octets (type 6).
 macro_rules! nas_ie_lve {
     (@codec $name:ident) => {
-        impl Encode for $name {
+        impl Encode for $name<'_> {
             fn encode_into(&self, buffer: &mut Vec<u8>) -> Result<()> {
                 let Ok(length) = u16::try_from(self.value.len()) else {
                     return Err(Error::EncodingError(format!(
@@ -223,11 +254,13 @@ macro_rules! nas_ie_lve {
                 2 + self.value.len()
             }
         }
-        impl Decode for $name {
-            fn decode_from(buffer: &mut &[u8]) -> Result<Self> {
+        impl<'a> Decode<'a> for $name<'a> {
+            fn decode_from_with<'i, M: oxirush_utils::fields::MakeOctets<'i, 'a>>(
+                buffer: &mut &'i [u8],
+            ) -> Result<Self> {
                 let length = buffer.take(2)?;
                 let length = usize::from(u16::from_be_bytes([length[0], length[1]]));
-                Ok(Self { value: buffer.take(length)?.into() })
+                Ok(Self { value: M::octets(buffer.take(length)?) })
             }
         }
     };
@@ -237,7 +270,7 @@ macro_rules! nas_ie_lve {
         crate::common::nas_ie_struct!($(#[$meta])* $name, "Value octets.", octets $(, $own_debug)?);
         crate::common::nas_ie_lve!(@codec $name);
         #[cfg(all(test, feature = "tree"))]
-        impl crate::common::IeFormat for $name {
+        impl crate::common::IeFormat for $name<'_> {
             const FORMAT: &'static str = "lve";
         }
     };
@@ -255,8 +288,8 @@ macro_rules! nas_ie_lve {
 #[allow(unused_macros)]
 macro_rules! nas_ie_flags {
     ($name:ident { $( $(#[$doc:meta])* $flag:ident: $octet:literal, $bit:literal; )* }) => {
-        crate::common::nas_ie_flags!(@named $name { $($flag)* });
-        impl $name {
+        crate::common::nas_ie_flags!(@named [<'a>] [$name<'a>] { $($flag)* });
+        impl $name<'_> {
             pastey::paste! { $(
                 $(#[$doc])*
                 pub fn $flag(&self) -> bool {
@@ -280,9 +313,9 @@ macro_rules! nas_ie_flags {
         }
     };
     // The flags by name, for the value of the IE in a tree.
-    (@named $name:ident { $($flag:ident)* }) => {
+    (@named [$($generics:tt)*] [$ty:ty] { $($flag:ident)* }) => {
         #[cfg(feature = "tree")]
-        impl crate::common::message_tree::Flags for $name {
+        impl $($generics)* crate::common::message_tree::Flags for $ty {
             const FLAG_TAKES: &'static [(&'static str, &'static oxirush_utils::tree::Takes)] =
                 &[$((crate::common::names::name!(stringify!($flag)), &oxirush_utils::tree::Takes::Flag)),*];
 
@@ -306,7 +339,7 @@ macro_rules! nas_ie_flags {
         }
     };
     ($name:ident half_octet { $( $(#[$doc:meta])* $flag:ident: $bit:literal; )* }) => {
-        crate::common::nas_ie_flags!(@named $name { $($flag)* });
+        crate::common::nas_ie_flags!(@named [] [$name] { $($flag)* });
         impl $name {
             pastey::paste! { $(
                 $(#[$doc])*

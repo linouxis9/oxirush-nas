@@ -47,146 +47,146 @@ pub(crate) use crate::common::{Severity, Validate, ValidationError};
 // The rules of the IE types that `validate()` checks: the value lengths of
 // their clauses, the values that a sender sets, and a receiver's grammar.
 crate::common::ie_rules! {
-    Abba: lengths(2, usize::MAX), display;
+    Abba<'_>: lengths(2, usize::MAX), display;
     AccessType: sender;
-    Additional5gSecurityInformation: lengths(1, 1);
+    Additional5gSecurityInformation<'_>: lengths(1, 1);
     AdditionalConfigurationIndication;
-    AdditionalInformation: lengths(1, usize::MAX);
-    AdditionalInformationRequested: lengths(1, 1), sender;
-    AdditionalRequestResult: lengths(1, 1), sender;
-    AllowedPduSessionStatus: lengths(2, 32), display;
+    AdditionalInformation<'_>: lengths(1, usize::MAX);
+    AdditionalInformationRequested<'_>: lengths(1, 1), sender;
+    AdditionalRequestResult<'_>: lengths(1, 1), sender;
+    AllowedPduSessionStatus<'_>: lengths(2, 32), display;
     AllowedSscMode;
-    AlternativeNssai: lengths(0, 144);
+    AlternativeNssai<'_>: lengths(0, 144);
     AlwaysOnPduSessionIndication;
     AlwaysOnPduSessionRequested;
-    AtsssContainer: lengths(0, 65535);
-    Aun3DeviceSecurityKey: lengths(34, usize::MAX), display;
-    Aun3Indication: lengths(1, 1);
-    CagInformationList: lengths(0, usize::MAX), sender, receiver;
-    CiotSmallDataContainer: lengths(2, 255);
-    CipheringKeyData: lengths(31, 2672), sender, receiver, display;
+    AtsssContainer<'_>: lengths(0, 65535);
+    Aun3DeviceSecurityKey<'_>: lengths(34, usize::MAX), display;
+    Aun3Indication<'_>: lengths(1, 1);
+    CagInformationList<'_>: lengths(0, usize::MAX), sender, receiver;
+    CiotSmallDataContainer<'_>: lengths(2, 255);
+    CipheringKeyData<'_>: lengths(31, 2672), sender, receiver, display;
     ConfigurationUpdateIndication;
     ControlPlaneOnlyIndication: sender;
     ControlPlaneServiceType;
     DeRegistrationType;
-    Dnn: lengths(1, 100), sender, receiver, display;
-    DrxParameters: lengths(1, 1);
-    DsTtEthernetPortMacAddress: lengths(6, 6);
-    EapMessage: lengths(4, 1500), display;
-    EcnMarkingForL4sIndication: lengths(0, 255);
-    EpsNasMessageContainer: lengths(1, usize::MAX);
+    Dnn<'_>: lengths(1, 100), sender, receiver, display;
+    DrxParameters<'_>: lengths(1, 1);
+    DsTtEthernetPortMacAddress<'_>: lengths(6, 6);
+    EapMessage<'_>: lengths(4, 1500), display;
+    EcnMarkingForL4sIndication<'_>: lengths(0, 255);
+    EpsNasMessageContainer<'_>: lengths(1, usize::MAX);
     EpsNasSecurityAlgorithms: sender, display;
-    EthernetHeaderCompressionConfiguration: lengths(1, 1);
-    ExtendedCagInformationList: lengths(0, usize::MAX), sender, receiver;
-    ExtendedGmmCause: lengths(1, 1);
-    ExtendedLadnInformation: lengths(0, 1784);
-    ExtendedRejectedNssai: lengths(3, 88), sender, receiver;
-    FeatureAuthorizationIndication: lengths(1, 255);
-    GmmCapability: lengths(1, 13), sender_table;
+    EthernetHeaderCompressionConfiguration<'_>: lengths(1, 1);
+    ExtendedCagInformationList<'_>: lengths(0, usize::MAX), sender, receiver;
+    ExtendedGmmCause<'_>: lengths(1, 1);
+    ExtendedLadnInformation<'_>: lengths(0, 1784);
+    ExtendedRejectedNssai<'_>: lengths(3, 88), sender, receiver;
+    FeatureAuthorizationIndication<'_>: lengths(1, 255);
+    GmmCapability<'_>: lengths(1, 13), sender_table;
     GmmCause: display;
-    GsmCapability: lengths(1, 13);
+    GsmCapability<'_>: lengths(1, 13);
     GsmCause: display;
-    GsmCongestionReAttemptIndicator: lengths(1, 1);
-    GsmNetworkFeatureSupport: lengths(1, 13);
+    GsmCongestionReAttemptIndicator<'_>: lengths(1, 1);
+    GsmNetworkFeatureSupport<'_>: lengths(1, 13);
     IdentityType;
     IntegrityProtectionMaximumDataRate: sender;
-    IpHeaderCompressionConfiguration: lengths(3, 255), sender;
+    IpHeaderCompressionConfiguration<'_>: lengths(3, 255), sender;
     KeySetIdentifier: display;
-    LadnIndication: lengths(0, 808), sender, receiver;
-    LadnInformation: lengths(0, 1712), sender, receiver;
-    LpWuspsAssistanceInformation: lengths(0, 1);
+    LadnIndication<'_>: lengths(0, 808), sender, receiver;
+    LadnInformation<'_>: lengths(0, 1712), sender, receiver;
+    LpWuspsAssistanceInformation<'_>: lengths(0, 1);
     LpWusStatus;
     MaPduSessionInformation;
-    MappedEpsBearerContexts: lengths(4, 65535), sender, receiver;
-    MappedNssai: lengths(1, 40), sender, receiver;
-    MaximumNumberOfSupportedPacketFilters: sender, receiver;
-    MessageContainer: lengths(1, usize::MAX), display;
+    MappedEpsBearerContexts<'_>: lengths(4, 65535), sender, receiver;
+    MappedNssai<'_>: lengths(1, 40), sender, receiver;
+    MaximumNumberOfSupportedPacketFilters<'_>: sender, receiver;
+    MessageContainer<'_>: lengths(1, usize::MAX), display;
     MicoIndication;
-    MobileIdentity: lengths(1, usize::MAX), sender, receiver, display;
-    N3iwfIdentifier: lengths(5, usize::MAX);
-    N3Qai: lengths(6, usize::MAX), sender, receiver;
+    MobileIdentity<'_>: lengths(1, usize::MAX), sender, receiver, display;
+    N3iwfIdentifier<'_>: lengths(5, usize::MAX);
+    N3Qai<'_>: lengths(6, usize::MAX), sender, receiver;
     N5gcIndication;
-    NbN1ModeDrxParameters: lengths(1, 1);
-    NetworkFeatureSupport: lengths(1, 4), sender;
+    NbN1ModeDrxParameters<'_>: lengths(1, 1);
+    NetworkFeatureSupport<'_>: lengths(1, 4), sender;
     NetworkSlicingIndication;
-    Nid: lengths(6, 6);
-    Non3GppAccessPathSwitchingIndication: lengths(1, 1);
-    Non3GppDelayBudget: lengths(3, usize::MAX);
-    Non3GppDeviceInformation: lengths(4, usize::MAX);
-    Non3GppPathSwitchingInformation: lengths(1, 1);
-    NsagInformation: lengths(6, 3140), sender, receiver;
-    Nssai: lengths(2, 144), sender, receiver, display;
+    Nid<'_>: lengths(6, 6);
+    Non3GppAccessPathSwitchingIndication<'_>: lengths(1, 1);
+    Non3GppDelayBudget<'_>: lengths(3, usize::MAX);
+    Non3GppDeviceInformation<'_>: lengths(4, usize::MAX);
+    Non3GppPathSwitchingInformation<'_>: lengths(1, 1);
+    NsagInformation<'_>: lengths(6, 3140), sender, receiver;
+    Nssai<'_>: lengths(2, 144), sender, receiver, display;
     NssaiInclusionMode;
-    NssrgInformation: lengths(4, 4096), sender, receiver;
-    OnDemandNssai: lengths(3, 208);
-    OperatorDefinedAccessCategoryDefinitions: lengths(0, 8320), sender, receiver;
-    PagingRestriction: lengths(1, 33), sender;
-    PartialNssai: lengths(0, 805);
-    PayloadContainer: lengths(1, 65535), display;
+    NssrgInformation<'_>: lengths(4, 4096), sender, receiver;
+    OnDemandNssai<'_>: lengths(3, 208);
+    OperatorDefinedAccessCategoryDefinitions<'_>: lengths(0, 8320), sender, receiver;
+    PagingRestriction<'_>: lengths(1, 33), sender;
+    PartialNssai<'_>: lengths(0, 805);
+    PayloadContainer<'_>: lengths(1, 65535), display;
     PayloadContainerInformation;
     PayloadContainerType: sender;
-    PduAddress: lengths(5, 29), sender, receiver, display;
+    PduAddress<'_>: lengths(5, 29), sender, receiver, display;
     PduSessionIdentity2: display;
-    PduSessionPairId: lengths(1, 1);
-    PduSessionReactivationResult: lengths(2, 32), display;
-    PduSessionReactivationResultErrorCause: lengths(2, 512), sender, receiver;
-    PduSessionStatus: lengths(2, 32), display;
+    PduSessionPairId<'_>: lengths(1, 1);
+    PduSessionReactivationResult<'_>: lengths(2, 32), display;
+    PduSessionReactivationResultErrorCause<'_>: lengths(2, 512), sender, receiver;
+    PduSessionStatus<'_>: lengths(2, 32), display;
     PduSessionType: sender;
-    PeipsAssistanceInformation: lengths(1, 1);
-    PortManagementInformationContainer: lengths(1, 65535);
+    PeipsAssistanceInformation<'_>: lengths(1, 1);
+    PortManagementInformationContainer<'_>: lengths(1, 65535);
     PriorityIndicator;
     ProseRelayTransactionIdentity;
-    ProtocolDescription: lengths(3, usize::MAX), sender;
-    QosFlowDescriptions: lengths(3, 65535), sender;
-    QosRules: lengths(4, 65535), sender;
-    RanTimingSynchronization: lengths(1, 1);
-    ReAttemptIndicator: lengths(1, 1), sender;
-    ReceivedMbsContainer: lengths(6, 65535), sender, receiver, display;
-    RegistrationResult: lengths(1, 1), sender;
+    ProtocolDescription<'_>: lengths(3, usize::MAX), sender;
+    QosFlowDescriptions<'_>: lengths(3, 65535), sender;
+    QosRules<'_>: lengths(4, 65535), sender;
+    RanTimingSynchronization<'_>: lengths(1, 1);
+    ReAttemptIndicator<'_>: lengths(1, 1), sender;
+    ReceivedMbsContainer<'_>: lengths(6, 65535), sender, receiver, display;
+    RegistrationResult<'_>: lengths(1, 1), sender;
     RegistrationType: sender_table;
-    RejectedNssai: lengths(2, 40), sender, receiver, display;
-    RelayKeyRequestParameters: lengths(20, 65535);
-    RelayKeyResponseParameters: lengths(49, 65535), display;
-    RemoteUeContextList: lengths(13, 65535);
-    RequestedMbsContainer: lengths(5, 65535), sender, receiver;
+    RejectedNssai<'_>: lengths(2, 40), sender, receiver, display;
+    RelayKeyRequestParameters<'_>: lengths(20, 65535);
+    RelayKeyResponseParameters<'_>: lengths(49, 65535), display;
+    RemoteUeContextList<'_>: lengths(13, 65535);
+    RequestedMbsContainer<'_>: lengths(5, 65535), sender, receiver;
     RequestType: sender;
-    Rsn: lengths(1, 1);
-    S1UeNetworkCapability: lengths(2, 13), sender;
-    S1UeSecurityCapability: lengths(2, 5), sender;
+    Rsn<'_>: lengths(1, 1);
+    S1UeNetworkCapability<'_>: lengths(2, 13), sender;
+    S1UeSecurityCapability<'_>: lengths(2, 5), sender;
     SecurityAlgorithms: sender, display;
-    ServiceAreaList: lengths(4, 112), sender, receiver;
-    ServiceLevelAaContainer: lengths(1, 65535);
+    ServiceAreaList<'_>: lengths(4, 112), sender, receiver;
+    ServiceLevelAaContainer<'_>: lengths(1, 65535);
     ServiceType;
-    SessionAmbr: lengths(6, 6), sender, display;
-    SmPduDnRequestContainer: lengths(1, 253);
+    SessionAmbr<'_>: lengths(6, 6), sender, display;
+    SmPduDnRequestContainer<'_>: lengths(1, 253);
     SmsIndication;
-    SnpnList: lengths(9, 135);
-    SNssai: lengths(1, 8), sender, receiver, display;
-    SNssaiLocationValidityInformation: lengths(14, 38608), sender;
-    SNssaiTimeValidityInformation: lengths(21, 255);
-    SorTransparentContainer: lengths(17, usize::MAX), sender, receiver;
+    SnpnList<'_>: lengths(9, 135);
+    SNssai<'_>: lengths(1, 8), sender, receiver, display;
+    SNssaiLocationValidityInformation<'_>: lengths(14, 38608), sender;
+    SNssaiTimeValidityInformation<'_>: lengths(21, 255);
+    SorTransparentContainer<'_>: lengths(17, usize::MAX), sender, receiver;
     SscMode: sender;
-    T3512Value: lengths(1, 1), sender, display;
-    TnanInformation: lengths(1, usize::MAX);
-    TrackingAreaIdentity: display;
-    TrackingAreaIdentityList: lengths(7, 112), sender, receiver, display;
-    Truncated5gSTmsiConfiguration: lengths(1, 1), sender;
-    Type6IeContainer: lengths(3, 65535), sender;
-    UeDsTtResidenceTime: lengths(8, 8), sender;
-    UeSecurityCapability: lengths(2, 8), display;
-    UeUsageSetting: lengths(1, 1);
-    UpdateType: lengths(1, 1);
-    UplinkDataStatus: lengths(2, 32), sender, display;
-    UrspRuleEnforcementReports: lengths(2, usize::MAX);
+    T3512Value<'_>: lengths(1, 1), sender, display;
+    TnanInformation<'_>: lengths(1, usize::MAX);
+    TrackingAreaIdentity<'_>: display;
+    TrackingAreaIdentityList<'_>: lengths(7, 112), sender, receiver, display;
+    Truncated5gSTmsiConfiguration<'_>: lengths(1, 1), sender;
+    Type6IeContainer<'_>: lengths(3, 65535), sender;
+    UeDsTtResidenceTime<'_>: lengths(8, 8), sender;
+    UeSecurityCapability<'_>: lengths(2, 8), display;
+    UeUsageSetting<'_>: lengths(1, 1);
+    UpdateType<'_>: lengths(1, 1);
+    UplinkDataStatus<'_>: lengths(2, 32), sender, display;
+    UrspRuleEnforcementReports<'_>: lengths(2, usize::MAX);
 }
 
-impl ReceiverSyntaxCheck for Dnn {
+impl ReceiverSyntaxCheck for Dnn<'_> {
     fn receiver_syntax_ok(&self) -> bool {
         self.receiver_syntax_is_valid()
     }
 }
 
-impl ReceiverSyntaxCheck for MobileIdentity {
+impl ReceiverSyntaxCheck for MobileIdentity<'_> {
     fn receiver_syntax_ok(&self) -> bool {
         self.receiver_syntax_is_valid()
     }
@@ -196,19 +196,19 @@ impl ReceiverSyntaxCheck for MobileIdentity {
     }
 }
 
-impl ReceiverSyntaxCheck for TrackingAreaIdentityList {
+impl ReceiverSyntaxCheck for TrackingAreaIdentityList<'_> {
     fn receiver_syntax_ok(&self) -> bool {
         self.receiver_syntax_is_valid()
     }
 }
 
-impl ReceiverSyntaxCheck for SNssai {
+impl ReceiverSyntaxCheck for SNssai<'_> {
     fn receiver_syntax_ok(&self) -> bool {
         self.parse().is_some()
     }
 }
 
-impl ReceiverSyntaxCheck for Nssai {
+impl ReceiverSyntaxCheck for Nssai<'_> {
     fn receiver_syntax_ok(&self) -> bool {
         self.receiver_syntax_is_valid()
     }
@@ -218,122 +218,122 @@ impl ReceiverSyntaxCheck for Nssai {
     }
 }
 
-impl ReceiverSyntaxCheck for MappedNssai {
+impl ReceiverSyntaxCheck for MappedNssai<'_> {
     fn receiver_syntax_ok(&self) -> bool {
         self.try_parse_all().is_some()
     }
 }
 
-impl ReceiverSyntaxCheck for ExtendedRejectedNssai {
+impl ReceiverSyntaxCheck for ExtendedRejectedNssai<'_> {
     fn receiver_syntax_ok(&self) -> bool {
         self.receiver_syntax_is_valid()
     }
 }
 
-impl ReceiverSyntaxCheck for RejectedNssai {
+impl ReceiverSyntaxCheck for RejectedNssai<'_> {
     fn receiver_syntax_ok(&self) -> bool {
         self.receiver_syntax_is_valid()
     }
 }
 
-impl ReceiverSyntaxCheck for PduSessionReactivationResultErrorCause {
+impl ReceiverSyntaxCheck for PduSessionReactivationResultErrorCause<'_> {
     fn receiver_syntax_ok(&self) -> bool {
         self.receiver_syntax_is_valid()
     }
 }
 
-impl ReceiverSyntaxCheck for PduAddress {
+impl ReceiverSyntaxCheck for PduAddress<'_> {
     fn receiver_syntax_ok(&self) -> bool {
         self.receiver_syntax_is_valid()
     }
 }
 
-impl ReceiverSyntaxCheck for MappedEpsBearerContexts {
+impl ReceiverSyntaxCheck for MappedEpsBearerContexts<'_> {
     fn receiver_syntax_ok(&self) -> bool {
         self.receiver_syntax_is_valid()
     }
 }
 
-impl ReceiverSyntaxCheck for OperatorDefinedAccessCategoryDefinitions {
+impl ReceiverSyntaxCheck for OperatorDefinedAccessCategoryDefinitions<'_> {
     fn receiver_syntax_ok(&self) -> bool {
         self.try_definitions().is_some()
     }
 }
 
 // The spare bits of octet 3 are ignored on receipt (TS 24.501 §9.11.4.9).
-impl ReceiverSyntaxCheck for MaximumNumberOfSupportedPacketFilters {
+impl ReceiverSyntaxCheck for MaximumNumberOfSupportedPacketFilters<'_> {
     fn receiver_syntax_ok(&self) -> bool {
         self.value.len() == 2 && (17..=1024).contains(&self.max_filters())
     }
 }
 
-impl ReceiverSyntaxCheck for LadnIndication {
+impl ReceiverSyntaxCheck for LadnIndication<'_> {
     fn receiver_syntax_ok(&self) -> bool {
         self.value.is_empty() || !self.dnn_values().is_empty()
     }
 }
 
-impl ReceiverSyntaxCheck for LadnInformation {
+impl ReceiverSyntaxCheck for LadnInformation<'_> {
     fn receiver_syntax_ok(&self) -> bool {
         self.value.is_empty() || !self.entries().is_empty()
     }
 }
 
-impl ReceiverSyntaxCheck for NsagInformation {
+impl ReceiverSyntaxCheck for NsagInformation<'_> {
     fn receiver_syntax_ok(&self) -> bool {
         !self.entries().is_empty()
     }
 }
 
-impl ReceiverSyntaxCheck for NssrgInformation {
+impl ReceiverSyntaxCheck for NssrgInformation<'_> {
     fn receiver_syntax_ok(&self) -> bool {
         !self.entries().is_empty()
     }
 }
 
-impl ReceiverSyntaxCheck for CipheringKeyData {
+impl ReceiverSyntaxCheck for CipheringKeyData<'_> {
     fn receiver_syntax_ok(&self) -> bool {
         !self.data_sets().is_empty()
     }
 }
 
-impl ReceiverSyntaxCheck for CagInformationList {
+impl ReceiverSyntaxCheck for CagInformationList<'_> {
     fn receiver_syntax_ok(&self) -> bool {
         self.value.is_empty() || !self.entries().is_empty()
     }
 }
 
-impl ReceiverSyntaxCheck for ExtendedCagInformationList {
+impl ReceiverSyntaxCheck for ExtendedCagInformationList<'_> {
     fn receiver_syntax_ok(&self) -> bool {
         self.value.is_empty() || !self.entries().is_empty()
     }
 }
 
-impl ReceiverSyntaxCheck for ReceivedMbsContainer {
+impl ReceiverSyntaxCheck for ReceivedMbsContainer<'_> {
     fn receiver_syntax_ok(&self) -> bool {
         self.try_sessions().is_some()
     }
 }
 
-impl ReceiverSyntaxCheck for RequestedMbsContainer {
+impl ReceiverSyntaxCheck for RequestedMbsContainer<'_> {
     fn receiver_syntax_ok(&self) -> bool {
         self.try_sessions().is_some()
     }
 }
 
-impl ReceiverSyntaxCheck for N3Qai {
+impl ReceiverSyntaxCheck for N3Qai<'_> {
     fn receiver_syntax_ok(&self) -> bool {
         self.try_entries().is_some()
     }
 }
 
-impl ReceiverSyntaxCheck for ServiceAreaList {
+impl ReceiverSyntaxCheck for ServiceAreaList<'_> {
     fn receiver_syntax_ok(&self) -> bool {
         self.receiver_syntax_is_valid()
     }
 }
 
-impl ReceiverSyntaxCheck for SorTransparentContainer {
+impl ReceiverSyntaxCheck for SorTransparentContainer<'_> {
     fn receiver_syntax_ok(&self) -> bool {
         self.receiver_syntax_is_valid()
     }
@@ -343,7 +343,7 @@ impl ReceiverSyntaxCheck for SorTransparentContainer {
 // Top-level dispatch
 // ============================================================================
 
-impl Validate for Message {
+impl Validate for Message<'_> {
     fn validate(&self) -> Vec<ValidationError> {
         let mut errors = match self {
             Message::Gmm(hdr, msg) => {
@@ -571,7 +571,7 @@ impl Validate for Message {
     }
 }
 
-impl Validate for GmmMessage {
+impl Validate for GmmMessage<'_> {
     fn validate(&self) -> Vec<ValidationError> {
         let body = self.body();
         let unknown = body.unknown_ies();
@@ -584,7 +584,7 @@ impl Validate for GmmMessage {
     }
 }
 
-impl Validate for GsmMessage {
+impl Validate for GsmMessage<'_> {
     fn validate(&self) -> Vec<ValidationError> {
         let body = self.body();
         let unknown = body.unknown_ies();
@@ -801,7 +801,7 @@ fn push_optional_epco(
 // Individual messages
 // ============================================================================
 
-impl Validate for RegistrationRequest {
+impl Validate for RegistrationRequest<'_> {
     fn validate(&self) -> Vec<ValidationError> {
         let mut errs = self.sender_check_findings();
 
@@ -885,7 +885,7 @@ impl Validate for RegistrationRequest {
     }
 }
 
-impl Validate for RegistrationAccept {
+impl Validate for RegistrationAccept<'_> {
     fn validate(&self) -> Vec<ValidationError> {
         let mut errs = self.sender_check_findings();
         push_optional_eap(&mut errs, self.eap_message.as_ref());
@@ -921,7 +921,7 @@ impl Validate for RegistrationAccept {
     }
 }
 
-impl Validate for RegistrationReject {
+impl Validate for RegistrationReject<'_> {
     fn validate(&self) -> Vec<ValidationError> {
         let mut errs = self.sender_check_findings();
         push_optional_eap(&mut errs, self.eap_message.as_ref());
@@ -943,7 +943,7 @@ impl Validate for RegistrationReject {
     }
 }
 
-impl Validate for ConfigurationUpdateCommand {
+impl Validate for ConfigurationUpdateCommand<'_> {
     fn validate(&self) -> Vec<ValidationError> {
         let mut errs = self.sender_check_findings();
         if let Some(container) = &self.service_level_aa_container {
@@ -960,7 +960,7 @@ impl Validate for ConfigurationUpdateCommand {
     }
 }
 
-impl Validate for AuthenticationRequest {
+impl Validate for AuthenticationRequest<'_> {
     fn validate(&self) -> Vec<ValidationError> {
         let mut errs = self.sender_check_findings();
         push_optional_eap(&mut errs, self.eap_message.as_ref());
@@ -987,7 +987,7 @@ impl Validate for AuthenticationRequest {
     }
 }
 
-impl Validate for AuthenticationFailure {
+impl Validate for AuthenticationFailure<'_> {
     fn validate(&self) -> Vec<ValidationError> {
         let mut errs = self.sender_check_findings();
 
@@ -1004,7 +1004,7 @@ impl Validate for AuthenticationFailure {
     }
 }
 
-impl Validate for SecurityModeCommand {
+impl Validate for SecurityModeCommand<'_> {
     fn validate(&self) -> Vec<ValidationError> {
         let mut errs = self.sender_check_findings();
         push_optional_eap(&mut errs, self.eap_message.as_ref());
@@ -1038,7 +1038,7 @@ impl Validate for SecurityModeCommand {
     }
 }
 
-impl Validate for SecurityModeComplete {
+impl Validate for SecurityModeComplete<'_> {
     fn validate(&self) -> Vec<ValidationError> {
         let mut errors = self.sender_check_findings();
         // NAS message container should be present for initial registration
@@ -1071,7 +1071,7 @@ impl Validate for SecurityModeComplete {
     }
 }
 
-impl Validate for IdentityRequest {
+impl Validate for IdentityRequest<'_> {
     fn validate(&self) -> Vec<ValidationError> {
         let mut errs = self.sender_check_findings();
         if self.identity_type.value & 0xF8 != 0 {
@@ -1093,7 +1093,7 @@ impl Validate for IdentityRequest {
     }
 }
 
-impl Validate for IdentityResponse {
+impl Validate for IdentityResponse<'_> {
     fn validate(&self) -> Vec<ValidationError> {
         let mut errs = self.sender_check_findings();
         if self.mobile_identity.value.is_empty() {
@@ -1118,7 +1118,7 @@ impl Validate for IdentityResponse {
     }
 }
 
-impl Validate for ServiceRequest {
+impl Validate for ServiceRequest<'_> {
     fn validate(&self) -> Vec<ValidationError> {
         let mut errs = self.sender_check_findings();
         if ServiceTypeValue::named(self.service_type.service_type_raw() & 0x0F).is_none() {
@@ -1142,7 +1142,7 @@ impl Validate for ServiceRequest {
     }
 }
 
-impl Validate for UlNasTransport {
+impl Validate for UlNasTransport<'_> {
     fn validate(&self) -> Vec<ValidationError> {
         let mut errs = self.sender_check_findings();
 
@@ -1200,7 +1200,7 @@ impl Validate for UlNasTransport {
     }
 }
 
-impl Validate for DlNasTransport {
+impl Validate for DlNasTransport<'_> {
     fn validate(&self) -> Vec<ValidationError> {
         let mut errs = self.sender_check_findings();
 
@@ -1252,7 +1252,7 @@ impl Validate for DlNasTransport {
     }
 }
 
-impl Validate for ControlPlaneServiceRequest {
+impl Validate for ControlPlaneServiceRequest<'_> {
     fn validate(&self) -> Vec<ValidationError> {
         let mut errs = self.sender_check_findings();
         push_payload_container_type(&mut errs, self.payload_container_type.as_ref());
@@ -1309,7 +1309,7 @@ impl Validate for ControlPlaneServiceRequest {
     }
 }
 
-impl Validate for PduSessionEstablishmentRequest {
+impl Validate for PduSessionEstablishmentRequest<'_> {
     fn validate(&self) -> Vec<ValidationError> {
         let mut errs = self.sender_check_findings();
         push_optional_epco(
@@ -1374,7 +1374,7 @@ impl Validate for PduSessionEstablishmentRequest {
     }
 }
 
-impl Validate for PduSessionEstablishmentAccept {
+impl Validate for PduSessionEstablishmentAccept<'_> {
     fn validate(&self) -> Vec<ValidationError> {
         let mut errs = self.sender_check_findings();
         if !self.selected_pdu_session_type.is_well_formed() {
@@ -1436,7 +1436,7 @@ impl Validate for PduSessionEstablishmentAccept {
     }
 }
 
-impl Validate for PduSessionEstablishmentReject {
+impl Validate for PduSessionEstablishmentReject<'_> {
     fn validate(&self) -> Vec<ValidationError> {
         let mut errs = self.sender_check_findings();
         push_optional_epco(
@@ -1462,7 +1462,7 @@ impl Validate for PduSessionEstablishmentReject {
     }
 }
 
-impl Validate for PduSessionModificationRequest {
+impl Validate for PduSessionModificationRequest<'_> {
     fn validate(&self) -> Vec<ValidationError> {
         let mut errs = self.sender_check_findings();
         push_optional_epco(
@@ -1508,7 +1508,7 @@ impl Validate for PduSessionModificationRequest {
     }
 }
 
-impl Validate for PduSessionModificationCommand {
+impl Validate for PduSessionModificationCommand<'_> {
     fn validate(&self) -> Vec<ValidationError> {
         let mut errs = self.sender_check_findings();
         push_optional_epco(
@@ -1529,7 +1529,7 @@ impl Validate for PduSessionModificationCommand {
     }
 }
 
-impl Validate for PduSessionReleaseCommand {
+impl Validate for PduSessionReleaseCommand<'_> {
     fn validate(&self) -> Vec<ValidationError> {
         let mut errs = self.sender_check_findings();
         push_optional_epco(
@@ -1548,7 +1548,7 @@ impl Validate for PduSessionReleaseCommand {
     }
 }
 
-impl Validate for ServiceLevelAuthenticationCommand {
+impl Validate for ServiceLevelAuthenticationCommand<'_> {
     fn validate(&self) -> Vec<ValidationError> {
         let mut errs = self.sender_check_findings();
         if self.service_level_aa_container.value.len() < 3 {
@@ -1567,7 +1567,7 @@ impl Validate for ServiceLevelAuthenticationCommand {
     }
 }
 
-impl Validate for ServiceLevelAuthenticationComplete {
+impl Validate for ServiceLevelAuthenticationComplete<'_> {
     fn validate(&self) -> Vec<ValidationError> {
         let mut errs = self.sender_check_findings();
         if self.service_level_aa_container.value.len() < 3 {
@@ -1586,7 +1586,7 @@ impl Validate for ServiceLevelAuthenticationComplete {
     }
 }
 
-impl Validate for RelayKeyRequest {
+impl Validate for RelayKeyRequest<'_> {
     fn validate(&self) -> Vec<ValidationError> {
         let mut errors = self.sender_check_findings();
         if self.relay_key_request_parameters.parse().is_none() {
@@ -1600,7 +1600,7 @@ impl Validate for RelayKeyRequest {
     }
 }
 
-impl Validate for RelayKeyAccept {
+impl Validate for RelayKeyAccept<'_> {
     fn validate(&self) -> Vec<ValidationError> {
         let mut errors = self.sender_check_findings();
         if self.relay_key_response_parameters.parse().is_none() {
@@ -1616,7 +1616,7 @@ impl Validate for RelayKeyAccept {
     }
 }
 
-impl Validate for NotificationResponse {
+impl Validate for NotificationResponse<'_> {
     fn validate(&self) -> Vec<ValidationError> {
         let mut errors = self.sender_check_findings();
         if let Some(status) = &self.pdu_session_status
@@ -1632,7 +1632,7 @@ impl Validate for NotificationResponse {
     }
 }
 
-impl Validate for RemoteUeReport {
+impl Validate for RemoteUeReport<'_> {
     fn validate(&self) -> Vec<ValidationError> {
         let mut errors = self.sender_check_findings();
         for (field, list) in [
@@ -1657,7 +1657,7 @@ impl Validate for RemoteUeReport {
     }
 }
 
-impl Validate for PduSessionModificationComplete {
+impl Validate for PduSessionModificationComplete<'_> {
     fn validate(&self) -> Vec<ValidationError> {
         let mut errors = self.sender_check_findings();
         if self.fgsm_cause.is_some() {
@@ -1686,7 +1686,7 @@ impl Validate for PduSessionModificationComplete {
     }
 }
 
-impl Validate for DeregistrationRequestUeOriginating {
+impl Validate for DeregistrationRequestUeOriginating<'_> {
     fn validate(&self) -> Vec<ValidationError> {
         let mut errs = self.sender_check_findings();
 
@@ -1713,7 +1713,7 @@ impl Validate for DeregistrationRequestUeOriginating {
     }
 }
 
-impl Validate for DeregistrationRequestUeTerminated {
+impl Validate for DeregistrationRequestUeTerminated<'_> {
     fn validate(&self) -> Vec<ValidationError> {
         let mut errs = self.sender_check_findings();
 
@@ -1732,7 +1732,7 @@ impl Validate for DeregistrationRequestUeTerminated {
     }
 }
 
-impl Validate for Notification {
+impl Validate for Notification<'_> {
     fn validate(&self) -> Vec<ValidationError> {
         let mut errs = self.sender_check_findings();
 
@@ -1751,7 +1751,7 @@ impl Validate for Notification {
     }
 }
 
-impl Validate for RegistrationComplete {
+impl Validate for RegistrationComplete<'_> {
     fn validate(&self) -> Vec<ValidationError> {
         let mut errors = self.sender_check_findings();
         if let Some(container) = &self.sor_transparent_container {
@@ -1766,44 +1766,44 @@ impl Validate for RegistrationComplete {
 }
 
 impl_validate_empty!(
-    DeregistrationAcceptUeOriginating,
-    DeregistrationAcceptUeTerminated,
-    ConfigurationUpdateComplete,
-    SecurityModeReject,
-    GmmStatus,
-    GsmStatus,
-    RemoteUeReportResponse,
+    DeregistrationAcceptUeOriginating<'_>,
+    DeregistrationAcceptUeTerminated<'_>,
+    ConfigurationUpdateComplete<'_>,
+    SecurityModeReject<'_>,
+    GmmStatus<'_>,
+    GsmStatus<'_>,
+    RemoteUeReportResponse<'_>,
 );
 
 impl_validate_mandatory_eap!(
-    AuthenticationResult,
-    RelayAuthenticationRequest,
-    RelayAuthenticationResponse,
-    PduSessionAuthenticationCommand => extended_protocol_configuration_options,
-    PduSessionAuthenticationComplete => extended_protocol_configuration_options,
+    AuthenticationResult<'_>,
+    RelayAuthenticationRequest<'_>,
+    RelayAuthenticationResponse<'_>,
+    PduSessionAuthenticationCommand<'_> => extended_protocol_configuration_options,
+    PduSessionAuthenticationComplete<'_> => extended_protocol_configuration_options,
 );
 
 impl_validate_optional_eap!(
-    ServiceReject,
-    ServiceAccept,
-    AuthenticationResponse,
-    AuthenticationReject,
-    RelayKeyReject,
-    PduSessionAuthenticationResult => extended_protocol_configuration_options,
+    ServiceReject<'_>,
+    ServiceAccept<'_>,
+    AuthenticationResponse<'_>,
+    AuthenticationReject<'_>,
+    RelayKeyReject<'_>,
+    PduSessionAuthenticationResult<'_> => extended_protocol_configuration_options,
 );
 
 impl_validate_snssai_eap!(
-    NetworkSliceSpecificAuthenticationCommand,
-    NetworkSliceSpecificAuthenticationComplete,
-    NetworkSliceSpecificAuthenticationResult,
+    NetworkSliceSpecificAuthenticationCommand<'_>,
+    NetworkSliceSpecificAuthenticationComplete<'_>,
+    NetworkSliceSpecificAuthenticationResult<'_>,
 );
 
 impl_validate_optional_epco!(
-    PduSessionModificationReject,
-    PduSessionModificationCommandReject,
-    PduSessionReleaseRequest,
-    PduSessionReleaseReject,
-    PduSessionReleaseComplete,
+    PduSessionModificationReject<'_>,
+    PduSessionModificationCommandReject<'_>,
+    PduSessionReleaseRequest<'_>,
+    PduSessionReleaseReject<'_>,
+    PduSessionReleaseComplete<'_>,
 );
 
 #[cfg(test)]

@@ -77,7 +77,8 @@ fn a_payload_container_is_read_as_the_type_of_its_contents() {
     let mut sor = vec![0x02];
     sor.extend([0xcd; 16]);
     sor.extend([0x00, 0x01, 0x01, 0x02]);
-    let container = payload(&sor).decode_as_sor_transparent_container().unwrap();
+    let whole = payload(&sor);
+    let container = whole.decode_as_sor_transparent_container().unwrap();
     assert_eq!(container.value, sor);
     assert!(
         payload(&sor[..10])

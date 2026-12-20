@@ -19,7 +19,7 @@ const MAC_AND_COUNTER: &str = "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd 0001";
 /// A container of SOR information with the additional parameters (AP in the bit
 /// 5) and the body `body`, that a receiver and a sender take, and that
 /// `from_information` makes.
-fn information(list_indication: bool, body: &str) -> SorTransparentContainer {
+fn information(list_indication: bool, body: &str) -> SorTransparentContainer<'static> {
     // The list type in the bit 3 is a PLMN ID and access technology list
     let header = 0x14 | u8::from(list_indication) << 1;
     let value = octets(&format!("{header:02x} {MAC_AND_COUNTER} {body}"));
@@ -91,7 +91,7 @@ fn the_snpn_si_has_lists_of_nine_octet_identities() {
 }
 
 /// A container of SOR information of the header `header` and the body `body`.
-fn container(header: u8, body: &str) -> SorTransparentContainer {
+fn container(header: u8, body: &str) -> SorTransparentContainer<'static> {
     SorTransparentContainer::new(octets(&format!("{header:02x} {MAC_AND_COUNTER} {body}")))
 }
 

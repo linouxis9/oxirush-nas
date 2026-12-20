@@ -34,7 +34,7 @@ mod message_macros;
 #[cfg(feature = "tree")]
 pub(crate) mod message_tree;
 pub(crate) mod names;
-mod octets;
+
 mod plmn;
 #[cfg(feature = "tree")]
 pub(crate) mod readable;
@@ -72,7 +72,7 @@ pub(crate) use message_macros::{
     encode_optional_ies, iei_index, invalid_ie, nas_message, nas_message_empty,
     nas_message_impl_default, nas_messages, optional_ie_order_findings,
 };
-pub use octets::Octets;
+pub use oxirush_utils::fields::Octets;
 pub use plmn::Plmn;
 pub(crate) use plmn::{TaiParts, plmn_at, plmn_sequence_ie};
 #[cfg(feature = "security")]

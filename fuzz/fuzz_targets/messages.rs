@@ -60,7 +60,7 @@ pub trait Message: Clone + PartialEq + Debug + Display + Validate + Sized + 'sta
     fn pool() -> &'static Pool<Self>;
 }
 
-impl Message for nas_5gs::Message {
+impl Message for nas_5gs::OwnedMessage {
     const FIXTURES: [&'static str; 2] = [
         include_str!("../../tests/fixtures/nas-5gs.tsv"),
         include_str!("../seeds-5gs.tsv"),
@@ -68,7 +68,7 @@ impl Message for nas_5gs::Message {
     const SYSTEM: &'static str = "5gs";
 
     fn decode(octets: &[u8]) -> Result<Self, Error> {
-        Self::decode(octets)
+        Self::decode_owned(octets)
     }
     fn encode(&self) -> Result<Vec<u8>, Error> {
         self.encode()
@@ -109,12 +109,12 @@ impl Message for nas_5gs::Message {
         ciphered && !matches!(**inner, Self::Opaque(_))
     }
     fn pool() -> &'static Pool<Self> {
-        static POOL: LazyLock<Pool<nas_5gs::Message>> = LazyLock::new(Pool::read);
+        static POOL: LazyLock<Pool<nas_5gs::OwnedMessage>> = LazyLock::new(Pool::read);
         &POOL
     }
 }
 
-impl Message for nas_eps::Message {
+impl Message for nas_eps::OwnedMessage {
     const FIXTURES: [&'static str; 2] = [
         include_str!("../../tests/fixtures/nas-eps.tsv"),
         include_str!("../seeds-eps.tsv"),
@@ -122,7 +122,7 @@ impl Message for nas_eps::Message {
     const SYSTEM: &'static str = "eps";
 
     fn decode(octets: &[u8]) -> Result<Self, Error> {
-        Self::decode(octets)
+        Self::decode_owned(octets)
     }
     fn encode(&self) -> Result<Vec<u8>, Error> {
         self.encode()
@@ -162,7 +162,7 @@ impl Message for nas_eps::Message {
         ciphered && !matches!(**inner, Self::Opaque(_))
     }
     fn pool() -> &'static Pool<Self> {
-        static POOL: LazyLock<Pool<nas_eps::Message>> = LazyLock::new(Pool::read);
+        static POOL: LazyLock<Pool<nas_eps::OwnedMessage>> = LazyLock::new(Pool::read);
         &POOL
     }
 }

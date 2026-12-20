@@ -343,7 +343,7 @@ mod tree {
                 || value
                     .as_str()
                     .is_some_and(|text| text.starts_with("0x") || text.starts_with("0X"));
-            let mut written = Octets::new();
+            let mut written = Octets::default();
             written.resize(self.least.max(1), 0);
             match (bare, is_number) {
                 (Bare::Code, true) => written[0] = readable::from_value::<u8>(value)?,
@@ -439,12 +439,19 @@ macro_rules! field_row {
 /// octets at the end say the same, or `code` or `name` for an IE that is one
 /// coded value ([`Bare`]). The tree of the IE comes from the table.
 macro_rules! table_ie {
-    ($ie:ty, $storage:ident, $least:literal ..= $most:literal, receives $receives:literal $(, $option:ident)?) => {
+    // An IE of octets borrows them: its type has a lifetime.
+    ($ie:ident, octets, $least:literal ..= $most:literal, receives $receives:literal $(, $option:ident)?) => {
+        $crate::common::field_table::table_ie!(@impl [$ie<'_>] [$ie<'static>] octets, $least ..= $most, receives $receives $(, $option)?);
+    };
+    ($ie:ident, octet, $least:literal ..= $most:literal, receives $receives:literal $(, $option:ident)?) => {
+        $crate::common::field_table::table_ie!(@impl [$ie] [$ie] octet, $least ..= $most, receives $receives $(, $option)?);
+    };
+    (@impl [$ie:ty] [$fixed:ty] $storage:ident, $least:literal ..= $most:literal, receives $receives:literal $(, $option:ident)?) => {
         #[cfg(feature = "tree")]
         impl $ie {
             /// The table of the fields of the IE.
             pub(crate) const TABLE: $crate::common::field_table::Table = $crate::common::field_table::Table {
-                rows: <$ie>::FIELDS,
+                rows: Self::FIELDS,
                 least: $least,
                 most: $most,
                 receives: $receives,
@@ -462,10 +469,10 @@ macro_rules! table_ie {
         #[cfg(feature = "tree")]
         impl $crate::common::message_tree::Decoded for $ie {
             const VALUE_TAKES: &'static oxirush_utils::tree::Takes =
-                $crate::common::field_table::table_ie!(@takes $ie $(, $option)?);
+                $crate::common::field_table::table_ie!(@takes $fixed $(, $option)?);
 
             fn unwritten() -> Self {
-                <$ie>::blank()
+                Self::blank()
             }
 
             fn meant(&self, _: $crate::common::message_tree::Scope) -> Self {
@@ -481,7 +488,7 @@ macro_rules! table_ie {
                 value: &oxirush_utils::tree::Value,
                 _: $crate::common::message_tree::Scope,
             ) -> core::result::Result<Self, alloc::string::String> {
-                let mut octets = $crate::common::Octets::from(self.table_octets());
+                let mut octets = <$crate::Copying as oxirush_utils::fields::MakeOctets<'_, 'static>>::octets(self.table_octets());
                 Self::TABLE.write(&mut octets, value)?;
                 let mut ie = self.clone();
                 ie.value = $crate::common::field_table::table_ie!(@stored $storage octets);

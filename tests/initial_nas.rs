@@ -130,7 +130,8 @@ fn an_initial_message_is_sent_and_read_as_the_vectors_have_it() {
 /// octets are (the vectors written before, 128-NEA2 and 5G-EA0).
 #[test]
 fn a_control_plane_service_request_is_read_with_either_container() {
-    let complete = Message::decode(&hex::decode("7e004f01847b0002a1b21205").unwrap()).unwrap();
+    let complete =
+        Message::decode_owned(&hex::decode("7e004f01847b0002a1b21205").unwrap()).unwrap();
     for (nea, protected) in [
         (2, "7e017e3979c52d7e004f0171000c0884df8034e1d3205e9db40f"),
         (0, "7e01a052893f2d7e004f0171000c7e004f01847b0002a1b21205"),
@@ -173,7 +174,7 @@ fn the_cleartext_ies_are_those_of_the_clause() {
         let sent = context()
             .protect_initial(complete, NasConnection::ThreeGpp)
             .unwrap();
-        let Message::SecurityProtected(_, sent) = Message::decode(&sent).unwrap() else {
+        let Message::SecurityProtected(_, sent) = Message::decode_owned(&sent).unwrap() else {
             panic!("{complete:?}");
         };
         let received = context().unprotect(
@@ -197,7 +198,7 @@ fn the_cleartext_ies_are_those_of_the_clause() {
         hex::decode(line.unwrap().split('\t').nth(1).unwrap()).unwrap()
     };
     let Message::Gmm(header, GmmMessage::RegistrationRequest(mut request)) =
-        Message::decode(&fixture("RegistrationRequest-optional")).unwrap()
+        Message::decode_owned(&fixture("RegistrationRequest-optional")).unwrap()
     else {
         panic!()
     };

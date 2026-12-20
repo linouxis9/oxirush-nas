@@ -35,14 +35,14 @@ use crate::prelude::*;
 // UE status (TS 24.501 §9.11.3.56; TS 24.301 §9.9.3.54).
 oxirush_utils::bits! {
     over [crate::common::field_table::Row, field_row]
-    impl UeStatus (value) "9.11.3.56" octets 1 {
+    impl UeStatus<'_> (value) "9.11.3.56" octets 1 {
         s1_mode_reg "S1 mode reg": 0 1 1,
         n1_mode_reg "N1 mode reg": 0 2 1,
     }
 }
 crate::common::field_table::table_ie!(UeStatus, octets, 1..=1, receives 0, trailing);
 
-impl UeStatus {
+impl UeStatus<'_> {
     /// Build from both registration states with the spare bits clear.
     pub fn from_status(n1_reg: bool, s1_reg: bool) -> Self {
         Self::new(vec![(u8::from(n1_reg) << 1) | u8::from(s1_reg)])
@@ -78,7 +78,7 @@ crate::common::plmn_sequence_ie!(ListOfPlmnsToBeUsedInDisasterCondition, 0, 85);
 /// UE radio capability ID (TS 24.501 §9.11.3.68; TS 24.301 §9.9.3.60):
 /// hexadecimal digits, first digit in the low nibble, with an 0xF filler
 /// after an odd count.
-impl UeRadioCapabilityId {
+impl UeRadioCapabilityId<'_> {
     /// Hexadecimal digits in lower case; the filler ends the ID.
     pub fn id_string(&self) -> Option<String> {
         let mut id = String::with_capacity(self.value.len() * 2);
@@ -149,7 +149,7 @@ impl UeRadioCapabilityIdDeletionIndication {
 
 /// Registration wait range (TS 24.501 §9.11.3.84; TS 24.301 §9.9.3.75):
 /// minimum and maximum wait times, each a GPRS timer octet.
-impl RegistrationWaitRange {
+impl RegistrationWaitRange<'_> {
     fn wait_seconds(octet: Option<&u8>) -> Option<u64> {
         let octet = *octet?;
         let unit = Some(crate::common::ts24008::GprsTimerUnit::from_value(octet >> 5).effective())?;
@@ -195,7 +195,7 @@ impl RegistrationWaitRange {
 
 /// PLMN identity (TS 24.501 §9.11.3.85; TS 24.301 §9.9.3.77): MCC and MNC
 /// in three octets. Octets after the third are ignored.
-impl PlmnIdentity {
+impl PlmnIdentity<'_> {
     /// The PLMN identity; `None` for fewer than three octets or a
     /// digit that does not decode.
     pub fn plmn(&self) -> Option<Plmn> {

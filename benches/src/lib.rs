@@ -58,12 +58,20 @@ use std::hint::black_box;
 
 // ── The codec, as the benchmarks call it ────────────────────────────────────
 
-fn decode_5gs(octets: &[u8]) -> nas_5gs::Message {
+fn decode_5gs(octets: &[u8]) -> nas_5gs::Message<'_> {
     nas_5gs::Message::decode(octets).unwrap()
 }
 
-fn decode_eps(octets: &[u8], direction: Direction) -> nas_eps::Message {
+fn decode_eps(octets: &[u8], direction: Direction) -> nas_eps::Message<'_> {
     nas_eps::Message::decode_with(
+        octets,
+        oxirush_nas::DecodeOptions::STRICT.with_direction(direction),
+    )
+    .unwrap()
+}
+
+fn decode_eps_owned(octets: &[u8], direction: Direction) -> nas_eps::OwnedMessage {
+    nas_eps::Message::decode_owned_with(
         octets,
         oxirush_nas::DecodeOptions::STRICT.with_direction(direction),
     )
@@ -85,8 +93,8 @@ mod security;
 
 /// The messages of an input, as octets and decoded.
 enum Messages {
-    FiveGs(Vec<(Vec<u8>, nas_5gs::Message)>),
-    Eps(Vec<(Vec<u8>, Direction, nas_eps::Message)>),
+    FiveGs(Vec<(Vec<u8>, nas_5gs::OwnedMessage)>),
+    Eps(Vec<(Vec<u8>, Direction, nas_eps::OwnedMessage)>),
 }
 
 /// One or several messages that the operations are measured on.
@@ -308,7 +316,7 @@ pub fn inputs() -> Vec<Input> {
                 true => Direction::Downlink,
                 false => Direction::Uplink,
             };
-            let decoded = decode_eps(&message, direction);
+            let decoded = decode_eps_owned(&message, direction);
             assert_eq!(encode_eps(&decoded), message, "{name}");
             (message, direction, decoded)
         })
@@ -400,7 +408,7 @@ fn sized_eps(octets: usize) -> Messages {
     let mut message = vec![0x07, 0x68, 0x01];
     message.extend((payload as u16).to_be_bytes());
     message.extend((0..payload).map(|at| at as u8));
-    let decoded = decode_eps(&message, Direction::Downlink);
+    let decoded = decode_eps_owned(&message, Direction::Downlink);
     assert_eq!(encode_eps(&decoded), message);
     Messages::Eps(vec![(message, Direction::Downlink, decoded)])
 }
@@ -408,7 +416,7 @@ fn sized_eps(octets: usize) -> Messages {
 /// 5GS messages as an input: each is one that the codec gives back.
 fn five_gs(name: &str, messages: Vec<Vec<u8>>) -> Messages {
     let decoded = |message: Vec<u8>| {
-        let decoded = nas_5gs::Message::decode(&message)
+        let decoded = nas_5gs::Message::decode_owned(&message)
             .unwrap_or_else(|error| panic!("{name}: {error}: {}", hex::encode(&message)));
         assert_eq!(encode_5gs(&decoded), message, "{name}");
         (message, decoded)
@@ -468,6 +476,12 @@ impl Input {
                 let message = |at: usize| black_box(&messages[at].1);
                 vec![
                     operation("decode", count, move |at| done(decode_5gs(octets(at)))),
+                    operation("decode-owned", count, move |at| {
+                        done(nas_5gs::Message::decode_owned(octets(at)).unwrap())
+                    }),
+                    operation("decode-keep", count, move |at| {
+                        done(decode_5gs(octets(at)).into_owned())
+                    }),
                     operation("encode", count, move |at| done(encode_5gs(message(at)))),
                     operation("validate", count, move |at| done(message(at).validate())),
                     operation("display", count, move |at| done(message(at).to_string())),
@@ -497,6 +511,12 @@ impl Input {
                 vec![
                     operation("decode", count, move |at| {
                         done(decode_eps(octets(at), messages[at].1))
+                    }),
+                    operation("decode-owned", count, move |at| {
+                        done(decode_eps_owned(octets(at), messages[at].1))
+                    }),
+                    operation("decode-keep", count, move |at| {
+                        done(decode_eps(octets(at), messages[at].1).into_owned())
                     }),
                     operation("encode", count, move |at| done(encode_eps(message(at)))),
                     operation("validate", count, move |at| done(message(at).validate())),
@@ -556,10 +576,12 @@ mod tests {
                 .map(|finding| finding.to_string())
                 .collect()
         };
-        let accept = decode_5gs(&registration_accept());
+        let accept = registration_accept();
+        let accept = decode_5gs(&accept);
         assert_eq!(errors(&accept), [""; 0]);
 
-        let transport = decode_5gs(&dl_nas_transport());
+        let transport = dl_nas_transport();
+        let transport = decode_5gs(&transport);
         assert_eq!(errors(&transport), [""; 0]);
         let nas_5gs::Message::SecurityProtected(_, inner) = &transport else {
             panic!("{transport:?}");

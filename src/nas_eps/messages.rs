@@ -29,11 +29,12 @@
 //! the main entry points.
 
 pub(crate) use crate::common::UnknownIes;
-use crate::common::{Decode, Direction, Encode, Error, Reader, Result, Writer};
+use crate::common::{Decode, Direction, Encode, Error, Octets, Reader, Result, Writer};
 use crate::common::{nas_message, nas_message_impl_default};
 use crate::nas_eps::*;
 use crate::prelude::*;
 use core::convert::TryFrom;
+use oxirush_utils::fields::{Borrowing, Copying, MakeOctets};
 
 // TS 24.007 §11.2.4 assigns 0x78..=0x7f to EPS TLV-E IEs.
 pub(crate) const UNKNOWN_TLVE_START: u8 = 0x78;
@@ -79,8 +80,10 @@ impl Encode for SecurityHeader {
     }
 }
 
-impl Decode for SecurityHeader {
-    fn decode_from(buffer: &mut &[u8]) -> Result<Self> {
+impl<'a> Decode<'a> for SecurityHeader {
+    fn decode_from_with<'i, M: oxirush_utils::fields::MakeOctets<'i, 'a>>(
+        buffer: &mut &'i [u8],
+    ) -> Result<Self> {
         if buffer.remaining() < EPS_SECURITY_HEADER_LEN {
             return Err(Error::MessageTooShort);
         }
@@ -117,44 +120,44 @@ nas_message! {
         mandatory {
             eps_attach_result: EpsAttachResult {wire_len 1, 1},
             t3412_value: T3412Value {wire_len 1, 1},
-            tai_list: TrackingAreaIdentityList {wire_len 7, 97},
-            esm_message_container: EsmMessageContainer {wire_len 5, usize::MAX},
+            tai_list: TrackingAreaIdentityList<'a> {wire_len 7, 97},
+            esm_message_container: EsmMessageContainer<'a> {wire_len 5, usize::MAX},
         }
         optional {
-            0x50 => guti: EpsMobileIdentity {wire_len 13, 13},
-            0x13 => location_area_identification: LocationAreaIdentification {wire_len 6, 6},
-            0x23 => ms_identity: MobileIdentity {wire_len 7, 10},
+            0x50 => guti: EpsMobileIdentity<'a> {wire_len 13, 13},
+            0x13 => location_area_identification: LocationAreaIdentification<'a> {wire_len 6, 6},
+            0x23 => ms_identity: MobileIdentity<'a> {wire_len 7, 10},
             0x53 => emm_cause: EmmCause {wire_len 2, 2},
             0x17 => t3402_value: GprsTimer {wire_len 2, 2},
             0x59 => t3423_value: GprsTimer {wire_len 2, 2},
-            0x4A => equivalent_plmns: PlmnList {wire_len 5, 47},
-            0x34 => emergency_number_list: EmergencyNumberList {wire_len 5, 50},
-            0x64 => eps_network_feature_support: EpsNetworkFeatureSupport {wire_len 3, 5},
+            0x4A => equivalent_plmns: PlmnList<'a> {wire_len 5, 47},
+            0x34 => emergency_number_list: EmergencyNumberList<'a> {wire_len 5, 50},
+            0x64 => eps_network_feature_support: EpsNetworkFeatureSupport<'a> {wire_len 3, 5},
             0xF0 => additional_update_result: AdditionalUpdateResult [tv1] {wire_len 1, 1},
-            0x5E => t3412_extended_value: T3412ExtendedValue {wire_len 3, 3},
-            0x6A => t3324_value: GprsTimer2 {wire_len 3, 3},
-            0x6E => extended_drx_parameters: ExtendedDrxParameters {wire_len 3, 3},
-            0x65 => dcn_id: DcnId {wire_len 4, 4},
+            0x5E => t3412_extended_value: T3412ExtendedValue<'a> {wire_len 3, 3},
+            0x6A => t3324_value: GprsTimer2<'a> {wire_len 3, 3},
+            0x6E => extended_drx_parameters: ExtendedDrxParameters<'a> {wire_len 3, 3},
+            0x65 => dcn_id: DcnId<'a> {wire_len 4, 4},
             0xE0 => sms_services_status: SmsServicesStatus [tv1] {wire_len 1, 1},
             0xD0 => non_3gpp_nw_provided_policies: Non3GppNwProvidedPolicies [tv1] {wire_len 1, 1},
-            0x6B => t3448_value: GprsTimer2 {wire_len 3, 3},
+            0x6B => t3448_value: GprsTimer2<'a> {wire_len 3, 3},
             0xC0 => network_policy: NetworkPolicy [tv1] {wire_len 1, 1},
-            0x6C => t3447_value: GprsTimer3 {wire_len 3, 3},
-            0x7A => extended_emergency_number_list: ExtendedEmergencyNumberList {wire_len 7, 65538},
-            0x7C => ciphering_key_data: CipheringKeyData {wire_len 35, 2291},
-            0x66 => ue_radio_capability_id: UeRadioCapabilityId {wire_len 3, usize::MAX},
+            0x6C => t3447_value: GprsTimer3<'a> {wire_len 3, 3},
+            0x7A => extended_emergency_number_list: ExtendedEmergencyNumberList<'a> {wire_len 7, 65538},
+            0x7C => ciphering_key_data: CipheringKeyData<'a> {wire_len 35, 2291},
+            0x66 => ue_radio_capability_id: UeRadioCapabilityId<'a> {wire_len 3, usize::MAX},
             0xB0 => ue_radio_capability_id_deletion_indication: UeRadioCapabilityIdDeletionIndication [tv1] {wire_len 1, 1},
-            0x35 => negotiated_wus_assistance_information: WusAssistanceInformation {wire_len 3, 3},
-            0x36 => negotiated_drx_parameter_in_nb_s1_mode: NbS1DrxParameter {wire_len 3, 3},
-            0x38 => negotiated_imsi_offset: ImsiOffset {wire_len 4, 4},
-            0x1D => forbidden_tais_for_the_list_of_forbidden_tracking_areas_for_roaming: TrackingAreaIdentityList {wire_len 8, 98},
-            0x1E => forbidden_tais_for_the_list_of_forbidden_tracking_areas_for_regional_provision_of_service: TrackingAreaIdentityList {wire_len 8, 98},
-            0x1F => unavailability_configuration: UnavailabilityConfiguration {wire_len 3, 9},
-            0x20 => access_technology_utilization_control: AccessTechnologyUtilizationControl {wire_len 4, 5},
-            0x21 => s_and_f_satellite_operation_parameters: SAndFSatelliteOperationParameters {wire_len 3, 257},
-            0x22 => disaster_roaming_wait_range: RegistrationWaitRange {wire_len 4, 4},
-            0x24 => disaster_return_wait_range: RegistrationWaitRange {wire_len 4, 4},
-            0x25 => list_of_plmns_to_be_used_in_disaster_condition: ListOfPlmnsToBeUsedInDisasterCondition {wire_len 2, usize::MAX},
+            0x35 => negotiated_wus_assistance_information: WusAssistanceInformation<'a> {wire_len 3, 3},
+            0x36 => negotiated_drx_parameter_in_nb_s1_mode: NbS1DrxParameter<'a> {wire_len 3, 3},
+            0x38 => negotiated_imsi_offset: ImsiOffset<'a> {wire_len 4, 4},
+            0x1D => forbidden_tais_for_the_list_of_forbidden_tracking_areas_for_roaming: TrackingAreaIdentityList<'a> {wire_len 8, 98},
+            0x1E => forbidden_tais_for_the_list_of_forbidden_tracking_areas_for_regional_provision_of_service: TrackingAreaIdentityList<'a> {wire_len 8, 98},
+            0x1F => unavailability_configuration: UnavailabilityConfiguration<'a> {wire_len 3, 9},
+            0x20 => access_technology_utilization_control: AccessTechnologyUtilizationControl<'a> {wire_len 4, 5},
+            0x21 => s_and_f_satellite_operation_parameters: SAndFSatelliteOperationParameters<'a> {wire_len 3, 257},
+            0x22 => disaster_roaming_wait_range: RegistrationWaitRange<'a> {wire_len 4, 4},
+            0x24 => disaster_return_wait_range: RegistrationWaitRange<'a> {wire_len 4, 4},
+            0x25 => list_of_plmns_to_be_used_in_disaster_condition: ListOfPlmnsToBeUsedInDisasterCondition<'a> {wire_len 2, usize::MAX},
         }
     }
 }
@@ -163,7 +166,7 @@ nas_message! {
     /// Attach Complete (TS 24.301 §8.2.2).
     pub struct AttachComplete {
         mandatory {
-            esm_message_container: EsmMessageContainer {wire_len 5, usize::MAX},
+            esm_message_container: EsmMessageContainer<'a> {wire_len 5, usize::MAX},
         }
         optional {
         }
@@ -177,15 +180,15 @@ nas_message! {
             emm_cause: EmmCause {wire_len 1, 1},
         }
         optional {
-            0x78 => esm_message_container: EsmMessageContainer {wire_len 6, usize::MAX},
-            0x5F => t3346_value: GprsTimer2 {wire_len 3, 3},
-            0x16 => t3402_value: GprsTimer2 {wire_len 3, 3},
+            0x78 => esm_message_container: EsmMessageContainer<'a> {wire_len 6, usize::MAX},
+            0x5F => t3346_value: GprsTimer2<'a> {wire_len 3, 3},
+            0x16 => t3402_value: GprsTimer2<'a> {wire_len 3, 3},
             0xA0 => extended_emm_cause: ExtendedEmmCause [tv1] {wire_len 1, 1},
-            0x1C => lower_bound_timer_value: GprsTimer3 {wire_len 3, 3},
-            0x1D => forbidden_tais_for_the_list_of_forbidden_tracking_areas_for_roaming: TrackingAreaIdentityList {wire_len 8, 98},
-            0x1E => forbidden_tais_for_the_list_of_forbidden_tracking_areas_for_regional_provision_of_service: TrackingAreaIdentityList {wire_len 8, 98},
-            0x20 => access_technology_utilization_control: AccessTechnologyUtilizationControl {wire_len 4, 5},
-            0x21 => s_and_f_satellite_operation_parameters: SAndFSatelliteOperationParameters {wire_len 3, 257},
+            0x1C => lower_bound_timer_value: GprsTimer3<'a> {wire_len 3, 3},
+            0x1D => forbidden_tais_for_the_list_of_forbidden_tracking_areas_for_roaming: TrackingAreaIdentityList<'a> {wire_len 8, 98},
+            0x1E => forbidden_tais_for_the_list_of_forbidden_tracking_areas_for_regional_provision_of_service: TrackingAreaIdentityList<'a> {wire_len 8, 98},
+            0x20 => access_technology_utilization_control: AccessTechnologyUtilizationControl<'a> {wire_len 4, 5},
+            0x21 => s_and_f_satellite_operation_parameters: SAndFSatelliteOperationParameters<'a> {wire_len 3, 257},
         }
     }
 }
@@ -214,39 +217,39 @@ nas_message! {
         mandatory {
             eps_attach_type: EpsAttachType [low_half_first],
             nas_key_set_identifier: KeySetIdentifier [high_half_last],
-            eps_mobile_identity: EpsMobileIdentity {wire_len 5, 12},
-            ue_network_capability: UeNetworkCapability {wire_len 3, 14},
-            esm_message_container: EsmMessageContainer {wire_len 5, usize::MAX},
+            eps_mobile_identity: EpsMobileIdentity<'a> {wire_len 5, 12},
+            ue_network_capability: UeNetworkCapability<'a> {wire_len 3, 14},
+            esm_message_container: EsmMessageContainer<'a> {wire_len 5, usize::MAX},
         }
         optional {
-            0x19 => old_p_tmsi_signature: PTmsiSignature {wire_len 4, 4},
-            0x50 => additional_guti: EpsMobileIdentity {wire_len 13, 13},
-            0x52 => last_visited_registered_tai: TrackingAreaIdentity {wire_len 6, 6},
-            0x5C => drx_parameter: DrxParameter {wire_len 3, 3},
-            0x31 => ms_network_capability: MsNetworkCapability {wire_len 4, 10},
-            0x13 => old_location_area_identification: LocationAreaIdentification {wire_len 6, 6},
+            0x19 => old_p_tmsi_signature: PTmsiSignature<'a> {wire_len 4, 4},
+            0x50 => additional_guti: EpsMobileIdentity<'a> {wire_len 13, 13},
+            0x52 => last_visited_registered_tai: TrackingAreaIdentity<'a> {wire_len 6, 6},
+            0x5C => drx_parameter: DrxParameter<'a> {wire_len 3, 3},
+            0x31 => ms_network_capability: MsNetworkCapability<'a> {wire_len 4, 10},
+            0x13 => old_location_area_identification: LocationAreaIdentification<'a> {wire_len 6, 6},
             0x90 => tmsi_status: TmsiStatus [tv1] {wire_len 1, 1},
-            0x11 => mobile_station_classmark_2: MobileStationClassmark2 {wire_len 5, 5},
-            0x20 => mobile_station_classmark_3: MobileStationClassmark3 {wire_len 2, 34},
-            0x40 => supported_codecs: SupportedCodecList {wire_len 5, usize::MAX},
+            0x11 => mobile_station_classmark_2: MobileStationClassmark2<'a> {wire_len 5, 5},
+            0x20 => mobile_station_classmark_3: MobileStationClassmark3<'a> {wire_len 2, 34},
+            0x40 => supported_codecs: SupportedCodecList<'a> {wire_len 5, usize::MAX},
             0xF0 => additional_update_type: AdditionalUpdateType [tv1] {wire_len 1, 1},
-            0x5D => voice_domain_preference_and_ue_usage_setting: VoiceDomainPreferenceAndUeUsageSetting {wire_len 3, 3},
+            0x5D => voice_domain_preference_and_ue_usage_setting: VoiceDomainPreferenceAndUeUsageSetting<'a> {wire_len 3, 3},
             0xD0 => device_properties: DeviceProperties [tv1] {wire_len 1, 1},
             0xE0 => old_guti_type: GutiType [tv1] {wire_len 1, 1},
             0xC0 => ms_network_feature_support: MsNetworkFeatureSupport [tv1] {wire_len 1, 1},
-            0x10 => tmsi_based_nri_container: NetworkResourceIdentifierContainer {wire_len 4, 4},
-            0x6A => t3324_value: GprsTimer2 {wire_len 3, 3},
-            0x5E => t3412_extended_value: T3412ExtendedValue {wire_len 3, 3},
-            0x6E => extended_drx_parameters: ExtendedDrxParameters {wire_len 3, 3},
-            0x6F => ue_additional_security_capability: UeAdditionalSecurityCapability {wire_len 6, 6},
-            0x6D => ue_status: UeStatus {wire_len 3, 3},
+            0x10 => tmsi_based_nri_container: NetworkResourceIdentifierContainer<'a> {wire_len 4, 4},
+            0x6A => t3324_value: GprsTimer2<'a> {wire_len 3, 3},
+            0x5E => t3412_extended_value: T3412ExtendedValue<'a> {wire_len 3, 3},
+            0x6E => extended_drx_parameters: ExtendedDrxParameters<'a> {wire_len 3, 3},
+            0x6F => ue_additional_security_capability: UeAdditionalSecurityCapability<'a> {wire_len 6, 6},
+            0x6D => ue_status: UeStatus<'a> {wire_len 3, 3},
             0x17 => additional_information_requested: AdditionalInformationRequested {wire_len 2, 2},
-            0x32 => n1_ue_network_capability: N1UeNetworkCapability {wire_len 3, 15},
-            0x34 => ue_radio_capability_id_availability: UeRadioCapabilityIdAvailability {wire_len 3, 3},
-            0x35 => requested_wus_assistance_information: WusAssistanceInformation {wire_len 3, 3},
-            0x36 => drx_parameter_in_nb_s1_mode: NbS1DrxParameter {wire_len 3, 3},
-            0x38 => requested_imsi_offset: ImsiOffset {wire_len 4, 4},
-            0x26 => ue_determined_plmn_with_disaster_condition: PlmnIdentity {wire_len 5, 5},
+            0x32 => n1_ue_network_capability: N1UeNetworkCapability<'a> {wire_len 3, 15},
+            0x34 => ue_radio_capability_id_availability: UeRadioCapabilityIdAvailability<'a> {wire_len 3, 3},
+            0x35 => requested_wus_assistance_information: WusAssistanceInformation<'a> {wire_len 3, 3},
+            0x36 => drx_parameter_in_nb_s1_mode: NbS1DrxParameter<'a> {wire_len 3, 3},
+            0x38 => requested_imsi_offset: ImsiOffset<'a> {wire_len 4, 4},
+            0x26 => ue_determined_plmn_with_disaster_condition: PlmnIdentity<'a> {wire_len 5, 5},
         }
     }
 }
@@ -258,7 +261,7 @@ nas_message! {
             emm_cause: EmmCause {wire_len 1, 1},
         }
         optional {
-            0x30 => authentication_failure_parameter: AuthenticationFailureParameter {wire_len 16, 16},
+            0x30 => authentication_failure_parameter: AuthenticationFailureParameter<'a> {wire_len 16, 16},
         }
     }
 }
@@ -294,8 +297,8 @@ nas_message! {
     pub struct AuthenticationRequest {
         mandatory {
             nas_key_set_identifier_asme: KeySetIdentifier {wire_len 1, 1},
-            authentication_parameter_rand: AuthenticationParameterRand {wire_len 16, 16},
-            authentication_parameter_autn: AuthenticationParameterAutn {wire_len 17, 17},
+            authentication_parameter_rand: AuthenticationParameterRand<'a> {wire_len 16, 16},
+            authentication_parameter_autn: AuthenticationParameterAutn<'a> {wire_len 17, 17},
         }
         optional {
         }
@@ -306,7 +309,7 @@ nas_message! {
     /// Authentication Response (TS 24.301 §8.2.8).
     pub struct AuthenticationResponse {
         mandatory {
-            authentication_response_parameter: AuthenticationResponseParameter {wire_len 5, 17},
+            authentication_response_parameter: AuthenticationResponseParameter<'a> {wire_len 5, 17},
         }
         optional {
         }
@@ -320,10 +323,10 @@ nas_message! {
             paging_identity: PagingIdentity {wire_len 1, 1},
         }
         optional {
-            0x60 => cli: Cli {wire_len 3, 14},
+            0x60 => cli: Cli<'a> {wire_len 3, 14},
             0x61 => ss_code: SsCode {wire_len 2, 2},
             0x62 => lcs_indicator: LcsIndicator {wire_len 2, 2},
-            0x63 => lcs_client_identity: LcsClientIdentity {wire_len 3, 257},
+            0x63 => lcs_client_identity: LcsClientIdentity<'a> {wire_len 3, 257},
         }
     }
 }
@@ -344,7 +347,7 @@ nas_message! {
         mandatory {
             detach_type: DetachType [low_half_first],
             nas_key_set_identifier: KeySetIdentifier [high_half_last],
-            eps_mobile_identity: EpsMobileIdentity {wire_len 5, 12},
+            eps_mobile_identity: EpsMobileIdentity<'a> {wire_len 5, 12},
         }
         optional {
         }
@@ -359,12 +362,12 @@ nas_message! {
         }
         optional {
             0x53 => emm_cause: EmmCause {wire_len 2, 2},
-            0x1C => lower_bound_timer_value: GprsTimer3 {wire_len 3, 3},
-            0x1D => forbidden_tais_for_the_list_of_forbidden_tracking_areas_for_roaming: TrackingAreaIdentityList {wire_len 8, 98},
-            0x1E => forbidden_tais_for_the_list_of_forbidden_tracking_areas_for_regional_provision_of_service: TrackingAreaIdentityList {wire_len 8, 98},
-            0x20 => access_technology_utilization_control: AccessTechnologyUtilizationControl {wire_len 4, 5},
-            0x21 => s_and_f_satellite_operation_parameters: SAndFSatelliteOperationParameters {wire_len 3, 257},
-            0x24 => disaster_return_wait_range: RegistrationWaitRange {wire_len 4, 4},
+            0x1C => lower_bound_timer_value: GprsTimer3<'a> {wire_len 3, 3},
+            0x1D => forbidden_tais_for_the_list_of_forbidden_tracking_areas_for_roaming: TrackingAreaIdentityList<'a> {wire_len 8, 98},
+            0x1E => forbidden_tais_for_the_list_of_forbidden_tracking_areas_for_regional_provision_of_service: TrackingAreaIdentityList<'a> {wire_len 8, 98},
+            0x20 => access_technology_utilization_control: AccessTechnologyUtilizationControl<'a> {wire_len 4, 5},
+            0x21 => s_and_f_satellite_operation_parameters: SAndFSatelliteOperationParameters<'a> {wire_len 3, 257},
+            0x24 => disaster_return_wait_range: RegistrationWaitRange<'a> {wire_len 4, 4},
         }
     }
 }
@@ -373,7 +376,7 @@ nas_message! {
     /// Downlink NAS Transport (TS 24.301 §8.2.12).
     pub struct DownlinkNasTransport {
         mandatory {
-            nas_message_container: MessageContainer {wire_len 3, 252},
+            nas_message_container: MessageContainer<'a> {wire_len 3, 252},
         }
         optional {
         }
@@ -386,11 +389,11 @@ nas_message! {
         mandatory {
         }
         optional {
-            0x43 => full_name_for_network: NetworkName {wire_len 3, usize::MAX},
-            0x45 => short_name_for_network: NetworkName {wire_len 3, usize::MAX},
+            0x43 => full_name_for_network: NetworkName<'a> {wire_len 3, usize::MAX},
+            0x45 => short_name_for_network: NetworkName<'a> {wire_len 3, usize::MAX},
             0x46 => local_time_zone: TimeZone {wire_len 2, 2},
-            0x47 => universal_time_and_local_time_zone: TimeZoneAndTime {wire_len 8, 8},
-            0x49 => network_daylight_saving_time: DaylightSavingTime {wire_len 3, 3},
+            0x47 => universal_time_and_local_time_zone: TimeZoneAndTime<'a> {wire_len 8, 8},
+            0x49 => network_daylight_saving_time: DaylightSavingTime<'a> {wire_len 3, 3},
         }
     }
 }
@@ -412,14 +415,14 @@ nas_message! {
         mandatory {
             service_type: ServiceType [low_half_first],
             nas_key_set_identifier: KeySetIdentifier [high_half_last],
-            m_tmsi: MobileIdentity {wire_len 6, 6},
+            m_tmsi: MobileIdentity<'a> {wire_len 6, 6},
         }
         optional {
             0xB0 => csfb_response: CsfbResponse [tv1] {wire_len 1, 1},
-            0x57 => eps_bearer_context_status: EpsBearerContextStatus {wire_len 4, 4},
+            0x57 => eps_bearer_context_status: EpsBearerContextStatus<'a> {wire_len 4, 4},
             0xD0 => device_properties: DeviceProperties [tv1] {wire_len 1, 1},
-            0x29 => ue_request_type: UeRequestType {wire_len 3, 3},
-            0x28 => paging_restriction: PagingRestriction {wire_len 3, 5},
+            0x29 => ue_request_type: UeRequestType<'a> {wire_len 3, 3},
+            0x28 => paging_restriction: PagingRestriction<'a> {wire_len 3, 5},
         }
     }
 }
@@ -428,14 +431,14 @@ nas_message! {
     /// GUTI Reallocation Command (TS 24.301 §8.2.16).
     pub struct GutiReallocationCommand {
         mandatory {
-            guti: EpsMobileIdentity {wire_len 12, 12},
+            guti: EpsMobileIdentity<'a> {wire_len 12, 12},
         }
         optional {
-            0x54 => tai_list: TrackingAreaIdentityList {wire_len 8, 98},
-            0x65 => dcn_id: DcnId {wire_len 4, 4},
-            0x66 => ue_radio_capability_id: UeRadioCapabilityId {wire_len 3, usize::MAX},
+            0x54 => tai_list: TrackingAreaIdentityList<'a> {wire_len 8, 98},
+            0x65 => dcn_id: DcnId<'a> {wire_len 4, 4},
+            0x66 => ue_radio_capability_id: UeRadioCapabilityId<'a> {wire_len 3, usize::MAX},
             0xB0 => ue_radio_capability_id_deletion_indication: UeRadioCapabilityIdDeletionIndication [tv1] {wire_len 1, 1},
-            0x20 => access_technology_utilization_control: AccessTechnologyUtilizationControl {wire_len 2, 5},
+            0x20 => access_technology_utilization_control: AccessTechnologyUtilizationControl<'a> {wire_len 2, 5},
         }
     }
 }
@@ -465,7 +468,7 @@ nas_message! {
     /// Identity Response (TS 24.301 §8.2.19).
     pub struct IdentityResponse {
         mandatory {
-            mobile_identity: MobileIdentity {wire_len 4, 10},
+            mobile_identity: MobileIdentity<'a> {wire_len 4, 10},
         }
         optional {
         }
@@ -478,15 +481,15 @@ nas_message! {
         mandatory {
             selected_nas_security_algorithms: SecurityAlgorithms {wire_len 1, 1},
             nas_key_set_identifier: KeySetIdentifier {wire_len 1, 1},
-            replayed_ue_security_capabilities: UeSecurityCapability {wire_len 3, 6},
+            replayed_ue_security_capabilities: UeSecurityCapability<'a> {wire_len 3, 6},
         }
         optional {
             0xC0 => imeisv_request: ImeisvRequest [tv1] {wire_len 1, 1},
-            0x55 => replayed_nonce_ue: Nonce {wire_len 5, 5},
-            0x56 => nonce_mme: Nonce {wire_len 5, 5},
-            0x4F => hash_mme: HashMme {wire_len 10, 10},
-            0x6F => replayed_ue_additional_security_capability: UeAdditionalSecurityCapability {wire_len 6, 6},
-            0x37 => ue_radio_capability_id_request: UeRadioCapabilityIdRequest {wire_len 3, 3},
+            0x55 => replayed_nonce_ue: Nonce<'a> {wire_len 5, 5},
+            0x56 => nonce_mme: Nonce<'a> {wire_len 5, 5},
+            0x4F => hash_mme: HashMme<'a> {wire_len 10, 10},
+            0x6F => replayed_ue_additional_security_capability: UeAdditionalSecurityCapability<'a> {wire_len 6, 6},
+            0x37 => ue_radio_capability_id_request: UeRadioCapabilityIdRequest<'a> {wire_len 3, 3},
             0xD0 => ue_coarse_location_information_request: UeInformationRequest [tv1] {wire_len 1, 1},
         }
     }
@@ -498,10 +501,10 @@ nas_message! {
         mandatory {
         }
         optional {
-            0x23 => imeisv: MobileIdentity {wire_len 11, 11},
-            0x79 => replayed_nas_message_container: ReplayedNasMessageContainer {wire_len 3, usize::MAX},
-            0x66 => ue_radio_capability_id: UeRadioCapabilityId {wire_len 3, usize::MAX},
-            0x67 => ue_coarse_location_information: UeCoarseLocationInformation {wire_len 8, 8},
+            0x23 => imeisv: MobileIdentity<'a> {wire_len 11, 11},
+            0x79 => replayed_nas_message_container: ReplayedNasMessageContainer<'a> {wire_len 3, usize::MAX},
+            0x66 => ue_radio_capability_id: UeRadioCapabilityId<'a> {wire_len 3, usize::MAX},
+            0x67 => ue_coarse_location_information: UeCoarseLocationInformation<'a> {wire_len 8, 8},
         }
     }
 }
@@ -525,14 +528,14 @@ nas_message! {
         }
         optional {
             0x5B => t3442_value: GprsTimer {wire_len 2, 2},
-            0x5F => t3346_value: GprsTimer2 {wire_len 3, 3},
-            0x6B => t3448_value: GprsTimer2 {wire_len 3, 3},
-            0x1C => lower_bound_timer_value: GprsTimer3 {wire_len 3, 3},
-            0x1D => forbidden_tais_for_the_list_of_forbidden_tracking_areas_for_roaming: TrackingAreaIdentityList {wire_len 8, 98},
-            0x1E => forbidden_tais_for_the_list_of_forbidden_tracking_areas_for_regional_provision_of_service: TrackingAreaIdentityList {wire_len 8, 98},
-            0x20 => access_technology_utilization_control: AccessTechnologyUtilizationControl {wire_len 4, 5},
-            0x21 => s_and_f_satellite_operation_parameters: SAndFSatelliteOperationParameters {wire_len 3, 257},
-            0x24 => disaster_return_wait_range: RegistrationWaitRange {wire_len 4, 4},
+            0x5F => t3346_value: GprsTimer2<'a> {wire_len 3, 3},
+            0x6B => t3448_value: GprsTimer2<'a> {wire_len 3, 3},
+            0x1C => lower_bound_timer_value: GprsTimer3<'a> {wire_len 3, 3},
+            0x1D => forbidden_tais_for_the_list_of_forbidden_tracking_areas_for_roaming: TrackingAreaIdentityList<'a> {wire_len 8, 98},
+            0x1E => forbidden_tais_for_the_list_of_forbidden_tracking_areas_for_regional_provision_of_service: TrackingAreaIdentityList<'a> {wire_len 8, 98},
+            0x20 => access_technology_utilization_control: AccessTechnologyUtilizationControl<'a> {wire_len 4, 5},
+            0x21 => s_and_f_satellite_operation_parameters: SAndFSatelliteOperationParameters<'a> {wire_len 3, 257},
+            0x24 => disaster_return_wait_range: RegistrationWaitRange<'a> {wire_len 4, 4},
         }
     }
 }
@@ -545,45 +548,45 @@ nas_message! {
         }
         optional {
             0x5A => t3412_value: T3412Value {wire_len 2, 2},
-            0x50 => guti: EpsMobileIdentity {wire_len 13, 13},
-            0x54 => tai_list: TrackingAreaIdentityList {wire_len 8, 98},
-            0x57 => eps_bearer_context_status: EpsBearerContextStatus {wire_len 4, 4},
-            0x13 => location_area_identification: LocationAreaIdentification {wire_len 6, 6},
-            0x23 => ms_identity: MobileIdentity {wire_len 7, 10},
+            0x50 => guti: EpsMobileIdentity<'a> {wire_len 13, 13},
+            0x54 => tai_list: TrackingAreaIdentityList<'a> {wire_len 8, 98},
+            0x57 => eps_bearer_context_status: EpsBearerContextStatus<'a> {wire_len 4, 4},
+            0x13 => location_area_identification: LocationAreaIdentification<'a> {wire_len 6, 6},
+            0x23 => ms_identity: MobileIdentity<'a> {wire_len 7, 10},
             0x53 => emm_cause: EmmCause {wire_len 2, 2},
             0x17 => t3402_value: GprsTimer {wire_len 2, 2},
             0x59 => t3423_value: GprsTimer {wire_len 2, 2},
-            0x4A => equivalent_plmns: PlmnList {wire_len 5, 47},
-            0x34 => emergency_number_list: EmergencyNumberList {wire_len 5, 50},
-            0x64 => eps_network_feature_support: EpsNetworkFeatureSupport {wire_len 3, 5},
+            0x4A => equivalent_plmns: PlmnList<'a> {wire_len 5, 47},
+            0x34 => emergency_number_list: EmergencyNumberList<'a> {wire_len 5, 50},
+            0x64 => eps_network_feature_support: EpsNetworkFeatureSupport<'a> {wire_len 3, 5},
             0xF0 => additional_update_result: AdditionalUpdateResult [tv1] {wire_len 1, 1},
-            0x5E => t3412_extended_value: T3412ExtendedValue {wire_len 3, 3},
-            0x6A => t3324_value: GprsTimer2 {wire_len 3, 3},
-            0x6E => extended_drx_parameters: ExtendedDrxParameters {wire_len 3, 3},
-            0x68 => header_compression_configuration_status: HeaderCompressionConfigurationStatus {wire_len 4, 4},
-            0x65 => dcn_id: DcnId {wire_len 4, 4},
+            0x5E => t3412_extended_value: T3412ExtendedValue<'a> {wire_len 3, 3},
+            0x6A => t3324_value: GprsTimer2<'a> {wire_len 3, 3},
+            0x6E => extended_drx_parameters: ExtendedDrxParameters<'a> {wire_len 3, 3},
+            0x68 => header_compression_configuration_status: HeaderCompressionConfigurationStatus<'a> {wire_len 4, 4},
+            0x65 => dcn_id: DcnId<'a> {wire_len 4, 4},
             0xE0 => sms_services_status: SmsServicesStatus [tv1] {wire_len 1, 1},
             0xD0 => non_3gpp_nw_policies: Non3GppNwProvidedPolicies [tv1] {wire_len 1, 1},
-            0x6B => t3448_value: GprsTimer2 {wire_len 3, 3},
+            0x6B => t3448_value: GprsTimer2<'a> {wire_len 3, 3},
             0xC0 => network_policy: NetworkPolicy [tv1] {wire_len 1, 1},
-            0x6C => t3447_value: GprsTimer3 {wire_len 3, 3},
-            0x7A => extended_emergency_number_list: ExtendedEmergencyNumberList {wire_len 7, 65538},
-            0x7C => ciphering_key_data: CipheringKeyData {wire_len 35, 2291},
-            0x66 => ue_radio_capability_id: UeRadioCapabilityId {wire_len 3, usize::MAX},
+            0x6C => t3447_value: GprsTimer3<'a> {wire_len 3, 3},
+            0x7A => extended_emergency_number_list: ExtendedEmergencyNumberList<'a> {wire_len 7, 65538},
+            0x7C => ciphering_key_data: CipheringKeyData<'a> {wire_len 35, 2291},
+            0x66 => ue_radio_capability_id: UeRadioCapabilityId<'a> {wire_len 3, usize::MAX},
             0xB0 => ue_radio_capability_id_deletion_indication: UeRadioCapabilityIdDeletionIndication [tv1] {wire_len 1, 1},
-            0x35 => negotiated_wus_assistance_information: WusAssistanceInformation {wire_len 3, 3},
-            0x36 => negotiated_drx_parameter_in_nb_s1_mode: NbS1DrxParameter {wire_len 3, 3},
-            0x38 => negotiated_imsi_offset: ImsiOffset {wire_len 4, 4},
-            0x37 => eps_additional_request_result: EpsAdditionalRequestResult {wire_len 3, 3},
-            0x1D => forbidden_tais_for_the_list_of_forbidden_tracking_areas_for_roaming: TrackingAreaIdentityList {wire_len 8, 98},
-            0x1E => forbidden_tais_for_the_list_of_forbidden_tracking_areas_for_regional_provision_of_service: TrackingAreaIdentityList {wire_len 8, 98},
-            0x39 => maximum_time_offset: GprsTimer3 {wire_len 3, 3},
-            0x1F => unavailability_configuration: UnavailabilityConfiguration {wire_len 3, 9},
-            0x20 => access_technology_utilization_control: AccessTechnologyUtilizationControl {wire_len 4, 5},
-            0x21 => s_and_f_satellite_operation_parameters: SAndFSatelliteOperationParameters {wire_len 3, 257},
-            0x22 => disaster_roaming_wait_range: RegistrationWaitRange {wire_len 4, 4},
-            0x24 => disaster_return_wait_range: RegistrationWaitRange {wire_len 4, 4},
-            0x25 => list_of_plmns_to_be_used_in_disaster_condition: ListOfPlmnsToBeUsedInDisasterCondition {wire_len 2, usize::MAX},
+            0x35 => negotiated_wus_assistance_information: WusAssistanceInformation<'a> {wire_len 3, 3},
+            0x36 => negotiated_drx_parameter_in_nb_s1_mode: NbS1DrxParameter<'a> {wire_len 3, 3},
+            0x38 => negotiated_imsi_offset: ImsiOffset<'a> {wire_len 4, 4},
+            0x37 => eps_additional_request_result: EpsAdditionalRequestResult<'a> {wire_len 3, 3},
+            0x1D => forbidden_tais_for_the_list_of_forbidden_tracking_areas_for_roaming: TrackingAreaIdentityList<'a> {wire_len 8, 98},
+            0x1E => forbidden_tais_for_the_list_of_forbidden_tracking_areas_for_regional_provision_of_service: TrackingAreaIdentityList<'a> {wire_len 8, 98},
+            0x39 => maximum_time_offset: GprsTimer3<'a> {wire_len 3, 3},
+            0x1F => unavailability_configuration: UnavailabilityConfiguration<'a> {wire_len 3, 9},
+            0x20 => access_technology_utilization_control: AccessTechnologyUtilizationControl<'a> {wire_len 4, 5},
+            0x21 => s_and_f_satellite_operation_parameters: SAndFSatelliteOperationParameters<'a> {wire_len 3, 257},
+            0x22 => disaster_roaming_wait_range: RegistrationWaitRange<'a> {wire_len 4, 4},
+            0x24 => disaster_return_wait_range: RegistrationWaitRange<'a> {wire_len 4, 4},
+            0x25 => list_of_plmns_to_be_used_in_disaster_condition: ListOfPlmnsToBeUsedInDisasterCondition<'a> {wire_len 2, usize::MAX},
         }
     }
 }
@@ -605,14 +608,14 @@ nas_message! {
             emm_cause: EmmCause {wire_len 1, 1},
         }
         optional {
-            0x5F => t3346_value: GprsTimer2 {wire_len 3, 3},
+            0x5F => t3346_value: GprsTimer2<'a> {wire_len 3, 3},
             0xA0 => extended_emm_cause: ExtendedEmmCause [tv1] {wire_len 1, 1},
-            0x1C => lower_bound_timer_value: GprsTimer3 {wire_len 3, 3},
-            0x1D => forbidden_tais_for_the_list_of_forbidden_tracking_areas_for_roaming: TrackingAreaIdentityList {wire_len 8, 98},
-            0x1E => forbidden_tais_for_the_list_of_forbidden_tracking_areas_for_regional_provision_of_service: TrackingAreaIdentityList {wire_len 8, 98},
-            0x20 => access_technology_utilization_control: AccessTechnologyUtilizationControl {wire_len 4, 5},
-            0x21 => s_and_f_satellite_operation_parameters: SAndFSatelliteOperationParameters {wire_len 3, 257},
-            0x24 => disaster_return_wait_range: RegistrationWaitRange {wire_len 4, 4},
+            0x1C => lower_bound_timer_value: GprsTimer3<'a> {wire_len 3, 3},
+            0x1D => forbidden_tais_for_the_list_of_forbidden_tracking_areas_for_roaming: TrackingAreaIdentityList<'a> {wire_len 8, 98},
+            0x1E => forbidden_tais_for_the_list_of_forbidden_tracking_areas_for_regional_provision_of_service: TrackingAreaIdentityList<'a> {wire_len 8, 98},
+            0x20 => access_technology_utilization_control: AccessTechnologyUtilizationControl<'a> {wire_len 4, 5},
+            0x21 => s_and_f_satellite_operation_parameters: SAndFSatelliteOperationParameters<'a> {wire_len 3, 257},
+            0x24 => disaster_return_wait_range: RegistrationWaitRange<'a> {wire_len 4, 4},
         }
     }
 }
@@ -623,46 +626,46 @@ nas_message! {
         mandatory {
             eps_update_type: EpsUpdateType [low_half_first],
             nas_key_set_identifier: KeySetIdentifier [high_half_last],
-            old_guti: EpsMobileIdentity {wire_len 12, 12},
+            old_guti: EpsMobileIdentity<'a> {wire_len 12, 12},
         }
         optional {
             0xB0 => non_current_native_nas_key_set_identifier: KeySetIdentifier [tv1] {wire_len 1, 1},
             0x80 => gprs_ciphering_key_sequence_number: CipheringKeySequenceNumber [tv1] {wire_len 1, 1},
-            0x19 => old_p_tmsi_signature: PTmsiSignature {wire_len 4, 4},
-            0x50 => additional_guti: EpsMobileIdentity {wire_len 13, 13},
-            0x55 => nonce_ue: Nonce {wire_len 5, 5},
-            0x58 => ue_network_capability: UeNetworkCapability {wire_len 4, 15},
-            0x52 => last_visited_registered_tai: TrackingAreaIdentity {wire_len 6, 6},
-            0x5C => drx_parameter: DrxParameter {wire_len 3, 3},
+            0x19 => old_p_tmsi_signature: PTmsiSignature<'a> {wire_len 4, 4},
+            0x50 => additional_guti: EpsMobileIdentity<'a> {wire_len 13, 13},
+            0x55 => nonce_ue: Nonce<'a> {wire_len 5, 5},
+            0x58 => ue_network_capability: UeNetworkCapability<'a> {wire_len 4, 15},
+            0x52 => last_visited_registered_tai: TrackingAreaIdentity<'a> {wire_len 6, 6},
+            0x5C => drx_parameter: DrxParameter<'a> {wire_len 3, 3},
             0xA0 => ue_radio_capability_information_update_needed: UeRadioCapabilityInformationUpdateNeeded [tv1] {wire_len 1, 1},
-            0x57 => eps_bearer_context_status: EpsBearerContextStatus {wire_len 4, 4},
-            0x31 => ms_network_capability: MsNetworkCapability {wire_len 4, 10},
-            0x13 => old_location_area_identification: LocationAreaIdentification {wire_len 6, 6},
+            0x57 => eps_bearer_context_status: EpsBearerContextStatus<'a> {wire_len 4, 4},
+            0x31 => ms_network_capability: MsNetworkCapability<'a> {wire_len 4, 10},
+            0x13 => old_location_area_identification: LocationAreaIdentification<'a> {wire_len 6, 6},
             0x90 => tmsi_status: TmsiStatus [tv1] {wire_len 1, 1},
-            0x11 => mobile_station_classmark_2: MobileStationClassmark2 {wire_len 5, 5},
-            0x20 => mobile_station_classmark_3: MobileStationClassmark3 {wire_len 2, 34},
-            0x40 => supported_codecs: SupportedCodecList {wire_len 5, usize::MAX},
+            0x11 => mobile_station_classmark_2: MobileStationClassmark2<'a> {wire_len 5, 5},
+            0x20 => mobile_station_classmark_3: MobileStationClassmark3<'a> {wire_len 2, 34},
+            0x40 => supported_codecs: SupportedCodecList<'a> {wire_len 5, usize::MAX},
             0xF0 => additional_update_type: AdditionalUpdateType [tv1] {wire_len 1, 1},
-            0x5D => voice_domain_preference_and_ue_usage_setting: VoiceDomainPreferenceAndUeUsageSetting {wire_len 3, 3},
+            0x5D => voice_domain_preference_and_ue_usage_setting: VoiceDomainPreferenceAndUeUsageSetting<'a> {wire_len 3, 3},
             0xE0 => old_guti_type: GutiType [tv1] {wire_len 1, 1},
             0xD0 => device_properties: DeviceProperties [tv1] {wire_len 1, 1},
             0xC0 => ms_network_feature_support: MsNetworkFeatureSupport [tv1] {wire_len 1, 1},
-            0x10 => tmsi_based_nri_container: NetworkResourceIdentifierContainer {wire_len 4, 4},
-            0x6A => t3324_value: GprsTimer2 {wire_len 3, 3},
-            0x5E => t3412_extended_value: T3412ExtendedValue {wire_len 3, 3},
-            0x6E => extended_drx_parameters: ExtendedDrxParameters {wire_len 3, 3},
-            0x6F => ue_additional_security_capability: UeAdditionalSecurityCapability {wire_len 6, 6},
-            0x6D => ue_status: UeStatus {wire_len 3, 3},
+            0x10 => tmsi_based_nri_container: NetworkResourceIdentifierContainer<'a> {wire_len 4, 4},
+            0x6A => t3324_value: GprsTimer2<'a> {wire_len 3, 3},
+            0x5E => t3412_extended_value: T3412ExtendedValue<'a> {wire_len 3, 3},
+            0x6E => extended_drx_parameters: ExtendedDrxParameters<'a> {wire_len 3, 3},
+            0x6F => ue_additional_security_capability: UeAdditionalSecurityCapability<'a> {wire_len 6, 6},
+            0x6D => ue_status: UeStatus<'a> {wire_len 3, 3},
             0x17 => additional_information_requested: AdditionalInformationRequested {wire_len 2, 2},
-            0x32 => n1_ue_network_capability: N1UeNetworkCapability {wire_len 3, 15},
-            0x34 => ue_radio_capability_id_availability: UeRadioCapabilityIdAvailability {wire_len 3, 3},
-            0x35 => requested_wus_assistance_information: WusAssistanceInformation {wire_len 3, 3},
-            0x36 => drx_parameter_in_nb_s1_mode: NbS1DrxParameter {wire_len 3, 3},
-            0x38 => requested_imsi_offset: ImsiOffset {wire_len 4, 4},
-            0x29 => ue_request_type: UeRequestType {wire_len 3, 3},
-            0x28 => paging_restriction: PagingRestriction {wire_len 3, 5},
-            0x30 => unavailability_information: UnavailabilityInformation {wire_len 3, 9},
-            0x26 => ue_determined_plmn_with_disaster_condition: PlmnIdentity {wire_len 5, 5},
+            0x32 => n1_ue_network_capability: N1UeNetworkCapability<'a> {wire_len 3, 15},
+            0x34 => ue_radio_capability_id_availability: UeRadioCapabilityIdAvailability<'a> {wire_len 3, 3},
+            0x35 => requested_wus_assistance_information: WusAssistanceInformation<'a> {wire_len 3, 3},
+            0x36 => drx_parameter_in_nb_s1_mode: NbS1DrxParameter<'a> {wire_len 3, 3},
+            0x38 => requested_imsi_offset: ImsiOffset<'a> {wire_len 4, 4},
+            0x29 => ue_request_type: UeRequestType<'a> {wire_len 3, 3},
+            0x28 => paging_restriction: PagingRestriction<'a> {wire_len 3, 5},
+            0x30 => unavailability_information: UnavailabilityInformation<'a> {wire_len 3, 9},
+            0x26 => ue_determined_plmn_with_disaster_condition: PlmnIdentity<'a> {wire_len 5, 5},
         }
     }
 }
@@ -671,7 +674,7 @@ nas_message! {
     /// Uplink NAS Transport (TS 24.301 §8.2.30).
     pub struct UplinkNasTransport {
         mandatory {
-            nas_message_container: MessageContainer {wire_len 3, 252},
+            nas_message_container: MessageContainer<'a> {wire_len 3, 252},
         }
         optional {
         }
@@ -683,10 +686,10 @@ nas_message! {
     pub struct DownlinkGenericNasTransport {
         mandatory {
             generic_message_container_type: GenericMessageContainerType {wire_len 1, 1},
-            generic_message_container: GenericMessageContainer {wire_len 3, usize::MAX},
+            generic_message_container: GenericMessageContainer<'a> {wire_len 3, usize::MAX},
         }
         optional {
-            0x65 => additional_information: AdditionalInformation {wire_len 3, usize::MAX},
+            0x65 => additional_information: AdditionalInformation<'a> {wire_len 3, usize::MAX},
         }
     }
 }
@@ -696,10 +699,10 @@ nas_message! {
     pub struct UplinkGenericNasTransport {
         mandatory {
             generic_message_container_type: GenericMessageContainerType {wire_len 1, 1},
-            generic_message_container: GenericMessageContainer {wire_len 3, usize::MAX},
+            generic_message_container: GenericMessageContainer<'a> {wire_len 3, usize::MAX},
         }
         optional {
-            0x65 => additional_information: AdditionalInformation {wire_len 3, usize::MAX},
+            0x65 => additional_information: AdditionalInformation<'a> {wire_len 3, usize::MAX},
         }
     }
 }
@@ -712,12 +715,12 @@ nas_message! {
             nas_key_set_identifier: KeySetIdentifier [high_half_last],
         }
         optional {
-            0x78 => esm_message_container: EsmMessageContainer {wire_len 3, usize::MAX},
-            0x67 => nas_message_container: MessageContainer {wire_len 4, 253},
-            0x57 => eps_bearer_context_status: EpsBearerContextStatus {wire_len 4, 4},
+            0x78 => esm_message_container: EsmMessageContainer<'a> {wire_len 3, usize::MAX},
+            0x67 => nas_message_container: MessageContainer<'a> {wire_len 4, 253},
+            0x57 => eps_bearer_context_status: EpsBearerContextStatus<'a> {wire_len 4, 4},
             0xD0 => device_properties: DeviceProperties [tv1] {wire_len 1, 1},
-            0x29 => ue_request_type: UeRequestType {wire_len 3, 3},
-            0x28 => paging_restriction: PagingRestriction {wire_len 3, 5},
+            0x29 => ue_request_type: UeRequestType<'a> {wire_len 3, 3},
+            0x28 => paging_restriction: PagingRestriction<'a> {wire_len 3, 5},
         }
     }
 }
@@ -728,12 +731,12 @@ nas_message! {
         mandatory {
         }
         optional {
-            0x57 => eps_bearer_context_status: EpsBearerContextStatus {wire_len 4, 4},
-            0x6B => t3448_value: GprsTimer2 {wire_len 3, 3},
-            0x37 => eps_additional_request_result: EpsAdditionalRequestResult {wire_len 3, 3},
-            0x1D => forbidden_tais_for_the_list_of_forbidden_tracking_areas_for_roaming: TrackingAreaIdentityList {wire_len 8, 98},
-            0x1E => forbidden_tais_for_the_list_of_forbidden_tracking_areas_for_regional_provision_of_service: TrackingAreaIdentityList {wire_len 8, 98},
-            0x21 => s_and_f_satellite_operation_parameters: SAndFSatelliteOperationParameters {wire_len 3, 257},
+            0x57 => eps_bearer_context_status: EpsBearerContextStatus<'a> {wire_len 4, 4},
+            0x6B => t3448_value: GprsTimer2<'a> {wire_len 3, 3},
+            0x37 => eps_additional_request_result: EpsAdditionalRequestResult<'a> {wire_len 3, 3},
+            0x1D => forbidden_tais_for_the_list_of_forbidden_tracking_areas_for_roaming: TrackingAreaIdentityList<'a> {wire_len 8, 98},
+            0x1E => forbidden_tais_for_the_list_of_forbidden_tracking_areas_for_regional_provision_of_service: TrackingAreaIdentityList<'a> {wire_len 8, 98},
+            0x21 => s_and_f_satellite_operation_parameters: SAndFSatelliteOperationParameters<'a> {wire_len 3, 257},
         }
     }
 }
@@ -744,9 +747,9 @@ nas_message! {
         mandatory {
         }
         optional {
-            0x27 => protocol_configuration_options: ProtocolConfigurationOptions {wire_len 3, 253},
-            0x33 => nbifom_container: NbifomContainer {wire_len 3, 257},
-            0x7B => extended_protocol_configuration_options: ExtendedProtocolConfigurationOptions {wire_len 4, 65538},
+            0x27 => protocol_configuration_options: ProtocolConfigurationOptions<'a> {wire_len 3, 253},
+            0x33 => nbifom_container: NbifomContainer<'a> {wire_len 3, 257},
+            0x7B => extended_protocol_configuration_options: ExtendedProtocolConfigurationOptions<'a> {wire_len 4, 65538},
         }
     }
 }
@@ -758,9 +761,9 @@ nas_message! {
             esm_cause: EsmCause {wire_len 1, 1},
         }
         optional {
-            0x27 => protocol_configuration_options: ProtocolConfigurationOptions {wire_len 3, 253},
-            0x33 => nbifom_container: NbifomContainer {wire_len 3, 257},
-            0x7B => extended_protocol_configuration_options: ExtendedProtocolConfigurationOptions {wire_len 4, 65538},
+            0x27 => protocol_configuration_options: ProtocolConfigurationOptions<'a> {wire_len 3, 253},
+            0x33 => nbifom_container: NbifomContainer<'a> {wire_len 3, 257},
+            0x7B => extended_protocol_configuration_options: ExtendedProtocolConfigurationOptions<'a> {wire_len 4, 65538},
         }
     }
 }
@@ -770,20 +773,20 @@ nas_message! {
     pub struct ActivateDedicatedEpsBearerContextRequest {
         mandatory {
             linked_eps_bearer_identity: LinkedEpsBearerIdentity {wire_len 1, 1},
-            eps_qos: EpsQualityOfService {wire_len 2, 14},
-            tft: TrafficFlowTemplate {wire_len 2, 256},
+            eps_qos: EpsQualityOfService<'a> {wire_len 2, 14},
+            tft: TrafficFlowTemplate<'a> {wire_len 2, 256},
         }
         optional {
-            0x5D => transaction_identifier: TransactionIdentifier {wire_len 3, 4},
-            0x30 => negotiated_qos: QualityOfService {wire_len 5, 22},
+            0x5D => transaction_identifier: TransactionIdentifier<'a> {wire_len 3, 4},
+            0x30 => negotiated_qos: QualityOfService<'a> {wire_len 5, 22},
             0x32 => negotiated_llc_sapi: LlcServiceAccessPointIdentifier {wire_len 2, 2},
             0x80 => radio_priority: RadioPriority [tv1] {wire_len 1, 1},
-            0x34 => packet_flow_identifier: PacketFlowIdentifier {wire_len 3, 3},
-            0x27 => protocol_configuration_options: ProtocolConfigurationOptions {wire_len 3, 253},
+            0x34 => packet_flow_identifier: PacketFlowIdentifier<'a> {wire_len 3, 3},
+            0x27 => protocol_configuration_options: ProtocolConfigurationOptions<'a> {wire_len 3, 253},
             0xC0 => wlan_offload_indication: WlanOffloadAcceptability [tv1] {wire_len 1, 1},
-            0x33 => nbifom_container: NbifomContainer {wire_len 3, 257},
-            0x7B => extended_protocol_configuration_options: ExtendedProtocolConfigurationOptions {wire_len 4, 65538},
-            0x5C => extended_eps_qos: ExtendedQualityOfService {wire_len 12, 12},
+            0x33 => nbifom_container: NbifomContainer<'a> {wire_len 3, 257},
+            0x7B => extended_protocol_configuration_options: ExtendedProtocolConfigurationOptions<'a> {wire_len 4, 65538},
+            0x5C => extended_eps_qos: ExtendedQualityOfService<'a> {wire_len 12, 12},
         }
     }
 }
@@ -794,8 +797,8 @@ nas_message! {
         mandatory {
         }
         optional {
-            0x27 => protocol_configuration_options: ProtocolConfigurationOptions {wire_len 3, 253},
-            0x7B => extended_protocol_configuration_options: ExtendedProtocolConfigurationOptions {wire_len 4, 65538},
+            0x27 => protocol_configuration_options: ProtocolConfigurationOptions<'a> {wire_len 3, 253},
+            0x7B => extended_protocol_configuration_options: ExtendedProtocolConfigurationOptions<'a> {wire_len 4, 65538},
         }
     }
 }
@@ -807,8 +810,8 @@ nas_message! {
             esm_cause: EsmCause {wire_len 1, 1},
         }
         optional {
-            0x27 => protocol_configuration_options: ProtocolConfigurationOptions {wire_len 3, 253},
-            0x7B => extended_protocol_configuration_options: ExtendedProtocolConfigurationOptions {wire_len 4, 65538},
+            0x27 => protocol_configuration_options: ProtocolConfigurationOptions<'a> {wire_len 3, 253},
+            0x7B => extended_protocol_configuration_options: ExtendedProtocolConfigurationOptions<'a> {wire_len 4, 65538},
         }
     }
 }
@@ -817,27 +820,27 @@ nas_message! {
     /// Activate Default EPS Bearer Context Request (TS 24.301 §8.3.6).
     pub struct ActivateDefaultEpsBearerContextRequest {
         mandatory {
-            eps_qos: EpsQualityOfService {wire_len 2, 14},
-            access_point_name: AccessPointName {wire_len 2, 101},
-            pdn_address: PdnAddress {wire_len 6, 14},
+            eps_qos: EpsQualityOfService<'a> {wire_len 2, 14},
+            access_point_name: AccessPointName<'a> {wire_len 2, 101},
+            pdn_address: PdnAddress<'a> {wire_len 6, 14},
         }
         optional {
-            0x5D => transaction_identifier: TransactionIdentifier {wire_len 3, 4},
-            0x30 => negotiated_qos: QualityOfService {wire_len 5, 22},
+            0x5D => transaction_identifier: TransactionIdentifier<'a> {wire_len 3, 4},
+            0x30 => negotiated_qos: QualityOfService<'a> {wire_len 5, 22},
             0x32 => negotiated_llc_sapi: LlcServiceAccessPointIdentifier {wire_len 2, 2},
             0x80 => radio_priority: RadioPriority [tv1] {wire_len 1, 1},
-            0x34 => packet_flow_identifier: PacketFlowIdentifier {wire_len 3, 3},
-            0x5E => apn_ambr: ApnAggregateMaximumBitRate {wire_len 4, 8},
+            0x34 => packet_flow_identifier: PacketFlowIdentifier<'a> {wire_len 3, 3},
+            0x5E => apn_ambr: ApnAggregateMaximumBitRate<'a> {wire_len 4, 8},
             0x58 => esm_cause: EsmCause {wire_len 2, 2},
-            0x27 => protocol_configuration_options: ProtocolConfigurationOptions {wire_len 3, 253},
+            0x27 => protocol_configuration_options: ProtocolConfigurationOptions<'a> {wire_len 3, 253},
             0xB0 => connectivity_type: ConnectivityType [tv1] {wire_len 1, 1},
             0xC0 => wlan_offload_indication: WlanOffloadAcceptability [tv1] {wire_len 1, 1},
-            0x33 => nbifom_container: NbifomContainer {wire_len 3, 257},
-            0x66 => header_compression_configuration: HeaderCompressionConfiguration {wire_len 5, 257},
+            0x33 => nbifom_container: NbifomContainer<'a> {wire_len 3, 257},
+            0x66 => header_compression_configuration: HeaderCompressionConfiguration<'a> {wire_len 5, 257},
             0x90 => control_plane_only_indication: ControlPlaneOnlyIndication [tv1] {wire_len 1, 1},
-            0x7B => extended_protocol_configuration_options: ExtendedProtocolConfigurationOptions {wire_len 4, 65538},
-            0x6E => serving_plmn_rate_control: ServingPlmnRateControl {wire_len 4, 4},
-            0x5F => extended_apn_ambr: ExtendedApnAggregateMaximumBitRate {wire_len 8, 8},
+            0x7B => extended_protocol_configuration_options: ExtendedProtocolConfigurationOptions<'a> {wire_len 4, 65538},
+            0x6E => serving_plmn_rate_control: ServingPlmnRateControl<'a> {wire_len 4, 4},
+            0x5F => extended_apn_ambr: ExtendedApnAggregateMaximumBitRate<'a> {wire_len 8, 8},
         }
     }
 }
@@ -849,11 +852,11 @@ nas_message! {
             esm_cause: EsmCause {wire_len 1, 1},
         }
         optional {
-            0x27 => protocol_configuration_options: ProtocolConfigurationOptions {wire_len 3, 253},
-            0x37 => back_off_timer_value: GprsTimer3 {wire_len 3, 3},
-            0x6B => re_attempt_indicator: ReAttemptIndicator {wire_len 3, 3},
-            0x33 => nbifom_container: NbifomContainer {wire_len 3, 257},
-            0x7B => extended_protocol_configuration_options: ExtendedProtocolConfigurationOptions {wire_len 4, 65538},
+            0x27 => protocol_configuration_options: ProtocolConfigurationOptions<'a> {wire_len 3, 253},
+            0x37 => back_off_timer_value: GprsTimer3<'a> {wire_len 3, 3},
+            0x6B => re_attempt_indicator: ReAttemptIndicator<'a> {wire_len 3, 3},
+            0x33 => nbifom_container: NbifomContainer<'a> {wire_len 3, 257},
+            0x7B => extended_protocol_configuration_options: ExtendedProtocolConfigurationOptions<'a> {wire_len 4, 65538},
         }
     }
 }
@@ -863,15 +866,15 @@ nas_message! {
     pub struct BearerResourceAllocationRequest {
         mandatory {
             linked_eps_bearer_identity: LinkedEpsBearerIdentity {wire_len 1, 1},
-            traffic_flow_aggregate: TrafficFlowAggregateDescription {wire_len 2, 256},
-            required_traffic_flow_qos: EpsQualityOfService {wire_len 2, 14},
+            traffic_flow_aggregate: TrafficFlowAggregateDescription<'a> {wire_len 2, 256},
+            required_traffic_flow_qos: EpsQualityOfService<'a> {wire_len 2, 14},
         }
         optional {
-            0x27 => protocol_configuration_options: ProtocolConfigurationOptions {wire_len 3, 253},
+            0x27 => protocol_configuration_options: ProtocolConfigurationOptions<'a> {wire_len 3, 253},
             0xC0 => device_properties: DeviceProperties [tv1] {wire_len 1, 1},
-            0x33 => nbifom_container: NbifomContainer {wire_len 3, 257},
-            0x7B => extended_protocol_configuration_options: ExtendedProtocolConfigurationOptions {wire_len 4, 65538},
-            0x5C => extended_eps_qos: ExtendedQualityOfService {wire_len 12, 12},
+            0x33 => nbifom_container: NbifomContainer<'a> {wire_len 3, 257},
+            0x7B => extended_protocol_configuration_options: ExtendedProtocolConfigurationOptions<'a> {wire_len 4, 65538},
+            0x5C => extended_eps_qos: ExtendedQualityOfService<'a> {wire_len 12, 12},
         }
     }
 }
@@ -883,11 +886,11 @@ nas_message! {
             esm_cause: EsmCause {wire_len 1, 1},
         }
         optional {
-            0x27 => protocol_configuration_options: ProtocolConfigurationOptions {wire_len 3, 253},
-            0x37 => back_off_timer_value: GprsTimer3 {wire_len 3, 3},
-            0x6B => re_attempt_indicator: ReAttemptIndicator {wire_len 3, 3},
-            0x33 => nbifom_container: NbifomContainer {wire_len 3, 257},
-            0x7B => extended_protocol_configuration_options: ExtendedProtocolConfigurationOptions {wire_len 4, 65538},
+            0x27 => protocol_configuration_options: ProtocolConfigurationOptions<'a> {wire_len 3, 253},
+            0x37 => back_off_timer_value: GprsTimer3<'a> {wire_len 3, 3},
+            0x6B => re_attempt_indicator: ReAttemptIndicator<'a> {wire_len 3, 3},
+            0x33 => nbifom_container: NbifomContainer<'a> {wire_len 3, 257},
+            0x7B => extended_protocol_configuration_options: ExtendedProtocolConfigurationOptions<'a> {wire_len 4, 65538},
         }
     }
 }
@@ -897,17 +900,17 @@ nas_message! {
     pub struct BearerResourceModificationRequest {
         mandatory {
             eps_bearer_identity_for_packet_filter: LinkedEpsBearerIdentity {wire_len 1, 1},
-            traffic_flow_aggregate: TrafficFlowAggregateDescription {wire_len 2, 256},
+            traffic_flow_aggregate: TrafficFlowAggregateDescription<'a> {wire_len 2, 256},
         }
         optional {
-            0x5B => required_traffic_flow_qos: EpsQualityOfService {wire_len 3, 15},
+            0x5B => required_traffic_flow_qos: EpsQualityOfService<'a> {wire_len 3, 15},
             0x58 => esm_cause: EsmCause {wire_len 2, 2},
-            0x27 => protocol_configuration_options: ProtocolConfigurationOptions {wire_len 3, 253},
+            0x27 => protocol_configuration_options: ProtocolConfigurationOptions<'a> {wire_len 3, 253},
             0xC0 => device_properties: DeviceProperties [tv1] {wire_len 1, 1},
-            0x33 => nbifom_container: NbifomContainer {wire_len 3, 257},
-            0x66 => header_compression_configuration: HeaderCompressionConfiguration {wire_len 5, 257},
-            0x7B => extended_protocol_configuration_options: ExtendedProtocolConfigurationOptions {wire_len 4, 65538},
-            0x5C => extended_eps_qos: ExtendedQualityOfService {wire_len 12, 12},
+            0x33 => nbifom_container: NbifomContainer<'a> {wire_len 3, 257},
+            0x66 => header_compression_configuration: HeaderCompressionConfiguration<'a> {wire_len 5, 257},
+            0x7B => extended_protocol_configuration_options: ExtendedProtocolConfigurationOptions<'a> {wire_len 4, 65538},
+            0x5C => extended_eps_qos: ExtendedQualityOfService<'a> {wire_len 12, 12},
         }
     }
 }
@@ -918,8 +921,8 @@ nas_message! {
         mandatory {
         }
         optional {
-            0x27 => protocol_configuration_options: ProtocolConfigurationOptions {wire_len 3, 253},
-            0x7B => extended_protocol_configuration_options: ExtendedProtocolConfigurationOptions {wire_len 4, 65538},
+            0x27 => protocol_configuration_options: ProtocolConfigurationOptions<'a> {wire_len 3, 253},
+            0x7B => extended_protocol_configuration_options: ExtendedProtocolConfigurationOptions<'a> {wire_len 4, 65538},
         }
     }
 }
@@ -931,11 +934,11 @@ nas_message! {
             esm_cause: EsmCause {wire_len 1, 1},
         }
         optional {
-            0x27 => protocol_configuration_options: ProtocolConfigurationOptions {wire_len 3, 253},
-            0x37 => t3396_value: GprsTimer3 {wire_len 3, 3},
+            0x27 => protocol_configuration_options: ProtocolConfigurationOptions<'a> {wire_len 3, 253},
+            0x37 => t3396_value: GprsTimer3<'a> {wire_len 3, 3},
             0xC0 => wlan_offload_indication: WlanOffloadAcceptability [tv1] {wire_len 1, 1},
-            0x33 => nbifom_container: NbifomContainer {wire_len 3, 257},
-            0x7B => extended_protocol_configuration_options: ExtendedProtocolConfigurationOptions {wire_len 4, 65538},
+            0x33 => nbifom_container: NbifomContainer<'a> {wire_len 3, 257},
+            0x7B => extended_protocol_configuration_options: ExtendedProtocolConfigurationOptions<'a> {wire_len 4, 65538},
         }
     }
 }
@@ -966,9 +969,9 @@ nas_message! {
         mandatory {
         }
         optional {
-            0x28 => access_point_name: AccessPointName {wire_len 3, 102},
-            0x27 => protocol_configuration_options: ProtocolConfigurationOptions {wire_len 3, 253},
-            0x7B => extended_protocol_configuration_options: ExtendedProtocolConfigurationOptions {wire_len 4, 65538},
+            0x28 => access_point_name: AccessPointName<'a> {wire_len 3, 102},
+            0x27 => protocol_configuration_options: ProtocolConfigurationOptions<'a> {wire_len 3, 253},
+            0x7B => extended_protocol_configuration_options: ExtendedProtocolConfigurationOptions<'a> {wire_len 4, 65538},
         }
     }
 }
@@ -990,9 +993,9 @@ nas_message! {
         mandatory {
         }
         optional {
-            0x27 => protocol_configuration_options: ProtocolConfigurationOptions {wire_len 3, 253},
-            0x33 => nbifom_container: NbifomContainer {wire_len 3, 257},
-            0x7B => extended_protocol_configuration_options: ExtendedProtocolConfigurationOptions {wire_len 4, 65538},
+            0x27 => protocol_configuration_options: ProtocolConfigurationOptions<'a> {wire_len 3, 253},
+            0x33 => nbifom_container: NbifomContainer<'a> {wire_len 3, 257},
+            0x7B => extended_protocol_configuration_options: ExtendedProtocolConfigurationOptions<'a> {wire_len 4, 65538},
         }
     }
 }
@@ -1004,9 +1007,9 @@ nas_message! {
             esm_cause: EsmCause {wire_len 1, 1},
         }
         optional {
-            0x27 => protocol_configuration_options: ProtocolConfigurationOptions {wire_len 3, 253},
-            0x33 => nbifom_container: NbifomContainer {wire_len 3, 257},
-            0x7B => extended_protocol_configuration_options: ExtendedProtocolConfigurationOptions {wire_len 4, 65538},
+            0x27 => protocol_configuration_options: ProtocolConfigurationOptions<'a> {wire_len 3, 253},
+            0x33 => nbifom_container: NbifomContainer<'a> {wire_len 3, 257},
+            0x7B => extended_protocol_configuration_options: ExtendedProtocolConfigurationOptions<'a> {wire_len 4, 65538},
         }
     }
 }
@@ -1017,20 +1020,20 @@ nas_message! {
         mandatory {
         }
         optional {
-            0x5B => new_eps_qos: EpsQualityOfService {wire_len 3, 15},
-            0x36 => tft: TrafficFlowTemplate {wire_len 3, 257},
-            0x30 => new_qos: QualityOfService {wire_len 5, 22},
+            0x5B => new_eps_qos: EpsQualityOfService<'a> {wire_len 3, 15},
+            0x36 => tft: TrafficFlowTemplate<'a> {wire_len 3, 257},
+            0x30 => new_qos: QualityOfService<'a> {wire_len 5, 22},
             0x32 => negotiated_llc_sapi: LlcServiceAccessPointIdentifier {wire_len 2, 2},
             0x80 => radio_priority: RadioPriority [tv1] {wire_len 1, 1},
-            0x34 => packet_flow_identifier: PacketFlowIdentifier {wire_len 3, 3},
-            0x5E => apn_ambr: ApnAggregateMaximumBitRate {wire_len 4, 8},
-            0x27 => protocol_configuration_options: ProtocolConfigurationOptions {wire_len 3, 253},
+            0x34 => packet_flow_identifier: PacketFlowIdentifier<'a> {wire_len 3, 3},
+            0x5E => apn_ambr: ApnAggregateMaximumBitRate<'a> {wire_len 4, 8},
+            0x27 => protocol_configuration_options: ProtocolConfigurationOptions<'a> {wire_len 3, 253},
             0xC0 => wlan_offload_indication: WlanOffloadAcceptability [tv1] {wire_len 1, 1},
-            0x33 => nbifom_container: NbifomContainer {wire_len 3, 257},
-            0x66 => header_compression_configuration: HeaderCompressionConfiguration {wire_len 5, 257},
-            0x7B => extended_protocol_configuration_options: ExtendedProtocolConfigurationOptions {wire_len 4, 65538},
-            0x5F => extended_apn_ambr: ExtendedApnAggregateMaximumBitRate {wire_len 8, 8},
-            0x5C => extended_eps_qos: ExtendedQualityOfService {wire_len 12, 12},
+            0x33 => nbifom_container: NbifomContainer<'a> {wire_len 3, 257},
+            0x66 => header_compression_configuration: HeaderCompressionConfiguration<'a> {wire_len 5, 257},
+            0x7B => extended_protocol_configuration_options: ExtendedProtocolConfigurationOptions<'a> {wire_len 4, 65538},
+            0x5F => extended_apn_ambr: ExtendedApnAggregateMaximumBitRate<'a> {wire_len 8, 8},
+            0x5C => extended_eps_qos: ExtendedQualityOfService<'a> {wire_len 12, 12},
         }
     }
 }
@@ -1039,7 +1042,7 @@ nas_message! {
     /// Notification (TS 24.301 §8.3.18A).
     pub struct Notification {
         mandatory {
-            notification_indicator: NotificationIndicator {wire_len 2, 2},
+            notification_indicator: NotificationIndicator<'a> {wire_len 2, 2},
         }
         optional {
         }
@@ -1053,11 +1056,11 @@ nas_message! {
             esm_cause: EsmCause {wire_len 1, 1},
         }
         optional {
-            0x27 => protocol_configuration_options: ProtocolConfigurationOptions {wire_len 3, 253},
-            0x37 => back_off_timer_value: GprsTimer3 {wire_len 3, 3},
-            0x6B => re_attempt_indicator: ReAttemptIndicator {wire_len 3, 3},
-            0x33 => nbifom_container: NbifomContainer {wire_len 3, 257},
-            0x7B => extended_protocol_configuration_options: ExtendedProtocolConfigurationOptions {wire_len 4, 65538},
+            0x27 => protocol_configuration_options: ProtocolConfigurationOptions<'a> {wire_len 3, 253},
+            0x37 => back_off_timer_value: GprsTimer3<'a> {wire_len 3, 3},
+            0x6B => re_attempt_indicator: ReAttemptIndicator<'a> {wire_len 3, 3},
+            0x33 => nbifom_container: NbifomContainer<'a> {wire_len 3, 257},
+            0x7B => extended_protocol_configuration_options: ExtendedProtocolConfigurationOptions<'a> {wire_len 4, 65538},
         }
     }
 }
@@ -1071,12 +1074,12 @@ nas_message! {
         }
         optional {
             0xD0 => esm_information_transfer_flag: EsmInformationTransferFlag [tv1] {wire_len 1, 1},
-            0x28 => access_point_name: AccessPointName {wire_len 3, 102},
-            0x27 => protocol_configuration_options: ProtocolConfigurationOptions {wire_len 3, 253},
+            0x28 => access_point_name: AccessPointName<'a> {wire_len 3, 102},
+            0x27 => protocol_configuration_options: ProtocolConfigurationOptions<'a> {wire_len 3, 253},
             0xC0 => device_properties: DeviceProperties [tv1] {wire_len 1, 1},
-            0x33 => nbifom_container: NbifomContainer {wire_len 3, 257},
-            0x66 => header_compression_configuration: HeaderCompressionConfiguration {wire_len 5, 257},
-            0x7B => extended_protocol_configuration_options: ExtendedProtocolConfigurationOptions {wire_len 4, 65538},
+            0x33 => nbifom_container: NbifomContainer<'a> {wire_len 3, 257},
+            0x66 => header_compression_configuration: HeaderCompressionConfiguration<'a> {wire_len 5, 257},
+            0x7B => extended_protocol_configuration_options: ExtendedProtocolConfigurationOptions<'a> {wire_len 4, 65538},
         }
     }
 }
@@ -1088,8 +1091,8 @@ nas_message! {
             esm_cause: EsmCause {wire_len 1, 1},
         }
         optional {
-            0x27 => protocol_configuration_options: ProtocolConfigurationOptions {wire_len 3, 253},
-            0x7B => extended_protocol_configuration_options: ExtendedProtocolConfigurationOptions {wire_len 4, 65538},
+            0x27 => protocol_configuration_options: ProtocolConfigurationOptions<'a> {wire_len 3, 253},
+            0x7B => extended_protocol_configuration_options: ExtendedProtocolConfigurationOptions<'a> {wire_len 4, 65538},
         }
     }
 }
@@ -1101,8 +1104,8 @@ nas_message! {
             linked_eps_bearer_identity: LinkedEpsBearerIdentity {wire_len 1, 1},
         }
         optional {
-            0x27 => protocol_configuration_options: ProtocolConfigurationOptions {wire_len 3, 253},
-            0x7B => extended_protocol_configuration_options: ExtendedProtocolConfigurationOptions {wire_len 4, 65538},
+            0x27 => protocol_configuration_options: ProtocolConfigurationOptions<'a> {wire_len 3, 253},
+            0x7B => extended_protocol_configuration_options: ExtendedProtocolConfigurationOptions<'a> {wire_len 4, 65538},
         }
     }
 }
@@ -1113,9 +1116,9 @@ nas_message! {
         mandatory {
         }
         optional {
-            0x79 => remote_ue_context_connected: RemoteUeContextList {wire_len 3, 65538},
-            0x7A => remote_ue_context_disconnected: RemoteUeContextList {wire_len 3, 65538},
-            0x6F => prose_key_management_function_address: PkmfAddress {wire_len 3, 19},
+            0x79 => remote_ue_context_connected: RemoteUeContextList<'a> {wire_len 3, 65538},
+            0x7A => remote_ue_context_disconnected: RemoteUeContextList<'a> {wire_len 3, 65538},
+            0x6F => prose_key_management_function_address: PkmfAddress<'a> {wire_len 3, 19},
         }
     }
 }
@@ -1134,7 +1137,7 @@ nas_message! {
     /// ESM Data Transport (TS 24.301 §8.3.25).
     pub struct EsmDataTransport {
         mandatory {
-            user_data_container: UserDataContainer {wire_len 2, usize::MAX},
+            user_data_container: UserDataContainer<'a> {wire_len 2, usize::MAX},
         }
         optional {
             0xF0 => release_assistance_indication: ReleaseAssistanceIndication [tv1] {wire_len 1, 1},
@@ -1224,27 +1227,25 @@ crate::common::nas_messages! {
 /// form needs an LV EPS mobile identity of 4 to 11 octets holding an IMSI, an
 /// IMEI or a GUTI (Table 8.2.11.1.1, §9.9.3.12); when it only parses by
 /// reading IEs as unknown, the network form is preferred.
-fn decode_detach_request(
-    buffer: &mut &[u8],
+fn decode_detach_request<'i, 'a, M: MakeOctets<'i, 'a>>(
+    buffer: &mut &'i [u8],
     _: crate::common::Faults<'_, '_>,
-) -> Result<EmmMessage> {
+) -> Result<EmmMessage<'a>> {
     let mut ue_probe = *buffer;
-    let from_ue = DetachRequestUeOriginating::decode_from(&mut ue_probe)
+    let mut from_ue = DetachRequestUeOriginating::decode_from_with::<M>(&mut ue_probe)
         .ok()
         .filter(|_| !ue_probe.has_remaining());
-    if let Some(request) = &from_ue
-        && request.unknown_ies.is_empty()
-        && (4..=11).contains(&request.eps_mobile_identity.value.len())
-        && matches!(request.eps_mobile_identity.value[0] & 0x07, 1 | 3 | 6)
-    {
+    if let Some(request) = from_ue.take_if(|request| {
+        request.unknown_ies.is_empty()
+            && (4..=11).contains(&request.eps_mobile_identity.value.len())
+            && matches!(request.eps_mobile_identity.value[0] & 0x07, 1 | 3 | 6)
+    }) {
         *buffer = ue_probe;
-        return Ok(EmmMessage::DetachRequestUeOriginating(Box::new(
-            request.clone(),
-        )));
+        return Ok(EmmMessage::DetachRequestUeOriginating(Box::new(request)));
     }
     let mut network_probe = *buffer;
     match (
-        DetachRequestUeTerminated::decode_from(&mut network_probe),
+        DetachRequestUeTerminated::decode_from_with::<M>(&mut network_probe),
         from_ue,
     ) {
         (Ok(request), _) => {
@@ -1259,7 +1260,7 @@ fn decode_detach_request(
     }
 }
 
-impl EmmMessage {
+impl EmmMessage<'_> {
     /// IEs the decoder did not recognize in the message body, and known IEs
     /// it ignored. An unknown IE encoded as "comprehension required" is
     /// flagged by [`UnknownIe::is_comprehension_required`](crate::UnknownIe::is_comprehension_required): the receiver
@@ -1269,7 +1270,7 @@ impl EmmMessage {
     }
 }
 
-impl Encode for EmmMessage {
+impl Encode for EmmMessage<'_> {
     fn encode_into(&self, buffer: &mut Vec<u8>) -> Result<()> {
         self.body().encode_into(buffer)
     }
@@ -1282,11 +1283,11 @@ impl Encode for EmmMessage {
         self.body().encoded_capacity()
     }
 }
-impl TryFrom<(EmmMessageType, &mut &[u8])> for EmmMessage {
+impl<'a> TryFrom<(EmmMessageType, &mut &'a [u8])> for EmmMessage<'a> {
     type Error = Error;
 
-    fn try_from((kind, buffer): (EmmMessageType, &mut &[u8])) -> Result<Self> {
-        Self::decode_keeping(kind, buffer, &mut crate::common::Reading::strict())
+    fn try_from((kind, buffer): (EmmMessageType, &mut &'a [u8])) -> Result<Self> {
+        Self::decode_keeping::<Borrowing>(kind, buffer, &mut crate::common::Reading::strict())
     }
 }
 
@@ -1353,7 +1354,7 @@ crate::common::nas_messages! {
     }
 }
 
-impl EsmMessage {
+impl EsmMessage<'_> {
     /// IEs the decoder did not recognize in the message body, and known IEs
     /// it ignored. An unknown IE encoded as "comprehension required" is
     /// flagged by [`UnknownIe::is_comprehension_required`](crate::UnknownIe::is_comprehension_required): the receiver
@@ -1363,7 +1364,7 @@ impl EsmMessage {
     }
 }
 
-impl Encode for EsmMessage {
+impl Encode for EsmMessage<'_> {
     fn encode_into(&self, buffer: &mut Vec<u8>) -> Result<()> {
         self.body().encode_into(buffer)
     }
@@ -1376,16 +1377,16 @@ impl Encode for EsmMessage {
         self.body().encoded_capacity()
     }
 }
-impl TryFrom<(EsmMessageType, &mut &[u8])> for EsmMessage {
+impl<'a> TryFrom<(EsmMessageType, &mut &'a [u8])> for EsmMessage<'a> {
     type Error = Error;
 
-    fn try_from((kind, buffer): (EsmMessageType, &mut &[u8])) -> Result<Self> {
-        Self::decode_keeping(kind, buffer, &mut crate::common::Reading::strict())
+    fn try_from((kind, buffer): (EsmMessageType, &mut &'a [u8])) -> Result<Self> {
+        Self::decode_keeping::<Borrowing>(kind, buffer, &mut crate::common::Reading::strict())
     }
 }
 
 /// The system and the header of a message, then the message.
-impl core::fmt::Display for Message {
+impl core::fmt::Display for Message<'_> {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
             Self::Emm(_, message) => write!(f, "EMM {message}"),
@@ -2051,8 +2052,10 @@ impl Encode for EmmHeader {
     }
 }
 
-impl Decode for EmmHeader {
-    fn decode_from(buffer: &mut &[u8]) -> Result<Self> {
+impl<'a> Decode<'a> for EmmHeader {
+    fn decode_from_with<'i, M: oxirush_utils::fields::MakeOctets<'i, 'a>>(
+        buffer: &mut &'i [u8],
+    ) -> Result<Self> {
         if buffer.remaining() < 2 {
             return Err(Error::MessageTooShort);
         }
@@ -2121,8 +2124,10 @@ impl Encode for EsmHeader {
     }
 }
 
-impl Decode for EsmHeader {
-    fn decode_from(buffer: &mut &[u8]) -> Result<Self> {
+impl<'a> Decode<'a> for EsmHeader {
+    fn decode_from_with<'i, M: oxirush_utils::fields::MakeOctets<'i, 'a>>(
+        buffer: &mut &'i [u8],
+    ) -> Result<Self> {
         if buffer.remaining() < 3 {
             return Err(Error::MessageTooShort);
         }
@@ -2181,8 +2186,10 @@ impl Encode for ServiceRequest {
     }
 }
 
-impl Decode for ServiceRequest {
-    fn decode_from(buffer: &mut &[u8]) -> Result<Self> {
+impl<'a> Decode<'a> for ServiceRequest {
+    fn decode_from_with<'i, M: oxirush_utils::fields::MakeOctets<'i, 'a>>(
+        buffer: &mut &'i [u8],
+    ) -> Result<Self> {
         if buffer.remaining() < 4 {
             return Err(Error::MessageTooShort);
         }
@@ -2309,8 +2316,10 @@ impl Encode for EmmTransport {
     }
 }
 
-impl Decode for EmmTransport {
-    fn decode_from(buffer: &mut &[u8]) -> Result<Self> {
+impl<'a> Decode<'a> for EmmTransport {
+    fn decode_from_with<'i, M: oxirush_utils::fields::MakeOctets<'i, 'a>>(
+        buffer: &mut &'i [u8],
+    ) -> Result<Self> {
         let security_header = SecurityHeader::decode_from(buffer)?;
         if security_header.security_header_type
             != SecurityHeaderType::SecurityHeaderForTheEmmTransportMessage
@@ -2346,25 +2355,52 @@ impl Decode for EmmTransport {
 #[non_exhaustive]
 #[derive(Debug, Clone, PartialEq)]
 #[allow(clippy::large_enum_variant)]
-pub enum Message {
+pub enum Message<'a> {
     /// Plain EMM message.
-    Emm(EmmHeader, EmmMessage),
+    Emm(EmmHeader, EmmMessage<'a>),
     /// Plain ESM message.
-    Esm(EsmHeader, EsmMessage),
+    Esm(EsmHeader, EsmMessage<'a>),
     /// Security-protected message (SHT 1 to 5) and its plain or opaque body.
-    SecurityProtected(SecurityHeader, Box<Message>),
+    SecurityProtected(SecurityHeader, Box<Message<'a>>),
     /// SERVICE REQUEST, which has its own short header (SHT 12 to 15).
     ServiceRequest(ServiceRequest),
     /// EMM TRANSPORT (SHT 11).
     EmmTransport(EmmTransport),
     /// Encrypted or otherwise opaque body of a security-protected PDU.
-    Opaque(Vec<u8>),
+    Opaque(Octets<'a>),
+}
+
+/// [`Message`] that borrows nothing; see `into_owned`.
+pub type OwnedMessage = Message<'static>;
+
+impl Message<'_> {
+    /// The same message, which borrows nothing: the octets of its IEs are
+    /// copied.
+    pub fn into_owned(self) -> OwnedMessage {
+        match self {
+            Message::Emm(header, message) => Message::Emm(header, message.into_owned()),
+            Message::Esm(header, message) => Message::Esm(header, message.into_owned()),
+            Message::SecurityProtected(header, inner) => {
+                Message::SecurityProtected(header, Box::new(inner.into_owned()))
+            }
+            Message::ServiceRequest(request) => Message::ServiceRequest(request),
+            Message::EmmTransport(transport) => Message::EmmTransport(transport),
+            Message::Opaque(data) => Message::Opaque(data.into_owned()),
+        }
+    }
+}
+
+impl oxirush_utils::fields::IntoOwned for Message<'_> {
+    type Owned = OwnedMessage;
+    fn into_owned(self) -> OwnedMessage {
+        Message::into_owned(self)
+    }
 }
 
 /// Sender rules pairing a security header type with the message it
 /// protects (§5.4.3.2, §5.4.3.3, Table 9.3.1 NOTE 4). Decoding accepts other
 /// pairings; `validate()` and [`Message::protect`] apply these rules.
-pub(crate) fn check_protected_inner(sht: SecurityHeaderType, inner: &Message) -> Result<()> {
+pub(crate) fn check_protected_inner(sht: SecurityHeaderType, inner: &Message<'_>) -> Result<()> {
     if let Message::Emm(_, message) = inner {
         match message {
             EmmMessage::SecurityModeCommand(_)
@@ -2433,9 +2469,9 @@ pub(crate) fn check_protected_inner(sht: SecurityHeaderType, inner: &Message) ->
     }
 }
 
-impl Message {
+impl<'a> Message<'a> {
     /// Create a plain EMM message with the type inferred from the body.
-    pub fn new_emm(message: impl Into<EmmMessage>) -> Self {
+    pub fn new_emm(message: impl Into<EmmMessage<'a>>) -> Self {
         let message = message.into();
         Self::Emm(EmmHeader::new(message.message_type()), message)
     }
@@ -2449,7 +2485,7 @@ impl Message {
     /// with the returned message and the original header before calling
     /// `validate()`; use `SecurityContext` (feature `security`)
     /// when the NAS keys are known.
-    pub fn decode_null_ciphered_payload(&self) -> Result<Message> {
+    pub fn decode_null_ciphered_payload(&self) -> Result<Message<'_>> {
         let Self::SecurityProtected(_, inner) = self else {
             return Err(Error::DecodingError(
                 "EPS message has no security envelope".into(),
@@ -2459,7 +2495,8 @@ impl Message {
             return Ok(inner.as_ref().clone());
         };
         let mut buffer = payload.as_slice();
-        let message = Self::decode_plain(&mut buffer, &mut crate::common::Reading::strict())?;
+        let message =
+            Message::decode_plain::<Borrowing>(&mut buffer, &mut crate::common::Reading::strict())?;
         if buffer.has_remaining() {
             return Err(crate::common::trailing(buffer.len()));
         }
@@ -2468,7 +2505,7 @@ impl Message {
 
     /// Create a plain ESM message with the type inferred from the body.
     pub fn new_esm(
-        message: impl Into<EsmMessage>,
+        message: impl Into<EsmMessage<'a>>,
         eps_bearer_identity: u8,
         procedure_transaction_identity: u8,
     ) -> Self {
@@ -2487,7 +2524,7 @@ impl Message {
     /// Ciphered header types require already ciphered opaque body bytes;
     /// use `SecurityContext` with the `security` feature to compute them.
     pub fn protect(
-        message: Message,
+        message: Message<'a>,
         security_header_type: SecurityHeaderType,
         message_authentication_code: u32,
         sequence_number: u8,
@@ -2524,7 +2561,7 @@ impl Message {
     }
 }
 
-impl Message {
+impl<'a> Message<'a> {
     /// Unknown and ignored IEs of the EMM or ESM message body, read through
     /// a security header: see [`EmmMessage::unknown_ies`]. SERVICE
     /// REQUEST, EMM TRANSPORT and an opaque payload have none.
@@ -2563,7 +2600,7 @@ impl Message {
     }
 }
 
-impl Encode for Message {
+impl Encode for Message<'_> {
     fn encoded_len(&self) -> usize {
         match self {
             Self::Emm(header, message) => header.encoded_len() + message.encoded_len(),
@@ -2697,11 +2734,14 @@ fn carries_plain(header: &SecurityHeader) -> bool {
     )
 }
 
-impl Message {
+impl<'a> Message<'a> {
     /// Decode a plain EMM or ESM message, as carried inside a security envelope.
     /// Nested envelopes and the special SERVICE REQUEST and EMM TRANSPORT
     /// headers are rejected before any recursion.
-    fn decode_plain(buffer: &mut &[u8], faults: crate::common::Faults<'_, '_>) -> Result<Self> {
+    fn decode_plain<'i, M: MakeOctets<'i, 'a>>(
+        buffer: &mut &'i [u8],
+        faults: crate::common::Faults<'_, '_>,
+    ) -> Result<Self> {
         if buffer.remaining() < 1 {
             return Err(Error::MessageTooShort);
         }
@@ -2710,27 +2750,75 @@ impl Message {
                 "plain EPS NAS message cannot carry a security header".into(),
             ));
         }
-        Self::decode_keeping(buffer, faults)
+        Self::decode_keeping::<M>(buffer, faults)
     }
 }
 
-impl Decode for Message {
-    fn decode_from(buffer: &mut &[u8]) -> Result<Self> {
-        Self::decode_keeping(buffer, &mut crate::common::Reading::strict())
+impl<'a> Decode<'a> for Message<'a> {
+    fn decode_from_with<'i, M: MakeOctets<'i, 'a>>(buffer: &mut &'i [u8]) -> Result<Self> {
+        Self::decode_keeping::<M>(buffer, &mut crate::common::Reading::strict())
     }
 
-    fn decode_lenient_from(buffer: &mut &[u8], faults: &mut Vec<Error>) -> Result<Self> {
-        Self::decode_keeping(
+    fn decode_lenient_from_with<'i, M: MakeOctets<'i, 'a>>(
+        buffer: &mut &'i [u8],
+        faults: &mut Vec<Error>,
+    ) -> Result<Self> {
+        Self::decode_keeping::<M>(
             buffer,
             &mut crate::common::Reading::keeping(faults, crate::common::DecodeOptions::STRICT),
         )
     }
 }
 
-impl Message {
+impl OwnedMessage {
+    /// The message that `octets` are, as [`Message::decode`] reads it, with
+    /// the octets of its IEs copied as they are read: a message to keep,
+    /// which borrows nothing. It is the message that `decode` then
+    /// `into_owned` gives, read once.
+    ///
+    /// ```
+    /// use oxirush_nas::nas_eps::{Message, OwnedMessage};
+    ///
+    /// // An ATTACH REJECT, cause #22, kept after the buffer that it came in
+    /// let kept: OwnedMessage = {
+    ///     let buffer = vec![0x07, 0x44, 0x16];
+    ///     Message::decode_owned(&buffer).unwrap()
+    /// };
+    /// assert_eq!(kept.encode().unwrap(), [0x07, 0x44, 0x16]);
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// Those of [`decode`](Message::decode).
+    pub fn decode_owned(mut octets: &[u8]) -> Result<Self> {
+        let message =
+            Self::decode_keeping::<Copying>(&mut octets, &mut crate::common::Reading::strict())?;
+        match octets.len() {
+            0 => Ok(message),
+            more => Err(crate::common::trailing(more)),
+        }
+    }
+
+    /// The message that `octets` are, as [`Message::decode_with`] reads it
+    /// by `options`, with the octets of its IEs copied as
+    /// [`Self::decode_owned`] copies them: the direction of a DETACH
+    /// REQUEST, in a message to keep.
+    ///
+    /// # Errors
+    ///
+    /// Those of [`decode_with`](Message::decode_with).
+    pub fn decode_owned_with(octets: &[u8], options: crate::common::DecodeOptions) -> Result<Self> {
+        Self::decode_by_with::<Copying>(octets, &mut crate::common::Reading::with(options))
+    }
+}
+
+impl<'a> Message<'a> {
     /// Decode a message with or without a security header, strictly or
     /// keeping the faults of its mandatory IEs.
-    fn decode_keeping(buffer: &mut &[u8], faults: crate::common::Faults<'_, '_>) -> Result<Self> {
+    fn decode_keeping<'i, M: MakeOctets<'i, 'a>>(
+        buffer: &mut &'i [u8],
+        faults: crate::common::Faults<'_, '_>,
+    ) -> Result<Self> {
         if buffer.remaining() < 1 {
             return Err(Error::MessageTooShort);
         }
@@ -2744,7 +2832,7 @@ impl Message {
                         message_type,
                     });
                 }
-                let message = EsmMessage::decode_keeping(header.message_type, buffer, faults)?;
+                let message = EsmMessage::decode_keeping::<M>(header.message_type, buffer, faults)?;
                 Ok(Self::Esm(header, message))
             }
             EPS_EMM_PROTOCOL_DISCRIMINATOR => {
@@ -2753,15 +2841,15 @@ impl Message {
                     SecurityHeaderType::PlainNasMessageNotSecurityProtected => {
                         let header = EmmHeader::decode_from(buffer)?;
                         let message =
-                            EmmMessage::decode_keeping(header.message_type, buffer, faults)?;
+                            EmmMessage::decode_keeping::<M>(header.message_type, buffer, faults)?;
                         Ok(Self::Emm(header, message))
                     }
-                    SecurityHeaderType::SecurityHeaderForTheServiceRequestMessage => {
-                        Ok(Self::ServiceRequest(ServiceRequest::decode_from(buffer)?))
-                    }
-                    SecurityHeaderType::SecurityHeaderForTheEmmTransportMessage => {
-                        Ok(Self::EmmTransport(EmmTransport::decode_from(buffer)?))
-                    }
+                    SecurityHeaderType::SecurityHeaderForTheServiceRequestMessage => Ok(
+                        Self::ServiceRequest(ServiceRequest::decode_from_with::<M>(buffer)?),
+                    ),
+                    SecurityHeaderType::SecurityHeaderForTheEmmTransportMessage => Ok(
+                        Self::EmmTransport(EmmTransport::decode_from_with::<M>(buffer)?),
+                    ),
                     _ => {
                         let header = SecurityHeader::decode_from(buffer)?;
                         let payload = if matches!(
@@ -2769,12 +2857,12 @@ impl Message {
                             SecurityHeaderType::IntegrityProtected
                                 | SecurityHeaderType::IntegrityProtectedWithNewEpsSecurityContext
                         ) {
-                            Box::new(Self::decode_plain(buffer, faults)?)
+                            Box::new(Self::decode_plain::<M>(buffer, faults)?)
                         } else {
                             if !buffer.has_remaining() {
                                 return Err(Error::MessageTooShort);
                             }
-                            Box::new(Self::Opaque(buffer.split_to(buffer.remaining()).to_vec()))
+                            Box::new(Self::Opaque(M::octets(buffer.split_to(buffer.remaining()))))
                         };
                         Ok(Self::SecurityProtected(header, payload))
                     }
@@ -2800,7 +2888,7 @@ pub fn is_security_protected(pdu: &[u8]) -> bool {
     }
 }
 
-impl Message {
+impl<'a> Message<'a> {
     /// The message that `octets` are: one whole NAS message, as it is
     /// carried in the NAS-PDU IE of an S1AP message.
     ///
@@ -2828,8 +2916,8 @@ impl Message {
     /// ```
     ///
     /// This is [`Decode::decode`], which needs no import here.
-    pub fn decode(octets: &[u8]) -> Result<Self> {
-        <Self as Decode>::decode(octets)
+    pub fn decode(octets: &'a [u8]) -> Result<Self> {
+        <Self as Decode<'a>>::decode(octets)
     }
 
     /// The message that `octets` are, read by `options`: as one sent in
@@ -2846,19 +2934,19 @@ impl Message {
     /// // DRX parameter, which its table places after it
     /// let octets = hex::decode("07410108298039000000001002e0e000040201d0315c0a005202f8390001")
     ///     .unwrap();
-    /// let tai = |message: &Message| match message {
+    /// let has_tai = |message: &Message| match message {
     ///     Message::Emm(_, EmmMessage::AttachRequest(attach)) => {
-    ///         attach.last_visited_registered_tai.clone()
+    ///         attach.last_visited_registered_tai.is_some()
     ///     }
-    ///     _ => None,
+    ///     _ => false,
     /// };
-    /// assert!(tai(&Message::decode(&octets).unwrap()).is_none());
+    /// assert!(!has_tai(&Message::decode(&octets).unwrap()));
     /// let options = DecodeOptions::STRICT.with_out_of_sequence();
     /// let taken = Message::decode_with(&octets, options.with_direction(Direction::Uplink)).unwrap();
-    /// assert!(tai(&taken).is_some());
+    /// assert!(has_tai(&taken));
     /// assert_eq!(taken.encode().unwrap(), octets);
     /// ```
-    pub fn decode_with(octets: &[u8], options: crate::common::DecodeOptions) -> Result<Self> {
+    pub fn decode_with(octets: &'a [u8], options: crate::common::DecodeOptions) -> Result<Self> {
         Self::decode_by(octets, &mut crate::common::Reading::with(options))
     }
 
@@ -3063,7 +3151,7 @@ impl Message {
     /// assert_eq!(response.authentication_response_parameter.value, [0xa1, 0xa2, 0xa3]);
     /// ```
     pub fn decode_lenient(
-        octets: &[u8],
+        octets: &'a [u8],
         options: crate::common::DecodeOptions,
     ) -> Result<(Self, Vec<Error>)> {
         let mut faults = Vec::new();
@@ -3128,26 +3216,33 @@ impl Message {
         let message = match *octets.first()? & 0x0f {
             EPS_ESM_PROTOCOL_DISCRIMINATOR => {
                 let header = EsmHeader::decode_from(&mut buffer).ok()?;
-                let (message, missing) =
-                    EsmMessage::decode_incomplete(header.message_type, &mut buffer, reading)?;
-                (Self::Esm(header, message), missing)
+                let (message, missing) = EsmMessage::decode_incomplete::<Borrowing>(
+                    header.message_type,
+                    &mut buffer,
+                    reading,
+                )?;
+                (Message::Esm(header, message), missing)
             }
             EPS_EMM_PROTOCOL_DISCRIMINATOR if octets[0] >> 4 == 0 => {
                 let header = EmmHeader::decode_from(&mut buffer).ok()?;
                 let (message, missing) = match (header.message_type, options.direction) {
                     (EmmMessageType::DetachRequest, Some(Direction::Uplink)) => {
-                        let (request, missing) =
-                            DetachRequestUeOriginating::decode_incomplete(&mut buffer, reading)?;
+                        let (request, missing) = DetachRequestUeOriginating::decode_incomplete::<
+                            Borrowing,
+                        >(&mut buffer, reading)?;
                         (request.into(), missing)
                     }
                     (EmmMessageType::DetachRequest, _) => {
-                        let (request, missing) =
-                            DetachRequestUeTerminated::decode_incomplete(&mut buffer, reading)?;
+                        let (request, missing) = DetachRequestUeTerminated::decode_incomplete::<
+                            Borrowing,
+                        >(&mut buffer, reading)?;
                         (request.into(), missing)
                     }
-                    (kind, _) => EmmMessage::decode_incomplete(kind, &mut buffer, reading)?,
+                    (kind, _) => {
+                        EmmMessage::decode_incomplete::<Borrowing>(kind, &mut buffer, reading)?
+                    }
                 };
-                (Self::Emm(header, message), missing)
+                (Message::Emm(header, message), missing)
             }
             _ => return None,
         };
@@ -3160,11 +3255,19 @@ impl Message {
 
     /// The message that `octets` are, read by `reading`: as one of the
     /// direction of its options, or as the one that the octets fit.
-    fn decode_by(mut octets: &[u8], reading: crate::common::Faults<'_, '_>) -> Result<Self> {
+    fn decode_by(octets: &'a [u8], reading: crate::common::Faults<'_, '_>) -> Result<Self> {
+        Self::decode_by_with::<Borrowing>(octets, reading)
+    }
+
+    /// [`Self::decode_by`], whose octets `M` makes.
+    fn decode_by_with<'i, M: MakeOctets<'i, 'a>>(
+        mut octets: &'i [u8],
+        reading: crate::common::Faults<'_, '_>,
+    ) -> Result<Self> {
         if let Some(direction) = reading.options.direction {
-            return Self::decode_directed(octets, direction, reading);
+            return Self::decode_directed::<M>(octets, direction, reading);
         }
-        let message = Self::decode_keeping(&mut octets, reading)?;
+        let message = Self::decode_keeping::<M>(&mut octets, reading)?;
         match octets.len() {
             0 => Ok(message),
             more => Err(crate::common::trailing(more)),
@@ -3173,11 +3276,11 @@ impl Message {
 
     /// A message of the direction `direction`, decoded strictly or keeping
     /// the faults of its mandatory IEs.
-    fn decode_directed(
-        data: &[u8],
+    fn decode_directed<'i, M: MakeOctets<'i, 'a>>(
+        data: &'i [u8],
         direction: Direction,
         faults: crate::common::Faults<'_, '_>,
-    ) -> Result<Message> {
+    ) -> Result<Self> {
         if data.len() >= EPS_SECURITY_HEADER_LEN
             && data[0] & 0x0f == EPS_EMM_PROTOCOL_DISCRIMINATOR
             && matches!(data[0] >> 4, 1 | 3)
@@ -3192,17 +3295,17 @@ impl Message {
                     "plain EPS NAS message cannot carry a security header".into(),
                 ));
             }
-            let inner = Message::decode_directed(payload, direction, faults)?;
+            let inner = Message::decode_directed::<M>(payload, direction, faults)?;
             return Ok(Message::SecurityProtected(header, Box::new(inner)));
         }
         if data.len() >= 2 && data[0] == EPS_EMM_PROTOCOL_DISCRIMINATOR && data[1] == 0x45 {
             let mut body = &data[2..];
             let message = match direction {
                 Direction::Uplink => EmmMessage::DetachRequestUeOriginating(Box::new(
-                    crate::common::decode_keeping(&mut body, faults)?,
+                    crate::common::decode_keeping::<_, M>(&mut body, faults)?,
                 )),
                 Direction::Downlink => EmmMessage::DetachRequestUeTerminated(Box::new(
-                    crate::common::decode_keeping(&mut body, faults)?,
+                    crate::common::decode_keeping::<_, M>(&mut body, faults)?,
                 )),
             };
             if body.has_remaining() {
@@ -3211,7 +3314,7 @@ impl Message {
             Ok(Message::new_emm(message))
         } else {
             let mut octets = data;
-            let message = Self::decode_keeping(&mut octets, faults)?;
+            let message = Self::decode_keeping::<M>(&mut octets, faults)?;
             match octets.len() {
                 0 => Ok(message),
                 more => Err(crate::common::trailing(more)),
@@ -3332,15 +3435,16 @@ mod tests {
             .collect()
     }
 
-    fn protected_inner(packet: u8) -> (SecurityHeader, Message) {
+    fn protected_inner(packet: u8) -> (SecurityHeader, Message<'static>) {
         let Message::SecurityProtected(header, inner) =
-            Message::decode(&capture_bytes(packet)).unwrap()
+            Message::decode_owned(&capture_bytes(packet)).unwrap()
         else {
             panic!("packet {packet} has no security envelope");
         };
         let message = Message::SecurityProtected(header.clone(), inner)
             .decode_null_ciphered_payload()
-            .unwrap();
+            .unwrap()
+            .into_owned();
         (header, message)
     }
 
@@ -3381,7 +3485,7 @@ mod tests {
             // AUTHENTICATION REQUEST (plain) and RESPONSE (integrity protected
             // with the context of the previous attempt).
             let Message::Emm(_, EmmMessage::AuthenticationRequest(challenge)) =
-                Message::decode(&capture_bytes(attach + 1)).unwrap()
+                Message::decode_owned(&capture_bytes(attach + 1)).unwrap()
             else {
                 panic!("frame {} is not an AUTHENTICATION REQUEST", attach + 1);
             };
@@ -3764,7 +3868,7 @@ mod tests {
     fn repeated_and_out_of_sequence_ies_are_reported() {
         use crate::common::Severity;
         // §9.1 allows one occurrence; §7.6.3 keeps the first.
-        let repeated = Message::decode(&pdu("0744 03 5F0121 5F0122")).unwrap();
+        let repeated = Message::decode_owned(&pdu("0744 03 5F0121 5F0122")).unwrap();
         assert_eq!(findings_of(&repeated), [("unknown_ies", Severity::Error)]);
         // 1C follows 5F in Table 8.2.3.1. The IE is kept
         // as raw evidence, ignored by receiver semantics (§7.6.2), and
@@ -3781,7 +3885,7 @@ mod tests {
         };
         assert!(reject.lower_bound_timer_value.is_some());
         assert!(reject.t3346_value.is_none());
-        let in_order = Message::decode(&pdu("0744 16 5F0121 1C0121")).unwrap();
+        let in_order = Message::decode_owned(&pdu("0744 16 5F0121 1C0121")).unwrap();
         assert!(in_order.validate().is_empty());
 
         // A syntactically incorrect first occurrence still wins. The later
@@ -3965,7 +4069,7 @@ mod tests {
         }
         // The capture's SHT 4 and SHT 2 payloads still decode.
         for packet in [38, 39, 40] {
-            let message = Message::decode(&capture_bytes(packet)).unwrap();
+            let message = Message::decode_owned(&capture_bytes(packet)).unwrap();
             assert!(message.decode_null_ciphered_payload().is_ok());
         }
     }
@@ -4436,7 +4540,7 @@ mod tests {
         // T9: a non-comprehension-required out-of-sequence IE is ignored
         // for receiver semantics (§7.6.2) and retained as raw evidence.
         let Message::Emm(_, EmmMessage::EmmInformation(information)) =
-            Message::decode(&pdu("07 61 49 01 00 43 01 80")).unwrap()
+            Message::decode_owned(&pdu("07 61 49 01 00 43 01 80")).unwrap()
         else {
             panic!("EMM INFORMATION expected");
         };
@@ -4482,7 +4586,7 @@ mod tests {
         );
         // T17: spare bits are ignored by the receiver (TS 24.007 §11.1.4)
         // and retained for relay; sender validation still reports them.
-        let spare = Message::decode(&pdu("07 55 F1")).unwrap();
+        let spare = Message::decode_owned(&pdu("07 55 F1")).unwrap();
         assert_eq!(spare.encode().unwrap(), pdu("07 55 F1"));
         assert!(
             spare
@@ -4493,7 +4597,7 @@ mod tests {
         // T18 (F-12): a one-octet EMM TRANSPORT container is too short.
         assert!(findings(&pdu("B7 01 02 03 04 05 79")).contains(&("protected_payload", Error)));
         // T19 (F-10): an IE set after decoding goes to its table position.
-        let mut message = Message::decode(&pdu("07 61 49 01 00")).unwrap();
+        let mut message = Message::decode_owned(&pdu("07 61 49 01 00")).unwrap();
         let Message::Emm(_, EmmMessage::EmmInformation(information)) = &mut message else {
             panic!("EMM INFORMATION expected");
         };
@@ -4629,13 +4733,13 @@ mod tests {
             ),
         ] {
             let direction = Direction::Downlink;
-            let short = Message::decode_with(
+            let short = Message::decode_owned_with(
                 &pdu(with_two),
                 crate::DecodeOptions::STRICT.with_direction(direction),
             )
             .unwrap();
             assert_eq!(short.unknown_ies().len(), 1, "{message}");
-            let whole = Message::decode_with(
+            let whole = Message::decode_owned_with(
                 &pdu(with_four),
                 crate::DecodeOptions::STRICT.with_direction(direction),
             )
@@ -4644,7 +4748,7 @@ mod tests {
             assert_eq!(whole.encode().unwrap(), pdu(with_four), "{message}");
         }
         let command = "07 50 0b f6 02 f8 39 00 01 02 00 00 00 01 20 00";
-        let message = Message::decode(&pdu(command)).unwrap();
+        let message = Message::decode_owned(&pdu(command)).unwrap();
         let Message::Emm(_, EmmMessage::GutiReallocationCommand(command)) = &message else {
             panic!("GUTI REALLOCATION COMMAND expected");
         };
@@ -5129,7 +5233,11 @@ mod tests {
             (partially, &service(true, false), true),
             (partially, &service(false, true), true),
             (Sht::IntegrityProtected, &service(false, true), false),
-            (Sht::IntegrityProtected, &Message::Opaque(vec![1]), false),
+            (
+                Sht::IntegrityProtected,
+                &Message::Opaque(vec![1].into()),
+                false,
+            ),
             (
                 Sht::IntegrityProtectedWithNewEpsSecurityContext,
                 &status,
@@ -5242,7 +5350,10 @@ mod tests {
 
         // A ciphered message: its ciphertext; a SERVICE REQUEST: itself
         let ciphered = Message::decode(&[0x27, 1, 2, 3, 4, 5, 0xaa, 0xbb]).unwrap();
-        assert_eq!(ciphered.innermost(), &Message::Opaque(vec![0xaa, 0xbb]));
+        assert_eq!(
+            ciphered.innermost(),
+            &Message::Opaque(vec![0xaa, 0xbb].into())
+        );
         let service = Message::decode(&[0xc7, 0x05, 0x01, 0x02]).unwrap();
         assert_eq!(service.innermost(), &service);
     }

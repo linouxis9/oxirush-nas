@@ -10,8 +10,8 @@ use oxirush_nas::nas_5gs::{
     RegistrationResult, RegistrationResultValue, RestrictionOnEnhancedCoverage, UpdateType,
 };
 
-type Set = fn(&mut Support, bool) -> &mut Support;
-type Read = fn(&Support) -> bool;
+type Set = for<'s> fn(&'s mut Support<'static>, bool) -> &'s mut Support<'static>;
+type Read = fn(&Support<'static>) -> bool;
 
 /// Each indication of one bit, with the octet of the value and the bit that
 /// carry it: octet 3 of the IE is the octet 0 of its value.
@@ -81,7 +81,7 @@ const INDICATIONS: [(&str, Set, Read, usize, u8); 24] = [
 #[test]
 fn each_indication_of_the_5gs_network_feature_support_is_its_own_bit() {
     for (name, set, read, octet, bit) in INDICATIONS {
-        let with = |mut support: Support, value| {
+        let with = |mut support: Support<'static>, value| {
             set(&mut support, value);
             support
         };
@@ -186,8 +186,8 @@ fn from_features_writes_octet_3_and_octet_4_when_it_has_an_indication() {
     assert!(both.access_identity_2_valid());
 }
 
-type SetCapability = fn(&mut Capability, bool) -> &mut Capability;
-type ReadCapability = fn(&Capability) -> bool;
+type SetCapability = for<'s> fn(&'s mut Capability<'static>, bool) -> &'s mut Capability<'static>;
+type ReadCapability = fn(&Capability<'static>) -> bool;
 
 /// Each indication of the 5GSM capability of one bit, with the octet of the
 /// value and the bit that carry it (figure 9.11.4.1.1).
@@ -257,7 +257,7 @@ const CAPABILITIES: [(&str, SetCapability, ReadCapability, usize, u8); 12] = [
 #[test]
 fn each_indication_of_the_5gsm_capability_is_its_own_bit() {
     for (name, set, read, octet, bit) in CAPABILITIES {
-        let with = |mut capability: Capability, value| {
+        let with = |mut capability: Capability<'static>, value| {
             set(&mut capability, value);
             capability
         };
@@ -350,8 +350,11 @@ fn the_registration_result_has_its_value_and_four_indications() {
     assert_eq!(all.value, [0x7a]);
     assert!(all.sms_allowed() && all.nssaa_performed());
     assert!(all.emergency_registered() && all.disaster_roaming());
-    let with = |set: fn(&mut RegistrationResult, bool) -> &mut RegistrationResult| {
-        let (mut on, mut off) = (result.clone(), all.clone());
+    let with = |set: for<'s> fn(
+        &'s mut RegistrationResult<'static>,
+        bool,
+    ) -> &'s mut RegistrationResult<'static>| {
+        let (mut on, mut off) = (result.clone().into_owned(), all.clone().into_owned());
         set(&mut on, true);
         set(&mut off, false);
         (on.value[0], off.value[0])

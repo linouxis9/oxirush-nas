@@ -64,7 +64,7 @@
 //! under security header types 1 to 4.
 
 use crate::common::{Core, Direction, Error, Keys, NextCount, Result, System};
-use crate::nas_eps::{EPS_EMM_PROTOCOL_DISCRIMINATOR, SecurityHeaderType};
+use crate::nas_eps::{EPS_EMM_PROTOCOL_DISCRIMINATOR, OwnedMessage, SecurityHeaderType};
 use crate::prelude::*;
 use core::convert::TryFrom;
 use core::fmt;
@@ -868,7 +868,11 @@ impl SecurityContext {
     /// caller makes (§5.4.3.3): the context in use, with its COUNTs, one of
     /// [`Self::restore_from_kasme`] for new algorithms under its KASME, or
     /// one of [`Self::from_fresh_kasme`] after an authentication.
-    pub fn unprotect(&mut self, data: &[u8], direction: Direction) -> Result<Verified<Message>> {
+    pub fn unprotect(
+        &mut self,
+        data: &[u8],
+        direction: Direction,
+    ) -> Result<Verified<OwnedMessage>> {
         let (plain, message, security_header_type, count) =
             self.unprotect_checked(data, direction)?;
         let message = match (security_header_type, message) {
@@ -920,7 +924,7 @@ impl SecurityContext {
         &mut self,
         data: &[u8],
         direction: Direction,
-    ) -> Result<(Vec<u8>, Option<Message>, SecurityHeaderType, NasCount)> {
+    ) -> Result<(Vec<u8>, Option<OwnedMessage>, SecurityHeaderType, NasCount)> {
         if data.len() < EPS_SECURITY_HEADER_LEN {
             return Err(Error::BufferTooShort);
         }
@@ -973,7 +977,7 @@ impl SecurityContext {
             }
             return Ok((plain, None, sht, nas_count));
         }
-        let inner = Message::decode_with(
+        let inner = Message::decode_owned_with(
             &plain,
             crate::DecodeOptions::STRICT.with_direction(direction),
         )

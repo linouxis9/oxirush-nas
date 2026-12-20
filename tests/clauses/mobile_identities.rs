@@ -84,7 +84,7 @@ fn an_eui_64_has_eight_octets() {
 #[test]
 fn a_receiver_reads_a_mac_address_and_an_eui_64() {
     for value in [octets("0e aabbccddeeff"), octets("07 0102030405060708")] {
-        let message = Message::decode(&identity_response(&value));
+        let message = Message::decode_owned(&identity_response(&value));
         assert!(message.is_ok(), "{value:02x?}: {message:?}");
     }
 }

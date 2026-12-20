@@ -78,12 +78,12 @@ impl Held for u8 {
     }
 }
 
-impl Held for Octets {
+impl Held for Octets<'_> {
     fn octets(&self) -> Vec<u8> {
         self.to_vec()
     }
     fn of(octets: &[u8]) -> Option<Self> {
-        Some(octets.into())
+        Some(Octets::from(octets).into_owned())
     }
 }
 

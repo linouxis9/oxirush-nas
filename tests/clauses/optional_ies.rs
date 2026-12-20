@@ -12,12 +12,12 @@ fn octets(text: &str) -> Vec<u8> {
 }
 
 /// The message of `base` followed by the optional IE `ie`.
-fn decode(base: &str, ie: &str) -> Message {
-    Message::decode(&octets(&format!("{base} {ie}"))).unwrap()
+fn decode(base: &str, ie: &str) -> Message<'static> {
+    Message::decode_owned(&octets(&format!("{base} {ie}"))).unwrap()
 }
 
 /// A REGISTRATION REQUEST for an initial registration of a SUCI, and `ie`.
-fn registration_request(ie: &str) -> Box<RegistrationRequest> {
+fn registration_request(ie: &str) -> Box<RegistrationRequest<'static>> {
     let base = "7e0041 01 000d 0102f8390000000021436587f9";
     let Message::Gmm(_, Gmm::RegistrationRequest(message)) = decode(base, ie) else {
         unreachable!()
@@ -26,7 +26,7 @@ fn registration_request(ie: &str) -> Box<RegistrationRequest> {
 }
 
 /// A REGISTRATION ACCEPT of 3GPP access, and `ie`.
-fn registration_accept(ie: &str) -> Box<RegistrationAccept> {
+fn registration_accept(ie: &str) -> Box<RegistrationAccept<'static>> {
     let Message::Gmm(_, Gmm::RegistrationAccept(message)) = decode("7e0042 0101", ie) else {
         unreachable!()
     };
@@ -35,7 +35,7 @@ fn registration_accept(ie: &str) -> Box<RegistrationAccept> {
 
 /// An UL NAS TRANSPORT of a PDU SESSION ESTABLISHMENT REQUEST of PDU session 1,
 /// and `ie`.
-fn ul_nas_transport(ie: &str) -> Box<UlNasTransport> {
+fn ul_nas_transport(ie: &str) -> Box<UlNasTransport<'static>> {
     let base = "7e0067 01 0008 2e0101c1ffff91a1 1201";
     let Message::Gmm(_, Gmm::UlNasTransport(message)) = decode(base, ie) else {
         unreachable!()
@@ -44,7 +44,7 @@ fn ul_nas_transport(ie: &str) -> Box<UlNasTransport> {
 }
 
 /// A PDU SESSION ESTABLISHMENT REQUEST, and `ie`.
-fn establishment_request(ie: &str) -> Box<PduSessionEstablishmentRequest> {
+fn establishment_request(ie: &str) -> Box<PduSessionEstablishmentRequest<'static>> {
     let Message::Gsm(_, Gsm::PduSessionEstablishmentRequest(message)) = decode("2e0101c1 ffff", ie)
     else {
         unreachable!()

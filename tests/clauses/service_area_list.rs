@@ -15,7 +15,7 @@ fn plmn() -> Plmn {
     Plmn::new("208", "93").unwrap()
 }
 
-fn list(octets: &str) -> ServiceAreaList {
+fn list(octets: &str) -> ServiceAreaList<'static> {
     ServiceAreaList::new(hex::decode(octets.split_whitespace().collect::<String>()).unwrap())
 }
 

@@ -57,6 +57,37 @@ All notable changes to `oxirush-nas` are recorded here.
 
 ### Changed
 
+- Breaking: a decoded message borrows the octets of its IEs from the buffer that it is
+  decoded from, and copies none of them. `Message`, `GmmMessage`, `GsmMessage`,
+  `EmmMessage`, `EsmMessage`, each message and each IE that holds octets have a
+  lifetime: `Message<'a>`, `RegistrationRequest<'a>`, `Dnn<'a>`. `into_owned()` gives
+  the same value of `'static`, which each such type names by an alias, `OwnedMessage`,
+  `OwnedRegistrationRequest`, `OwnedDnn`: it is `Send + 'static`. An IE whose value is
+  one or two octets has no lifetime, as before. `OwnedMessage::decode_owned()` and
+  `decode_owned_with()` decode a message to keep in one pass, each octet value copied as
+  it is read. A message that a container carries (`decode_as_n1_sm_message()`,
+  `decode_as_nas_message()`) borrows the container.
+- Breaking: `Octets` is the octets of oxirush-utils 0.6: borrowed, or owned, in place up
+  to 22 octets as before. `Octets::from(&slice)` and `X::new(&slice)` borrow the slice,
+  where they copied it; so do the constructors that take a slice or another IE
+  (`AuthenticationResponseParameter::from_res()`, `from_ciot_user_data_container()`,
+  `from_sor_transparent_container()`, `EcnMarkingForL4sIndication::from_qri_values()`,
+  `SmPduDnRequestContainer::from_str()`). A constructor that computes its octets
+  (`from_seconds()`, `from_p_tmsi_signature()`) gives an IE that borrows nothing.
+- Breaking: `Decode` has the lifetime of the octets that it reads: `T: Decode<'a>`. A
+  type implements `decode_from_with<'i, M: MakeOctets<'i, 'a>>`, whose `M` borrows the
+  octets or copies them, and `decode_from()` and `decode()` are its borrowing form.
+  `Borrowing`, `Copying`, `MakeOctets`, `IntoOwned` and `OwnedOctets` are re-exported
+  from oxirush-utils at the crate root.
+- Breaking: what a security context deciphers is decoded to keep: `unprotect()` of the
+  5GS and of the EPS `SecurityContext` gives a `Verified<OwnedMessage>`, and
+  `s1_to_n1_container()` an `OwnedS1ModeToN1ModeNasTransparentContainer`.
+- Breaking: a value that a getter parses out of an IE holds the IEs that it builds as
+  owned ones: an `ExtendedLadnInformationEntry` has an `OwnedDnn`, an `OwnedSNssai` and
+  an `OwnedTrackingAreaIdentityList`, the optional IEs of a multiple payload entry
+  (`MultiplePayloadOptionalIe`) and the update data sets of a UE parameters update
+  container hold `Owned` IEs, and `SNssaiContents::to_snssai()` gives an `OwnedSNssai`.
+  `tai_list_value()` of a ciphering data set borrows the set.
 - Breaking: `Encode` has `encoded_len()`, the number of octets that `encode_into()`
   appends, which an implementation of the trait writes, and `encoded_capacity()`, a
   bound that costs less to find, which defaults to `encoded_len()`. `encode()` and
@@ -85,6 +116,20 @@ All notable changes to `oxirush-nas` are recorded here.
   names: whether the type of the message can have the IE is told from the tables of
   its type, which `select()`, `select_in()` and `select_at()` asked by building and
   joining the lists of the names of every type of that name.
+
+### Migration from 0.8
+
+| 0.8 | 0.9 |
+|-----|-----|
+| `let message = Message::decode(&octets)?;`, kept after `octets` | `OwnedMessage::decode_owned(&octets)?`, or `Message::decode(&octets)?.into_owned()` |
+| `Message::decode(&hex::decode(text)?)?`, the buffer a temporary | `let octets = hex::decode(text)?;` then `Message::decode(&octets)?` |
+| a field or a return of type `Message`, `RegistrationRequest`, `Dnn` | `OwnedMessage`, `OwnedRegistrationRequest`, `OwnedDnn`, or `Message<'a>` of octets `&'a [u8]` |
+| `impl X { .. }`, `impl Trait for X` of a type that holds octets | `impl X<'_> { .. }`, `impl Trait for X<'_>` |
+| `fn f<T: Decode>(octets: &[u8]) -> T` | `fn f<'a, T: Decode<'a>>(octets: &'a [u8]) -> T` |
+| `impl Decode for X { fn decode_from(buffer: &mut &[u8]) }` | `impl<'a> Decode<'a> for X { fn decode_from_with<'i, M: MakeOctets<'i, 'a>>(buffer: &mut &'i [u8]) }`, the octets made by `M::octets(slice)` |
+| `X::new(&slice)`, kept after `slice` | `X::new(slice.to_vec())`, or `X::new(&slice).into_owned()` |
+| `context.unprotect(&octets, direction)?.message`, a `Message` | an `OwnedMessage` |
+| a part of a received message, kept: `request.dnn.clone()` | `request.dnn.clone().map(Dnn::into_owned)`: the clone copies no octets |
 
 ## 0.8.0 - 2026-11-16
 

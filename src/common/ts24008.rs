@@ -46,7 +46,7 @@ use crate::prelude::*;
 // ── Authentication parameters (§10.5.3.1, §10.5.3.1.1, §10.5.3.2.2) ─────────
 
 /// Authentication parameter RAND (TS 24.008 §10.5.3.1): a 128-bit value.
-impl AuthenticationParameterRand {
+impl AuthenticationParameterRand<'_> {
     /// The 16 octets of RAND, which a `Rand` of oxirush-security takes,
     /// or `None` for a value of another length, which only a program
     /// writes: a decoded IE has 16.
@@ -62,7 +62,7 @@ impl AuthenticationParameterRand {
 
 /// Authentication parameter AUTN (TS 24.008 §10.5.3.1.1):
 /// SQN ⊕ AK (6 octets) ‖ AMF (2 octets) ‖ MAC (8 octets).
-impl AuthenticationParameterAutn {
+impl AuthenticationParameterAutn<'_> {
     /// The 16 octets of AUTN, which an `Autn` of oxirush-security
     /// takes: octets beyond 16 are ignored, and a value of fewer is
     /// `None`.
@@ -99,7 +99,7 @@ impl AuthenticationParameterAutn {
 
 /// Authentication failure parameter (TS 24.008 §10.5.3.2.2):
 /// AUTS = SQN_MS ⊕ AK (6 octets) ‖ MAC-S (8 octets).
-impl AuthenticationFailureParameter {
+impl AuthenticationFailureParameter<'_> {
     /// The 14 octets of AUTS, which an `Auts` of oxirush-security
     /// takes: octets beyond 14 are ignored, and a value of fewer is
     /// `None`.
@@ -331,7 +331,7 @@ macro_rules! gprs_timer_ie {
 }
 
 /// GPRS timer 2 IEs (TS 24.008 §10.5.7.4), whose value is one GPRS timer octet.
-impl GprsTimer2 {
+impl GprsTimer2<'_> {
     /// Unit and value of the first value octet; extra octets are ignored.
     pub fn timer(&self) -> Option<(crate::common::ts24008::GprsTimerUnit, u8)> {
         let octet = *self.value.first()?;
@@ -420,7 +420,7 @@ impl GprsTimer2 {
 /// GPRS timer 3 IEs (TS 24.008 §10.5.7.4a). The 320-hour unit is read as
 /// undefined; the EPS T3412 extended value and the 5GS T3512 value provide
 /// their own accessors for it.
-impl GprsTimer3 {
+impl GprsTimer3<'_> {
     /// Unit and value of the first value octet; extra octets are ignored.
     pub fn timer(&self) -> Option<(crate::common::ts24008::GprsTimer3Unit, u8)> {
         let octet = *self.value.first()?;
@@ -581,7 +581,7 @@ crate::common::enums::values_readable!(MsRevisionLevel);
 // Mobile station classmark 2 (TS 24.008 §10.5.1.6): three value octets.
 oxirush_utils::bits! {
     over [crate::common::field_table::Row, field_row]
-    impl MobileStationClassmark2 (value) "10.5.1.6" octets 3 {
+    impl MobileStationClassmark2<'_> (value) "10.5.1.6" octets 3 {
         es_ind "ES-IND": 0 5 1,
         ps_capability "PS-CAPABILITY": 1 7 1,
         sm_capability "SM-CAPABILITY": 1 4 1,
@@ -599,7 +599,7 @@ oxirush_utils::bits! {
 }
 crate::common::field_table::table_ie!(MobileStationClassmark2, octets, 3..=3, receives 0, trailing);
 
-impl MobileStationClassmark2 {
+impl MobileStationClassmark2<'_> {
     /// Revision level (octet 3, bits 7-6) with the receiver rule applied.
     pub fn revision_level(&self) -> Option<crate::common::ts24008::MsRevisionLevel> {
         Some(
@@ -922,7 +922,7 @@ impl Pco {
 
 /// Protocol configuration options (TS 24.008 §10.5.6.3), at most 251 value
 /// octets.
-impl ProtocolConfigurationOptions {
+impl ProtocolConfigurationOptions<'_> {
     /// Parse the value sent in `direction` (receiver rules).
     pub fn pco(&self, direction: PcoDirection) -> Option<Pco> {
         Pco::from_bytes(&self.value, direction)
@@ -956,7 +956,7 @@ impl ProtocolConfigurationOptions {
 
 /// Extended protocol configuration options (TS 24.008 §10.5.6.3A), coded
 /// as octet 3 onwards of the PCO IE.
-impl ExtendedProtocolConfigurationOptions {
+impl ExtendedProtocolConfigurationOptions<'_> {
     /// Parse the value sent in `direction` (receiver rules).
     pub fn pco(&self, direction: PcoDirection) -> Option<Pco> {
         Pco::from_bytes(&self.value, direction)
@@ -995,7 +995,7 @@ crate::common::enums::values_readable!(NetworkNameCodingScheme);
 /// Network name (TS 24.008 §10.5.3.5a): a header octet with the coding
 /// scheme, the "Add CI" flag, and the number of spare bits in the last
 /// octet, then the text string.
-impl NetworkName {
+impl NetworkName<'_> {
     /// Coding scheme; reserved codes return `None`.
     pub fn coding_scheme(&self) -> Option<NetworkNameCodingScheme> {
         NetworkNameCodingScheme::named(self.coding_scheme_raw() & 0x07)
@@ -1178,7 +1178,7 @@ pub(crate) fn time_zone_octet(
 macro_rules! time_zone_and_time_ie {
     ($name:ident) => {
         pastey::paste! {
-            impl $name {
+            impl $name<'_> {
                 crate::common::ts24008::time_zone_and_time_ie!(@field $name year 0 "Year within the century");
                 crate::common::ts24008::time_zone_and_time_ie!(@field $name month 1 "Month");
                 crate::common::ts24008::time_zone_and_time_ie!(@field $name day 2 "Day of the month");
@@ -1265,13 +1265,13 @@ crate::common::enums::values_readable!(DaylightSavingAdjustment);
 // Daylight saving time (TS 24.008 §10.5.3.12).
 oxirush_utils::bits! {
     over [crate::common::field_table::Row, field_row]
-    impl DaylightSavingTime (value) "" octets 1 {
+    impl DaylightSavingTime<'_> (value) "" octets 1 {
         adjustment "ADJUSTMENT": 0 1 2 as DaylightSavingAdjustment,
     }
 }
 crate::common::field_table::table_ie!(DaylightSavingTime, octets, 1..=1, receives 1, name);
 
-impl DaylightSavingTime {
+impl DaylightSavingTime<'_> {
     /// Build from an adjustment with the spare bits clear.
     pub fn from_adjustment(adjustment: DaylightSavingAdjustment) -> Self {
         Self::new(vec![u8::from(adjustment)])
@@ -1347,7 +1347,7 @@ pub(crate) fn number_digits_are_well_formed(octets: &[u8]) -> bool {
 }
 
 /// Emergency number list (TS 24.008 §10.5.3.13), 3 to 48 value octets.
-impl EmergencyNumberList {
+impl EmergencyNumberList<'_> {
     /// Emergency numbers in wire order; spare bits are ignored.
     /// `None` if an entry overruns the value or is empty.
     pub fn numbers(&self) -> Option<Vec<EmergencyNumber>> {
@@ -1439,14 +1439,14 @@ crate::common::readable::serde_by_readable!(EutraMode);
 // eDRX value in octet 3, and the NR Extended Paging Time Window in octet 4.
 oxirush_utils::bits! {
     over [crate::common::field_table::Row, field_row]
-    impl ExtendedDrxParameters (value) "10.5.5.32" octets 1 {
+    impl ExtendedDrxParameters<'_> (value) "10.5.5.32" octets 1 {
         paging_time_window "Paging Time Window": 0 5 4,
         edrx_value "eDRX value": 0 1 4,
     }
 }
 crate::common::field_table::table_ie!(ExtendedDrxParameters, octets, 1..=1, receives 1);
 
-impl ExtendedDrxParameters {
+impl ExtendedDrxParameters<'_> {
     /// Extended Paging Time Window (octet 4), used in NR.
     pub fn extended_paging_time_window(&self) -> Option<u8> {
         self.value.get(1).copied()
@@ -1496,7 +1496,7 @@ impl ExtendedDrxParameters {
 
 /// Supported codec list (TS 24.008 §10.5.4.32): system identifications, each
 /// followed by a codec bitmap (TS 26.103).
-impl SupportedCodecList {
+impl SupportedCodecList<'_> {
     /// System identifications and codec bitmaps; `None` if an entry
     /// overruns the value or has an empty bitmap.
     pub fn codec_bitmaps(&self) -> Option<Vec<(u8, Vec<u8>)>> {
@@ -1551,7 +1551,7 @@ crate::common::plmn_sequence_ie!(PlmnList, 1, 15);
 /// octets (TS 23.003 §9.1, TS 24.501 §9.11.2.1B).
 macro_rules! access_point_name_ie {
     ($name:ident, $member:literal) => {
-        impl $name {
+        impl $name<'_> {
             /// Decode to a dot-separated name; `None` unless every label
             /// follows the TS 23.003 character rules.
             pub fn as_string(&self) -> Option<String> {

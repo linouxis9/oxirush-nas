@@ -329,7 +329,7 @@ fn eps_to_5gs_idle_interworking_uses_a_standardized_mapped_key() {
 
 #[test]
 fn complete_eps_crypto_matrix_with_short_and_partial_messages() {
-    let cp = e::Message::decode(&fixture(
+    let cp = e::Message::decode_owned(&fixture(
         include_str!("fixtures/nas-eps.tsv"),
         "ControlPlaneServiceRequest-optional",
     ))
@@ -655,7 +655,7 @@ fn inter_system_transparent_containers_roundtrip_at_ie_boundary() {
             let raw = $ie.encode().unwrap();
             let decoded = <$ty>::decode(&raw).unwrap();
             assert_eq!(decoded.encode().unwrap(), raw);
-            decoded
+            oxirush_nas::IntoOwned::into_owned(decoded)
         }};
     }
     assert_eq!(
@@ -964,7 +964,7 @@ fn eps_emm_transport_and_emergency_null_contexts() {
 /// HMAC-derived NAS keys, AES-CTR plaintext and AES-CMAC were checked independently.
 #[test]
 fn aes_protected_messages_match_fixed_wire_vectors() {
-    let message = f::Message::decode(&fixture(
+    let message = f::Message::decode_owned(&fixture(
         include_str!("fixtures/nas-5gs.tsv"),
         "FiveGmmStatus",
     ))
@@ -991,7 +991,7 @@ fn aes_protected_messages_match_fixed_wire_vectors() {
         ),
     ] {
         let message =
-            e::Message::decode(&fixture(include_str!("fixtures/nas-eps.tsv"), name)).unwrap();
+            e::Message::decode_owned(&fixture(include_str!("fixtures/nas-eps.tsv"), name)).unwrap();
         let wire = ectx(Algorithm::Aes, Algorithm::Aes, 17)
             .protect(&message, sht, oxirush_nas::Direction::Uplink)
             .unwrap();

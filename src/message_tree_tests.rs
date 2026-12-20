@@ -30,12 +30,12 @@ fn pointer_mut<'v>(value: &'v mut Value, pointer: &str) -> Option<&'v mut Value>
         })
 }
 
-fn fgs(hex: &str) -> f::Message {
-    f::Message::decode(&hex::decode(hex).unwrap()).unwrap()
+fn fgs(hex: &str) -> f::OwnedMessage {
+    f::Message::decode_owned(&hex::decode(hex).unwrap()).unwrap()
 }
 
-fn eps(hex: &str) -> e::Message {
-    e::Message::decode(&hex::decode(hex).unwrap()).unwrap()
+fn eps(hex: &str) -> e::OwnedMessage {
+    e::Message::decode_owned(&hex::decode(hex).unwrap()).unwrap()
 }
 
 /// The octets of the 5GS message of an edited tree.
@@ -59,7 +59,7 @@ trait Read {
     fn octets(&self, name: &str) -> Option<Vec<Value>>;
 }
 
-impl Read for f::Message {
+impl Read for f::Message<'_> {
     fn tree(&self) -> Value {
         self.to_tree()
     }
@@ -69,7 +69,7 @@ impl Read for f::Message {
     }
 }
 
-impl Read for e::Message {
+impl Read for e::Message<'_> {
     fn tree(&self) -> Value {
         self.to_tree()
     }
@@ -100,13 +100,15 @@ fn fixtures(file: &str) -> impl Iterator<Item = (&str, Vec<u8>)> {
         .map(|(name, hex)| (name, hex::decode(hex).unwrap()))
 }
 
-fn eps_fixture(name: &str, wire: &[u8]) -> e::Message {
+fn eps_fixture(name: &str, wire: &[u8]) -> e::Message<'static> {
     let direction = if name.starts_with("DetachRequestUeTerminated") {
         crate::Direction::Downlink
     } else {
         crate::Direction::Uplink
     };
-    e::Message::decode_with(wire, crate::DecodeOptions::STRICT.with_direction(direction)).unwrap()
+    e::Message::decode_with(wire, crate::DecodeOptions::STRICT.with_direction(direction))
+        .unwrap()
+        .into_owned()
 }
 
 #[test]

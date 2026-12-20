@@ -67,11 +67,11 @@ fn place_of(index: &IeiIndex, iei: u8) -> Option<usize> {
 /// With a list in `faults`, an IE that has its octets and is too short for
 /// the table or syntactically incorrect is kept as it is, and reported in
 /// the list: the receiver reads the rest of the message that it rejects.
-pub(crate) fn decode_mandatory_ie<T>(
-    buffer: &mut &[u8],
+pub(crate) fn decode_mandatory_ie<'i, T>(
+    buffer: &mut &'i [u8],
     field: &'static str,
     min_length: usize,
-    decode: impl FnOnce(&mut &[u8]) -> Result<T>,
+    decode: impl FnOnce(&mut &'i [u8]) -> Result<T>,
     receivable: impl FnOnce(&T) -> bool,
     reason: impl FnOnce(&T) -> Option<String>,
     faults: crate::common::Faults<'_, '_>,
@@ -114,7 +114,7 @@ fn kept_so_far(table: IeiTable, kept: u128, order: &mut IeOrder) {
 /// not one that is repeated, nor one out of sequence unless the reading
 /// takes those. The last two arguments say whether the IE is repeated and
 /// whether it is out of sequence.
-pub(crate) type DecodeKnown<'a> = dyn FnMut(u8, &mut &[u8], bool, bool) -> Result<bool> + 'a;
+pub(crate) type DecodeKnown<'a, 'i> = dyn FnMut(u8, &mut &'i [u8], bool, bool) -> Result<bool> + 'a;
 
 /// Decode the optional part of a message into the fields `known` assigns,
 /// `unknown_ies` and `order`.
@@ -128,14 +128,14 @@ pub(crate) type DecodeKnown<'a> = dyn FnMut(u8, &mut &[u8], bool, bool) -> Resul
 /// fields in the order of the table gives the octets back, and nothing has
 /// to be remembered. The order is written from the first IE that is unknown,
 /// ignored, or under another IEI of its place.
-pub(crate) fn decode_optional_ies(
-    buffer: &mut &[u8],
+pub(crate) fn decode_optional_ies<'i>(
+    buffer: &mut &'i [u8],
     table: IeiTable,
     index: &IeiIndex,
     tlve_start: u8,
     unknown_ies: &mut UnknownIes,
     order: &mut IeOrder,
-    known: &mut DecodeKnown<'_>,
+    known: &mut DecodeKnown<'_, 'i>,
 ) -> Result<()> {
     // The places of the table that had an IE, and those whose IE was kept.
     let (mut seen, mut kept) = (0_u128, 0_u128);
@@ -431,7 +431,7 @@ pub(crate) trait MessageBody: crate::common::Encode + crate::common::Validate {
 /// no mandatory fields (so `new()` takes no arguments).
 macro_rules! nas_message_impl_default {
     ($name:ident) => {
-        impl Default for $name {
+        impl Default for $name<'_> {
             fn default() -> Self {
                 Self::new()
             }
@@ -477,7 +477,7 @@ macro_rules! nas_message {
     ) => {
         $(#[$meta])*
         #[derive(Debug, Clone)]
-        pub struct $name {
+        pub struct $name<'a> {
             $(
                 #[doc = concat!(
                     "Mandatory IE `", stringify!($mfield), "` of the message table: a [`",
@@ -501,10 +501,39 @@ macro_rules! nas_message {
             /// Preserved during decode and re-emitted during encode.
             pub unknown_ies: UnknownIes,
             optional_ie_order: crate::common::IeOrder,
+            // The lifetime of the octets that the IEs borrow, for a message of
+            // none.
+            borrowed: core::marker::PhantomData<&'a [u8]>,
+        }
+
+        pastey::paste! {
+            #[doc = concat!("[`", stringify!($name), "`] that borrows nothing; see `into_owned`.")]
+            pub type [<Owned $name>] = $name<'static>;
+        }
+
+        impl $name<'_> {
+            /// The same message, which borrows nothing: the octets of its IEs
+            /// are copied.
+            pub fn into_owned(self) -> $name<'static> {
+                $name {
+                    $( $mfield: oxirush_utils::fields::IntoOwned::into_owned(self.$mfield), )*
+                    $( $ofield: oxirush_utils::fields::IntoOwned::into_owned(self.$ofield), )*
+                    unknown_ies: self.unknown_ies,
+                    optional_ie_order: self.optional_ie_order,
+                    borrowed: core::marker::PhantomData,
+                }
+            }
+        }
+
+        impl oxirush_utils::fields::IntoOwned for $name<'_> {
+            type Owned = $name<'static>;
+            fn into_owned(self) -> $name<'static> {
+                $name::into_owned(self)
+            }
         }
 
 
-        impl PartialEq for $name {
+        impl PartialEq for $name<'_> {
             fn eq(&self, other: &Self) -> bool {
                 true
                     $(&& self.$mfield == other.$mfield)*
@@ -513,7 +542,7 @@ macro_rules! nas_message {
             }
         }
 
-        impl $name {
+        impl<'a> $name<'a> {
             /// Build the message from its mandatory IEs, in table order.
             pub fn new( $($mfield: $mtype),* ) -> Self {
                 Self {
@@ -521,6 +550,7 @@ macro_rules! nas_message {
                     $( $ofield: None, )*
                     unknown_ies: UnknownIes::new(),
                     optional_ie_order: crate::common::IeOrder::new(),
+                    borrowed: core::marker::PhantomData,
                 }
             }
 
@@ -562,7 +592,7 @@ macro_rules! nas_message {
 
         nas_message_impl_default!($name $(, $mfield)*);
 
-        impl $name {
+        impl<'a> $name<'a> {
             const OPTIONAL_IEIS: crate::common::IeiTable = &[$(&[$($iei),+]),*];
             const OPTIONAL_IEI_INDEX: &'static crate::common::IeiIndex =
                 &crate::common::iei_index(Self::OPTIONAL_IEIS);
@@ -630,10 +660,10 @@ macro_rules! nas_message {
         }
 
         #[cfg(feature = "tree")]
-        impl $name {
+        impl<'a> $name<'a> {
             /// The names of the fields as a tree prints them, mandatory
             /// ones first.
-            pub(crate) const PRINTED_FIELDS: &[&str] = &[
+            pub(crate) const PRINTED_FIELDS: &'static [&'static str] = &[
                 $(crate::common::names::name!(stringify!($mfield)),)*
                 $(crate::common::names::name!(stringify!($ofield)),)*
             ];
@@ -642,7 +672,7 @@ macro_rules! nas_message {
             /// IEIs and the field as the table writes them, the format of
             /// the type, and the least length in the message as written.
             #[cfg(test)]
-            pub(crate) const DICTIONARY_IES: &[(&[&str], &str, &str, Option<&str>)] = &[
+            pub(crate) const DICTIONARY_IES: &'static [(&'static [&'static str], &'static str, &'static str, Option<&'static str>)] = &[
                 $((
                     &[$(stringify!($iei)),+],
                     stringify!($ofield),
@@ -653,7 +683,7 @@ macro_rules! nas_message {
 
             /// The rows of the table of the message, in the order of
             /// [`PRINTED_FIELDS`](Self::PRINTED_FIELDS).
-            pub(crate) const IES: &[crate::IeRow] = &[
+            pub(crate) const IES: &'static [crate::IeRow] = &[
                 $(crate::IeRow {
                     name: crate::common::names::name!(stringify!($mfield)),
                     iei: &[],
@@ -682,9 +712,10 @@ macro_rules! nas_message {
             /// before, and those IEs, in the order of the table. `None` where
             /// it has every mandatory IE, and where one that it has is cut
             /// short or is not one of its type.
-            #[allow(unused_variables, unused_mut)]
-            pub(crate) fn decode_incomplete(
-                buffer: &mut &[u8],
+            // `M` makes no octets for a message without IEs.
+            #[allow(unused_variables, unused_mut, clippy::extra_unused_type_parameters)]
+            pub(crate) fn decode_incomplete<'i, M: oxirush_utils::fields::MakeOctets<'i, 'a>>(
+                buffer: &mut &'i [u8],
                 faults: crate::common::Faults<'_, '_>,
             ) -> Option<(Self, Vec<crate::common::IeName>)> {
                 #[allow(unused_imports)]
@@ -715,7 +746,7 @@ macro_rules! nas_message {
             }
         }
 
-        impl crate::common::MessageBody for $name {
+        impl crate::common::MessageBody for $name<'_> {
             fn unknown_ies(&self) -> &UnknownIes {
                 &self.unknown_ies
             }
@@ -828,7 +859,7 @@ macro_rules! nas_message {
 
         /// The name of the message, then each IE that it has, by its name, as
         /// its type shows it.
-        impl core::fmt::Display for $name {
+        impl core::fmt::Display for $name<'_> {
             fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
                 f.write_str(stringify!($name))?;
                 #[allow(unused_mut)]
@@ -843,7 +874,7 @@ macro_rules! nas_message {
             }
         }
 
-        impl Encode for $name {
+        impl Encode for $name<'_> {
             fn encode_into(&self, buffer: &mut Vec<u8>) -> Result<()> {
                 $( nas_message!(@encode_mand buffer, self, $mfield $(, $mattr)?); )*
                 #[allow(unused_variables)]
@@ -913,31 +944,36 @@ macro_rules! nas_message {
             }
         }
 
-        impl crate::common::Keeping for $name {
-            fn decode_reading(buffer: &mut &[u8], faults: crate::common::Faults<'_, '_>) -> Result<Self> {
-                Self::decode_keeping(buffer, faults)
+        impl<'a> crate::common::Keeping<'a> for $name<'a> {
+            fn decode_reading<'i, M: oxirush_utils::fields::MakeOctets<'i, 'a>>(
+                buffer: &mut &'i [u8],
+                faults: crate::common::Faults<'_, '_>,
+            ) -> Result<Self> {
+                Self::decode_keeping::<M>(buffer, faults)
             }
         }
 
-        impl Decode for $name {
-            fn decode_from(buffer: &mut &[u8]) -> Result<Self> {
-                Self::decode_keeping(buffer, &mut crate::common::Reading::strict())
+        impl<'a> Decode<'a> for $name<'a> {
+            fn decode_from_with<'i, M: oxirush_utils::fields::MakeOctets<'i, 'a>>(
+                buffer: &mut &'i [u8],
+            ) -> Result<Self> {
+                Self::decode_keeping::<M>(buffer, &mut crate::common::Reading::strict())
             }
 
-            fn decode_lenient_from(
-                buffer: &mut &[u8],
+            fn decode_lenient_from_with<'i, M: oxirush_utils::fields::MakeOctets<'i, 'a>>(
+                buffer: &mut &'i [u8],
                 faults: &mut Vec<Error>,
             ) -> Result<Self> {
-                Self::decode_keeping(buffer, &mut crate::common::Reading::keeping(faults, crate::common::DecodeOptions::STRICT))
+                Self::decode_keeping::<M>(buffer, &mut crate::common::Reading::keeping(faults, crate::common::DecodeOptions::STRICT))
             }
         }
 
-        impl $name {
+        impl<'a> $name<'a> {
             /// Decode the message, strictly or keeping the faults of its
-            /// mandatory IEs.
-            #[allow(unused_variables)]
-            fn decode_keeping(
-                buffer: &mut &[u8],
+            /// mandatory IEs. `M` makes no octets for a message without IEs.
+            #[allow(unused_variables, clippy::extra_unused_type_parameters)]
+            fn decode_keeping<'i, M: oxirush_utils::fields::MakeOctets<'i, 'a>>(
+                buffer: &mut &'i [u8],
                 faults: crate::common::Faults<'_, '_>,
             ) -> Result<Self> {
                 #[allow(unused_imports)]
@@ -951,7 +987,7 @@ macro_rules! nas_message {
                 // present, and its IE is kept with the unknown IEs.
                 #[allow(unused_variables)]
                 let options = faults.options;
-                let mut known = |iei: u8, probe: &mut &[u8], repeated: bool, out_of_sequence: bool| {
+                let mut known = |iei: u8, probe: &mut &'i [u8], repeated: bool, out_of_sequence: bool| {
                     let first = !repeated && (!out_of_sequence || options.out_of_sequence);
                     let before = probe.len();
                     match iei {
@@ -1138,13 +1174,13 @@ macro_rules! nas_message {
         <$ty>::new($buf.take(1)?[0] >> 4)
     };
     (@decode_mand $buf:ident, $ty:ty) => {
-        <$ty>::decode_from($buf)?
+        <$ty as Decode<'a>>::decode_from_with::<M>($buf)?
     };
 
     // An optional IE is decoded where its IEI was read, which is still there.
     (@decode_opt $buf:ident, $ty:ty) => {{
         $buf.advance(1);
-        <$ty>::decode_from($buf)?
+        <$ty as Decode<'a>>::decode_from_with::<M>($buf)?
     }};
     (@decode_opt $buf:ident, $ty:ty, tv1) => {
         <$ty>::new($buf.get_u8() & 0x0F)
@@ -1186,7 +1222,7 @@ macro_rules! nas_messages {
         }
         $(
             $(#[$smeta:meta])*
-            $shared:ident = $scode:literal by $decoder:path {
+            $shared:ident = $scode:literal by $decoder:ident {
                 $($(#[$svmeta:meta])* $svariant:ident => $sbody:ident),+ $(,)?
             }
         )*
@@ -1195,9 +1231,32 @@ macro_rules! nas_messages {
         #[non_exhaustive]
         #[derive(Debug, Clone, PartialEq)]
         #[allow(clippy::large_enum_variant)]
-        $vis enum $message {
-            $($(#[$vmeta])* $variant(Box<$body>),)+
-            $($($(#[$svmeta])* $svariant(Box<$sbody>),)+)*
+        $vis enum $message<'a> {
+            $($(#[$vmeta])* $variant(Box<$body<'a>>),)+
+            $($($(#[$svmeta])* $svariant(Box<$sbody<'a>>),)+)*
+        }
+
+        pastey::paste! {
+            #[doc = concat!("[`", stringify!($message), "`] that borrows nothing; see `into_owned`.")]
+            $vis type [<Owned $message>] = $message<'static>;
+        }
+
+        impl $message<'_> {
+            /// The same message, which borrows nothing: the octets of its IEs
+            /// are copied.
+            pub fn into_owned(self) -> $message<'static> {
+                match self {
+                    $(Self::$variant(message) => $message::$variant(Box::new(message.into_owned())),)+
+                    $($(Self::$svariant(message) => $message::$svariant(Box::new(message.into_owned())),)+)*
+                }
+            }
+        }
+
+        impl oxirush_utils::fields::IntoOwned for $message<'_> {
+            type Owned = $message<'static>;
+            fn into_owned(self) -> $message<'static> {
+                $message::into_owned(self)
+            }
         }
 
         $(#[$type_meta])*
@@ -1244,22 +1303,22 @@ macro_rules! nas_messages {
         }
 
         $(
-            impl From<$body> for $message {
-                fn from(message: $body) -> Self {
+            impl<'a> From<$body<'a>> for $message<'a> {
+                fn from(message: $body<'a>) -> Self {
                     Self::$variant(Box::new(message))
                 }
             }
         )+
         $($(
-            impl From<$sbody> for $message {
-                fn from(message: $sbody) -> Self {
+            impl<'a> From<$sbody<'a>> for $message<'a> {
+                fn from(message: $sbody<'a>) -> Self {
                     Self::$svariant(Box::new(message))
                 }
             }
         )+)*
 
         /// The message of the variant.
-        impl core::fmt::Display for $message {
+        impl core::fmt::Display for $message<'_> {
             fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
                 match self {
                     $(Self::$variant(message) => message.fmt(f),)+
@@ -1275,7 +1334,7 @@ macro_rules! nas_messages {
             }
         }
 
-        impl $message {
+        impl<'a> $message<'a> {
             /// The type of the message.
             pub fn message_type(&self) -> $kind {
                 match self {
@@ -1308,18 +1367,18 @@ macro_rules! nas_messages {
             /// their codes, and the optional IEs of each message: what the
             /// fuzz dictionaries are written from.
             #[cfg(all(test, feature = "tree"))]
-            pub(crate) const DICTIONARY: (&[(&str, u8)], &[&[(&[&str], &str, &str, Option<&str>)]]) = (
+            pub(crate) const DICTIONARY: (&'static [(&'static str, u8)], &'static [&'static [(&'static [&'static str], &'static str, &'static str, Option<&'static str>)]]) = (
                 &[$((stringify!($variant), $code),)+ $((stringify!($shared), $scode),)*],
-                &[$(<$body>::DICTIONARY_IES,)+ $($(<$sbody>::DICTIONARY_IES,)+)*],
+                &[$(<$body<'static>>::DICTIONARY_IES,)+ $($(<$sbody<'static>>::DICTIONARY_IES,)+)*],
             );
 
             /// The variants, as the code writes them.
             #[cfg(feature = "tree")]
-            const VARIANTS: &[&str] = &[$(stringify!($variant),)+ $($(stringify!($svariant),)+)*];
+            const VARIANTS: &'static [&'static str] = &[$(stringify!($variant),)+ $($(stringify!($svariant),)+)*];
 
             /// The variants, as a tree prints them.
             #[cfg(feature = "tree")]
-            const PRINTED: &[&str] = &[
+            const PRINTED: &'static [&'static str] = &[
                 $($crate::common::names::name!(stringify!($variant)),)+
                 $($($crate::common::names::name!(stringify!($svariant)),)+)*
             ];
@@ -1352,7 +1411,7 @@ macro_rules! nas_messages {
             #[cfg(feature = "tree")]
             pub(crate) fn ies_named(kind: &str) -> Option<&'static [crate::IeRow]> {
                 const IES: &[&[crate::IeRow]] = &[
-                    $(<$body>::IES,)+ $($(<$sbody>::IES,)+)*
+                    $(<$body<'static>>::IES,)+ $($(<$sbody<'static>>::IES,)+)*
                 ];
                 let at = $crate::common::readable::index_of(Self::VARIANTS, Self::PRINTED, kind)?;
                 Some(IES[at])
@@ -1363,7 +1422,7 @@ macro_rules! nas_messages {
             #[cfg(feature = "tree")]
             pub(crate) fn fields_named(kind: &str) -> Option<&'static [&'static str]> {
                 const FIELDS: &[&[&str]] = &[
-                    $(<$body>::PRINTED_FIELDS,)+ $($(<$sbody>::PRINTED_FIELDS,)+)*
+                    $(<$body<'static>>::PRINTED_FIELDS,)+ $($(<$sbody<'static>>::PRINTED_FIELDS,)+)*
                 ];
                 let at = $crate::common::readable::index_of(Self::VARIANTS, Self::PRINTED, kind)?;
                 Some(FIELDS[at])
@@ -1384,13 +1443,13 @@ macro_rules! nas_messages {
             /// several messages share has none: its direction tells which
             /// message it is, and the caller reads that one.
             #[cfg(feature = "tree")]
-            pub(crate) fn decode_incomplete(
+            pub(crate) fn decode_incomplete<'i, M: oxirush_utils::fields::MakeOctets<'i, 'a>>(
                 kind: $kind,
-                buffer: &mut &[u8],
+                buffer: &mut &'i [u8],
                 faults: $crate::common::Faults<'_, '_>,
             ) -> Option<(Self, Vec<$crate::common::IeName>)> {
                 match kind {
-                    $($kind::$variant => <$body>::decode_incomplete(buffer, faults)
+                    $($kind::$variant => <$body>::decode_incomplete::<M>(buffer, faults)
                         .map(|(message, missing)| (Self::$variant(Box::new(message)), missing)),)+
                     $($kind::$shared => None,)*
                     $kind::Unknown(_) => None,
@@ -1399,16 +1458,16 @@ macro_rules! nas_messages {
 
             /// The message of the type `kind` from the front of `buffer`,
             /// decoded strictly or keeping the faults of its mandatory IEs.
-            pub(crate) fn decode_keeping(
+            pub(crate) fn decode_keeping<'i, M: oxirush_utils::fields::MakeOctets<'i, 'a>>(
                 kind: $kind,
-                buffer: &mut &[u8],
+                buffer: &mut &'i [u8],
                 faults: $crate::common::Faults<'_, '_>,
             ) -> $crate::common::Result<Self> {
                 match kind {
                     $($kind::$variant => Ok(Self::$variant(Box::new(
-                        $crate::common::decode_keeping::<$body>(buffer, faults)?,
+                        $crate::common::decode_keeping::<$body<'a>, M>(buffer, faults)?,
                     ))),)+
-                    $($kind::$shared => $decoder(buffer, faults),)*
+                    $($kind::$shared => $decoder::<M>(buffer, faults),)*
                     $kind::Unknown(code) => Err($crate::common::Error::UnknownMessageType(code)),
                 }
             }

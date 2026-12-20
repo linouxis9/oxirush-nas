@@ -34,7 +34,7 @@ fn set(c0: &[u8], eutra: &[u8], nr: &[u8], start: [u8; 5], tais: &[u8]) -> Ciphe
     CipheringDataSet::new(7, [0xab; 16], c0, eutra, nr, start, 60, tais)
 }
 
-fn data(octets: Vec<u8>) -> CipheringKeyData {
+fn data(octets: Vec<u8>) -> CipheringKeyData<'static> {
     CipheringKeyData::new(octets)
 }
 

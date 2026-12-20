@@ -21,8 +21,8 @@
 
 use oxirush_nas::nas_5gs::*;
 
-fn message_5gs(octets: &str) -> Message {
-    Message::decode(&hex::decode(octets).unwrap()).unwrap()
+fn message_5gs(octets: &str) -> Message<'static> {
+    Message::decode_owned(&hex::decode(octets).unwrap()).unwrap()
 }
 
 /// TS 24.501 §9.11.3.1: bit 6 of octet 3 of the 5GMM capability is "N3

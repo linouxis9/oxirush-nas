@@ -31,7 +31,7 @@ fn protected(kind: SecurityHeaderType, inner: Message) -> Message {
     )
 }
 
-fn security_mode_command() -> SecurityModeCommand {
+fn security_mode_command() -> SecurityModeCommand<'static> {
     SecurityModeCommand::new(
         SecurityAlgorithms::new(0x22),
         KeySetIdentifier::new(0),
@@ -92,7 +92,7 @@ fn the_inner_message_of_an_envelope_is_a_plain_5gmm_message() {
     use SecurityHeaderType as Kind;
     let field = "plain_fgs_nas_message";
     // Ciphertext goes under a ciphered header type, and is not empty
-    let opaque = |kind, octets: Vec<u8>| protected(kind, Message::Opaque(octets));
+    let opaque = |kind, octets: Vec<u8>| protected(kind, Message::Opaque(octets.into()));
     assert!(!names(
         &opaque(Kind::IntegrityProtectedAndCiphered, vec![1, 2]).validate(),
         field
@@ -515,7 +515,7 @@ macro_rules! taken {
     }};
 }
 
-fn registration_accept() -> RegistrationAccept {
+fn registration_accept() -> RegistrationAccept<'static> {
     RegistrationAccept::new(RegistrationResult::new(vec![0x01]))
 }
 

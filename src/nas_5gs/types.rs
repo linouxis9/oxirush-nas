@@ -52,7 +52,17 @@ pub use crate::common::types::{
     DaylightSavingTime, EmergencyNumberList, EpsBearerContextStatus, ExtendedDrxParameters,
     ExtendedEmergencyNumberList, ExtendedProtocolConfigurationOptions, GprsTimer, GprsTimer2,
     GprsTimer3, ImeisvRequest, ListOfPlmnsToBeUsedInDisasterCondition, MobileStationClassmark2,
-    NetworkName, Non3GppNwProvidedPolicies, PlmnIdentity, PlmnList, RegistrationWaitRange,
+    NetworkName, Non3GppNwProvidedPolicies, OwnedAccessTechnologyUtilizationControl,
+    OwnedAuthenticationFailureParameter, OwnedAuthenticationParameterAutn,
+    OwnedAuthenticationParameterRand, OwnedAuthenticationResponseParameter,
+    OwnedDaylightSavingTime, OwnedEmergencyNumberList, OwnedEpsBearerContextStatus,
+    OwnedExtendedDrxParameters, OwnedExtendedEmergencyNumberList,
+    OwnedExtendedProtocolConfigurationOptions, OwnedGprsTimer2, OwnedGprsTimer3,
+    OwnedListOfPlmnsToBeUsedInDisasterCondition, OwnedMobileStationClassmark2, OwnedNetworkName,
+    OwnedPlmnIdentity, OwnedPlmnList, OwnedRegistrationWaitRange, OwnedServingPlmnRateControl,
+    OwnedSupportedCodecList, OwnedTimeZoneAndTime, OwnedUeRadioCapabilityId, OwnedUeRequestType,
+    OwnedUeStatus, OwnedUnavailabilityConfiguration, OwnedUnavailabilityInformation,
+    OwnedWusAssistanceInformation, PlmnIdentity, PlmnList, RegistrationWaitRange,
     ReleaseAssistanceIndication, ServingPlmnRateControl, SupportedCodecList, TimeZone,
     TimeZoneAndTime, UeRadioCapabilityId, UeRadioCapabilityIdDeletionIndication, UeRequestType,
     UeStatus, UnavailabilityConfiguration, UnavailabilityInformation, WusAssistanceInformation,
@@ -541,14 +551,14 @@ nas_ie_lve!(
     CipheringKeyData, own_debug
 );
 /// The ciphering keys of the positioning SIBs, by the length of their IE.
-impl core::fmt::Debug for CipheringKeyData {
+impl core::fmt::Debug for CipheringKeyData<'_> {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         crate::common::display::hidden_octets(f, "CipheringKeyData", &self.value)
     }
 }
 
 /// A key by its length alone: `hidden (16 octets)`.
-impl core::fmt::Display for CipheringKeyData {
+impl core::fmt::Display for CipheringKeyData<'_> {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         core::fmt::Display::fmt(&crate::common::display::Hidden(self.value.len()), f)
     }
@@ -617,14 +627,14 @@ nas_ie_lve!(
     ReceivedMbsContainer, own_debug
 );
 /// The MSKs of its sessions, by the length of the IE.
-impl core::fmt::Debug for ReceivedMbsContainer {
+impl core::fmt::Debug for ReceivedMbsContainer<'_> {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         crate::common::display::hidden_octets(f, "ReceivedMbsContainer", &self.value)
     }
 }
 
 /// A key by its length alone: `hidden (16 octets)`.
-impl core::fmt::Display for ReceivedMbsContainer {
+impl core::fmt::Display for ReceivedMbsContainer<'_> {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         core::fmt::Display::fmt(&crate::common::display::Hidden(self.value.len()), f)
     }
@@ -668,14 +678,14 @@ nas_ie_lv!(
     Aun3DeviceSecurityKey, own_debug
 );
 /// The key of an AUN3 device, by the length of its IE.
-impl core::fmt::Debug for Aun3DeviceSecurityKey {
+impl core::fmt::Debug for Aun3DeviceSecurityKey<'_> {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         crate::common::display::hidden_octets(f, "Aun3DeviceSecurityKey", &self.value)
     }
 }
 
 /// A key by its length alone: `hidden (16 octets)`.
-impl core::fmt::Display for Aun3DeviceSecurityKey {
+impl core::fmt::Display for Aun3DeviceSecurityKey<'_> {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         core::fmt::Display::fmt(&crate::common::display::Hidden(self.value.len()), f)
     }
@@ -735,14 +745,14 @@ nas_ie_lve!(
     RelayKeyResponseParameters, own_debug
 );
 /// K_NR_ProSe, by the length of the IE.
-impl core::fmt::Debug for RelayKeyResponseParameters {
+impl core::fmt::Debug for RelayKeyResponseParameters<'_> {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         crate::common::display::hidden_octets(f, "RelayKeyResponseParameters", &self.value)
     }
 }
 
 /// A key by its length alone: `hidden (16 octets)`.
-impl core::fmt::Display for RelayKeyResponseParameters {
+impl core::fmt::Display for RelayKeyResponseParameters<'_> {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         core::fmt::Display::fmt(&crate::common::display::Hidden(self.value.len()), f)
     }

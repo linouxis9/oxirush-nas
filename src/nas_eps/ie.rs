@@ -32,7 +32,7 @@
 
 pub(crate) use crate::common::Plmn;
 use crate::common::field_table::field_row;
-use crate::common::{counted, sized, within};
+use crate::common::{Octets, counted, sized, within};
 use crate::nas_eps::*;
 use crate::prelude::*;
 
@@ -212,9 +212,9 @@ impl EsmCause {
 
 // END TS24301 IE
 
-impl EsmMessageContainer {
+impl EsmMessageContainer<'_> {
     /// Decode the contained plain ESM PDU.
-    pub fn decode_as_esm_message(&self) -> crate::common::Result<crate::nas_eps::Message> {
+    pub fn decode_as_esm_message(&self) -> crate::common::Result<crate::nas_eps::Message<'_>> {
         use crate::nas_eps::Message;
         let message = Message::decode(&self.value)?;
         if matches!(message, Message::Esm(..)) {
@@ -284,7 +284,7 @@ const SPLIT_PG_CYCLES: [u16; 34] = [
 
 oxirush_utils::bits! {
     over [crate::common::field_table::Row, field_row]
-    impl DrxParameter (value) "10.5.5.6" octets 2 {
+    impl DrxParameter<'_> (value) "10.5.5.6" octets 2 {
         split_pg_cycle_code "SPLIT PG CYCLE CODE": 0 1 8,
         s1_drx_value "CN Specific DRX cycle length coefficient and DRX value for S1 mode": 1 5 4 as S1DrxValue,
         split_on_ccch "SPLIT on CCCH": 1 4 1,
@@ -293,7 +293,7 @@ oxirush_utils::bits! {
 }
 crate::common::field_table::table_ie!(DrxParameter, octets, 2..=2, receives 2);
 
-impl DrxParameter {
+impl DrxParameter<'_> {
     /// SPLIT PG CYCLE: code 0 is 704 (no DRX), and reserved codes are read
     /// as 1.
     pub fn split_pg_cycle(&self) -> Option<u16> {
@@ -342,14 +342,14 @@ crate::common::enums::values_readable!(VoiceDomainPreference);
 
 oxirush_utils::bits! {
     over [crate::common::field_table::Row, field_row]
-    impl VoiceDomainPreferenceAndUeUsageSetting (value) "10.5.5.28" octets 1 {
+    impl VoiceDomainPreferenceAndUeUsageSetting<'_> (value) "10.5.5.28" octets 1 {
         voice_domain_preference "Voice domain preference for E-UTRAN": 0 1 2 as VoiceDomainPreference,
         data_centric "UE's usage setting": 0 3 1,
     }
 }
 crate::common::field_table::table_ie!(VoiceDomainPreferenceAndUeUsageSetting, octets, 1..=1, receives 1);
 
-impl VoiceDomainPreferenceAndUeUsageSetting {
+impl VoiceDomainPreferenceAndUeUsageSetting<'_> {
     /// Build with the spare bits clear.
     pub fn from_fields(preference: VoiceDomainPreference, data_centric: bool) -> Self {
         Self::new(vec![u8::from(data_centric) << 2 | u8::from(preference)])
@@ -366,7 +366,7 @@ impl VoiceDomainPreferenceAndUeUsageSetting {
 
 oxirush_utils::bits! {
     over [crate::common::field_table::Row, field_row]
-    impl N1UeNetworkCapability (value) "9.9.3.57" octets 1 {
+    impl N1UeNetworkCapability<'_> (value) "9.9.3.57" octets 1 {
         pnb_ciot "5GS-PNB-CIoT": 0 5 2 as PreferredCiotBehavior,
         cp_ciot "5G-CP CIoT": 0 1 1,
         n3_data "N3 data": 0 2 1,
@@ -377,14 +377,14 @@ oxirush_utils::bits! {
 }
 crate::common::field_table::table_ie!(N1UeNetworkCapability, octets, 1..=1, receives 0, trailing);
 
-impl Default for N1UeNetworkCapability {
+impl Default for N1UeNetworkCapability<'_> {
     /// One octet with no capability indicated.
     fn default() -> Self {
         Self::new(vec![0])
     }
 }
 
-impl N1UeNetworkCapability {
+impl N1UeNetworkCapability<'_> {
     /// The sender rule that [`Self::is_well_formed`] checks, as `validate()` says it.
     pub(crate) const SENDER_RULE: &'static str =
         "1 to 13 octets with octet 3 bit 8 clear and later octets spare";
@@ -395,7 +395,7 @@ impl N1UeNetworkCapability {
     }
 }
 
-impl NetworkResourceIdentifierContainer {
+impl NetworkResourceIdentifierContainer<'_> {
     /// The 10-bit NRI container value: TMSI bits 23 to 14 (TS 24.008
     /// §10.5.5.31). Spare bits and extra octets are ignored.
     pub fn nri(&self) -> Option<u16> {
@@ -567,7 +567,7 @@ fn nbifom_parameter_is_well_formed(
         }
 }
 
-impl NbifomContainer {
+impl NbifomContainer<'_> {
     /// Parameter units in wire order; `None` if a unit overruns the value.
     pub fn parameters(&self) -> Option<Vec<NbifomParameter>> {
         let mut parameters = Vec::new();
@@ -708,12 +708,12 @@ impl CipheringDataSet {
 
 impl CipheringDataSet {
     /// The tracking areas of the set, or `None` for the whole serving PLMN.
-    pub fn tai_list_value(&self) -> Option<TrackingAreaIdentityList> {
-        (!self.tai_list.is_empty()).then(|| TrackingAreaIdentityList::new(self.tai_list.clone()))
+    pub fn tai_list_value(&self) -> Option<TrackingAreaIdentityList<'_>> {
+        (!self.tai_list.is_empty()).then(|| TrackingAreaIdentityList::new(&self.tai_list))
     }
 }
 
-impl CipheringKeyData {
+impl CipheringKeyData<'_> {
     /// Decode the ciphering data sets. The receiver keeps the first 16 sets
     /// and ignores the remaining octets (Table 9.9.3.56.1); decoding stops at
     /// the first incomplete set. Spare bits of the c0 length octet are ignored.
@@ -840,7 +840,7 @@ crate::common::readable::readable!(
 #[cfg(feature = "tree")]
 crate::common::readable::serde_by_readable!(SAndFMonitoringList);
 
-impl SAndFSatelliteOperationParameters {
+impl SAndFSatelliteOperationParameters<'_> {
     /// S&F wait time duration in seconds, when indicated.
     pub fn wait_time(&self) -> Option<u16> {
         let flags = *self.value.first()?;
@@ -1252,7 +1252,7 @@ impl RemoteUeContext {
 }
 
 /// Remote UE context list (TS 24.301 §9.9.4.20).
-impl RemoteUeContextList {
+impl RemoteUeContextList<'_> {
     /// Split the declared remote UE contexts without changing their bytes.
     pub fn context_octets(&self) -> Option<Vec<&[u8]>> {
         let count = usize::from(*self.value.first()?);
@@ -1326,7 +1326,7 @@ oxirush_utils::named_values! {
 }
 crate::common::enums::values_readable!(PkmfAddressType);
 
-impl PkmfAddress {
+impl PkmfAddress<'_> {
     /// Raw address type (octet 3, bits 3-1).
     pub fn address_type_raw(&self) -> Option<u8> {
         self.value.first().map(|octet| octet & 0x07)
@@ -1603,7 +1603,7 @@ fn receiver_imsi(value: &[u8], kind: u8) -> Option<Imsi> {
     crate::common::receiver_identity(value, 8, |octets| Imsi::from_nas_octets(kind, octets).ok())
 }
 
-impl MobileIdentity {
+impl MobileIdentity<'_> {
     /// Build an IDENTITY RESPONSE mobile identity containing an IMSI.
     pub fn from_imsi(imsi: &str) -> core::result::Result<Self, ValueError> {
         Ok(Self::new(Imsi::new(imsi)?.to_nas_octets(1)))
@@ -1696,7 +1696,7 @@ impl MobileIdentity {
     }
 }
 
-impl EpsMobileIdentity {
+impl EpsMobileIdentity<'_> {
     /// Build an EPS mobile identity containing an IMSI.
     pub fn from_imsi(imsi: &str) -> core::result::Result<Self, ValueError> {
         let kind = u8::from(MobileIdentityTypeEps::Imsi);
@@ -1874,7 +1874,7 @@ fn tai_of(value: &[u8]) -> Option<TaiEps> {
     TaiEps::from_nas_octets(<[u8; 5]>::try_from(value).ok()?).ok()
 }
 
-impl TrackingAreaIdentity {
+impl TrackingAreaIdentity<'_> {
     /// Build from a typed TAI.
     pub fn from_tai(tai: TaiEps) -> Self {
         Self::new(tai.to_nas_octets())
@@ -1970,7 +1970,7 @@ impl PdnAddressValue {
     }
 }
 
-impl PdnAddress {
+impl PdnAddress<'_> {
     /// Build from a typed address.
     pub fn from_pdn_address(address: PdnAddressValue) -> Self {
         Self::new(address.to_bytes())
@@ -2207,7 +2207,7 @@ impl ApnAmbr {
     }
 }
 
-impl ApnAggregateMaximumBitRate {
+impl ApnAggregateMaximumBitRate<'_> {
     /// Build from coded octets.
     pub fn from_ambr(ambr: ApnAmbr) -> core::result::Result<Self, ValueError> {
         Ok(Self::new(ambr.to_bytes()?))
@@ -2354,7 +2354,7 @@ impl ExtendedApnAmbr {
     }
 }
 
-impl ExtendedApnAggregateMaximumBitRate {
+impl ExtendedApnAggregateMaximumBitRate<'_> {
     /// Typed value.
     pub fn ambr(&self) -> Option<ExtendedApnAmbr> {
         ExtendedApnAmbr::from_bytes(&self.value)
@@ -2574,7 +2574,7 @@ impl EpsQos {
     }
 }
 
-impl EpsQualityOfService {
+impl EpsQualityOfService<'_> {
     /// Build from coded octets.
     pub fn from_qos(qos: EpsQos) -> core::result::Result<Self, crate::common::ValueError> {
         Ok(Self::new(qos.to_bytes()?))
@@ -2617,7 +2617,7 @@ impl EpsQualityOfService {
 
 /// Quality of service of TS 24.008 §10.5.6.5, carried as Negotiated QoS and
 /// New QoS (TS 24.301 §9.9.4.12). Value octet `n` is IE octet `n + 3`.
-impl QualityOfService {
+impl QualityOfService<'_> {
     fn octet(&self, ie_octet: usize) -> Option<u8> {
         self.value.get(ie_octet - 3).copied()
     }
@@ -2934,7 +2934,7 @@ impl ExtendedEpsQos {
     }
 }
 
-impl ExtendedQualityOfService {
+impl ExtendedQualityOfService<'_> {
     /// Typed value.
     pub fn qos(&self) -> Option<ExtendedEpsQos> {
         ExtendedEpsQos::from_bytes(&self.value)
@@ -2956,7 +2956,7 @@ impl ExtendedQualityOfService {
 crate::common::ts24301::ue_network_capability_ie!(UeNetworkCapability);
 crate::common::ts24301::ue_security_capability_ie!(UeSecurityCapability, UeNetworkCapability);
 
-impl UeSecurityCapability {
+impl UeSecurityCapability<'_> {
     /// Add to these replayed capabilities the GPRS algorithms of the MS
     /// network capability that the UE sent, which a SECURITY MODE COMMAND
     /// repeats too (TS 24.301 §5.4.3.2): the octet of GEA1 to GEA7, after
@@ -3885,7 +3885,7 @@ impl Tft {
     }
 }
 
-impl TrafficFlowTemplate {
+impl TrafficFlowTemplate<'_> {
     /// Parse this IE as a TFT under the receiver rules.
     pub fn tft(&self) -> Option<Tft> {
         Tft::from_bytes(&self.value)
@@ -3913,7 +3913,7 @@ impl TrafficFlowTemplate {
     }
 }
 
-impl TrafficFlowAggregateDescription {
+impl TrafficFlowAggregateDescription<'_> {
     /// Parse a traffic flow aggregate under the receiver rules; new
     /// filters may repeat the identifier 0.
     pub fn tft(&self) -> Option<Tft> {
@@ -3982,14 +3982,14 @@ crate::common::readable::serde_by_readable!(T3412ExtendedTimer);
 
 oxirush_utils::bits! {
     over [crate::common::field_table::Row, field_row]
-    impl T3412ExtendedValue (value) "10.5.7.4a" octets 1 {
+    impl T3412ExtendedValue<'_> (value) "10.5.7.4a" octets 1 {
         unit "Unit": 0 6 3 as GprsTimer3Unit,
         timer_value "Timer value": 0 1 5,
     }
 }
 crate::common::field_table::table_ie!(T3412ExtendedValue, octets, 1..=1, receives 1);
 
-impl T3412ExtendedValue {
+impl T3412ExtendedValue<'_> {
     /// Unit and value of the first value octet; extra octets are ignored.
     pub fn timer(&self) -> Option<(GprsTimer3Unit, u8)> {
         let octet = *self.value.first()?;
@@ -4154,7 +4154,7 @@ crate::common::enums::values_readable!(CsLcsSupport);
 
 oxirush_utils::bits! {
     over [crate::common::field_table::Row, field_row]
-    impl EpsNetworkFeatureSupport (value) "9.9.3.12A" octets 3 {
+    impl EpsNetworkFeatureSupport<'_> (value) "9.9.3.12A" octets 3 {
         cs_lcs "CS-LCS": 0 4 2 as CsLcsSupport,
         ims_vops "IMS VoPS": 0 1 1,
         emc_bs "EMC BS": 0 2 1,
@@ -4181,14 +4181,14 @@ oxirush_utils::bits! {
 }
 crate::common::field_table::table_ie!(EpsNetworkFeatureSupport, octets, 1..=3, receives 0, trailing);
 
-impl Default for EpsNetworkFeatureSupport {
+impl Default for EpsNetworkFeatureSupport<'_> {
     /// One octet with no feature indicated.
     fn default() -> Self {
         Self::new(vec![0])
     }
 }
 
-impl EpsNetworkFeatureSupport {
+impl EpsNetworkFeatureSupport<'_> {
     /// S1-U data transfer as interpreted by the UE: supported when control
     /// plane CIoT EPS optimization is not indicated.
     pub fn s1u_data_supported(&self) -> bool {
@@ -4214,14 +4214,14 @@ impl EpsNetworkFeatureSupport {
 
 oxirush_utils::bits! {
     over [crate::common::field_table::Row, field_row]
-    impl ReAttemptIndicator (value) "10.5.6.5a" octets 1 {
+    impl ReAttemptIndicator<'_> (value) "10.5.6.5a" octets 1 {
         ratc_not_allowed "RATC-NOT-ALLOWED": 0 1 1,
         eplmnc_not_allowed "EPLMNC-NOT-ALLOWED": 0 2 1,
     }
 }
 crate::common::field_table::table_ie!(ReAttemptIndicator, octets, 1..=1, receives 0, trailing);
 
-impl ReAttemptIndicator {
+impl ReAttemptIndicator<'_> {
     /// Build from the two restriction flags with spare bits clear.
     pub fn from_flags(eplmnc_not_allowed: bool, ratc_not_allowed: bool) -> Self {
         Self::new(vec![
@@ -4243,7 +4243,7 @@ pub use crate::common::ts24301::DownlinkDataExpected;
 pub use crate::common::ts24301::{IpHdrCompAdditionalSetupType, IpHdrCompProfiles};
 crate::common::ts24301::header_compression_configuration_ie!(HeaderCompressionConfiguration);
 
-impl HeaderCompressionConfigurationStatus {
+impl HeaderCompressionConfigurationStatus<'_> {
     /// Whether the header compression configuration of EBI 1 to 15 is used
     /// (bit clear, §9.9.4.27); `None` for other EBIs or a missing octet.
     pub fn is_configuration_used(&self, ebi: u8) -> Option<bool> {
@@ -4455,7 +4455,7 @@ impl CallingPartyNumber {
     }
 }
 
-impl Cli {
+impl Cli<'_> {
     /// Typed calling party number; spare bits are ignored.
     pub fn number(&self) -> Option<CallingPartyNumber> {
         let (&first, rest) = self.value.split_first()?;
@@ -4573,7 +4573,7 @@ impl Cli {
     }
 }
 
-impl DcnId {
+impl DcnId<'_> {
     /// The 16-bit DCN-ID (TS 24.008 §10.5.5.35); extra octets are ignored.
     pub fn dcn_id(&self) -> Option<u16> {
         let [high, low] = *self.value.first_chunk::<2>()?;
@@ -4604,13 +4604,13 @@ crate::common::enums::values_readable!(NbS1DrxValue);
 // NB-S1 DRX parameter (TS 24.301 §9.9.3.63).
 oxirush_utils::bits! {
     over [crate::common::field_table::Row, field_row]
-    impl NbS1DrxParameter (value) "" octets 1 {
+    impl NbS1DrxParameter<'_> (value) "" octets 1 {
         drx_value "DRX-VALUE": 0 1 4 as NbS1DrxValue,
     }
 }
 crate::common::field_table::table_ie!(NbS1DrxParameter, octets, 1..=1, receives 1, name);
 
-impl NbS1DrxParameter {
+impl NbS1DrxParameter<'_> {
     /// Build from a DRX value with the spare bits clear.
     pub fn from_drx_value(value: NbS1DrxValue) -> Self {
         Self::new(vec![u8::from(value)])
@@ -4625,7 +4625,7 @@ impl NbS1DrxParameter {
 }
 
 /// IMSI offset (TS 24.301 §9.9.3.64).
-impl ImsiOffset {
+impl ImsiOffset<'_> {
     /// The 16-bit IMSI offset; extra octets are ignored.
     pub fn imsi_offset(&self) -> Option<u16> {
         let [high, low] = *self.value.first_chunk::<2>()?;
@@ -4646,7 +4646,7 @@ oxirush_utils::named_values! {
 }
 crate::common::enums::values_readable!(NotificationIndicatorValue);
 
-impl NotificationIndicator {
+impl NotificationIndicator<'_> {
     /// Typed indicator; unused and reserved values return `None`.
     pub fn indicator(&self) -> Option<NotificationIndicatorValue> {
         match self.value.first()? {
@@ -4728,7 +4728,7 @@ impl PacketFlowId {
     }
 }
 
-impl PacketFlowIdentifier {
+impl PacketFlowIdentifier<'_> {
     /// Typed PFI; the spare bit is ignored and reserved values return `None`.
     pub fn pfi(&self) -> Option<PacketFlowId> {
         PacketFlowId::from_u8(*self.value.first()?)
@@ -4759,7 +4759,7 @@ impl PacketFlowIdentifier {
     }
 }
 
-impl TransactionIdentifier {
+impl TransactionIdentifier<'_> {
     /// TI flag (octet 3, bit 8): set when the message is sent to the side
     /// that originated the TI (TS 24.007 §11.2.3.1.3).
     pub fn ti_flag(&self) -> Option<bool> {
@@ -4801,7 +4801,7 @@ impl TransactionIdentifier {
     }
 }
 
-impl UeRadioCapabilityIdAvailability {
+impl UeRadioCapabilityIdAvailability<'_> {
     /// Whether a UE radio capability ID is available; values other than 1
     /// are read as "not available" (Table 9.9.3.58.1).
     pub fn is_available(&self) -> Option<bool> {
@@ -4816,13 +4816,13 @@ impl UeRadioCapabilityIdAvailability {
 
 oxirush_utils::bits! {
     over [crate::common::field_table::Row, field_row]
-    impl UeRadioCapabilityIdRequest (value) "9.9.3.65" octets 1 {
+    impl UeRadioCapabilityIdRequest<'_> (value) "9.9.3.65" octets 1 {
         is_requested "URCIDR": 0 1 1,
     }
 }
 crate::common::field_table::table_ie!(UeRadioCapabilityIdRequest, octets, 1..=1, receives 1);
 
-impl UeRadioCapabilityIdRequest {
+impl UeRadioCapabilityIdRequest<'_> {
     /// Build with the spare bits clear.
     pub fn from_requested(requested: bool) -> Self {
         Self::new(vec![u8::from(requested)])
@@ -4843,7 +4843,7 @@ crate::common::readable::readable!(struct Lai { plmn as plmn, lac });
 #[cfg(feature = "tree")]
 crate::common::readable::serde_by_readable!(Lai);
 
-impl LocationAreaIdentification {
+impl LocationAreaIdentification<'_> {
     /// Typed LAI; `None` for a PLMN that does not decode, which the
     /// network treats as a deleted LAI.
     pub fn lai(&self) -> Option<Lai> {
@@ -4864,7 +4864,7 @@ impl LocationAreaIdentification {
 
 // ── Nonces, signatures, and hashes (TS 24.301 §9.9.3.25, §9.9.3.26, §9.9.3.50) ──
 
-impl Nonce {
+impl Nonce<'_> {
     /// The 32-bit nonce; `None` unless four octets are present.
     pub fn nonce(&self) -> Option<u32> {
         Some(u32::from_be_bytes(self.value.as_slice().try_into().ok()?))
@@ -4881,7 +4881,7 @@ impl Nonce {
     }
 }
 
-impl PTmsiSignature {
+impl PTmsiSignature<'_> {
     /// The 24-bit P-TMSI signature (TS 24.008 §10.5.5.8).
     pub fn p_tmsi_signature(&self) -> Option<u32> {
         match self.value.as_slice() {
@@ -4893,11 +4893,13 @@ impl PTmsiSignature {
     /// Build from a signature of 24 bits.
     pub fn from_p_tmsi_signature(signature: u32) -> core::result::Result<Self, ValueError> {
         within("p-tmsi-signature", signature, 0, 0x00ff_ffff)?;
-        Ok(Self::new(&signature.to_be_bytes()[1..]))
+        Ok(Self::new(
+            Octets::from(&signature.to_be_bytes()[1..]).into_owned(),
+        ))
     }
 }
 
-impl HashMme {
+impl HashMme<'_> {
     /// The 64-bit HashMME (TS 24.301 §9.9.3.50); octets beyond eight are ignored.
     pub fn hash_mme(&self) -> Option<[u8; 8]> {
         self.value.get(..8)?.try_into().ok()
@@ -4918,7 +4920,7 @@ impl HashMme {
 
 // ── UE additional security capability (TS 24.301 §9.9.3.53) ─────────────────
 
-impl UeAdditionalSecurityCapability {
+impl UeAdditionalSecurityCapability<'_> {
     /// 5G-EA0 to 5G-EA15 as a bitmap with 5G-EA0 in the most significant bit.
     pub fn ea_bits(&self) -> Option<u16> {
         Some(u16::from_be_bytes(self.value.get(..2)?.try_into().ok()?))
@@ -4998,7 +5000,7 @@ impl UeAdditionalSecurityCapability {
 
 oxirush_utils::bits! {
     over [crate::common::field_table::Row, field_row]
-    impl MsNetworkCapability (value) "10.5.5.12" octets 8 {
+    impl MsNetworkCapability<'_> (value) "10.5.5.12" octets 8 {
         gea1 "GEA1": 0 8 1,
         sm_dedicated "SM-DEDICATED": 0 7 1,
         sm_gprs "SM-GPRS": 0 6 1,
@@ -5023,7 +5025,7 @@ oxirush_utils::bits! {
 }
 crate::common::field_table::table_ie!(MsNetworkCapability, octets, 2..=8, receives 0, trailing);
 
-impl MsNetworkCapability {
+impl MsNetworkCapability<'_> {
     /// SS screening indicator (octet 3, bits 4-3).
     pub fn ss_screening_indicator(&self) -> Option<u8> {
         self.value.first().map(|octet| (octet >> 2) & 0x03)
@@ -5061,7 +5063,7 @@ impl MsNetworkCapability {
     }
 }
 
-impl MobileStationClassmark3 {
+impl MobileStationClassmark3<'_> {
     /// The sender rule that [`Self::is_well_formed`] checks, as `validate()` says it.
     pub(crate) const SENDER_RULE: &'static str = "at most 32 octets";
     /// Sender check: at most 32 octets. The CSN.1 content is not decoded.
@@ -5072,10 +5074,10 @@ impl MobileStationClassmark3 {
 
 // ── Replayed NAS message container (TS 24.301 §9.9.3.51) ────────────────────
 
-impl ReplayedNasMessageContainer {
+impl ReplayedNasMessageContainer<'_> {
     /// Decode the replayed ATTACH REQUEST or TRACKING AREA UPDATE REQUEST,
     /// which is carried without a NAS security header.
-    pub fn decode_as_emm_message(&self) -> crate::common::Result<crate::nas_eps::Message> {
+    pub fn decode_as_emm_message(&self) -> crate::common::Result<crate::nas_eps::Message<'_>> {
         use crate::nas_eps::{EmmMessage, Message};
         let message = Message::decode(&self.value)?;
         if matches!(
@@ -5598,7 +5600,7 @@ mod shown {
     }
 
     /// The EPS algorithms of a UE network capability: `EEA0 EEA2 / EIA2`.
-    impl fmt::Display for UeNetworkCapability {
+    impl fmt::Display for UeNetworkCapability<'_> {
         fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
             let eea = |number| self.supports_eea(number);
             let eia = |number| self.supports_eia(number);
@@ -5607,7 +5609,7 @@ mod shown {
     }
 
     /// The EPS algorithms of a UE security capability: `EEA0 EEA2 / EIA2`.
-    impl fmt::Display for UeSecurityCapability {
+    impl fmt::Display for UeSecurityCapability<'_> {
         fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
             let eea = |number| self.supports_eea(number);
             let eia = |number| self.supports_eia(number);
@@ -5618,7 +5620,7 @@ mod shown {
     /// An EPS mobile identity, whole, as the service based interfaces write
     /// it: `4g-guti-...`, `imsi-...` or `imei-...`. One whose octets do not
     /// read as its type shows them.
-    impl fmt::Display for EpsMobileIdentity {
+    impl fmt::Display for EpsMobileIdentity<'_> {
         fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
             if let Some(guti) = self.as_guti() {
                 guti.fmt(f)
@@ -5641,7 +5643,7 @@ mod shown {
     /// A mobile identity of TS 24.008, whole: `imsi-...`, `imei-...`,
     /// `imeisv-...`, `tmsi-c0000001` or `no identity`. One of another type, as
     /// a TMGI, shows its octets.
-    impl fmt::Display for MobileIdentity {
+    impl fmt::Display for MobileIdentity<'_> {
         fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
             if let Some(imsi) = self.as_imsi() {
                 write!(f, "imsi-{imsi}")
@@ -5668,7 +5670,7 @@ mod shown {
     }
 
     /// A list of tracking areas: `[208-93-0001, 208-93-0002]`.
-    impl fmt::Display for TrackingAreaIdentityList {
+    impl fmt::Display for TrackingAreaIdentityList<'_> {
         fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
             let tais: Vec<TaiEps> = (self.entries().iter())
                 .flat_map(TaiListEntry::tracking_area_identities)
@@ -5681,7 +5683,7 @@ mod shown {
     }
 
     /// A tracking area identity: `208-93-0001`.
-    impl fmt::Display for TrackingAreaIdentity {
+    impl fmt::Display for TrackingAreaIdentity<'_> {
         fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
             match self.tai() {
                 Some(tai) => tai.fmt(f),
@@ -5699,7 +5701,7 @@ mod shown {
 
     /// A T3412 extended value, as a UE reads it in an integrity protected
     /// message: `54 min`, `deactivated`, or `not included` for unit 111.
-    impl fmt::Display for T3412ExtendedValue {
+    impl fmt::Display for T3412ExtendedValue<'_> {
         fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
             match self.value_for_ue(true) {
                 Some(T3412ExtendedTimer::Seconds(seconds)) => display::Duration(seconds).fmt(f),
@@ -5711,7 +5713,7 @@ mod shown {
     }
 
     /// An access point name: `internet`.
-    impl fmt::Display for AccessPointName {
+    impl fmt::Display for AccessPointName<'_> {
         fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
             match self.as_string() {
                 Some(name) => f.write_str(&name),
@@ -5721,7 +5723,7 @@ mod shown {
     }
 
     /// A PDN address: `IPv4 10.0.0.1`, `non-IP`, `Ethernet`.
-    impl fmt::Display for PdnAddress {
+    impl fmt::Display for PdnAddress<'_> {
         fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
             match self.pdn_address() {
                 Some(PdnAddressValue::Ipv4(ipv4)) => display::address(f, Some(ipv4), None),
@@ -5740,14 +5742,14 @@ mod shown {
     }
 
     /// An APN-AMBR: `DL 100 Mbps UL 50 Mbps`.
-    impl fmt::Display for ApnAggregateMaximumBitRate {
+    impl fmt::Display for ApnAggregateMaximumBitRate<'_> {
         fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
             display::rates(f, self.downlink_kbps(), self.uplink_kbps(), &self.value)
         }
     }
 
     /// An EPS QoS by its QCI: `QCI 9`.
-    impl fmt::Display for EpsQualityOfService {
+    impl fmt::Display for EpsQualityOfService<'_> {
         fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
             match self.qos() {
                 Some(qos) => write!(f, "QCI {}", qos.qci),
@@ -5758,7 +5760,7 @@ mod shown {
 
     /// A traffic flow template: its operation and its packet filters,
     /// `Create, 2 filters`.
-    impl fmt::Display for TrafficFlowTemplate {
+    impl fmt::Display for TrafficFlowTemplate<'_> {
         fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
             match self.tft() {
                 Some(tft) => tft_shown(f, &tft),
@@ -5768,7 +5770,7 @@ mod shown {
     }
 
     /// A traffic flow aggregate: its operation and its packet filters.
-    impl fmt::Display for TrafficFlowAggregateDescription {
+    impl fmt::Display for TrafficFlowAggregateDescription<'_> {
         fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
             match self.tft() {
                 Some(tft) => tft_shown(f, &tft),
@@ -5808,7 +5810,7 @@ mod shown {
     }
 
     /// What an ESM message container carries: the ESM message, or its octets.
-    impl fmt::Display for EsmMessageContainer {
+    impl fmt::Display for EsmMessageContainer<'_> {
         fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
             match self.decode_as_esm_message() {
                 Ok(message) => message.fmt(f),
@@ -5819,7 +5821,7 @@ mod shown {
 
     /// What a replayed NAS message container carries: the ATTACH REQUEST or
     /// the TRACKING AREA UPDATE REQUEST, or its octets.
-    impl fmt::Display for ReplayedNasMessageContainer {
+    impl fmt::Display for ReplayedNasMessageContainer<'_> {
         fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
             match self.decode_as_emm_message() {
                 Ok(message) => message.fmt(f),
@@ -6405,7 +6407,8 @@ mod tests {
         // Bits 5 to 3 of octet 3a are spare (Wireshark: "Spare bit(s)"): the
         // CLI of a received CS SERVICE NOTIFICATION keeps them.
         let message =
-            crate::nas_eps::Message::decode(&hex::decode("076401600401bc214365").unwrap()).unwrap();
+            crate::nas_eps::Message::decode_owned(&hex::decode("076401600401bc214365").unwrap())
+                .unwrap();
         let crate::nas_eps::Message::Emm(
             _,
             crate::nas_eps::EmmMessage::CsServiceNotification(notification),
@@ -6690,7 +6693,7 @@ mod tests {
 
     #[test]
     fn replayed_nas_message_container_carries_plain_attach_or_tau_request() {
-        let attach = crate::nas_eps::Message::decode(
+        let attach = crate::nas_eps::Message::decode_owned(
             &hex::decode("07410108991007000020160605e0e000000000250243d011d1271d8080211001000010810600000000830600000000000a00000d00001000c0d0c1").unwrap(),
         )
         .unwrap();

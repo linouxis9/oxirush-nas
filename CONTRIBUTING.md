@@ -53,9 +53,10 @@ refuses by the clause.
 cargo +nightly fuzz run decode_5gs -- -max_total_time=60 -max_len=512 -dict=fuzz/nas-5gs.dict
 ```
 
-`fuzz/` has twelve [cargo-fuzz](https://crates.io/crates/cargo-fuzz) targets,
-six for each system: they decode, edit and build messages, take any path of
-their trees, and protect them. `seed.sh` writes their seeds from the
+`fuzz/` has fourteen [cargo-fuzz](https://crates.io/crates/cargo-fuzz) targets,
+seven for each system: they decode, edit and build messages, take any path of
+their trees, and protect them, and they compare `decode_owned` with `decode`
+then `into_owned`. `seed.sh` writes their seeds from the
 fixtures and the lab captures. CI runs each for a minute at a push, an hour
 each day but Tuesday and Sunday, and four hours on Tuesday.
 

@@ -63,7 +63,7 @@ impl TaiParts for oxirush_utils::identity::TaiEps {
 /// entries that do not decode (TS 24.007 §11.4.2).
 macro_rules! plmn_sequence_ie {
     ($name:ident, $min:literal, $max:literal) => {
-        impl $name {
+        impl $name<'_> {
             /// PLMN identities in wire order.
             pub fn plmns(&self) -> Vec<crate::common::Plmn> {
                 self.value

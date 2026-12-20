@@ -90,11 +90,13 @@ use crate::nas_5gs::MessageContainer;
 use crate::nas_5gs::SecurityHeaderType;
 use crate::nas_5gs::{
     ControlPlaneServiceRequest, DeregistrationRequestUeOriginating, GmmMessage, Message,
-    RegistrationRequest, ServiceRequest, validate_security_protected_inner_message,
+    OwnedGmmMessage, OwnedMessage, RegistrationRequest, ServiceRequest,
+    validate_security_protected_inner_message,
 };
 use crate::nas_5gs::{EXTENDED_PROTOCOL_DISCRIMINATOR_5GMM, Error, Result};
 use crate::nas_5gs::{
-    KeySetIdentifier, N1ModeToS1ModeNasTransparentContainer, S1ModeToN1ModeNasTransparentContainer,
+    KeySetIdentifier, N1ModeToS1ModeNasTransparentContainer,
+    OwnedS1ModeToN1ModeNasTransparentContainer, S1ModeToN1ModeNasTransparentContainer,
     SecurityAlgorithms,
 };
 use crate::prelude::*;
@@ -141,8 +143,8 @@ pub struct Verified<M> {
 /// with its octets.
 struct Plain {
     octets: Vec<u8>,
-    message: Message,
-    initial: Option<(Vec<u8>, Message)>,
+    message: OwnedMessage,
+    initial: Option<(Vec<u8>, OwnedMessage)>,
 }
 
 /// What `error` of the plain message `plain` is once the code of the
@@ -170,7 +172,7 @@ enum InitialForm {
     Cleartext,
     /// With its cleartext IEs alone, as this message has them, and the
     /// complete message ciphered in a NAS message container.
-    Contained(GmmMessage),
+    Contained(OwnedGmmMessage),
     /// As it is, with the value of its CIoT small data container ciphered:
     /// a CONTROL PLANE SERVICE REQUEST that has no other IE to cipher.
     SmallData,
@@ -198,7 +200,7 @@ fn initial_form(message: &GmmMessage) -> Result<InitialForm> {
                 .into(),
         )),
         false if cleartext == *message => Ok(InitialForm::Cleartext),
-        false => Ok(InitialForm::Contained(cleartext)),
+        false => Ok(InitialForm::Contained(cleartext.into_owned())),
     };
     match message {
         GmmMessage::RegistrationRequest(request) => {
@@ -251,7 +253,7 @@ fn initial_form(message: &GmmMessage) -> Result<InitialForm> {
 }
 
 /// Give the initial NAS message `message` its NAS message container.
-fn contain(message: &mut GmmMessage, container: MessageContainer) {
+fn contain<'a>(message: &mut GmmMessage<'a>, container: MessageContainer<'a>) {
     let place = match message {
         GmmMessage::RegistrationRequest(request) => &mut request.nas_message_container,
         GmmMessage::DeregistrationRequestUeOriginating(request) => {
@@ -903,7 +905,7 @@ impl SecurityContext {
         plain: &[u8],
         count: NasCount,
         connection: NasConnection,
-    ) -> Result<Option<(Vec<u8>, Message)>> {
+    ) -> Result<Option<(Vec<u8>, OwnedMessage)>> {
         let Message::Gmm(header, message) = received else {
             return Ok(None);
         };
@@ -922,12 +924,14 @@ impl SecurityContext {
             GmmMessage::ControlPlaneServiceRequest(request)
                 if request.ciot_small_data_container.is_some() =>
             {
-                let mut complete = request.clone();
+                let mut complete = request.as_ref().clone().into_owned();
                 if let Some(container) = &mut complete.ciot_small_data_container {
                     decipher(&mut container.value);
                 }
-                let complete =
-                    Message::Gmm(*header, GmmMessage::ControlPlaneServiceRequest(complete));
+                let complete = Message::Gmm(
+                    *header,
+                    GmmMessage::ControlPlaneServiceRequest(Box::new(complete)),
+                );
                 let octets = complete.encode().map_err(|error| refused(error, plain))?;
                 return Ok(Some((octets, complete)));
             }
@@ -949,7 +953,7 @@ impl SecurityContext {
             let cleartext = plain.get(..CPSR_CLEARTEXT).unwrap_or(plain);
             octets = [cleartext, &octets].concat();
         }
-        let complete = Message::decode(&octets).map_err(|error| refused(error, &octets))?;
+        let complete = Message::decode_owned(&octets).map_err(|error| refused(error, &octets))?;
         // The container has the entire message that it is in.
         match &complete {
             Message::Gmm(_, inner) if inner.message_type() == message.message_type() => {
@@ -1128,7 +1132,7 @@ impl SecurityContext {
         data: &[u8],
         direction: Direction,
         connection: NasConnection,
-    ) -> Result<Verified<Message>> {
+    ) -> Result<Verified<OwnedMessage>> {
         let (plain, security_header_type, count) =
             self.unprotect_checked(data, direction, connection)?;
         let (message, sent, octets) = match plain.initial {
@@ -1217,7 +1221,8 @@ impl SecurityContext {
             (self.core).cipher(count, connection, direction, &mut decrypted);
         }
 
-        let decoded = Message::decode(&decrypted).map_err(|error| refused(error, &decrypted))?;
+        let decoded =
+            Message::decode_owned(&decrypted).map_err(|error| refused(error, &decrypted))?;
         let received = |error| refused_received(error, &decrypted);
         validate_security_protected_inner_message(&decoded, sht).map_err(received)?;
         validate_message_direction(&decoded, direction).map_err(received)?;
@@ -1381,7 +1386,7 @@ impl SecurityContext {
         &mut self,
         ncc: u8,
         ngksi: KeySetIdentifier,
-    ) -> Result<S1ModeToN1ModeNasTransparentContainer> {
+    ) -> Result<OwnedS1ModeToN1ModeNasTransparentContainer> {
         let (downlink, three_gpp) = (Direction::Downlink, NasConnection::ThreeGpp);
         let count = self.core.count(downlink, three_gpp).to_send()?;
         let (nea, nia) = (self.core.ciphering, self.core.integrity);

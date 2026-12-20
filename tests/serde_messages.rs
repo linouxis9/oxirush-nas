@@ -15,7 +15,7 @@ fn the_serde_form_of_each_fixture_is_its_tree() {
         .filter(|line| !line.starts_with('#'))
     {
         let (name, hex) = line.split_once('\t').unwrap();
-        let message = f::Message::decode(&hex::decode(hex).unwrap()).unwrap();
+        let message = f::Message::decode_owned(&hex::decode(hex).unwrap()).unwrap();
         let document = serde_json::to_value(&message).unwrap();
         assert_eq!(Value::from(document.clone()), message.to_tree(), "{name}");
         let restored: f::Message = serde_json::from_value(document).unwrap();
@@ -197,8 +197,8 @@ fn one_ie_alone_is_the_tree_that_a_message_shows_of_it() {
 /// write it back as it was.
 #[test]
 fn the_nas_transparent_containers_of_a_handover_are_trees_of_their_fields() {
-    type S1ToN1 = f::S1ModeToN1ModeNasTransparentContainer;
-    type IntraN1 = f::IntraN1ModeNasTransparentContainer;
+    type S1ToN1 = f::S1ModeToN1ModeNasTransparentContainer<'static>;
+    type IntraN1 = f::IntraN1ModeNasTransparentContainer<'static>;
     let s1_to_n1 = |octets: &str| S1ToN1::new(hex::decode(octets).unwrap());
     let intra_n1 = |octets: &str| IntraN1::new(hex::decode(octets).unwrap());
 
@@ -305,7 +305,7 @@ fn every_fixture_is_shown_as_a_tree_and_written_from_it() {
 fn the_tree_of_a_protected_message_writes_it() {
     // 5GMM STATUS under an integrity header, then ciphered octets
     for wire in ["7e0101020304007e006416", "7e02010203040512345678"] {
-        let message = f::Message::decode(&hex::decode(wire).unwrap()).unwrap();
+        let message = f::Message::decode_owned(&hex::decode(wire).unwrap()).unwrap();
         let tree = message.to_tree();
         assert!(tree.get("security-header").is_some(), "{tree}");
         let written =
@@ -315,7 +315,7 @@ fn the_tree_of_a_protected_message_writes_it() {
     }
     // EMM STATUS under an integrity header, then ciphered octets
     for wire in ["17010203040007600f", "270102030405123456"] {
-        let message = e::Message::decode(&hex::decode(wire).unwrap()).unwrap();
+        let message = e::Message::decode_owned(&hex::decode(wire).unwrap()).unwrap();
         let tree = message.to_tree();
         assert!(tree.get("security-header").is_some(), "{tree}");
         let written =
@@ -432,7 +432,7 @@ fn a_timer_in_a_list_that_its_seconds_do_not_write_back_is_shown_by_its_octets()
 fn a_tree_gives_back_what_the_review_saw_it_lose() {
     // ATTACH REQUEST whose UE network capability has UEA0, UEA1 and UIA1
     let wire = "0741710801101021436587f904e0e0c04000040201d011";
-    let message = e::Message::decode(&hex::decode(wire).unwrap()).unwrap();
+    let message = e::Message::decode_owned(&hex::decode(wire).unwrap()).unwrap();
     let tree = message.to_tree();
     let capability = &tree["ue-network-capability"];
     assert_eq!(
@@ -448,7 +448,7 @@ fn a_tree_gives_back_what_the_review_saw_it_lose() {
 
     // The same capability in a REGISTRATION REQUEST of 5GS
     let wire = "7e004179000d0102f839f0ff000021436587f91704e0e0c040";
-    let message = f::Message::decode(&hex::decode(wire).unwrap()).unwrap();
+    let message = f::Message::decode_owned(&hex::decode(wire).unwrap()).unwrap();
     let tree = message.to_tree();
     let capability = &tree["s1-ue-network-capability"];
     assert_eq!(
@@ -486,7 +486,7 @@ fn a_tree_gives_back_what_the_review_saw_it_lose() {
         ("2e0101d80003010131", "service-level-aa-container", "010131"),
         ("2e0101d80003feffff", "service-level-aa-container", "feffff"),
     ] {
-        let message = f::Message::decode(&hex::decode(wire).unwrap()).unwrap();
+        let message = f::Message::decode_owned(&hex::decode(wire).unwrap()).unwrap();
         let tree = message.to_tree();
         assert_eq!(tree[ie], tree!({ "octets": octets }), "{wire}");
         let written = f::Message::from_tree(tree).unwrap();
@@ -506,7 +506,7 @@ fn a_tree_gives_back_what_the_review_saw_it_lose() {
             "f0f0c0c07f",
         ),
     ] {
-        let message = e::Message::decode(&hex::decode(wire).unwrap()).unwrap();
+        let message = e::Message::decode_owned(&hex::decode(wire).unwrap()).unwrap();
         let tree = message.to_tree();
         assert_eq!(tree[ie], tree!({ "octets": octets }), "{wire}");
         let written = e::Message::from_tree(tree).unwrap();
@@ -514,7 +514,7 @@ fn a_tree_gives_back_what_the_review_saw_it_lose() {
     }
     // Without that bit, each algorithm is in the value
     let wire = "075d020005f0f0c0607f";
-    let message = e::Message::decode(&hex::decode(wire).unwrap()).unwrap();
+    let message = e::Message::decode_owned(&hex::decode(wire).unwrap()).unwrap();
     let tree = message.to_tree();
     let capability = &tree["replayed-ue-security-capabilities"];
     assert_eq!(
@@ -689,12 +689,12 @@ fn each_bit_of_the_capabilities_of_ts_24_301_has_its_member() {
     }
 }
 
-fn fgs(hex: &str) -> f::Message {
-    f::Message::decode(&hex::decode(hex).unwrap()).unwrap()
+fn fgs(hex: &str) -> f::Message<'static> {
+    f::Message::decode_owned(&hex::decode(hex).unwrap()).unwrap()
 }
 
-fn eps(hex: &str) -> e::Message {
-    e::Message::decode(&hex::decode(hex).unwrap()).unwrap()
+fn eps(hex: &str) -> e::Message<'static> {
+    e::Message::decode_owned(&hex::decode(hex).unwrap()).unwrap()
 }
 
 /// What a value says all of and does not decide is written in one form,
@@ -703,7 +703,7 @@ fn eps(hex: &str) -> e::Message {
 /// the partial lists of an EPS TAI list.
 #[test]
 fn a_value_that_does_not_decide_its_octets_is_written_in_one_form() {
-    let fgs = |wire: &str| f::Message::decode(&hex::decode(wire).unwrap()).unwrap();
+    let fgs = |wire: &str| f::Message::decode_owned(&hex::decode(wire).unwrap()).unwrap();
     for (wire, ie, value, written) in [
         // T3346 of ten minutes counted in decihours, and written in minutes
         (
@@ -763,7 +763,7 @@ fn a_value_that_does_not_decide_its_octets_is_written_in_one_form() {
     // An EPS TAI list has its partial lists, as one of 5GS has them, and
     // gives back its octets
     let wire = "07490054060002f8390001";
-    let message = e::Message::decode(&hex::decode(wire).unwrap()).unwrap();
+    let message = e::Message::decode_owned(&hex::decode(wire).unwrap()).unwrap();
     let tree = message.to_tree();
     assert_eq!(
         tree["tai-list"],
@@ -780,7 +780,7 @@ fn a_value_that_does_not_decide_its_octets_is_written_in_one_form() {
         "7e0044165f024100",
         "7e0044165f01",
     ] {
-        let Ok(other) = f::Message::decode(&hex::decode(other).unwrap()) else {
+        let Ok(other) = f::Message::decode_owned(&hex::decode(other).unwrap()) else {
             continue;
         };
         assert!(!reject.means_the_same(&other), "{other:?}");
@@ -795,7 +795,7 @@ fn the_ies_that_a_table_has_no_place_for_are_in_the_tree() {
     // SERVICE ACCEPT: a PDU session status, an IE that the table does not
     // have, and the status a second time
     let wire = "7e004e500202006902123450020400";
-    let message = f::Message::decode(&hex::decode(wire).unwrap()).unwrap();
+    let message = f::Message::decode_owned(&hex::decode(wire).unwrap()).unwrap();
     let tree = message.to_tree();
     assert_eq!(
         tree,
@@ -811,17 +811,17 @@ fn the_ies_that_a_table_has_no_place_for_are_in_the_tree() {
     // The unknown IE before the status: it is written after it, and a
     // receiver reads the same
     let wire = "7e004e6902123450020200";
-    let message = f::Message::decode(&hex::decode(wire).unwrap()).unwrap();
+    let message = f::Message::decode_owned(&hex::decode(wire).unwrap()).unwrap();
     let written = f::Message::from_tree(message.to_tree()).unwrap();
     assert_eq!(
         hex::encode(written.encode().unwrap()),
         "7e004e5002020069021234"
     );
     assert!(written.means_the_same(&message));
-    let read = f::Message::decode(&written.encode().unwrap()).unwrap();
+    let read = f::Message::decode_owned(&written.encode().unwrap()).unwrap();
     assert!(read.means_the_same(&message));
     // Another IE, or another order of two of them, is another message
-    let other = f::Message::decode(&hex::decode("7e004e6902123550020200").unwrap()).unwrap();
+    let other = f::Message::decode_owned(&hex::decode("7e004e6902123550020200").unwrap()).unwrap();
     assert!(!other.means_the_same(&message));
 
     // Written by hand, in a tree, and as an edit
@@ -834,7 +834,7 @@ fn the_ies_that_a_table_has_no_place_for_are_in_the_tree() {
     let edited = plain.with_tree(edit).unwrap();
     assert_eq!(hex::encode(edited.encode().unwrap()), "7e0043c0");
     // A tree that leaves the entry as it is keeps the order that was received
-    let message = f::Message::decode(&hex::decode(wire).unwrap()).unwrap();
+    let message = f::Message::decode_owned(&hex::decode(wire).unwrap()).unwrap();
     assert_eq!(message.with_tree(message.to_tree()).unwrap(), message);
 
     // What is no list of octets is refused
@@ -856,7 +856,7 @@ fn the_ies_that_a_table_has_no_place_for_are_in_the_tree() {
     }
     // EPS has the same entry
     let wire = "07446f6a0101";
-    let message = e::Message::decode(&hex::decode(wire).unwrap()).unwrap();
+    let message = e::Message::decode_owned(&hex::decode(wire).unwrap()).unwrap();
     let tree = message.to_tree();
     assert_eq!(tree["unknown-ies"], tree!("6a0101"));
     let written = e::Message::from_tree(tree).unwrap();

@@ -41,7 +41,7 @@ fn tfa() -> Vec<u8> {
 
 /// ATTACH REQUEST of an IMSI, EEA0 to EEA2 and EIA0 to EIA2, and a PDN
 /// CONNECTIVITY REQUEST.
-fn attach_request() -> AttachRequest {
+fn attach_request() -> AttachRequest<'static> {
     AttachRequest::new(
         EpsAttachType::new(1),
         KeySetIdentifier::new(7),
@@ -52,7 +52,7 @@ fn attach_request() -> AttachRequest {
 }
 
 /// SECURITY MODE COMMAND of the algorithms `algorithms`, KSI 0.
-fn security_mode_command(algorithms: u8) -> SecurityModeCommand {
+fn security_mode_command(algorithms: u8) -> SecurityModeCommand<'static> {
     SecurityModeCommand::new(
         SecurityAlgorithms::new(algorithms),
         KeySetIdentifier::new(0),
@@ -141,8 +141,8 @@ fn the_ms_identity_of_an_accept_is_a_tmsi_or_the_imsi() {
 
 /// ACTIVATE DEFAULT EPS BEARER CONTEXT REQUEST of EBI 5, PTI 1, QCI 9, the APN
 /// "internet" and the PDN address `pdn`, then `optional`.
-fn activate_default(pdn: &str, optional: &str) -> Result<Message, Error> {
-    Message::decode(&octets(&format!(
+fn activate_default(pdn: &str, optional: &str) -> Result<Message<'static>, Error> {
+    Message::decode_owned(&octets(&format!(
         "5201c101090908696e7465726e6574{pdn}{optional}"
     )))
 }
@@ -187,7 +187,7 @@ fn replayed_ue_security_capabilities_have_two_octets_or_four_and_more() {
 fn a_tai_list_of_a_reserved_type_is_refused() {
     // §9.9.3.33: the type of list 11 is reserved
     let accept = |tai_list: &str| {
-        Message::decode(&octets(&format!(
+        Message::decode_owned(&octets(&format!(
             "07420121{tai_list}00155201c101090908696e7465726e657405010a000001"
         )))
     };
@@ -381,7 +381,7 @@ fn a_service_reject_for_cause_39_has_t3442() {
     assert!(timed.validate().is_empty());
 }
 
-fn tracking_area_update_request(update_type: u8) -> TrackingAreaUpdateRequest {
+fn tracking_area_update_request(update_type: u8) -> TrackingAreaUpdateRequest<'static> {
     let mut request = TrackingAreaUpdateRequest::new(
         EpsUpdateType::new(update_type),
         KeySetIdentifier::new(0),

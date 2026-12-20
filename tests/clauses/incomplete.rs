@@ -164,9 +164,14 @@ impl<M: core::fmt::Debug> System<M> {
     }
 }
 
-const FIVE_GS: System<nas_5gs::Message> = System {
-    decode: nas_5gs::Message::decode_with,
-    decode_lenient: nas_5gs::Message::decode_lenient,
+const FIVE_GS: System<nas_5gs::OwnedMessage> = System {
+    decode: |octets, options| {
+        nas_5gs::Message::decode_with(octets, options).map(nas_5gs::Message::into_owned)
+    },
+    decode_lenient: |octets, options| {
+        nas_5gs::Message::decode_lenient(octets, options)
+            .map(|(message, faults)| (message.into_owned(), faults))
+    },
     read_incomplete: nas_5gs::Message::read_incomplete,
     write_incomplete: nas_5gs::Message::write_incomplete,
     encode: nas_5gs::Message::encode,
@@ -185,9 +190,14 @@ const FIVE_GS: System<nas_5gs::Message> = System {
     },
 };
 
-const EPS: System<nas_eps::Message> = System {
-    decode: nas_eps::Message::decode_with,
-    decode_lenient: nas_eps::Message::decode_lenient,
+const EPS: System<nas_eps::OwnedMessage> = System {
+    decode: |octets, options| {
+        nas_eps::Message::decode_with(octets, options).map(nas_eps::Message::into_owned)
+    },
+    decode_lenient: |octets, options| {
+        nas_eps::Message::decode_lenient(octets, options)
+            .map(|(message, faults)| (message.into_owned(), faults))
+    },
     read_incomplete: nas_eps::Message::read_incomplete,
     write_incomplete: nas_eps::Message::write_incomplete,
     encode: nas_eps::Message::encode,

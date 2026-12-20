@@ -95,7 +95,7 @@ fn sent(message: &GsmMessage) -> Option<PcoDirection> {
     }
 }
 
-impl TreeMessage for Message {
+impl TreeMessage for Message<'_> {
     fn ies(&self, scope: message_tree::Scope, visit: &mut Visit<'_>) {
         let scope = scope.sent_by(match self {
             Self::Gsm(_, message) => sent(message),
@@ -311,7 +311,7 @@ impl TreeMessage for Message {
     }
 }
 
-impl Message {
+impl Message<'_> {
     /// The plain message that a tree writes alone, which its `message-type`
     /// names.
     fn plain(tree: oxirush_utils::tree::Value) -> Result<Self> {
@@ -530,7 +530,7 @@ fn no_message(kind: &str) -> String {
     readable::none_of(kind, &kinds, "message")
 }
 
-impl Message {
+impl Message<'_> {
     /// Whether this message means what `other` means: each IE of one has
     /// the octets of the same IE of the other, or octets that its value
     /// reads the same where the value says all that they mean, as the unit
@@ -543,7 +543,7 @@ impl Message {
     ///
     /// // REGISTRATION REJECT with a T3346 value of twelve minutes, counted in minutes
     /// // and in units of six minutes
-    /// let decode = |octets: &str| Message::decode(&hex::decode(octets).unwrap()).unwrap();
+    /// let decode = |octets: &str| Message::decode_owned(&hex::decode(octets).unwrap()).unwrap();
     /// let (minutes, decihours) = (decode("7e0044165f012c"), decode("7e0044165f0142"));
     /// assert!(minutes != decihours && minutes.means_the_same(&decihours));
     /// assert!(!minutes.means_the_same(&decode("7e0044165f012b")));
@@ -638,7 +638,7 @@ impl Message {
         let header: crate::nas_5gs::SecurityHeader =
             message_tree::security_header(&header, &given).map_err(Error::EncodingError)?;
         let message = match ciphered {
-            Some(octets) => Self::Opaque(octets),
+            Some(octets) => Self::Opaque(octets.into()),
             None => Self::from_tree(tree)?,
         };
         sendable(Self::SecurityProtected(header, Box::new(message)))
@@ -918,22 +918,22 @@ shared_ies!();
 
 // The IEs whose tree is their octets alone.
 message_tree::octets_alone!(
-    crate::common::types::AuthenticationFailureParameter,
-    crate::common::types::AuthenticationParameterAutn,
-    crate::common::types::AuthenticationParameterRand,
-    crate::common::types::AuthenticationResponseParameter,
-    Abba,
-    AdditionalInformation,
-    AtsssContainer,
-    EapMessage,
-    Non3GppDeviceInformation,
-    PortManagementInformationContainer,
+    crate::common::types::AuthenticationFailureParameter<'_>,
+    crate::common::types::AuthenticationParameterAutn<'_>,
+    crate::common::types::AuthenticationParameterRand<'_>,
+    crate::common::types::AuthenticationResponseParameter<'_>,
+    Abba<'_>,
+    AdditionalInformation<'_>,
+    AtsssContainer<'_>,
+    EapMessage<'_>,
+    Non3GppDeviceInformation<'_>,
+    PortManagementInformationContainer<'_>,
 );
 
 /// The payload container takes the tree of the 5GSM message that it carries
 /// as N1 SM information, the entries of multiple payloads, each with the
 /// tree of its 5GSM message or its octets, and its octets otherwise.
-impl message_tree::IeTakes for PayloadContainer {
+impl message_tree::IeTakes for PayloadContainer<'_> {
     const IE_TAKES: &'static oxirush_utils::tree::Takes = {
         use crate::nas_5gs::MultiplePayloadEntry;
         use oxirush_utils::tree::Takes;
@@ -972,10 +972,10 @@ impl message_tree::IeTakes for PayloadContainer {
 }
 
 /// A payload container of the type "N1 SM information": a 5GSM message.
-struct N1SmContainer<'a>(&'a PayloadContainer);
+struct N1SmContainer<'a>(&'a PayloadContainer<'a>);
 
 impl N1SmContainer<'_> {
-    fn message(&self) -> Option<Message> {
+    fn message(&self) -> Option<Message<'_>> {
         let message = self.0.decode_as_n1_sm_message().ok()?;
         matches!(message, Message::Gsm(..)).then_some(message)
     }
@@ -986,7 +986,7 @@ impl N1SmContainer<'_> {
         &self,
         value: &oxirush_utils::tree::Value,
         scope: message_tree::Scope,
-    ) -> core::result::Result<(PayloadContainer, Message), String> {
+    ) -> core::result::Result<(OwnedPayloadContainer, OwnedMessage), String> {
         let inside = scope.inside().ok_or(message_tree::Scope::REFUSED)?;
         let message = match self.message() {
             Some(message) => message_tree::edited(&message, value, inside)?,
@@ -996,12 +996,12 @@ impl N1SmContainer<'_> {
         };
         let container =
             PayloadContainer::from_n1_sm_message(&message).map_err(message_tree::unencoded)?;
-        Ok((container, message))
+        Ok((container, message.into_owned()))
     }
 
     /// The container of the message that stands for those that mean what
     /// the one it carries means.
-    fn meant_container(&self, scope: message_tree::Scope) -> Option<PayloadContainer> {
+    fn meant_container(&self, scope: message_tree::Scope) -> Option<OwnedPayloadContainer> {
         let meant = message_tree::meant(&self.message()?, scope.inside()?);
         PayloadContainer::from_n1_sm_message(&meant).ok()
     }
@@ -1073,7 +1073,7 @@ impl Ie for N1SmContainer<'_> {
 /// entry of N1 SM information are the tree of its 5GSM message, as the
 /// container of a NAS TRANSPORT of that type has it; those of another type,
 /// or that are no 5GSM message, are their `octets`.
-struct MultiplePayloads<'a>(&'a PayloadContainer);
+struct MultiplePayloads<'a>(&'a PayloadContainer<'a>);
 
 impl MultiplePayloads<'_> {
     /// The entries of the container, where they encode back to its octets.
@@ -1112,7 +1112,7 @@ impl MultiplePayloads<'_> {
         &self,
         value: &oxirush_utils::tree::Value,
         scope: message_tree::Scope,
-    ) -> core::result::Result<PayloadContainer, String> {
+    ) -> core::result::Result<OwnedPayloadContainer, String> {
         use oxirush_utils::tree::Value;
         let had = match self.container() {
             Some(container) => container.entries,
@@ -1184,7 +1184,7 @@ impl MultiplePayloads<'_> {
     /// The container that stands for those that mean what this one means:
     /// the message of each entry of N1 SM information in the form that
     /// stands for those that mean what it means.
-    fn meant_container(&self, scope: message_tree::Scope) -> Option<PayloadContainer> {
+    fn meant_container(&self, scope: message_tree::Scope) -> Option<OwnedPayloadContainer> {
         let mut container = self.container()?;
         for entry in &mut container.entries {
             let contents = PayloadContainer::new(core::mem::take(&mut entry.contents));
@@ -1250,13 +1250,13 @@ impl Ie for MultiplePayloads<'_> {
 
 // A container of a plain NAS message: the tree of the message.
 container_ie!(
-    MessageContainer: Message,
+    MessageContainer<'_>: Message,
     |ie| (ie.decode_as_nas_message().ok())
         .filter(|message| matches!(message, Message::Gmm(..))),
     |message| MessageContainer::from_nas_message(message)
 );
 container_ie!(
-    EpsNasMessageContainer: crate::nas_eps::Message,
+    EpsNasMessageContainer<'_>: crate::nas_eps::Message,
     |ie| ie.decode_as_eps_message().ok(),
     |message| EpsNasMessageContainer::from_eps_message(message)
 );
@@ -1336,9 +1336,9 @@ code_ie!(
         ProseRelayTransactionIdentityValue::Reserved => 0xff,
     })
 );
-named_ie!(Rsn, RsnValue, |ie| ie.rsn(), Rsn::from_rsn);
+named_ie!(Rsn<'_>, RsnValue, |ie| ie.rsn(), Rsn::from_rsn);
 named_ie!(
-    AdditionalRequestResult,
+    AdditionalRequestResult<'_>,
     PagingRestrictionDecision,
     |ie| ie.paging_restriction_decision(),
     AdditionalRequestResult::from_paging_restriction_decision
@@ -1393,7 +1393,7 @@ fields_ie!(EpsNasSecurityAlgorithms {
 // The flags of an indication, by the names of its accessors.
 built_ie!(ControlPlaneOnlyIndication, Self::from_cpoi, { cpoi: bool });
 built_ie!(
-    Aun3DeviceSecurityKey,
+    Aun3DeviceSecurityKey<'_>,
     |askt, key: Vec<u8>| Self::from_typed(askt, &key),
     {
         askt: Aun3DeviceSecurityKeyType = |ie| ie.askt(),
@@ -1403,7 +1403,7 @@ built_ie!(
 
 // The parts of an IE that its constructor takes.
 built_ie!(
-    IpHeaderCompressionConfiguration,
+    IpHeaderCompressionConfiguration<'_>,
     |profiles, max_cid, setup: Option<IpHdrCompAdditionalSetupType>, container: Option<Vec<u8>>| {
         match (setup, container) {
             (None, None) => Self::from_profiles(profiles, max_cid),
@@ -1429,7 +1429,7 @@ built_ie!(
     }
 );
 built_ie!(
-    PagingRestriction,
+    PagingRestriction<'_>,
     |restriction_type, psis: Vec<u16>| Self::from_restriction(
         restriction_type,
         &octets("psi", &psis, 1, 15)?
@@ -1442,7 +1442,7 @@ built_ie!(
     }
 );
 built_ie!(
-    TnanInformation,
+    TnanInformation<'_>,
     |tngf_id: Option<Vec<u8>>, ssid: Option<String>| {
         let mut ie = Self::new(Vec::new());
         ie.set_tngf_id(tngf_id.as_deref())?
@@ -1477,7 +1477,7 @@ crate::common::readable::readable!(
 );
 
 decoded_ie!(
-    LpWuspsAssistanceInformation: LpWuspsAssistance,
+    LpWuspsAssistanceInformation<'_>: LpWuspsAssistance,
     |ie| (ie.paging_subgroup_id().map(LpWuspsAssistance::PagingSubgroupId)).or_else(|| {
         let information = ie.ue_paging_probability_information();
         information.map(LpWuspsAssistance::UePagingProbabilityInformation)
@@ -1491,7 +1491,7 @@ decoded_ie!(
 );
 // The correctionField of IEEE Std 1588: a number of 2^-16 ns.
 decoded_ie!(
-    UeDsTtResidenceTime: i64,
+    UeDsTtResidenceTime<'_>: i64,
     |ie| {
         let field = ie.correction_field().filter(|_| ie.is_well_formed())?;
         Some(i64::from_le_bytes(field.wire_bytes()))
@@ -1648,7 +1648,7 @@ impl SuciForm {
 }
 
 decoded_ie!(
-    MobileIdentity: MobileIdentityForm,
+    MobileIdentity<'_>: MobileIdentityForm,
     |ie| Some(match ie.identity_type()? {
         MobileIdentityType5gs::NoIdentity => MobileIdentityForm::NoIdentity,
         MobileIdentityType5gs::Suci => MobileIdentityForm::Suci(SuciForm::of(ie.as_suci()?)),
@@ -1706,7 +1706,7 @@ decoded_ie!(
     }
 );
 decoded_ie!(
-    DsTtEthernetPortMacAddress: [u8; 6],
+    DsTtEthernetPortMacAddress<'_>: [u8; 6],
     |ie| ie.mac_address(),
     |_, address| Ok(DsTtEthernetPortMacAddress::from_mac_address(address))
 );
@@ -1744,7 +1744,7 @@ fn algorithm_bits(
 }
 
 decoded_ie!(
-    UeSecurityCapability: SecurityCapability,
+    UeSecurityCapability<'_>: SecurityCapability,
     |ie| {
         let eps = ie.has_eps_algorithms();
         Some(SecurityCapability {
@@ -1772,21 +1772,21 @@ decoded_ie!(
 /// The S-NSSAIs of `contents`, each of the entry that it is.
 fn snssais<'a>(
     contents: impl Iterator<Item = &'a SNssaiContents>,
-) -> core::result::Result<Vec<SNssai>, ValueError> {
+) -> core::result::Result<Vec<OwnedSNssai>, ValueError> {
     (contents.enumerate())
         .map(|(entry, contents)| contents.to_snssai().map_err(|error| error.at(entry)))
         .collect()
 }
 
 // Slices, tracking areas and PLMNs.
-decoded_ie!(SNssai: SNssaiContents, |ie| ie.parse(), |_, contents| contents.to_snssai());
+decoded_ie!(SNssai<'_>: SNssaiContents, |ie| ie.parse(), |_, contents| contents.to_snssai());
 decoded_ie!(
-    Nssai: Vec<SNssaiContents>,
+    Nssai<'_>: Vec<SNssaiContents>,
     |ie| ie.try_parse_all(),
     |_, contents| Nssai::from_snssais(&snssais(contents.iter())?)
 );
 decoded_ie!(
-    MappedNssai: Vec<SNssaiContents>,
+    MappedNssai<'_>: Vec<SNssaiContents>,
     |ie| ie.try_parse_all(),
     |_, contents| MappedNssai::from_snssais(&snssais(contents.iter())?)
 );
@@ -1802,7 +1802,7 @@ struct RejectedSNssai {
 crate::common::readable::readable!(struct RejectedSNssai { cause, s_nssai });
 
 decoded_ie!(
-    RejectedNssai: Vec<RejectedSNssai>,
+    RejectedNssai<'_>: Vec<RejectedSNssai>,
     |ie| ie.receiver_syntax_is_valid().then(|| {
         (ie.entries().into_iter())
             .map(|(cause, s_nssai)| RejectedSNssai { cause, s_nssai })
@@ -1815,17 +1815,17 @@ decoded_ie!(
     }
 );
 decoded_ie!(
-    TrackingAreaIdentity: message_tree::TaiForm<Tai5gs>,
+    TrackingAreaIdentity<'_>: message_tree::TaiForm<Tai5gs>,
     |ie| ie.tai().map(message_tree::TaiForm),
     |_, tai| TrackingAreaIdentity::from_plmn_tac(&tai.0.plmn(), tai.0.tac())
 );
 decoded_ie!(
-    TrackingAreaIdentityList: Vec<TaiListEntry>,
+    TrackingAreaIdentityList<'_>: Vec<TaiListEntry>,
     |ie| ie.receiver_syntax_is_valid().then(|| ie.entries()),
     |_, entries| TrackingAreaIdentityList::from_entries(&entries)
 );
 decoded_ie!(
-    LadnIndication: Vec<String>,
+    LadnIndication<'_>: Vec<String>,
     |ie| ie.dnn_values().iter().map(|dnn| decode_labels(dnn)).collect(),
     |_, dnns| {
         let dnns: core::result::Result<Vec<_>, _> = (dnns.iter().enumerate())
@@ -1836,13 +1836,13 @@ decoded_ie!(
 );
 
 // Timers, names and numbers.
-timer_ie!(T3512Value);
-decoded_ie!(Dnn: String, |ie| ie.as_string(), |_, name| Dnn::from_string(&name));
-decoded_ie!(Nid: String, |ie| Some(ie.nid_value()), |_, nid| Nid::from_nid_value(&nid));
+timer_ie!(T3512Value<'_>);
+decoded_ie!(Dnn<'_>: String, |ie| ie.as_string(), |_, name| Dnn::from_string(&name));
+decoded_ie!(Nid<'_>: String, |ie| Some(ie.nid_value()), |_, nid| Nid::from_nid_value(&nid));
 decoded_ie!(
-    SmPduDnRequestContainer: String,
+    SmPduDnRequestContainer<'_>: String,
     |ie| ie.as_utf8_str().map(str::to_string),
-    |_, text| Ok(SmPduDnRequestContainer::from_str(&text))
+    |_, text| Ok(SmPduDnRequestContainer::from_str(&text).into_owned())
 );
 
 decoded_ie!(
@@ -1851,12 +1851,12 @@ decoded_ie!(
     |_, identity| Ok(PduSessionIdentity2::from_pdu_session_id(identity))
 );
 decoded_ie!(
-    PduSessionPairId: u8,
+    PduSessionPairId<'_>: u8,
     |ie| ie.pair_id(),
     |_, identity| Ok(PduSessionPairId::from_pair_id(identity))
 );
 decoded_ie!(
-    MaximumNumberOfSupportedPacketFilters: u16,
+    MaximumNumberOfSupportedPacketFilters<'_>: u16,
     |ie| ie.is_well_formed().then(|| ie.max_filters()),
     |_, filters| MaximumNumberOfSupportedPacketFilters::from_max_filters(filters)
 );
@@ -1882,7 +1882,7 @@ struct IntraN1ModeFields {
 crate::common::readable::readable!(struct IntraN1ModeFields { message_authentication_code, selected_nas_security_algorithms as tree, k_amf_change_flag, ngksi as tree, sequence_number });
 
 decoded_ie!(
-    IntraN1ModeNasTransparentContainer: IntraN1ModeFields,
+    IntraN1ModeNasTransparentContainer<'_>: IntraN1ModeFields,
     |ie| {
         (ie.value.len() == 7).then_some(())?;
         Some(IntraN1ModeFields {
@@ -1917,7 +1917,7 @@ struct S1ModeToN1ModeFields {
 crate::common::readable::readable!(struct S1ModeToN1ModeFields { message_authentication_code, selected_nas_security_algorithms as tree, ncc, ngksi as tree });
 
 decoded_ie!(
-    S1ModeToN1ModeNasTransparentContainer: S1ModeToN1ModeFields,
+    S1ModeToN1ModeNasTransparentContainer<'_>: S1ModeToN1ModeFields,
     |ie| {
         (ie.value.len() == 8).then_some(())?;
         Some(S1ModeToN1ModeFields {
@@ -1935,14 +1935,17 @@ decoded_ie!(
     )
 );
 decoded_ie!(
-    TimeDuration: u32,
+    TimeDuration<'_>: u32,
     |ie| ie.seconds(),
     |_, seconds| TimeDuration::from_seconds(seconds)
 );
 decoded_ie!(
-    EcnMarkingForL4sIndication: Vec<u16>,
+    EcnMarkingForL4sIndication<'_>: Vec<u16>,
     |ie| Some(numbers(ie.qri_values())),
-    |_, qris| EcnMarkingForL4sIndication::try_from_qri_values(&octets("qri", &qris, 1, 255)?)
+    |_, qris| {
+        let qris = octets("qri", &qris, 1, 255)?;
+        EcnMarkingForL4sIndication::try_from_qri_values(&qris).map(EcnMarkingForL4sIndication::into_owned)
+    }
 );
 
 /// The PDU session identities that a status has the bits of: 1 to 15.
@@ -1952,27 +1955,27 @@ fn psis(sessions: &[u16]) -> core::result::Result<Vec<u8>, ValueError> {
 
 // Sessions: the identities a status has the bits of, and what a session has.
 decoded_ie!(
-    PduSessionStatus: Vec<u16>,
+    PduSessionStatus<'_>: Vec<u16>,
     |ie| Some(numbers(&ie.active_sessions())),
     |_, sessions| PduSessionStatus::from_sessions(&psis(&sessions)?)
 );
 decoded_ie!(
-    UplinkDataStatus: Vec<u16>,
+    UplinkDataStatus<'_>: Vec<u16>,
     |ie| Some(numbers(&ie.sessions_with_data())),
     |_, sessions| UplinkDataStatus::from_sessions(&psis(&sessions)?)
 );
 decoded_ie!(
-    AllowedPduSessionStatus: Vec<u16>,
+    AllowedPduSessionStatus<'_>: Vec<u16>,
     |ie| Some(numbers(&ie.allowed_sessions())),
     |_, sessions| AllowedPduSessionStatus::from_sessions(&psis(&sessions)?)
 );
 decoded_ie!(
-    PduSessionReactivationResult: Vec<u16>,
+    PduSessionReactivationResult<'_>: Vec<u16>,
     |ie| Some(numbers(&ie.failed_sessions())),
     |_, sessions| PduSessionReactivationResult::from_failed_sessions(&psis(&sessions)?)
 );
 decoded_ie!(
-    SessionAmbr: SessionAmbrValue,
+    SessionAmbr<'_>: SessionAmbrValue,
     |ie| ie.parse(),
     |_, ambr| SessionAmbr::from_kbps(ambr.dl_kbps, ambr.ul_kbps),
     // The two rates are all that a session AMBR with units of the table
@@ -1992,7 +1995,7 @@ struct PduAddressForm {
 crate::common::readable::readable!(struct PduAddressForm { ipv4, ipv6_interface_id, smf_ipv6_link_local_address });
 
 decoded_ie!(
-    PduAddress: PduAddressForm,
+    PduAddress<'_>: PduAddressForm,
     |ie| ie.receiver_syntax_is_valid().then(|| PduAddressForm {
         ipv4: ie.ipv4().map(Ipv4Addr::from),
         ipv6_interface_id: ie.ipv6_interface_id(),
@@ -2042,18 +2045,18 @@ decoded_ie!(
     |_, rates| Ok(IntegrityProtectionMaximumDataRate::from_rates(rates.ul, rates.dl))
 );
 decoded_ie!(
-    QosRules: Vec<QosRule>,
+    QosRules<'_>: Vec<QosRule>,
     |ie| ie.validate_strict().is_ok().then(|| ie.rules()),
     |_, rules| QosRules::from_rules(&rules)
 );
 decoded_ie!(
-    QosFlowDescriptions: Vec<QosFlowDescription>,
+    QosFlowDescriptions<'_>: Vec<QosFlowDescription>,
     |ie| ie.try_descriptions(),
     |_, descriptions| QosFlowDescriptions::from_descriptions(&descriptions)
 );
 
 // Capabilities: every flag by its name, and the algorithms by number.
-fields_ie!(S1UeNetworkCapability {
+fields_ie!(S1UeNetworkCapability<'_> {
     "eea": |ie| supported(ie, Self::supports_eea), |ie, algorithms: Vec<u16>| {
         (0..8).try_for_each(|algorithm| {
             ie.set_eea(algorithm, algorithms.contains(&algorithm.into())).map(|_| ())
@@ -2075,7 +2078,7 @@ fields_ie!(S1UeNetworkCapability {
         })
     };
 } flags);
-fields_ie!(S1UeSecurityCapability {
+fields_ie!(S1UeSecurityCapability<'_> {
     "eea": |ie| supported(ie, Self::supports_eea), |ie, algorithms: Vec<u16>| {
         (0..8).try_for_each(|algorithm| {
             ie.set_eea(algorithm, algorithms.contains(&algorithm.into())).map(|_| ())
@@ -2107,67 +2110,67 @@ fields_ie!(S1UeSecurityCapability {
 // are parsed. What an author writes is built and read back: a value that
 // the IE does not then have is refused.
 decoded_ie!(
-    NsagInformation: Vec<NsagInfoEntry>,
+    NsagInformation<'_>: Vec<NsagInfoEntry>,
     |ie| ie.is_well_formed().then(|| ie.entries()),
     |_, entries| NsagInformation::from_entries(&entries)
 );
 decoded_ie!(
-    NssrgInformation: Vec<NssrgInfoEntry>,
+    NssrgInformation<'_>: Vec<NssrgInfoEntry>,
     |ie| ie.is_well_formed().then(|| ie.entries()),
     |_, entries| NssrgInformation::from_entries(&entries)
 );
 decoded_ie!(
-    LadnInformation: Vec<LadnInfoEntry>,
+    LadnInformation<'_>: Vec<LadnInfoEntry>,
     |ie| ie.is_well_formed().then(|| ie.entries()),
     |_, entries| LadnInformation::from_entries(&entries)
 );
 decoded_ie!(
-    CagInformationList: Vec<CagInformationEntry>,
+    CagInformationList<'_>: Vec<CagInformationEntry>,
     |ie| ie.is_well_formed().then(|| ie.entries()),
     |_, entries| CagInformationList::from_entries(&entries)
 );
 decoded_ie!(
-    ExtendedCagInformationList: Vec<CagInformationEntry>,
+    ExtendedCagInformationList<'_>: Vec<CagInformationEntry>,
     |ie| ie.is_well_formed().then(|| ie.entries()),
     |_, entries| ExtendedCagInformationList::from_entries(&entries)
 );
 decoded_ie!(
-    ServiceAreaList: Vec<ServiceAreaListEntry>,
+    ServiceAreaList<'_>: Vec<ServiceAreaListEntry>,
     |ie| ie.receiver_syntax_is_valid().then(|| ie.entries()),
     |_, entries| ServiceAreaList::from_entries(&entries)
 );
 decoded_ie!(
-    ExtendedRejectedNssai: Vec<ExtendedRejectedNssaiPartialList>,
+    ExtendedRejectedNssai<'_>: Vec<ExtendedRejectedNssaiPartialList>,
     |ie| ie.is_well_formed().then(|| ie.partial_lists()),
     |_, lists| ExtendedRejectedNssai::from_partial_lists(&lists)
 );
 decoded_ie!(
-    OperatorDefinedAccessCategoryDefinitions: Vec<OperatorAccessCategoryDefinition>,
+    OperatorDefinedAccessCategoryDefinitions<'_>: Vec<OperatorAccessCategoryDefinition>,
     |ie| ie.try_definitions(),
     |_, definitions| OperatorDefinedAccessCategoryDefinitions::from_definitions(&definitions)
 );
 decoded_ie!(
-    PduSessionReactivationResultErrorCause: Vec<(u8, GmmCauseValue)>,
+    PduSessionReactivationResultErrorCause<'_>: Vec<(u8, GmmCauseValue)>,
     |ie| ie.is_well_formed().then(|| ie.entries()),
     |_, entries| PduSessionReactivationResultErrorCause::from_entries(&entries)
 );
 decoded_ie!(
-    MappedEpsBearerContexts: Vec<MappedEpsBearerContext>,
+    MappedEpsBearerContexts<'_>: Vec<MappedEpsBearerContext>,
     |ie| ie.contexts(),
     |_, contexts| MappedEpsBearerContexts::from_contexts(&contexts)
 );
 decoded_ie!(
-    ReceivedMbsContainer: Vec<ReceivedMbsSession>,
+    ReceivedMbsContainer<'_>: Vec<ReceivedMbsSession>,
     |ie| ie.try_sessions(),
     |_, sessions| ReceivedMbsContainer::try_from_sessions(&sessions)
 );
 decoded_ie!(
-    RequestedMbsContainer: Vec<RequestedMbsSession>,
+    RequestedMbsContainer<'_>: Vec<RequestedMbsSession>,
     |ie| ie.try_sessions(),
     |_, sessions| RequestedMbsContainer::try_from_sessions(&sessions)
 );
 decoded_ie!(
-    SorTransparentContainer: SorTransparentContainerContents,
+    SorTransparentContainer<'_>: SorTransparentContainerContents,
     |ie| ie.parse(),
     |_, contents| match contents {
         SorTransparentContainerContents::Acknowledgement {
@@ -2201,77 +2204,77 @@ decoded_ie!(
     }
 );
 decoded_ie!(
-    UeParametersUpdateTransparentContainer: UeParametersUpdateTransparentContainerContents,
+    UeParametersUpdateTransparentContainer<'_>: UeParametersUpdateTransparentContainerContents,
     |ie| ie.parse(),
     |_, contents| UeParametersUpdateTransparentContainer::from_parsed(&contents)
 );
 decoded_ie!(
-    CiotSmallDataContainer: CiotSmallDataContainerContents,
+    CiotSmallDataContainer<'_>: CiotSmallDataContainerContents,
     |ie| ie.parse(),
     |_, contents| CiotSmallDataContainer::from_parsed(&contents)
 );
 decoded_ie!(
-    N3Qai: Vec<N3QaiEntry>,
+    N3Qai<'_>: Vec<N3QaiEntry>,
     |ie| ie.try_entries(),
     |_, entries| N3Qai::from_entries(&entries)
 );
 decoded_ie!(
-    ProtocolDescription: Vec<ProtocolDescriptionEntry>,
+    ProtocolDescription<'_>: Vec<ProtocolDescriptionEntry>,
     |ie| ie.is_well_formed().then(|| ie.entries()),
     |_, entries| ProtocolDescription::from_entries(&entries)
 );
 decoded_ie!(
-    Type6IeContainer: Vec<Type6IeContainerEntry>,
+    Type6IeContainer<'_>: Vec<Type6IeContainerEntry>,
     |ie| ie.is_well_formed().then(|| ie.entries()),
     |_, entries| Type6IeContainer::from_entries(&entries)
 );
 decoded_ie!(
-    SNssaiLocationValidityInformation: Vec<SNssaiLocationValidityEntry>,
+    SNssaiLocationValidityInformation<'_>: Vec<SNssaiLocationValidityEntry>,
     |ie| ie.is_well_formed().then(|| ie.entries()),
     |_, entries| SNssaiLocationValidityInformation::from_entries(&entries)
 );
 decoded_ie!(
-    RelayKeyRequestParameters: RelayKeyRequestParametersValue,
+    RelayKeyRequestParameters<'_>: RelayKeyRequestParametersValue,
     |ie| ie.parse(),
     |_, parameters| RelayKeyRequestParameters::from_parsed(&parameters)
 );
 decoded_ie!(
-    RelayKeyResponseParameters: RelayKeyResponseParametersValue,
+    RelayKeyResponseParameters<'_>: RelayKeyResponseParametersValue,
     |ie| ie.parse(),
     |_, parameters| RelayKeyResponseParameters::from_parsed(&parameters)
 );
 decoded_ie!(
-    ServiceLevelAaContainer: Vec<ServiceLevelAaParameter>,
+    ServiceLevelAaContainer<'_>: Vec<ServiceLevelAaParameter>,
     |ie| ie.try_parameters().ok(),
     |_, parameters| ServiceLevelAaContainer::from_parameters(&parameters)
 );
 decoded_ie!(
-    N3iwfIdentifier: N3iwfAddress,
+    N3iwfIdentifier<'_>: N3iwfAddress,
     |ie| ie.address(),
     |_, address| Ok(N3iwfIdentifier::from_address(&address))
 );
 // Lists that had octets alone and that their constructors build.
 listed_ie!(
-    PeipsAssistanceInformation: PeipsAssistanceInformationEntry,
+    PeipsAssistanceInformation<'_>: PeipsAssistanceInformationEntry,
     entries,
     Self::from_entries
 );
-listed_ie!(SnpnList: SnpnListEntry, entries, |entries| {
+listed_ie!(SnpnList<'_>: SnpnListEntry, entries, |entries| {
     Ok(Self::from_entries(entries))
 });
-listed_ie!(AlternativeNssai: AlternativeNssaiEntry, entries, |entries| {
+listed_ie!(AlternativeNssai<'_>: AlternativeNssaiEntry, entries, |entries| {
     Self::from_entries(entries)
 });
-listed_ie!(OnDemandNssai: OnDemandNssaiEntry, entries, |entries| {
+listed_ie!(OnDemandNssai<'_>: OnDemandNssaiEntry, entries, |entries| {
     Self::from_entries(entries)
 });
-listed_ie!(PartialNssai: PartialNssaiEntry, entries, |entries| {
+listed_ie!(PartialNssai<'_>: PartialNssaiEntry, entries, |entries| {
     Self::from_entries(entries)
 });
-listed_ie!(ExtendedLadnInformation: ExtendedLadnInformationEntry, entries, Self::from_entries);
-listed_ie!(Non3GppDelayBudget: Non3GppDelayBudgetEntry, entries, Self::from_entries);
+listed_ie!(ExtendedLadnInformation<'_>: ExtendedLadnInformationEntry, entries, Self::from_entries);
+listed_ie!(Non3GppDelayBudget<'_>: Non3GppDelayBudgetEntry, entries, Self::from_entries);
 decoded_ie!(
-    RemoteUeContextList: Vec<RemoteUeContext>,
+    RemoteUeContextList<'_>: Vec<RemoteUeContext>,
     |ie| {
         // The contexts are the value when they encode back to its octets.
         let contexts = ie.contexts()?;
@@ -2281,12 +2284,12 @@ decoded_ie!(
     |_, contexts| RemoteUeContextList::from_contexts(&contexts)
 );
 listed_ie!(
-    SNssaiTimeValidityInformation: SNssaiTimeValidityEntry,
+    SNssaiTimeValidityInformation<'_>: SNssaiTimeValidityEntry,
     entries,
     Self::from_entries
 );
-listed_ie!(UrspRuleEnforcementReports: UrspRuleEnforcementReport, reports, Self::from_reports);
-listed_ie!(CipheringKeyData: CipheringDataSet, data_sets, Self::from_data_sets);
+listed_ie!(UrspRuleEnforcementReports<'_>: UrspRuleEnforcementReport, reports, Self::from_reports);
+listed_ie!(CipheringKeyData<'_>: CipheringDataSet, data_sets, Self::from_data_sets);
 
 #[cfg(test)]
 mod tests {
@@ -2508,7 +2511,7 @@ mod tests {
 
 /// The serde form of a message is its tree: [`Message::to_tree`], and
 /// [`Message::from_tree`] the other way.
-impl oxirush_utils::tree::Tree for Message {
+impl oxirush_utils::tree::Tree for Message<'_> {
     const NAME: &'static str = "Message";
 
     fn to_tree(&self) -> oxirush_utils::tree::Value {
@@ -2526,4 +2529,4 @@ impl oxirush_utils::tree::Tree for Message {
     }
 }
 
-oxirush_utils::impl_serde!(Message);
+oxirush_utils::impl_serde!(Message<'a>);

@@ -726,7 +726,7 @@ impl<A: Readable, B: Readable> Readable for (A, B) {
     }
 }
 
-impl Readable for crate::common::Octets {
+impl Readable for crate::common::Octets<'_> {
     const TAKES: &'static Takes = &Takes::Octets(None);
 
     fn shown(&self, held: &'static str) -> Value {
@@ -749,8 +749,8 @@ impl Readable for crate::common::Octets {
 /// - `enum Name { Unit, Newtype(Type), Struct { member, .. } }`.
 macro_rules! readable {
     // A struct of named members.
-    (struct $name:ident { $($member:ident $(as $form:ident)? $(= $how:ident)?),* $(,)? }) => {
-        impl $crate::common::readable::Readable for $name {
+    (struct $name:ident $(<$life:lifetime>)? { $($member:ident $(as $form:ident)? $(= $how:ident)?),* $(,)? }) => {
+        impl$(<$life>)? $crate::common::readable::Readable for $name$(<$life>)? {
             const TAKES: &'static oxirush_utils::tree::Takes = &oxirush_utils::tree::Takes::Members(None, &[
                 $((
                     $crate::common::names::name!(stringify!($member)),

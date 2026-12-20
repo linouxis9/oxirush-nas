@@ -15,12 +15,14 @@
    limitations under the License.
 */
 
-//! `measure WORKLOAD INPUT ROUNDS`: `decode`, `encode` or `encode_into` (into one
-//! buffer that each round clears) of each message of a 5GS input, ROUNDS times, and the
-//! time of a round, which is a note: a program to run in turns with another build, where
-//! criterion's runs are too long.
+//! `measure WORKLOAD INPUT ROUNDS`: `decode`, `read` (`decode` then `validate`, which
+//! reads each IE), `decode-owned` (`decode_owned`), `decode-keep` (`decode` then
+//! `into_owned`), `encode` or `encode_into` (into one buffer that each round clears) of
+//! each message of a 5GS input, ROUNDS times, and the time of a round, which is a note: a
+//! program to run in turns with another build, where criterion's runs are too long.
 
 use oxirush_nas::Encode as _;
+use oxirush_nas::Validate as _;
 use oxirush_nas::nas_5gs::Message;
 use oxirush_nas_benches::octets_5gs;
 use std::hint::black_box;
@@ -43,6 +45,20 @@ fn main() {
             sum += match workload {
                 "decode" => {
                     let message = Message::decode(black_box(octets)).unwrap();
+                    black_box(&message);
+                    1
+                }
+                "read" => {
+                    let message = Message::decode(black_box(octets)).unwrap();
+                    black_box(message.validate()).len()
+                }
+                "decode-owned" => {
+                    let message = Message::decode_owned(black_box(octets)).unwrap();
+                    black_box(&message);
+                    1
+                }
+                "decode-keep" => {
+                    let message = Message::decode(black_box(octets)).unwrap().into_owned();
                     black_box(&message);
                     1
                 }
