@@ -76,6 +76,15 @@ faster and slower are said of times whose ranges do not overlap:
 - `encode_into` is slower for the SECURITY MODE COMMAND, by 5 ns, though it runs nine
   instructions fewer. The cause is not known; the layout of the code may be it.
 
+Then oxirush-utils 25c07d4 gave its octets room to grow. Another ten rounds in turns, the
+same day on the same core, compared 1fee9e3 with 4862b13, which has it, for `decode`,
+`decode-owned` and `encode_into`. `encode_into` of a REGISTRATION REQUEST takes 68 ns in
+place of 62 ns, and a message of the fixtures 69 ns in place of 64 ns; the other medians
+of `encode_into` differ by 2 ns at most, those of `decode` by 4 ns and those of
+`decode-owned` by 6 ns. An encoded REGISTRATION REQUEST runs 10 instructions more, 617 in
+place of 607 with the loop of `measure`: too few for 6 ns, so most of it may be the layout
+of the code.
+
 ## Against other implementations
 
 The plain messages of the fixtures that each implementation decodes, and

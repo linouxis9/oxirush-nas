@@ -75,7 +75,8 @@ All notable changes to `oxirush-nas` are recorded here.
   152 octets in place of two of 1,646. `decode_owned()` allocates what the `decode` of
   f7e81bd did, and takes about as long, but for a protected DL NAS TRANSPORT of 292 octets:
   196 ns in place of 180 ns. `encode_into()` of a SECURITY MODE COMMAND takes 67 ns in place
-  of 62 ns.
+  of 62 ns. Since oxirush-utils 25c07d4, whose octets keep room to grow, `encode_into()`
+  of a REGISTRATION REQUEST takes 68 ns, in place of 58 ns at f7e81bd.
 - Breaking: `answer_to()` and `answer_to_refused()` of the 5GS and of the EPS `Message`
   give an `Option<OwnedMessage>`: the answer borrows neither the octets nor the message
   that it answers, so that a receiver reuses its buffer before it sends the answer.
