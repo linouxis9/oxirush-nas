@@ -6,6 +6,8 @@ All notable changes to `oxirush-nas` are recorded here.
 
 ### Added
 
+- `is_defined_in()` of each message type (`GmmMessageType`, `GsmMessageType`,
+  `EmmMessageType`, `EsmMessageType`): whether the type is defined in a direction.
 - `write_incomplete()` of `nas_5gs::Message` and `nas_eps::Message`, with the `tree`
   feature: the octets of a plain message that ends before a mandatory IE, from a tree
   that leaves out that IE and each mandatory IE after it, and has no optional IE. It
@@ -57,6 +59,10 @@ All notable changes to `oxirush-nas` are recorded here.
 
 ### Changed
 
+- `answer_to()` and `answer_to_refused()` give cause #97 for a message whose type is not
+  defined in the direction that it came in. `answer_to()` gives cause #100 for a message
+  with a conditional IE error: a missing PDU session ID or T3442 value, or a CSFB response
+  that is not due.
 - Breaking: a decoded message borrows the octets of its IEs from the buffer that it is
   decoded from. It copies those of the IEs that it does not read alone, an unknown,
   repeated or misplaced one, which `unknown_ies` keeps. `Message`, `GmmMessage`, `GsmMessage`,

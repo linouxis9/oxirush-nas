@@ -499,8 +499,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 }
 ```
 
-`answer_to()` gives the answer that clause 7 of TS 24.501 asks for, to a
-message that does not decode or has an unknown IE that must be understood.
+`answer_to()` gives the answer that clause 7 of TS 24.501 asks for to a faulty
+message.
 `decode_lenient()` gives the message all the same, with its faults.
 
 ```rust

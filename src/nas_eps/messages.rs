@@ -2993,7 +2993,8 @@ impl<'a> Message<'a> {
     /// |---------|--------|
     /// | `MessageTooShort` | None: the message is ignored (§7.2) |
     /// | `UnknownMessageType`, `UnknownSessionMessageType` | EMM STATUS, or ESM STATUS with the identities of the message, with cause #97 "message type non-existent or not implemented" (§7.4) |
-    /// | `InvalidMandatoryIe`, `UnknownIeCutShort` | Cause #96 "invalid mandatory information" (§7.5): EMM STATUS for an EMM message; for an ESM message the answer of §7.5.3 where it names one, and ESM STATUS otherwise |
+    /// | `InvalidMandatoryIe`, `UnknownIeCutShort`, in a message whose type is not defined in `direction` | The same, with cause #97 (§7.4) |
+    /// | `InvalidMandatoryIe`, `UnknownIeCutShort` in any other message | Cause #96 "invalid mandatory information" (§7.5): EMM STATUS for an EMM message; for an ESM message the answer of §7.5.3 where it names one, and ESM STATUS otherwise |
     /// | `AuthenticMessageRefused` | That of the error inside, for the plain octets that it has, ciphered or not |
     /// | any other | None |
     ///
@@ -3045,7 +3046,8 @@ impl<'a> Message<'a> {
                 EmmCauseValue::MessageTypeNonExistentOrNotImplemented,
             )),
             (_, Error::InvalidMandatoryIe { .. } | Error::UnknownIeCutShort { .. }) => {
-                Self::invalid_mandatory(plain, direction)
+                Self::undefined_in(plain, direction)
+                    .or_else(|| Self::invalid_mandatory(plain, direction))
             }
             (_, &Error::UnknownSessionMessageType { identity, pti, .. }) => {
                 let cause = EsmCauseValue::MessageTypeNonExistentOrNotImplemented;
@@ -3056,16 +3058,37 @@ impl<'a> Message<'a> {
         }
     }
 
-    /// The message that TS 24.301 clause 7 has a receiver answer with, to
-    /// `octets` that it read as `received`, whatever was wrong: for an
-    /// error, the answer of [`Self::answer_to_refused`]; for a message that
-    /// was read, cause #96 "invalid mandatory information" where it has an
-    /// unknown IE that is encoded as "comprehension required" (§7.6.1,
-    /// TS 24.007 §11.2.5), as for a faulty mandatory IE (§7.5). `None`
-    /// where there is nothing to answer. The answer borrows neither `octets` nor
-    /// `received`. `received` is what
-    /// [`Self::decode`] returned, or a security context, with the message of
-    /// its `Verified`.
+    /// The answer to a received message that is faulty (TS 24.301 clause 7).
+    /// `None` for a message that is sound or ignored.
+    ///
+    /// `received` is what [`Self::decode`] or a security context read of
+    /// `octets`. `direction` is the direction of `octets`: `Uplink` for what a
+    /// network received, `Downlink` for what a UE received. The answer is
+    /// plain. The caller protects it.
+    ///
+    /// The first line that applies gives the answer:
+    ///
+    /// | `received` | Answer |
+    /// |---------|--------|
+    /// | an error | that of [`Self::answer_to_refused`] |
+    /// | a message whose type is not defined in `direction` | EMM STATUS or ESM STATUS, cause #97 "message type non-existent or not implemented" (§7.4) |
+    /// | a message with an unknown IE that is "comprehension required" | cause #96 "invalid mandatory information", as for a faulty mandatory IE (§7.5) |
+    /// | a message with a conditional IE error | EMM STATUS, cause #100 "conditional IE error" (§7.7.2) |
+    ///
+    /// These messages have a conditional IE error:
+    ///
+    /// | Message | Error |
+    /// |---------|--------|
+    /// | `ServiceReject` | no T3442 value, with cause #39 (§8.2.24.2) |
+    /// | `ExtendedServiceRequest` | a CSFB response, with a service type other than mobile terminating CS fallback (§8.2.15.2) |
+    ///
+    /// A T3442 value that is present and not due is no error. A receiver
+    /// reports an unexpected conditional IE only where the clause of the IE
+    /// says when it is absent (TS 24.007 §11.2.5). §8.2.15.2 does, and
+    /// §8.2.24.2 does not.
+    ///
+    /// A network may treat a message with a conditional IE error instead of
+    /// answering it (§7.7.2).
     ///
     /// ```
     /// use oxirush_nas::nas_eps::Message;
@@ -3095,9 +3118,73 @@ impl<'a> Message<'a> {
             Self::SecurityProtected(_, inner) => inner.as_ref(),
             plain => plain,
         };
-        match required {
-            true => Self::invalid_mandatory(&plain.encode().ok()?, direction),
-            false => None,
+        // The octets of the message are needed for an answer alone.
+        let octets = || plain.encode().ok();
+        if !plain.is_defined_in(direction) {
+            Self::undefined_in(&octets()?, direction)
+        } else if required {
+            Self::invalid_mandatory(&octets()?, direction)
+        } else if plain.has_conditional_ie_error() {
+            Some(Self::conditional_ie_error())
+        } else {
+            None
+        }
+    }
+
+    /// Whether the message type of a plain message is defined in
+    /// `direction`. A SERVICE REQUEST and an EMM TRANSPORT have none.
+    fn is_defined_in(&self, direction: Direction) -> bool {
+        match self {
+            Self::Emm(header, _) => header.message_type.is_defined_in(direction),
+            Self::Esm(header, _) => header.message_type.is_defined_in(direction),
+            Self::SecurityProtected(..)
+            | Self::ServiceRequest(_)
+            | Self::EmmTransport(_)
+            | Self::Opaque(_) => true,
+        }
+    }
+
+    /// Whether a plain message lacks a conditional IE that its other IEs
+    /// make due, or has one that they exclude (TS 24.007 §11.2.5). No table
+    /// of an ESM message has one.
+    fn has_conditional_ie_error(&self) -> bool {
+        let Self::Emm(_, message) = self else {
+            return false;
+        };
+        match message {
+            EmmMessage::ServiceReject(message) => message.has_conditional_ie_error(),
+            EmmMessage::ExtendedServiceRequest(message) => message.has_conditional_ie_error(),
+            _ => false,
+        }
+    }
+
+    /// The answer to a conditional IE error of an EMM message (§7.7.2).
+    fn conditional_ie_error() -> OwnedMessage {
+        let cause = EmmCause::from_cause(crate::nas_eps::EmmCauseValue::ConditionalIeError);
+        OwnedMessage::new_emm(EmmStatus::new(cause))
+    }
+
+    /// The answer of cause #97 to the plain message `plain`, where its type
+    /// is not defined in `direction` (§7.4).
+    fn undefined_in(plain: &[u8], direction: Direction) -> Option<OwnedMessage> {
+        use crate::nas_eps::{EmmCauseValue, EsmCauseValue};
+        let first = *plain.first()?;
+        match (first & 0x0f, plain) {
+            (EPS_EMM_PROTOCOL_DISCRIMINATOR, &[_, kind, ..])
+                if first >> 4 == 0 && !EmmMessageType::from(kind).is_defined_in(direction) =>
+            {
+                let cause = EmmCauseValue::MessageTypeNonExistentOrNotImplemented;
+                let status = EmmStatus::new(EmmCause::from_cause(cause));
+                Some(OwnedMessage::new_emm(status))
+            }
+            (EPS_ESM_PROTOCOL_DISCRIMINATOR, &[_, pti, kind, ..])
+                if !EsmMessageType::from(kind).is_defined_in(direction) =>
+            {
+                let cause = EsmCauseValue::MessageTypeNonExistentOrNotImplemented;
+                let status = EsmStatus::new(EsmCause::from_cause(cause));
+                Some(OwnedMessage::new_esm(status, first >> 4, pti))
+            }
+            _ => None,
         }
     }
 

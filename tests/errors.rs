@@ -625,6 +625,135 @@ fn a_received_message_is_answered_whatever_was_wrong() {
     assert_eq!(eps("0701").as_deref(), Some("076061"));
 }
 
+/// A message type of the other direction is an unknown type to its receiver
+/// (TS 24.501 and TS 24.301 §7.4), before any fault of its IEs (§7.1).
+#[test]
+fn a_type_of_the_other_direction_is_answered_as_an_unknown_type() {
+    use oxirush_nas::Direction::{Downlink, Uplink};
+    let fgs = |octets: &str, direction| {
+        let octets = hex::decode(octets).unwrap();
+        let received = f::Message::decode(&octets);
+        let answer = f::Message::answer_to(&octets, &received, direction);
+        answer.map(|answer| hex::encode(answer.encode().unwrap()))
+    };
+    // REGISTRATION COMPLETE; REGISTRATION REQUEST without its IEs
+    assert_eq!(fgs("7e0043", Uplink), None);
+    assert_eq!(fgs("7e0043", Downlink).as_deref(), Some("7e006461"));
+    assert_eq!(fgs("7e0041", Uplink).as_deref(), Some("7e006460"));
+    assert_eq!(fgs("7e0041", Downlink).as_deref(), Some("7e006461"));
+    // REGISTRATION COMPLETE with an unknown IE of comprehension required,
+    // and the same under an integrity header
+    assert_eq!(fgs("7e0043030100", Downlink).as_deref(), Some("7e006461"));
+    let protected = "7e01000000000a7e0043030100";
+    assert_eq!(fgs(protected, Downlink).as_deref(), Some("7e006461"));
+    // PDU SESSION RELEASE COMPLETE, and an ESTABLISHMENT REQUEST that lacks
+    // its mandatory IE
+    assert_eq!(fgs("2e0501d4", Uplink), None);
+    assert_eq!(fgs("2e0501d4", Downlink).as_deref(), Some("2e0501d661"));
+    assert_eq!(fgs("2e0501c1", Downlink).as_deref(), Some("2e0501d661"));
+    // 5GMM STATUS goes both ways
+    assert_eq!(fgs("7e006461", Uplink), None);
+    assert_eq!(fgs("7e006461", Downlink), None);
+
+    let eps = |octets: &str, direction| {
+        let octets = hex::decode(octets).unwrap();
+        let options = oxirush_nas::DecodeOptions::STRICT.with_direction(direction);
+        let received = e::Message::decode_with(&octets, options);
+        let answer = e::Message::answer_to(&octets, &received, direction);
+        answer.map(|answer| hex::encode(answer.encode().unwrap()))
+    };
+    // ATTACH REJECT, whole and without its cause
+    assert_eq!(eps("074403", Downlink), None);
+    assert_eq!(eps("074403", Uplink).as_deref(), Some("076061"));
+    assert_eq!(eps("0744", Downlink).as_deref(), Some("076060"));
+    assert_eq!(eps("0744", Uplink).as_deref(), Some("076061"));
+    // DETACH ACCEPT goes both ways
+    assert_eq!(eps("0746", Uplink), None);
+    assert_eq!(eps("0746", Downlink), None);
+    // DEACTIVATE EPS BEARER CONTEXT ACCEPT
+    assert_eq!(eps("5201ce", Uplink), None);
+    assert_eq!(eps("5201ce", Downlink).as_deref(), Some("5201e861"));
+}
+
+/// A message that answers another goes in the other direction.
+#[test]
+fn a_message_type_and_those_that_it_answers_have_opposite_directions() {
+    use e::{EmmMessageType, EsmMessageType};
+    use f::{GmmMessageType, GsmMessageType};
+    use oxirush_nas::Direction::{Downlink, Uplink};
+    macro_rules! check {
+        ($kind:ident) => {
+            for kind in (0..=255).map($kind::from) {
+                let known = !matches!(kind, $kind::Unknown(_));
+                let ways = [Uplink, Downlink].map(|direction| kind.is_defined_in(direction));
+                assert_eq!(ways.contains(&true), known, "{kind}");
+                for answered in kind.answers() {
+                    for (there, back) in [(Uplink, Downlink), (Downlink, Uplink)] {
+                        assert_eq!(
+                            kind.is_defined_in(there),
+                            answered.is_defined_in(back),
+                            "{kind} answers {answered}"
+                        );
+                    }
+                }
+            }
+        };
+    }
+    check!(GmmMessageType);
+    check!(GsmMessageType);
+    check!(EmmMessageType);
+    check!(EsmMessageType);
+}
+
+/// A message without a conditional IE that is due, or with one that its other
+/// IEs exclude, has cause #100 (TS 24.501 and TS 24.301 §7.7.2).
+#[test]
+fn a_conditional_ie_error_is_answered_with_its_cause() {
+    use oxirush_nas::Direction::{Downlink, Uplink};
+    let fgs = |octets: &str, direction| {
+        let octets = hex::decode(octets).unwrap();
+        let received = f::Message::decode(&octets);
+        assert!(received.is_ok(), "{received:?}");
+        let answer = f::Message::answer_to(&octets, &received, direction);
+        answer.map(|answer| hex::encode(answer.encode().unwrap()))
+    };
+    // A NAS TRANSPORT of N1 SM information, with and without its PDU session
+    // ID, and one of an SMS
+    for (transport, direction) in [("7e0067", Uplink), ("7e0068", Downlink)] {
+        let session = format!("{transport}0100042e0501d6");
+        assert_eq!(fgs(&session, direction).as_deref(), Some("7e006464"));
+        assert_eq!(fgs(&format!("{session}1205"), direction), None);
+        let sms = format!("{transport}020003090100");
+        assert_eq!(fgs(&sms, direction), None);
+        // An optional PDU session ID is no error: no condition excludes it
+        assert_eq!(fgs(&format!("{sms}1205"), direction), None);
+    }
+    // The unknown IE of comprehension required comes first
+    let both = "7e00680100042e0501d6030100";
+    assert_eq!(fgs(both, Downlink).as_deref(), Some("7e006460"));
+
+    let eps = |octets: &str, direction| {
+        let octets = hex::decode(octets).unwrap();
+        let received = e::Message::decode(&octets);
+        assert!(received.is_ok(), "{received:?}");
+        let answer = e::Message::answer_to(&octets, &received, direction);
+        answer.map(|answer| hex::encode(answer.encode().unwrap()))
+    };
+    // SERVICE REJECT #39, without and with its T3442 value, and one of
+    // another cause
+    assert_eq!(eps("074e27", Downlink).as_deref(), Some("076064"));
+    assert_eq!(eps("074e275b21", Downlink), None);
+    assert_eq!(eps("074e09", Downlink), None);
+    assert_eq!(eps("074e095b21", Downlink), None);
+    // EXTENDED SERVICE REQUEST with a CSFB response: mobile terminating, and
+    // mobile originating
+    assert_eq!(eps("074c0105f412345678b1", Uplink), None);
+    assert_eq!(
+        eps("074c0005f412345678b1", Uplink).as_deref(),
+        Some("076064")
+    );
+}
+
 /// A message whose code verifies and whose plain message is refused is
 /// answered as the plain message would be, ciphered or not (TS 24.501 and
 /// TS 24.301 §7.4, §7.5, and §7.5.3 for 5GSM): the refusal has the plain
@@ -640,10 +769,13 @@ fn an_authentic_message_that_is_refused_is_answered_from_its_plain_octets() {
     for (inner, answer) in [
         // An unknown 5GMM message type: 5GMM STATUS #97
         ("7e0001", "7e006461"),
-        // A REGISTRATION REQUEST cut short, an AUTHENTICATION REQUEST
-        // without its ABBA: 5GMM STATUS #96
+        // A REGISTRATION REQUEST cut short, an IDENTITY RESPONSE without its
+        // identity: 5GMM STATUS #96
         ("7e00417900030102", "7e006460"),
-        ("7e005600", "7e006460"),
+        ("7e005c", "7e006460"),
+        // An AUTHENTICATION REQUEST without its ABBA, which no UE sends:
+        // 5GMM STATUS #97
+        ("7e005600", "7e006461"),
         // A PDU SESSION ESTABLISHMENT REQUEST without its integrity
         // protection maximum data rate: the reject with #96 (§7.5.3)
         ("2e0501c1", "2e0501c360"),
@@ -828,7 +960,7 @@ fn an_answer_outlives_the_octets_that_it_answers() {
         assert_eq!(answer.encode().unwrap(), [0x7e, 0x00, 0x64, 0x60]);
         assert_eq!(fgs(octets), Some(answer));
     }
-    let answer = std::thread::spawn(|| eps(&[0x07, 0x44])).join().unwrap();
+    let answer = std::thread::spawn(|| eps(&[0x07, 0x43])).join().unwrap();
     assert_eq!(answer.unwrap().encode().unwrap(), [0x07, 0x60, 0x60]);
     let refused = f::Message::decode(&[0x7e, 0x00, 0x01]).unwrap_err();
     let answer = {

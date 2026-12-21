@@ -2267,7 +2267,8 @@ impl<'a> Message<'a> {
     /// |---------|--------|
     /// | `MessageTooShort` | None: the message is ignored (§7.2.1) |
     /// | `UnknownMessageType`, `UnknownSessionMessageType` | 5GMM STATUS, or 5GSM STATUS with the identities of the message, with cause #97 "message type non-existent or not implemented" (§7.4) |
-    /// | `InvalidMandatoryIe`, `UnknownIeCutShort` | Cause #96 "invalid mandatory information" (§7.5): 5GMM STATUS for a 5GMM message; for a 5GSM message the answer of §7.5.3 where it names one, and 5GSM STATUS otherwise |
+    /// | `InvalidMandatoryIe`, `UnknownIeCutShort`, in a message whose type is not defined in `direction` | The same, with cause #97 (§7.4) |
+    /// | `InvalidMandatoryIe`, `UnknownIeCutShort` in any other message | Cause #96 "invalid mandatory information" (§7.5): 5GMM STATUS for a 5GMM message; for a 5GSM message the answer of §7.5.3 where it names one, and 5GSM STATUS otherwise |
     /// | `ReservedPduSessionIdentity` | From a UE, PDU SESSION MODIFICATION REJECT or PDU SESSION RELEASE REJECT with cause #43 "invalid PDU session identity" for those two requests; none for another message, and none to a UE (§7.3.2) |
     /// | `AuthenticMessageRefused` | That of the error inside, for the plain octets that it has, ciphered or not |
     /// | any other | None |
@@ -2333,7 +2334,8 @@ impl<'a> Message<'a> {
                 GmmCauseValue::MessageTypeNonExistentOrNotImplemented,
             )),
             (_, Error::InvalidMandatoryIe { .. } | Error::UnknownIeCutShort { .. }) => {
-                Self::invalid_mandatory(plain, direction)
+                Self::undefined_in(plain, direction)
+                    .or_else(|| Self::invalid_mandatory(plain, direction))
             }
             (_, &Error::UnknownSessionMessageType { identity, pti, .. }) => {
                 let cause = session(GsmCauseValue::MessageTypeNonExistentOrNotImplemented);
@@ -2364,16 +2366,36 @@ impl<'a> Message<'a> {
         }
     }
 
-    /// The message that TS 24.501 clause 7 has a receiver answer with, to
-    /// `octets` that it read as `received`, whatever was wrong: for an
-    /// error, the answer of [`Self::answer_to_refused`]; for a message that
-    /// was read, cause #96 "invalid mandatory information" where it has an
-    /// unknown IE that is encoded as "comprehension required" (§7.6.1,
-    /// TS 24.007 §11.2.5), as for a faulty mandatory IE (§7.5). `None`
-    /// where there is nothing to answer. The answer borrows neither `octets` nor
-    /// `received`. `received` is what
-    /// [`Self::decode`] returned, or a security context, with the message of
-    /// its `Verified`.
+    /// The answer to a received message that is faulty (TS 24.501 clause 7).
+    /// `None` for a message that is sound or ignored.
+    ///
+    /// `received` is what [`Self::decode`] or a security context read of
+    /// `octets`. `direction` is the direction of `octets`: `Uplink` for what a
+    /// network received, `Downlink` for what a UE received. The answer is
+    /// plain. The caller protects it.
+    ///
+    /// The first line that applies gives the answer:
+    ///
+    /// | `received` | Answer |
+    /// |---------|--------|
+    /// | an error | that of [`Self::answer_to_refused`] |
+    /// | a message whose type is not defined in `direction` | 5GMM STATUS or 5GSM STATUS, cause #97 "message type non-existent or not implemented" (§7.4) |
+    /// | a message with an unknown IE that is "comprehension required" | cause #96 "invalid mandatory information", as for a faulty mandatory IE (§7.5) |
+    /// | a message with a conditional IE error | 5GMM STATUS, cause #100 "conditional IE error" (§7.7.2) |
+    ///
+    /// These messages have a conditional IE error:
+    ///
+    /// | Message | Error |
+    /// |---------|--------|
+    /// | `UlNasTransport`, `DlNasTransport` | no PDU session ID, for the payload "N1 SM information" or "CIoT user data container" (§8.2.10.2, §8.2.11.2) |
+    /// | `ControlPlaneServiceRequest` | no PDU session ID, for the payload "CIoT user data container" (§8.2.30.5) |
+    ///
+    /// A PDU session ID that is present and not due is no error. A receiver
+    /// reports an unexpected conditional IE only where the clause of the IE
+    /// says when it is absent (TS 24.007 §11.2.5). These clauses do not.
+    ///
+    /// A network may treat a message with a conditional IE error instead of
+    /// answering it (§7.7.2).
     ///
     /// ```
     /// use oxirush_nas::nas_5gs::Message;
@@ -2394,6 +2416,9 @@ impl<'a> Message<'a> {
     /// assert_eq!(answer.unwrap().encode().unwrap(), [0x7e, 0x00, 0x64, 0x61]);
     /// let sound = [0x7e, 0x00, 0x43];
     /// assert!(Message::answer_to(&sound, &Message::decode(&sound), Direction::Uplink).is_none());
+    /// // The same message, sent to a UE: 5GMM STATUS, cause #97
+    /// let answer = Message::answer_to(&sound, &Message::decode(&sound), Direction::Downlink);
+    /// assert_eq!(answer.unwrap().encode().unwrap(), [0x7e, 0x00, 0x64, 0x61]);
     /// ```
     pub fn answer_to(
         octets: &[u8],
@@ -2410,9 +2435,72 @@ impl<'a> Message<'a> {
             Self::SecurityProtected(_, inner) => inner.as_ref(),
             plain => plain,
         };
-        match required {
-            true => Self::invalid_mandatory(&plain.encode().ok()?, direction),
-            false => None,
+        // The octets of the message are needed for an answer alone.
+        let octets = || plain.encode().ok();
+        if !plain.is_defined_in(direction) {
+            Self::undefined_in(&octets()?, direction)
+        } else if required {
+            Self::invalid_mandatory(&octets()?, direction)
+        } else if plain.has_conditional_ie_error() {
+            Some(Self::conditional_ie_error())
+        } else {
+            None
+        }
+    }
+
+    /// Whether the message type of a plain message is defined in `direction`.
+    fn is_defined_in(&self, direction: Direction) -> bool {
+        match self {
+            Self::Gmm(header, _) => header.message_type.is_defined_in(direction),
+            Self::Gsm(header, _) => header.message_type.is_defined_in(direction),
+            Self::SecurityProtected(..) | Self::Opaque(_) => true,
+        }
+    }
+
+    /// Whether a plain message lacks a conditional IE that its other IEs
+    /// make due (TS 24.007 §11.2.5). No table of a 5GSM message has one.
+    fn has_conditional_ie_error(&self) -> bool {
+        let Self::Gmm(_, message) = self else {
+            return false;
+        };
+        match message {
+            GmmMessage::UlNasTransport(message) => message.has_conditional_ie_error(),
+            GmmMessage::DlNasTransport(message) => message.has_conditional_ie_error(),
+            GmmMessage::ControlPlaneServiceRequest(message) => message.has_conditional_ie_error(),
+            _ => false,
+        }
+    }
+
+    /// The answer to a conditional IE error of a 5GMM message (§7.7.2).
+    fn conditional_ie_error() -> OwnedMessage {
+        let cause = GmmCause::from_cause(crate::nas_5gs::GmmCauseValue::ConditionalIeError);
+        OwnedMessage::new_5gmm(GmmStatus::new(cause))
+    }
+
+    /// The answer of cause #97 to the plain message `plain`, where its type
+    /// is not defined in `direction` (§7.4).
+    fn undefined_in(plain: &[u8], direction: Direction) -> Option<OwnedMessage> {
+        use crate::nas_5gs::{GmmCauseValue, GsmCauseValue};
+        match *plain {
+            [EXTENDED_PROTOCOL_DISCRIMINATOR_5GMM, _, kind, ..]
+                if !GmmMessageType::from(kind).is_defined_in(direction) =>
+            {
+                let cause = GmmCauseValue::MessageTypeNonExistentOrNotImplemented;
+                let status = GmmStatus::new(GmmCause::from_cause(cause));
+                Some(OwnedMessage::new_5gmm(status))
+            }
+            [
+                EXTENDED_PROTOCOL_DISCRIMINATOR_5GSM,
+                identity,
+                pti,
+                kind,
+                ..,
+            ] if !GsmMessageType::from(kind).is_defined_in(direction) => {
+                let cause = GsmCauseValue::MessageTypeNonExistentOrNotImplemented;
+                let status = GsmStatus::new(GsmCause::from_cause(cause));
+                Some(OwnedMessage::new_5gsm(status, identity, pti))
+            }
+            _ => None,
         }
     }
 

@@ -451,6 +451,14 @@ impl Validate for DetachRequestUeTerminated<'_> {
     }
 }
 
+impl ExtendedServiceRequest<'_> {
+    /// Whether the message has the CSFB response, its conditional IE, with a
+    /// service type that excludes it (TS 24.301 §8.2.15.2).
+    pub(crate) fn has_conditional_ie_error(&self) -> bool {
+        self.csfb_response.is_some() && self.service_type.value & 0x0f != 1
+    }
+}
+
 impl Validate for ExtendedServiceRequest<'_> {
     fn validate(&self) -> Vec<ValidationError> {
         let mut errors = self.sender_check_findings();
@@ -460,7 +468,7 @@ impl Validate for ExtendedServiceRequest<'_> {
             self.m_tmsi.as_tmsi().is_some() && self.m_tmsi.is_well_formed(),
             "an M-TMSI as TS 24.008 §10.5.1.4 writes it",
         );
-        if self.csfb_response.is_some() && self.service_type.value & 0x0f != 1 {
+        if self.has_conditional_ie_error() {
             errors.push(ValidationError {
                 severity: Severity::Error,
                 field: "csfb_response",
@@ -553,10 +561,18 @@ impl Validate for SecurityModeComplete<'_> {
     }
 }
 
+impl ServiceReject<'_> {
+    /// Whether the message lacks the T3442 value, its conditional IE, that
+    /// EMM cause #39 makes due (TS 24.301 §8.2.24.2).
+    pub(crate) fn has_conditional_ie_error(&self) -> bool {
+        self.emm_cause.value == 0x27 && self.t3442_value.is_none()
+    }
+}
+
 impl Validate for ServiceReject<'_> {
     fn validate(&self) -> Vec<ValidationError> {
         let mut errors = self.sender_check_findings();
-        if self.emm_cause.value == 0x27 && self.t3442_value.is_none() {
+        if self.has_conditional_ie_error() {
             errors.push(ValidationError {
                 severity: Severity::Error,
                 field: "t3442_value",

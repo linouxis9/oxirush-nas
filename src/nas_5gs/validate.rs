@@ -1142,6 +1142,18 @@ impl Validate for ServiceRequest<'_> {
     }
 }
 
+impl UlNasTransport<'_> {
+    /// Whether the message lacks the PDU session ID, its conditional IE,
+    /// that its payload container type
+    /// makes due (TS 24.501 §8.2.10.2).
+    pub(crate) fn has_conditional_ie_error(&self) -> bool {
+        matches!(
+            self.payload_container_type.kind(),
+            PayloadContainerKind::N1SmInformation | PayloadContainerKind::CIoT
+        ) && self.pdu_session_id.is_none()
+    }
+}
+
 impl Validate for UlNasTransport<'_> {
     fn validate(&self) -> Vec<ValidationError> {
         let mut errs = self.sender_check_findings();
@@ -1164,11 +1176,7 @@ impl Validate for UlNasTransport<'_> {
                 message: "Request type uses a reserved sender value or non-zero spare bit".into(),
             });
         }
-        if matches!(
-            kind,
-            PayloadContainerKind::N1SmInformation | PayloadContainerKind::CIoT
-        ) && self.pdu_session_id.is_none()
-        {
+        if self.has_conditional_ie_error() {
             errs.push(ValidationError {
                 severity: Severity::Error,
                 field: "pdu_session_id",
@@ -1200,6 +1208,18 @@ impl Validate for UlNasTransport<'_> {
     }
 }
 
+impl DlNasTransport<'_> {
+    /// Whether the message lacks the PDU session ID, its conditional IE,
+    /// that its payload container type
+    /// makes due (TS 24.501 §8.2.11.2).
+    pub(crate) fn has_conditional_ie_error(&self) -> bool {
+        matches!(
+            self.payload_container_type.kind(),
+            PayloadContainerKind::N1SmInformation | PayloadContainerKind::CIoT
+        ) && self.pdu_session_id.is_none()
+    }
+}
+
 impl Validate for DlNasTransport<'_> {
     fn validate(&self) -> Vec<ValidationError> {
         let mut errs = self.sender_check_findings();
@@ -1213,11 +1233,7 @@ impl Validate for DlNasTransport<'_> {
             &self.payload_container,
             SorTransparentContainerDirection::NetworkToUe,
         );
-        if matches!(
-            kind,
-            PayloadContainerKind::N1SmInformation | PayloadContainerKind::CIoT
-        ) && self.pdu_session_id.is_none()
-        {
+        if self.has_conditional_ie_error() {
             errs.push(ValidationError {
                 severity: Severity::Error,
                 field: "pdu_session_id",
@@ -1249,6 +1265,18 @@ impl Validate for DlNasTransport<'_> {
         }
 
         errs
+    }
+}
+
+impl ControlPlaneServiceRequest<'_> {
+    /// Whether the message lacks the PDU session ID, its conditional IE,
+    /// that its payload container type
+    /// makes due (TS 24.501 §8.2.30.5).
+    pub(crate) fn has_conditional_ie_error(&self) -> bool {
+        matches!(
+            self.payload_container_type.as_ref().map(|kind| kind.kind()),
+            Some(PayloadContainerKind::CIoT)
+        ) && self.pdu_session_id.is_none()
     }
 }
 
@@ -1293,11 +1321,7 @@ impl Validate for ControlPlaneServiceRequest<'_> {
             });
         }
 
-        if matches!(
-            self.payload_container_type.as_ref().map(|kind| kind.kind()),
-            Some(PayloadContainerKind::CIoT)
-        ) && self.pdu_session_id.is_none()
-        {
+        if self.has_conditional_ie_error() {
             errs.push(ValidationError {
                 severity: Severity::Error,
                 field: "pdu_session_id",

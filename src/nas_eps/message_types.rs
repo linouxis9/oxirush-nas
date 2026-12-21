@@ -16,10 +16,10 @@
 */
 
 //! The security header type of an EPS message (TS 24.301 table 9.3.1), and
-//! the message types that each message type answers. The message types are
+//! the direction and the answers of each message type. The message types are
 //! those of the tables of the messages.
 
-use crate::common::{Error, Result};
+use crate::common::{Direction, Error, Result};
 use crate::nas_eps::{EmmMessageType, EsmMessageType};
 use core::convert::TryFrom;
 
@@ -184,6 +184,56 @@ impl EmmMessageType {
     pub const fn answers_service_request(self) -> bool {
         matches!(self, Self::ServiceAccept | Self::ServiceReject)
     }
+
+    /// Whether the message type is defined in this direction (TS 24.301
+    /// §8.2).
+    ///
+    /// A receiver treats a type of the other direction as an unknown type
+    /// (§7.4). An unknown type is defined in no direction.
+    ///
+    /// ```
+    /// use oxirush_nas::Direction::{Downlink, Uplink};
+    /// use oxirush_nas::nas_eps::EmmMessageType;
+    ///
+    /// assert!(EmmMessageType::AttachRequest.is_defined_in(Uplink));
+    /// assert!(!EmmMessageType::AttachRequest.is_defined_in(Downlink));
+    /// assert!(EmmMessageType::DetachRequest.is_defined_in(Downlink));
+    /// ```
+    pub const fn is_defined_in(self, direction: Direction) -> bool {
+        match self {
+            Self::DetachRequest | Self::DetachAccept | Self::EmmStatus => true,
+            Self::AttachRequest
+            | Self::AttachComplete
+            | Self::TrackingAreaUpdateRequest
+            | Self::TrackingAreaUpdateComplete
+            | Self::ExtendedServiceRequest
+            | Self::ControlPlaneServiceRequest
+            | Self::GutiReallocationComplete
+            | Self::AuthenticationResponse
+            | Self::AuthenticationFailure
+            | Self::IdentityResponse
+            | Self::SecurityModeComplete
+            | Self::SecurityModeReject
+            | Self::UplinkNasTransport
+            | Self::UplinkGenericNasTransport => matches!(direction, Direction::Uplink),
+            Self::AttachAccept
+            | Self::AttachReject
+            | Self::TrackingAreaUpdateAccept
+            | Self::TrackingAreaUpdateReject
+            | Self::ServiceAccept
+            | Self::ServiceReject
+            | Self::GutiReallocationCommand
+            | Self::AuthenticationRequest
+            | Self::AuthenticationReject
+            | Self::IdentityRequest
+            | Self::SecurityModeCommand
+            | Self::EmmInformation
+            | Self::DownlinkNasTransport
+            | Self::CsServiceNotification
+            | Self::DownlinkGenericNasTransport => matches!(direction, Direction::Downlink),
+            Self::Unknown(_) => false,
+        }
+    }
 }
 
 impl EsmMessageType {
@@ -271,6 +321,51 @@ impl EsmMessageType {
             | Self::RemoteUeReport
             | Self::EsmDataTransport
             | Self::Unknown(_) => &[],
+        }
+    }
+
+    /// Whether the message type is defined in this direction (TS 24.301
+    /// §8.3).
+    ///
+    /// A receiver treats a type of the other direction as an unknown type
+    /// (§7.4). An unknown type is defined in no direction.
+    ///
+    /// ```
+    /// use oxirush_nas::Direction::{Downlink, Uplink};
+    /// use oxirush_nas::nas_eps::EsmMessageType;
+    ///
+    /// assert!(EsmMessageType::PdnConnectivityRequest.is_defined_in(Uplink));
+    /// assert!(!EsmMessageType::PdnConnectivityRequest.is_defined_in(Downlink));
+    /// assert!(EsmMessageType::EsmStatus.is_defined_in(Downlink));
+    /// ```
+    pub const fn is_defined_in(self, direction: Direction) -> bool {
+        match self {
+            Self::EsmStatus | Self::EsmDummyMessage | Self::EsmDataTransport => true,
+            Self::ActivateDefaultEpsBearerContextAccept
+            | Self::ActivateDefaultEpsBearerContextReject
+            | Self::ActivateDedicatedEpsBearerContextAccept
+            | Self::ActivateDedicatedEpsBearerContextReject
+            | Self::ModifyEpsBearerContextAccept
+            | Self::ModifyEpsBearerContextReject
+            | Self::DeactivateEpsBearerContextAccept
+            | Self::PdnConnectivityRequest
+            | Self::PdnDisconnectRequest
+            | Self::BearerResourceAllocationRequest
+            | Self::BearerResourceModificationRequest
+            | Self::EsmInformationResponse
+            | Self::RemoteUeReport => matches!(direction, Direction::Uplink),
+            Self::ActivateDefaultEpsBearerContextRequest
+            | Self::ActivateDedicatedEpsBearerContextRequest
+            | Self::ModifyEpsBearerContextRequest
+            | Self::DeactivateEpsBearerContextRequest
+            | Self::PdnConnectivityReject
+            | Self::PdnDisconnectReject
+            | Self::BearerResourceAllocationReject
+            | Self::BearerResourceModificationReject
+            | Self::EsmInformationRequest
+            | Self::Notification
+            | Self::RemoteUeReportResponse => matches!(direction, Direction::Downlink),
+            Self::Unknown(_) => false,
         }
     }
 }

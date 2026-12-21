@@ -16,9 +16,10 @@
 */
 
 //! The security header type of a 5GS message (TS 24.501 table 9.3.1), and
-//! the message types that each message type answers. The message types are
+//! the direction and the answers of each message type. The message types are
 //! those of the tables of the messages.
 
+use crate::common::Direction;
 use crate::nas_5gs::*;
 use core::convert::TryFrom;
 
@@ -174,6 +175,63 @@ impl GmmMessageType {
             | Self::Unknown(_) => &[],
         }
     }
+
+    /// Whether the message type is defined in this direction (TS 24.501
+    /// §8.2).
+    ///
+    /// A receiver treats a type of the other direction as an unknown type
+    /// (§7.4). An unknown type is defined in no direction.
+    ///
+    /// ```
+    /// use oxirush_nas::Direction::{Downlink, Uplink};
+    /// use oxirush_nas::nas_5gs::GmmMessageType;
+    ///
+    /// assert!(GmmMessageType::RegistrationRequest.is_defined_in(Uplink));
+    /// assert!(!GmmMessageType::RegistrationRequest.is_defined_in(Downlink));
+    /// assert!(GmmMessageType::FiveGmmStatus.is_defined_in(Downlink));
+    /// ```
+    pub const fn is_defined_in(self, direction: Direction) -> bool {
+        match self {
+            Self::FiveGmmStatus => true,
+            Self::RegistrationRequest
+            | Self::RegistrationComplete
+            | Self::DeregistrationRequestUeOriginating
+            | Self::DeregistrationAcceptUeTerminated
+            | Self::ServiceRequest
+            | Self::ControlPlaneServiceRequest
+            | Self::NetworkSliceSpecificAuthenticationComplete
+            | Self::ConfigurationUpdateComplete
+            | Self::AuthenticationResponse
+            | Self::AuthenticationFailure
+            | Self::IdentityResponse
+            | Self::SecurityModeComplete
+            | Self::SecurityModeReject
+            | Self::NotificationResponse
+            | Self::UlNasTransport
+            | Self::RelayKeyRequest
+            | Self::RelayAuthenticationResponse => matches!(direction, Direction::Uplink),
+            Self::RegistrationAccept
+            | Self::RegistrationReject
+            | Self::DeregistrationAcceptUeOriginating
+            | Self::DeregistrationRequestUeTerminated
+            | Self::ServiceAccept
+            | Self::ServiceReject
+            | Self::NetworkSliceSpecificAuthenticationCommand
+            | Self::NetworkSliceSpecificAuthenticationResult
+            | Self::ConfigurationUpdateCommand
+            | Self::AuthenticationRequest
+            | Self::AuthenticationReject
+            | Self::AuthenticationResult
+            | Self::IdentityRequest
+            | Self::SecurityModeCommand
+            | Self::Notification
+            | Self::DlNasTransport
+            | Self::RelayKeyAccept
+            | Self::RelayKeyReject
+            | Self::RelayAuthenticationRequest => matches!(direction, Direction::Downlink),
+            Self::Unknown(_) => false,
+        }
+    }
 }
 
 impl GsmMessageType {
@@ -240,6 +298,46 @@ impl GsmMessageType {
             | Self::ServiceLevelAuthenticationCommand
             | Self::RemoteUeReport
             | Self::Unknown(_) => &[],
+        }
+    }
+
+    /// Whether the message type is defined in this direction (TS 24.501
+    /// §8.3).
+    ///
+    /// A receiver treats a type of the other direction as an unknown type
+    /// (§7.4). An unknown type is defined in no direction.
+    ///
+    /// ```
+    /// use oxirush_nas::Direction::{Downlink, Uplink};
+    /// use oxirush_nas::nas_5gs::GsmMessageType;
+    ///
+    /// assert!(GsmMessageType::PduSessionReleaseRequest.is_defined_in(Uplink));
+    /// assert!(!GsmMessageType::PduSessionReleaseRequest.is_defined_in(Downlink));
+    /// assert!(GsmMessageType::FiveGsmStatus.is_defined_in(Downlink));
+    /// ```
+    pub const fn is_defined_in(self, direction: Direction) -> bool {
+        match self {
+            Self::FiveGsmStatus => true,
+            Self::PduSessionEstablishmentRequest
+            | Self::PduSessionAuthenticationComplete
+            | Self::PduSessionModificationRequest
+            | Self::PduSessionModificationComplete
+            | Self::PduSessionModificationCommandReject
+            | Self::PduSessionReleaseRequest
+            | Self::PduSessionReleaseComplete
+            | Self::ServiceLevelAuthenticationComplete
+            | Self::RemoteUeReport => matches!(direction, Direction::Uplink),
+            Self::PduSessionEstablishmentAccept
+            | Self::PduSessionEstablishmentReject
+            | Self::PduSessionAuthenticationCommand
+            | Self::PduSessionAuthenticationResult
+            | Self::PduSessionModificationReject
+            | Self::PduSessionModificationCommand
+            | Self::PduSessionReleaseReject
+            | Self::PduSessionReleaseCommand
+            | Self::ServiceLevelAuthenticationCommand
+            | Self::RemoteUeReportResponse => matches!(direction, Direction::Downlink),
+            Self::Unknown(_) => false,
         }
     }
 }
