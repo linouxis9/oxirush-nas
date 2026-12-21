@@ -64,7 +64,7 @@ pub(crate) use ie_macros::{
     nas_ie_lv, nas_ie_lve, nas_ie_struct, nas_ie_v, nas_ie_v_fixed, nas_ie_v_u16,
 };
 pub(crate) use labels::{
-    decode_labels, decode_labels_with_maximum, encode_labels, labels_are_framed,
+    decode_labels, decode_labels_with_maximum, encode_labels, labels_are_framed, labels_are_valid,
 };
 pub(crate) use message_macros::{
     IeiIndex, IeiTable, MessageBody, check_table_length, decode_mandatory_ie, decode_optional_ies,

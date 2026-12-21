@@ -37,30 +37,52 @@ pub(crate) fn decode_labels(value: &[u8]) -> Option<String> {
 
 /// Decode length-prefixed labels with a caller-supplied encoded-length limit.
 pub(crate) fn decode_labels_with_maximum(value: &[u8], maximum_length: usize) -> Option<String> {
-    if value.is_empty() || value.len() > maximum_length {
+    if !labels_are_valid(value, maximum_length) {
         return None;
     }
-    let mut result = String::new();
-    let mut pos = 0;
-    while pos < value.len() {
-        let label_len = value[pos] as usize;
-        if label_len == 0 || label_len > 63 {
-            return None;
-        }
-        pos += 1;
-        if pos + label_len > value.len() {
-            return None;
-        }
-        if !valid_label(&value[pos..pos + label_len]) {
-            return None;
-        }
+    let mut result = String::with_capacity(value.len());
+    let mut remaining = value;
+    while let Some((label, rest)) = split_label(remaining) {
         if !result.is_empty() {
             result.push('.');
         }
-        result.push_str(core::str::from_utf8(&value[pos..pos + label_len]).ok()?);
-        pos += label_len;
+        result.push_str(core::str::from_utf8(label).ok()?);
+        remaining = rest;
     }
     Some(result)
+}
+
+/// The first label of 1 to 63 octets, and what follows it.
+fn split_label(value: &[u8]) -> Option<(&[u8], &[u8])> {
+    let (&length, rest) = value.split_first()?;
+    if !(1..=63).contains(&length) {
+        return None;
+    }
+    rest.split_at_checked(usize::from(length))
+}
+
+/// Whether `value` is framed labels, each of which `label_is_valid` takes.
+fn labels_are(value: &[u8], maximum_length: usize, label_is_valid: fn(&[u8]) -> bool) -> bool {
+    if value.is_empty() || value.len() > maximum_length {
+        return false;
+    }
+    let mut remaining = value;
+    while !remaining.is_empty() {
+        let Some((label, rest)) = split_label(remaining) else {
+            return false;
+        };
+        if !label_is_valid(label) {
+            return false;
+        }
+        remaining = rest;
+    }
+    true
+}
+
+/// Whether `value` is a name that a sender may write: framed labels within
+/// `maximum_length` octets, with the character rules of TS 23.003 §9.1.
+pub(crate) fn labels_are_valid(value: &[u8], maximum_length: usize) -> bool {
+    labels_are(value, maximum_length, valid_label)
 }
 
 /// Whether `value` is length-prefixed labels of 1 to 63 octets that fill it
@@ -68,18 +90,7 @@ pub(crate) fn decode_labels_with_maximum(value: &[u8], maximum_length: usize) ->
 /// rules, which bind a sender, are not checked: a receiver takes the labels as
 /// framed.
 pub(crate) fn labels_are_framed(value: &[u8], maximum_length: usize) -> bool {
-    if value.is_empty() || value.len() > maximum_length {
-        return false;
-    }
-    let mut remaining = value;
-    while let Some((&length, rest)) = remaining.split_first() {
-        let length = usize::from(length);
-        if !(1..=63).contains(&length) || length > rest.len() {
-            return false;
-        }
-        remaining = &rest[length..];
-    }
-    true
+    labels_are(value, maximum_length, |_| true)
 }
 
 /// Encode the dot-separated name of the member `member` into labels of at

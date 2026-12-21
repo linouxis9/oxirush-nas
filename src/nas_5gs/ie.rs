@@ -1722,7 +1722,7 @@ impl Nssai<'_> {
         "complete S-NSSAIs, each of a length that an S-NSSAI has";
     /// Whether the complete NSSAI value has valid entry framing and contents.
     pub fn is_well_formed(&self) -> bool {
-        self.try_parse_all().is_some()
+        self.receiver_scan(usize::MAX, false, |_| {})
     }
 }
 
@@ -3400,19 +3400,7 @@ impl MappedNssai<'_> {
         "at most eight mapped S-NSSAIs, as `from_snssais` writes them";
     /// Whether this is a canonical sender encoding.
     pub fn is_well_formed(&self) -> bool {
-        self.try_parse_all().is_some_and(|entries| {
-            entries.len() <= 8
-                && Self::from_snssais(
-                    &entries
-                        .iter()
-                        .map(|entry| match entry.sd {
-                            Some(sd) => SNssai::from_sst_sd(entry.sst, Some(sd)),
-                            None => SNssai::from_sst_sd(entry.sst, None),
-                        })
-                        .collect::<Vec<_>>(),
-                )
-                .is_ok_and(|canonical| canonical.value == self.value)
-        })
+        snssai_list_is_well_formed(&self.value, 8)
     }
 }
 
@@ -3631,34 +3619,34 @@ oxirush_utils::named_values! {
 crate::common::enums::values_readable!(RejectedNssaiCause);
 
 impl RejectedNssai<'_> {
-    fn try_entries_raw(&self) -> Option<Vec<(u8, SNssai<'_>)>> {
-        self.parse_entries(usize::MAX)
-    }
-
     /// The first eight entries, which a receiver stores; the octets after
     /// them are ignored (TS 24.501 §9.11.3.46).
     fn receiver_entries_raw(&self) -> Option<Vec<(u8, SNssai<'_>)>> {
-        self.parse_entries(8)
+        let mut result = Vec::new();
+        let framed = self.scan_entries(8, |cause, snssai| {
+            result.push((cause, SNssai::new(snssai)));
+        });
+        framed.then_some(result)
     }
 
-    fn parse_entries(&self, limit: usize) -> Option<Vec<(u8, SNssai<'_>)>> {
-        let mut result = Vec::new();
-        let mut pos = 0;
-        while pos < self.value.len() && result.len() < limit {
-            let header = *self.value.get(pos)?;
-            let len = usize::from(header >> 4);
-            let cause = header & 0x0f;
-            pos += 1;
-            if len != 1 && len != 4 {
-                return None;
+    /// Calls `each` with the cause and the S-NSSAI of up to `limit` entries.
+    /// Returns whether there is an entry and each one is framed.
+    fn scan_entries<'s>(&'s self, limit: usize, mut each: impl FnMut(u8, &'s [u8])) -> bool {
+        let mut remaining = self.value.as_slice();
+        let mut count = 0;
+        while let Some((&header, rest)) = remaining.split_first().filter(|_| count < limit) {
+            let length = usize::from(header >> 4);
+            let Some((snssai, rest)) = rest.split_at_checked(length) else {
+                return false;
+            };
+            if !matches!(length, 1 | 4) {
+                return false;
             }
-            let end = pos.checked_add(len)?;
-            let snssai = SNssai::new(self.value.get(pos..end)?);
-            snssai.parse()?;
-            result.push((cause, snssai));
-            pos = end;
+            each(header & 0x0f, snssai);
+            count += 1;
+            remaining = rest;
         }
-        (!result.is_empty()).then_some(result)
+        count > 0
     }
 
     /// Parse up to the first eight defined rejected S-NSSAI entries.
@@ -3721,17 +3709,17 @@ impl RejectedNssai<'_> {
         "at most eight rejected S-NSSAIs with defined causes";
     /// Whether this is a canonical sender encoding with at most eight entries.
     pub fn is_well_formed(&self) -> bool {
-        self.try_entries_raw().is_some_and(|entries| {
-            entries.len() <= 8
-                && entries
-                    .iter()
-                    .all(|(cause, _)| RejectedNssaiCause::named(*cause).is_some())
-        })
+        let (mut count, mut defined) = (0, true);
+        let framed = self.scan_entries(usize::MAX, |cause, _| {
+            count += 1;
+            defined &= RejectedNssaiCause::named(cause).is_some();
+        });
+        framed && defined && count <= 8
     }
 
     /// Whether a receiver can parse the framing of the entries it stores.
     pub fn receiver_syntax_is_valid(&self) -> bool {
-        self.receiver_entries_raw().is_some()
+        self.scan_entries(8, |_, _| {})
     }
 }
 
@@ -6399,7 +6387,7 @@ impl ServiceLevelAaContainer<'_> {
                         0x01 => address.len() == 4,
                         0x02 => address.len() == 16,
                         0x03 => address.len() == 20,
-                        0x04 => crate::common::decode_labels_with_maximum(address, 254).is_some(),
+                        0x04 => crate::common::labels_are_valid(address, 254),
                         _ => false,
                     };
                     if !valid {
@@ -8394,13 +8382,18 @@ fn tai_list_value_is_well_formed(value: &[u8]) -> bool {
     TrackingAreaIdentityList::from_entries(&parsed).is_ok_and(|canonical| canonical.value == value)
 }
 
-fn snssai_list_is_well_formed(value: &[u8], allow_mapped: bool) -> bool {
+/// The S-NSSAIs that a configured NSSAI holds at most (§9.11.3.87).
+const CONFIGURED_S_NSSAIS: usize = 16;
+
+/// Whether `value` is 1 to `maximum` S-NSSAIs, each an SST, or an SST and an SD,
+/// with its length before it.
+fn snssai_list_is_well_formed(value: &[u8], maximum: usize) -> bool {
     let mut pos = 0usize;
     let mut count = 0usize;
     while pos < value.len() {
         let length = usize::from(value[pos]);
         pos += 1;
-        if !(matches!(length, 1 | 4) || allow_mapped && matches!(length, 2 | 5 | 8)) {
+        if !matches!(length, 1 | 4) {
             return false;
         }
         let Some(end) = pos.checked_add(length) else {
@@ -8412,8 +8405,7 @@ fn snssai_list_is_well_formed(value: &[u8], allow_mapped: bool) -> bool {
         count += 1;
         pos = end;
     }
-    // S-NSSAIs of the configured NSSAI, which holds up to 16 (§9.11.3.87).
-    count > 0 && count <= 16
+    count > 0 && count <= maximum
 }
 
 /// One Network Slice AS Group entry per TS 24.501 §9.11.3.87.
@@ -8474,7 +8466,7 @@ impl NsagInformation<'_> {
                 break;
             }
             let s_nssai = self.value[pos..snssai_end].to_vec();
-            if !snssai_list_is_well_formed(&s_nssai, false) {
+            if !snssai_list_is_well_formed(&s_nssai, CONFIGURED_S_NSSAIS) {
                 break;
             }
             pos = snssai_end;
@@ -8520,7 +8512,7 @@ impl NsagInformation<'_> {
         let mut value = Vec::new();
         for (at, entry) in entries.iter().enumerate() {
             let at = |error: ValueError| error.at(at);
-            if !snssai_list_is_well_formed(&entry.s_nssai, false) {
+            if !snssai_list_is_well_formed(&entry.s_nssai, CONFIGURED_S_NSSAIS) {
                 let rule = "is a list of S-NSSAIs, each with its length";
                 return Err(at(ValueError::combination("s-nssai-list", rule)));
             }
@@ -8883,7 +8875,7 @@ impl OperatorDefinedAccessCategoryDefinitions<'_> {
                         counted("dnns", dnns.len(), 1, 255).map_err(at)?;
                         criteria.extend_from_slice(&[0, dnns.len() as u8]);
                         for dnn in dnns {
-                            if crate::common::decode_labels(dnn).is_none() {
+                            if !crate::common::labels_are_valid(dnn, 100) {
                                 let rule = "is the labels of a DNN, 100 octets at most";
                                 return Err(at(ValueError::combination("dnn", rule)));
                             }

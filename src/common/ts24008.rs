@@ -1612,7 +1612,7 @@ macro_rules! access_point_name_ie {
                 "valid labels of at most 100 octets in total";
             /// Sender check: valid labels of at most 100 octets in total.
             pub fn is_well_formed(&self) -> bool {
-                self.as_string().is_some()
+                crate::common::labels_are_valid(&self.value, 100)
             }
 
             /// Receiver check: labels framed within 100 octets. The TS 23.003
