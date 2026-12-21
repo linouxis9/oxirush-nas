@@ -28,54 +28,51 @@ use oxirush_nas_benches::octets_5gs;
 use std::hint::black_box;
 use std::time::Instant;
 
+/// The time of `operation` on each message, `rounds` times, which is printed as a note.
+fn time(rounds: u64, inputs: &[(Vec<u8>, Message)], mut operation: impl FnMut(&[u8], &Message)) {
+    let start = Instant::now();
+    for _ in 0..rounds {
+        for (octets, message) in inputs {
+            operation(black_box(octets), black_box(message));
+        }
+    }
+    let round = start.elapsed().as_nanos() as f64 / rounds.max(1) as f64;
+    eprintln!("{round:.0} ns a round (a note)");
+}
+
 fn main() {
     let arguments: Vec<String> = std::env::args().collect();
     let (workload, name) = (arguments[1].as_str(), arguments[2].as_str());
     let rounds = arguments[3].parse::<u64>().unwrap();
     let octets = octets_5gs(name);
-    let messages: Vec<Message> = octets
+    let messages: Vec<(Vec<u8>, Message)> = octets
         .iter()
-        .map(|octets| Message::decode(octets).unwrap())
+        .map(|octets| (octets.clone(), Message::decode(octets).unwrap()))
         .collect();
     let mut buffer = Vec::new();
-    let start = Instant::now();
-    let mut sum = 0;
-    for _ in 0..rounds {
-        for (octets, message) in octets.iter().zip(&messages) {
-            sum += match workload {
-                "decode" => {
-                    let message = Message::decode(black_box(octets)).unwrap();
-                    black_box(&message);
-                    1
-                }
-                "read" => {
-                    let message = Message::decode(black_box(octets)).unwrap();
-                    black_box(message.validate()).len()
-                }
-                "decode-owned" => {
-                    let message = Message::decode_owned(black_box(octets)).unwrap();
-                    black_box(&message);
-                    1
-                }
-                "decode-keep" => {
-                    let message = Message::decode(black_box(octets)).unwrap().into_owned();
-                    black_box(&message);
-                    1
-                }
-                "encode" => black_box(black_box(message).encode().unwrap()).len(),
-                "encode_into" => {
-                    buffer.clear();
-                    black_box(message).encode_into(&mut buffer).unwrap();
-                    black_box(&buffer).len()
-                }
-                other => panic!("no workload {other}"),
-            };
-        }
+    eprint!("{workload} {name}: ");
+    // The workload is chosen once, so that no round pays for the choice
+    match workload {
+        "decode" => time(rounds, &messages, |octets, _| {
+            black_box(&Message::decode(octets).unwrap());
+        }),
+        "read" => time(rounds, &messages, |octets, _| {
+            black_box(Message::decode(octets).unwrap().validate());
+        }),
+        "decode-owned" => time(rounds, &messages, |octets, _| {
+            black_box(&Message::decode_owned(octets).unwrap());
+        }),
+        "decode-keep" => time(rounds, &messages, |octets, _| {
+            black_box(&Message::decode(octets).unwrap().into_owned());
+        }),
+        "encode" => time(rounds, &messages, |_, message| {
+            black_box(message.encode().unwrap());
+        }),
+        "encode_into" => time(rounds, &messages, |_, message| {
+            buffer.clear();
+            message.encode_into(&mut buffer).unwrap();
+            black_box(&buffer);
+        }),
+        other => panic!("no workload {other}"),
     }
-    let elapsed = start.elapsed();
-    black_box(sum);
-    eprintln!(
-        "{workload} {name}: {:.0} ns a round (a note)",
-        elapsed.as_nanos() as f64 / rounds.max(1) as f64
-    );
 }
