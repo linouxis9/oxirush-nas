@@ -1421,7 +1421,7 @@ impl core::fmt::Display for ServiceRequest {
     }
 }
 
-impl core::fmt::Display for EmmTransport {
+impl core::fmt::Display for EmmTransport<'_> {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         f.write_str("Transport")?;
         let mut items = crate::common::display::Items::new(f);
@@ -2259,19 +2259,41 @@ pub(crate) fn valid_emm_data_container(data: &[u8], downlink: bool) -> bool {
 
 /// EMM TRANSPORT with its optional data container occupying the remaining PDU.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct EmmTransport {
+pub struct EmmTransport<'a> {
     /// Security header with SHT 11.
     pub security_header: SecurityHeader,
     /// Plain data container, for a message that is not ciphered.
-    pub data_container: Option<Vec<u8>>,
+    pub data_container: Option<Octets<'a>>,
     /// Bytes following the security header before deciphering, if opaque.
-    pub protected_payload: Option<Vec<u8>>,
+    pub protected_payload: Option<Octets<'a>>,
+}
+
+/// [`EmmTransport`] that borrows nothing; see `into_owned`.
+pub type OwnedEmmTransport = EmmTransport<'static>;
+
+impl EmmTransport<'_> {
+    /// The same message, which borrows nothing: the octets of its container are
+    /// copied.
+    pub fn into_owned(self) -> OwnedEmmTransport {
+        EmmTransport {
+            security_header: self.security_header,
+            data_container: self.data_container.map(Octets::into_owned),
+            protected_payload: self.protected_payload.map(Octets::into_owned),
+        }
+    }
+}
+
+impl oxirush_utils::fields::IntoOwned for EmmTransport<'_> {
+    type Owned = OwnedEmmTransport;
+    fn into_owned(self) -> OwnedEmmTransport {
+        EmmTransport::into_owned(self)
+    }
 }
 
 #[cfg(feature = "tree")]
-crate::common::readable::readable!(struct EmmTransport { security_header, data_container, protected_payload });
+crate::common::readable::readable!(struct EmmTransport<'a> { security_header, data_container, protected_payload });
 
-impl EmmTransport {
+impl<'a> EmmTransport<'a> {
     /// Build an EMM TRANSPORT without a container.
     pub fn new(message_authentication_code: u32, sequence_number: u8) -> Self {
         Self {
@@ -2286,14 +2308,14 @@ impl EmmTransport {
     }
 
     /// Attach the deciphered container for inspection after security verification.
-    pub fn set_data_container(mut self, value: Vec<u8>) -> Self {
-        self.data_container = Some(value);
+    pub fn set_data_container(mut self, value: impl Into<Octets<'a>>) -> Self {
+        self.data_container = Some(value.into());
         self.protected_payload = None;
         self
     }
 }
 
-impl Encode for EmmTransport {
+impl Encode for EmmTransport<'_> {
     fn encode_into(&self, buffer: &mut Vec<u8>) -> Result<()> {
         if self.security_header.security_header_type
             != SecurityHeaderType::SecurityHeaderForTheEmmTransportMessage
@@ -2312,11 +2334,15 @@ impl Encode for EmmTransport {
     }
 
     fn encoded_len(&self) -> usize {
-        EPS_SECURITY_HEADER_LEN + self.protected_payload.as_ref().map_or(0, Vec::len)
+        EPS_SECURITY_HEADER_LEN
+            + self
+                .protected_payload
+                .as_ref()
+                .map_or(0, |payload| payload.len())
     }
 }
 
-impl<'a> Decode<'a> for EmmTransport {
+impl<'a> Decode<'a> for EmmTransport<'a> {
     fn decode_from_with<'i, M: oxirush_utils::fields::MakeOctets<'i, 'a>>(
         buffer: &mut &'i [u8],
     ) -> Result<Self> {
@@ -2327,7 +2353,7 @@ impl<'a> Decode<'a> for EmmTransport {
             return Err(Error::DecodingError("invalid EMM TRANSPORT header".into()));
         }
         let (data_container, protected_payload) = if buffer.has_remaining() {
-            (None, Some(buffer.split_to(buffer.remaining()).to_vec()))
+            (None, Some(M::octets(buffer.split_to(buffer.remaining()))))
         } else {
             (None, None)
         };
@@ -2365,7 +2391,7 @@ pub enum Message<'a> {
     /// SERVICE REQUEST, which has its own short header (SHT 12 to 15).
     ServiceRequest(ServiceRequest),
     /// EMM TRANSPORT (SHT 11).
-    EmmTransport(EmmTransport),
+    EmmTransport(EmmTransport<'a>),
     /// Encrypted or otherwise opaque body of a security-protected PDU.
     Opaque(Octets<'a>),
 }
@@ -2384,7 +2410,7 @@ impl Message<'_> {
                 Message::SecurityProtected(header, Box::new(inner.into_owned()))
             }
             Message::ServiceRequest(request) => Message::ServiceRequest(request),
-            Message::EmmTransport(transport) => Message::EmmTransport(transport),
+            Message::EmmTransport(transport) => Message::EmmTransport(transport.into_owned()),
             Message::Opaque(data) => Message::Opaque(data.into_owned()),
         }
     }
@@ -2995,7 +3021,11 @@ impl<'a> Message<'a> {
     /// // PDN CONNECTIVITY REJECT, cause #96
     /// assert_eq!(answer.encode().unwrap(), [0x02, 0x01, 0xd1, 0x60]);
     /// ```
-    pub fn answer_to_refused(octets: &[u8], error: &Error, direction: Direction) -> Option<Self> {
+    pub fn answer_to_refused(
+        octets: &[u8],
+        error: &Error,
+        direction: Direction,
+    ) -> Option<OwnedMessage> {
         use crate::nas_eps::{EmmCauseValue, EsmCauseValue};
         // The plain message: the one that the refusal of an authentic
         // message has deciphered, or `octets`, under their security header
@@ -3009,7 +3039,7 @@ impl<'a> Message<'a> {
                 plain => (error, plain),
             },
         };
-        let status = |cause| Self::new_emm(EmmStatus::new(EmmCause::from_cause(cause)));
+        let status = |cause| OwnedMessage::new_emm(EmmStatus::new(EmmCause::from_cause(cause)));
         match (plain.first()? & 0x0f, error) {
             (EPS_EMM_PROTOCOL_DISCRIMINATOR, Error::UnknownMessageType(_)) => Some(status(
                 EmmCauseValue::MessageTypeNonExistentOrNotImplemented,
@@ -3020,7 +3050,7 @@ impl<'a> Message<'a> {
             (_, &Error::UnknownSessionMessageType { identity, pti, .. }) => {
                 let cause = EsmCauseValue::MessageTypeNonExistentOrNotImplemented;
                 let status = EsmStatus::new(EsmCause::from_cause(cause));
-                Some(Self::new_esm(status, identity, pti))
+                Some(OwnedMessage::new_esm(status, identity, pti))
             }
             _ => None,
         }
@@ -3032,7 +3062,8 @@ impl<'a> Message<'a> {
     /// was read, cause #96 "invalid mandatory information" where it has an
     /// unknown IE that is encoded as "comprehension required" (§7.6.1,
     /// TS 24.007 §11.2.5), as for a faulty mandatory IE (§7.5). `None`
-    /// where there is nothing to answer. `received` is what
+    /// where there is nothing to answer. The answer borrows neither `octets` nor
+    /// `received`. `received` is what
     /// [`Self::decode`] returned, or a security context, with the message of
     /// its `Verified`.
     ///
@@ -3049,7 +3080,11 @@ impl<'a> Message<'a> {
     /// // EMM STATUS, cause #96
     /// assert_eq!(answer.encode().unwrap(), [0x07, 0x60, 0x60]);
     /// ```
-    pub fn answer_to(octets: &[u8], received: &Result<Self>, direction: Direction) -> Option<Self> {
+    pub fn answer_to(
+        octets: &[u8],
+        received: &Result<Self>,
+        direction: Direction,
+    ) -> Option<OwnedMessage> {
         let message = match received {
             Err(error) => return Self::answer_to_refused(octets, error, direction),
             Ok(message) => message,
@@ -3070,14 +3105,14 @@ impl<'a> Message<'a> {
     /// message `plain` (TS 24.301 §7.5): EMM STATUS for an EMM message, and
     /// for an ESM message the answer of §7.5.3 where it names one, ESM STATUS
     /// otherwise.
-    fn invalid_mandatory(plain: &[u8], direction: Direction) -> Option<Self> {
+    fn invalid_mandatory(plain: &[u8], direction: Direction) -> Option<OwnedMessage> {
         use crate::nas_eps::{EmmCauseValue, EsmCauseValue};
         use EsmMessageType as Type;
         let from_ue = direction == Direction::Uplink;
         match plain.first()? & 0x0f {
             EPS_EMM_PROTOCOL_DISCRIMINATOR => {
                 let cause = EmmCause::from_cause(EmmCauseValue::InvalidMandatoryInformation);
-                Some(Self::new_emm(EmmStatus::new(cause)))
+                Some(OwnedMessage::new_emm(EmmStatus::new(cause)))
             }
             EPS_ESM_PROTOCOL_DISCRIMINATOR => {
                 let &[first, pti, kind, ..] = plain else {
@@ -3109,7 +3144,7 @@ impl<'a> Message<'a> {
                     }
                     _ => EsmStatus::new(cause).into(),
                 };
-                Some(Self::new_esm(answer, first >> 4, pti))
+                Some(OwnedMessage::new_esm(answer, first >> 4, pti))
             }
             _ => None,
         }

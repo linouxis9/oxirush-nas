@@ -58,7 +58,8 @@ All notable changes to `oxirush-nas` are recorded here.
 ### Changed
 
 - Breaking: a decoded message borrows the octets of its IEs from the buffer that it is
-  decoded from, and copies none of them. `Message`, `GmmMessage`, `GsmMessage`,
+  decoded from. It copies those of the IEs that it does not read alone, an unknown,
+  repeated or misplaced one, which `unknown_ies` keeps. `Message`, `GmmMessage`, `GsmMessage`,
   `EmmMessage`, `EsmMessage`, each message and each IE that holds octets have a
   lifetime: `Message<'a>`, `RegistrationRequest<'a>`, `Dnn<'a>`. `into_owned()` gives
   the same value of `'static`, which each such type names by an alias, `OwnedMessage`,
@@ -75,11 +76,22 @@ All notable changes to `oxirush-nas` are recorded here.
   f7e81bd did, and takes about as long, but for a protected DL NAS TRANSPORT of 292 octets:
   196 ns in place of 180 ns. `encode_into()` of a SECURITY MODE COMMAND takes 67 ns in place
   of 62 ns.
+- Breaking: `answer_to()` and `answer_to_refused()` of the 5GS and of the EPS `Message`
+  give an `Option<OwnedMessage>`: the answer borrows neither the octets nor the message
+  that it answers, so that a receiver reuses its buffer before it sends the answer.
+- Breaking: the octets that a message holds itself are `Octets<'a>` in place of `Vec<u8>`:
+  those of `Message::Opaque`, in both systems, and the `data_container` and the
+  `protected_payload` of an `EmmTransport<'a>`, whose `set_data_container()` takes
+  either.
 - Breaking: `Octets` is the octets of oxirush-utils 0.6: borrowed, or owned, in place up
-  to 22 octets as before. `Octets::from(&slice)` and `X::new(&slice)` borrow the slice,
+  to 22 octets as before. `Octets::new()` is gone: `Octets::EMPTY` is the empty value, and
+  the default. Its `Debug`, and so that of every IE and message, is hexadecimal: `value:
+  08696e` where it was `value: [8, 105, 110]`, and `[]` for no octet. `Octets::from(&slice)` and `X::new(&slice)` borrow the slice,
   where they copied it; so do the constructors that take a slice or another IE
-  (`AuthenticationResponseParameter::from_res()`, `from_ciot_user_data_container()`,
-  `from_sor_transparent_container()`, `EcnMarkingForL4sIndication::from_qri_values()`,
+  (`AuthenticationResponseParameter::from_res()` and `from_res_star_bytes()`,
+  `from_ciot_user_data_container()`, `from_sor_transparent_container()`,
+  `from_ue_parameters_update_container()`, `from_service_level_aa_container()`,
+  `EcnMarkingForL4sIndication::from_qri_values()` and `try_from_qri_values()`,
   `SmPduDnRequestContainer::from_str()`). A constructor that computes its octets
   (`from_seconds()`, `from_p_tmsi_signature()`) gives an IE that borrows nothing.
 - Breaking: `Decode` has the lifetime of the octets that it reads: `T: Decode<'a>`. A
@@ -132,6 +144,10 @@ All notable changes to `oxirush-nas` are recorded here.
 | `let message = Message::decode(&octets)?;`, kept after `octets` | `OwnedMessage::decode_owned(&octets)?`, or `Message::decode(&octets)?.into_owned()` |
 | `Message::decode(&hex::decode(text)?)?`, the buffer a temporary | `let octets = hex::decode(text)?;` then `Message::decode(&octets)?` |
 | a field or a return of type `Message`, `RegistrationRequest`, `Dnn` | `OwnedMessage`, `OwnedRegistrationRequest`, `OwnedDnn`, or `Message<'a>` of octets `&'a [u8]` |
+| `async fn f(request: &RegistrationRequest)` | `async fn f(request: &RegistrationRequest<'_>)`: the lifetime is written in an `async fn` and in an `impl`, and may be left out in another function |
+| `Some(request.clone())` of a `Box<RegistrationRequest>`, kept | `use oxirush_nas::IntoOwned;` then `Some(request.clone().into_owned())`, a `Box<OwnedRegistrationRequest>`; without the trait, `into_owned()` is that of the message, which leaves its box |
+| `Message::Opaque(octets)` of a `Vec<u8>`, `EmmTransport { data_container: Some(octets), .. }` | `Message::Opaque(octets.into())`, `Some(octets.into())`; `into_vec()` gives the `Vec<u8>` back |
+| `Octets::new()` | `Octets::EMPTY`, or `Octets::default()` |
 | `impl X { .. }`, `impl Trait for X` of a type that holds octets | `impl X<'_> { .. }`, `impl Trait for X<'_>` |
 | `fn f<T: Decode>(octets: &[u8]) -> T` | `fn f<'a, T: Decode<'a>>(octets: &'a [u8]) -> T` |
 | `impl Decode for X { fn decode_from(buffer: &mut &[u8]) }` | `impl<'a> Decode<'a> for X { fn decode_from_with<'i, M: MakeOctets<'i, 'a>>(buffer: &mut &'i [u8]) }`, the octets made by `M::octets(slice)` |

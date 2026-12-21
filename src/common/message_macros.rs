@@ -476,7 +476,7 @@ macro_rules! nas_message {
         }
     ) => {
         $(#[$meta])*
-        #[derive(Debug, Clone)]
+        #[derive(Clone)]
         pub struct $name<'a> {
             $(
                 #[doc = concat!(
@@ -532,6 +532,16 @@ macro_rules! nas_message {
             }
         }
 
+        impl core::fmt::Debug for $name<'_> {
+            fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+                f.debug_struct(stringify!($name))
+                    $( .field(stringify!($mfield), &self.$mfield) )*
+                    $( .field(stringify!($ofield), &self.$ofield) )*
+                    .field("unknown_ies", &self.unknown_ies)
+                    .field("optional_ie_order", &self.optional_ie_order)
+                    .finish()
+            }
+        }
 
         impl PartialEq for $name<'_> {
             fn eq(&self, other: &Self) -> bool {

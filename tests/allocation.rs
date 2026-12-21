@@ -99,16 +99,31 @@ fn a_message_to_keep_takes_its_octets_once() {
     assert_eq!(kept_after, kept);
 }
 
+/// An UL NAS TRANSPORT that asks for a session of a DNN whose IE has `length` octets.
+fn of_dnn(length: usize) -> Vec<u8> {
+    let mut octets = vec![0x7e, 0x00, 0x67, 0x01, 0x00, 0x01, 0x2e];
+    octets.extend([0x12, 0x05, 0x25, length as u8, length as u8 - 1]);
+    octets.extend(vec![b'a'; length - 1]);
+    octets
+}
+
 #[test]
 fn octets_of_up_to_22_are_kept_in_place() {
-    // A 5GMM STATUS, whose cause is one octet, and a REGISTRATION REJECT with a T3346
-    // value: no IE of more than 22 octets
-    for octets in [
-        &[0x7e, 0x00, 0x64, 0x16][..],
-        &[0x7e, 0x00, 0x44, 0x16, 0x5f, 0x01, 0x2a],
-    ] {
-        let (in_place, _) = allocated(|| Message::decode(octets).unwrap());
-        let (kept, _) = allocated(|| OwnedMessage::decode_owned(octets).unwrap());
-        assert_eq!(in_place, kept, "{octets:02x?}");
-    }
+    let (short, long) = (of_dnn(22), of_dnn(23));
+    let (borrowed, _) = allocated(|| Message::decode(&short).unwrap());
+    let (kept, _) = allocated(|| OwnedMessage::decode_owned(&short).unwrap());
+    assert_eq!(kept, borrowed);
+    let (kept, _) = allocated(|| OwnedMessage::decode_owned(&long).unwrap());
+    assert_eq!(kept, borrowed + 23);
+}
+
+/// The IEs that a message has no place for are copied, two octets for one of one octet: a
+/// list of slices of them would take 16 octets each, and more while it grows.
+#[test]
+fn a_message_of_thousands_of_unknown_ies_takes_little_more_than_its_octets() {
+    let mut octets = vec![0x7e, 0x00, 0x43];
+    octets.resize(20_000, 0x85);
+    let (taken, message) = allocated(|| Message::decode(&octets).unwrap());
+    assert_eq!(message.unknown_ies().len(), 19_997);
+    assert!(taken < 16 * octets.len(), "{taken}");
 }

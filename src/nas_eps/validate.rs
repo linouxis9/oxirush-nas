@@ -1163,7 +1163,7 @@ fn check_eps_ie_valid(
     }
 }
 
-impl Validate for EmmTransport {
+impl Validate for EmmTransport<'_> {
     fn validate(&self) -> Vec<ValidationError> {
         let mut errors = Vec::new();
         if self.security_header.security_header_type
@@ -1208,7 +1208,7 @@ impl Validate for EmmTransport {
     }
 }
 
-impl EmmTransport {
+impl EmmTransport<'_> {
     /// [`Validate::validate`] with the direction-dependent rule of Table
     /// 9.9.3.74.1: from the network, the DDX bits are spare and zero.
     pub fn validate_with_direction(

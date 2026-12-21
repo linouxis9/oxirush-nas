@@ -802,3 +802,38 @@ fn a_mandatory_ie_too_short_for_its_table_has_no_other_reason() {
     let octets = [0x07, 0x53, 0x03, 0xa1, 0xa2, 0xa3];
     assert_eq!(e::Message::decode(&octets), Err(refusal));
 }
+
+/// The answer to octets borrows nothing of them, nor of the message that was read: a
+/// receiver reuses its buffer before it sends the answer, and gives the answer to the
+/// task that sends.
+#[test]
+fn an_answer_outlives_the_octets_that_it_answers() {
+    use oxirush_nas::Direction::Uplink;
+    fn fgs(octets: &[u8]) -> Option<f::OwnedMessage> {
+        f::Message::answer_to(octets, &f::Message::decode(octets), Uplink)
+    }
+    fn eps(octets: &[u8]) -> Option<e::OwnedMessage> {
+        e::Message::answer_to(octets, &e::Message::decode(octets), Uplink)
+    }
+    // An UL NAS TRANSPORT that ends early, and a REGISTRATION COMPLETE with an unknown IE
+    // of comprehension required
+    for octets in [
+        &[0x7e, 0x00, 0x67, 0x05][..],
+        &[0x7e, 0x00, 0x43, 0x03, 0x01, 0x00],
+    ] {
+        let mut buffer = octets.to_vec();
+        let received = f::Message::decode(&buffer);
+        let answer = f::Message::answer_to(&buffer, &received, Uplink).unwrap();
+        buffer.clear();
+        assert_eq!(answer.encode().unwrap(), [0x7e, 0x00, 0x64, 0x60]);
+        assert_eq!(fgs(octets), Some(answer));
+    }
+    let answer = std::thread::spawn(|| eps(&[0x07, 0x44])).join().unwrap();
+    assert_eq!(answer.unwrap().encode().unwrap(), [0x07, 0x60, 0x60]);
+    let refused = f::Message::decode(&[0x7e, 0x00, 0x01]).unwrap_err();
+    let answer = {
+        let octets = vec![0x7e, 0x00, 0x01];
+        f::Message::answer_to_refused(&octets, &refused, Uplink)
+    };
+    assert_eq!(answer.unwrap().encode().unwrap(), [0x7e, 0x00, 0x64, 0x61]);
+}

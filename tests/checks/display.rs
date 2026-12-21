@@ -45,7 +45,7 @@ fn the_values_of_eps_ies_and_messages_are_shown() {
         "ServiceRequest (KSI=1, SN=1, short-MAC=0x1234)"
     );
     let mut transport = e::EmmTransport::new(1, 7);
-    transport.data_container = Some(vec![5, 0xaa]);
+    transport.data_container = Some(vec![5, 0xaa].into());
     assert_eq!(transport.to_string(), "Transport (SN=7, container=05aa)");
     // A replayed NAS message container shows the message that it carries,
     // or its octets

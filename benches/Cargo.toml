@@ -43,6 +43,6 @@ debug = true
 
 [patch.crates-io]
 # oxirush-utils 0.6, until its release.
-oxirush-utils = { git = "https://github.com/linouxis9/oxirush-utils", rev = "c194a9e87dc2198a5b196df22d77476b682af8ab" }
+oxirush-utils = { git = "https://github.com/linouxis9/oxirush-utils", rev = "25c07d4b27d1cc88da3ae8cc1b1e28f416c5f34a" }
 # oxirush-security at the revision that takes oxirush-utils 0.6, until its release.
 oxirush-security = { git = "https://github.com/linouxis9/oxirush-security", rev = "5a177678cbf86869168add214c3b11cc6738b210" }

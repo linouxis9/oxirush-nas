@@ -2306,7 +2306,11 @@ impl<'a> Message<'a> {
     /// // 5GMM STATUS, cause #97
     /// assert_eq!(answer.encode().unwrap(), [0x7e, 0x00, 0x64, 0x61]);
     /// ```
-    pub fn answer_to_refused(octets: &[u8], error: &Error, direction: Direction) -> Option<Self> {
+    pub fn answer_to_refused(
+        octets: &[u8],
+        error: &Error,
+        direction: Direction,
+    ) -> Option<OwnedMessage> {
         use crate::nas_5gs::{GmmCauseValue, GsmCauseValue};
         use GsmMessageType as Type;
         // The plain message: the one that the refusal of an authentic
@@ -2321,7 +2325,7 @@ impl<'a> Message<'a> {
                 plain => (error, plain),
             },
         };
-        let status = |cause| Self::new_5gmm(GmmStatus::new(GmmCause::from_cause(cause)));
+        let status = |cause| OwnedMessage::new_5gmm(GmmStatus::new(GmmCause::from_cause(cause)));
         let session = |cause| GsmCause::from_cause(cause);
         let from_ue = direction == Direction::Uplink;
         match (*plain.first()?, error) {
@@ -2333,7 +2337,7 @@ impl<'a> Message<'a> {
             }
             (_, &Error::UnknownSessionMessageType { identity, pti, .. }) => {
                 let cause = session(GsmCauseValue::MessageTypeNonExistentOrNotImplemented);
-                Some(Self::new_5gsm(GsmStatus::new(cause), identity, pti))
+                Some(OwnedMessage::new_5gsm(GsmStatus::new(cause), identity, pti))
             }
             (
                 _,
@@ -2347,11 +2351,11 @@ impl<'a> Message<'a> {
                 match Type::from(message_type) {
                     Type::PduSessionModificationRequest => {
                         let reject = PduSessionModificationReject::new(cause);
-                        Some(Self::new_5gsm(reject, identity, pti))
+                        Some(OwnedMessage::new_5gsm(reject, identity, pti))
                     }
                     Type::PduSessionReleaseRequest => {
                         let reject = PduSessionReleaseReject::new(cause);
-                        Some(Self::new_5gsm(reject, identity, pti))
+                        Some(OwnedMessage::new_5gsm(reject, identity, pti))
                     }
                     _ => None,
                 }
@@ -2366,7 +2370,8 @@ impl<'a> Message<'a> {
     /// was read, cause #96 "invalid mandatory information" where it has an
     /// unknown IE that is encoded as "comprehension required" (§7.6.1,
     /// TS 24.007 §11.2.5), as for a faulty mandatory IE (§7.5). `None`
-    /// where there is nothing to answer. `received` is what
+    /// where there is nothing to answer. The answer borrows neither `octets` nor
+    /// `received`. `received` is what
     /// [`Self::decode`] returned, or a security context, with the message of
     /// its `Verified`.
     ///
@@ -2390,7 +2395,11 @@ impl<'a> Message<'a> {
     /// let sound = [0x7e, 0x00, 0x43];
     /// assert!(Message::answer_to(&sound, &Message::decode(&sound), Direction::Uplink).is_none());
     /// ```
-    pub fn answer_to(octets: &[u8], received: &Result<Self>, direction: Direction) -> Option<Self> {
+    pub fn answer_to(
+        octets: &[u8],
+        received: &Result<Self>,
+        direction: Direction,
+    ) -> Option<OwnedMessage> {
         let message = match received {
             Err(error) => return Self::answer_to_refused(octets, error, direction),
             Ok(message) => message,
@@ -2411,14 +2420,14 @@ impl<'a> Message<'a> {
     /// message `plain` (TS 24.501 §7.5): 5GMM STATUS for a 5GMM message, and
     /// for a 5GSM message the answer of §7.5.3 where it names one, 5GSM
     /// STATUS otherwise.
-    fn invalid_mandatory(plain: &[u8], direction: Direction) -> Option<Self> {
+    fn invalid_mandatory(plain: &[u8], direction: Direction) -> Option<OwnedMessage> {
         use crate::nas_5gs::{GmmCauseValue, GsmCauseValue};
         use GsmMessageType as Type;
         let from_ue = direction == Direction::Uplink;
         match *plain.first()? {
             EXTENDED_PROTOCOL_DISCRIMINATOR_5GMM => {
                 let cause = GmmCause::from_cause(GmmCauseValue::InvalidMandatoryInformation);
-                Some(Self::new_5gmm(GmmStatus::new(cause)))
+                Some(OwnedMessage::new_5gmm(GmmStatus::new(cause)))
             }
             EXTENDED_PROTOCOL_DISCRIMINATOR_5GSM => {
                 let &[_, identity, pti, kind, ..] = plain else {
@@ -2443,7 +2452,7 @@ impl<'a> Message<'a> {
                         .into(),
                     _ => GsmStatus::new(cause).into(),
                 };
-                Some(Self::new_5gsm(answer, identity, pti))
+                Some(OwnedMessage::new_5gsm(answer, identity, pti))
             }
             _ => None,
         }

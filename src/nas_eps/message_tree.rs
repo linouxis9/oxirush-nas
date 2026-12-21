@@ -233,10 +233,10 @@ impl TreeMessage for Message<'_> {
             Self::EmmTransport(transport) => {
                 let mut fields = vec![("security-header", Field)];
                 if let Some(octets) = &transport.protected_payload {
-                    fields.push(("ciphered-message", Octets(octets.clone())));
+                    fields.push(("ciphered-message", Octets(octets.to_vec())));
                 }
                 if let Some(octets) = &transport.data_container {
-                    fields.push((EmmTransport::DATA_CONTAINER, Octets(octets.clone())));
+                    fields.push((EmmTransport::DATA_CONTAINER, Octets(octets.to_vec())));
                 }
                 fields
             }
@@ -444,7 +444,7 @@ fn message_type_place(kind: &str) -> Option<(usize, usize)> {
         .find_map(|(family, names)| Some((family, oxirush_utils::tree::named(names, kind)?)))
 }
 
-impl EmmTransport {
+impl EmmTransport<'_> {
     /// The member of a tree for a data container that is not ciphered.
     const DATA_CONTAINER: &'static str = "data-container";
 
@@ -516,8 +516,8 @@ impl EmmTransport {
         }
         Ok(Self {
             security_header: header,
-            data_container: data,
-            protected_payload: ciphered,
+            data_container: data.map(Into::into),
+            protected_payload: ciphered.map(Into::into),
         })
     }
 }

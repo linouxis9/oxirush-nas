@@ -18,10 +18,12 @@
 #![no_main]
 //! Whatever the octets, `decode_owned` gives what `decode` then
 //! `into_owned` gives: the same message, which encodes to the octets, has
-//! the same tree and prints the same, or the same error.
+//! the same tree and prints the same, or the same error; and so
+//! `decode_owned_with` for `decode_with`.
 
 use libfuzzer_sys::fuzz_target;
 use oxirush_nas::nas_eps::{Message, OwnedMessage};
+use oxirush_nas::{DecodeOptions, Direction};
 
 fuzz_target!(|octets: &[u8]| {
     let borrowed = Message::decode(octets);
@@ -47,5 +49,18 @@ fuzz_target!(|octets: &[u8]| {
             borrowed.as_ref().map(|_| ()),
             owned.as_ref().map(|_| ())
         ),
+    }
+    // With options, as a receiver of either direction reads
+    for direction in [Direction::Uplink, Direction::Downlink] {
+        let options = DecodeOptions::STRICT
+            .with_direction(direction)
+            .with_out_of_sequence();
+        let borrowed = Message::decode_with(octets, options).map(Message::into_owned);
+        let owned = OwnedMessage::decode_owned_with(octets, options);
+        assert_eq!(
+            format!("{borrowed:?}"),
+            format!("{owned:?}"),
+            "{direction:?}"
+        );
     }
 });

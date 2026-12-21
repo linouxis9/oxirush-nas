@@ -660,10 +660,10 @@ fn a_service_request_has_its_security_header_type_and_a_native_ksi() {
     assert_eq!(fields(&other.validate()), ["security_header_type"]);
 }
 
-fn emm_transport(data: Option<Vec<u8>>, payload: Option<Vec<u8>>) -> EmmTransport {
+fn emm_transport(data: Option<Vec<u8>>, payload: Option<Vec<u8>>) -> EmmTransport<'static> {
     let mut transport = EmmTransport::new(0x0102_0304, 7);
-    transport.data_container = data;
-    transport.protected_payload = payload;
+    transport.data_container = data.map(Into::into);
+    transport.protected_payload = payload.map(Into::into);
     transport
 }
 

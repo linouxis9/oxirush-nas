@@ -74,23 +74,51 @@ fn an_eps_message_decoded_to_keep_is_the_message_decoded_then_made_owned() {
 }
 
 /// A message decoded with options, as a receiver of its direction reads it, is kept as
-/// `decode_with` then `into_owned` reads it: a DETACH REQUEST of each direction.
+/// `decode_with` then `into_owned` reads it, on each message of the fixtures and each of
+/// its truncations.
 #[test]
 fn a_message_decoded_with_options_to_keep_is_the_one_decoded_with_them() {
-    use oxirush_nas::nas_eps::{Message, OwnedMessage};
     use oxirush_nas::{DecodeOptions, Direction};
-    // DETACH REQUEST, which the network and the UE send with other IEs
-    let detach = hex::decode("074501").unwrap();
-    for direction in [Direction::Uplink, Direction::Downlink] {
-        let options = DecodeOptions::STRICT.with_direction(direction);
-        let borrowed = Message::decode_with(&detach, options).map(Message::into_owned);
-        let owned = OwnedMessage::decode_owned_with(&detach, options);
-        assert_eq!(
-            format!("{borrowed:?}"),
-            format!("{owned:?}"),
-            "{direction:?}"
-        );
+    macro_rules! agree_with {
+        ($system:ident, $fixtures:literal) => {
+            for octets in fixtures(include_str!($fixtures)) {
+                for end in 0..=octets.len() {
+                    for direction in [Direction::Uplink, Direction::Downlink] {
+                        let options = DecodeOptions::STRICT
+                            .with_direction(direction)
+                            .with_out_of_sequence();
+                        let borrowed = nas::$system::Message::decode_with(&octets[..end], options);
+                        let owned =
+                            nas::$system::OwnedMessage::decode_owned_with(&octets[..end], options);
+                        assert_eq!(borrowed.map(|message| message.into_owned()), owned);
+                    }
+                }
+            }
+        };
     }
+    use oxirush_nas as nas;
+    agree_with!(nas_5gs, "fixtures/nas-5gs.tsv");
+    agree_with!(nas_eps, "fixtures/nas-eps.tsv");
+}
+
+/// The payload of an EMM TRANSPORT is borrowed too, and `into_owned` copies it.
+#[test]
+fn an_emm_transport_borrows_its_payload() {
+    use oxirush_nas::nas_eps::{Message, OwnedMessage};
+    let octets = hex::decode("b701020304050506").unwrap();
+    let message = Message::decode(&octets).unwrap();
+    let Message::EmmTransport(transport) = &message else {
+        panic!("{message:?}")
+    };
+    let payload = transport.protected_payload.as_ref().unwrap();
+    assert!(payload.is_borrowed());
+    assert_eq!(payload, &[5, 6]);
+    let kept: OwnedMessage = message.into_owned();
+    let Message::EmmTransport(transport) = &kept else {
+        panic!("{kept:?}")
+    };
+    assert!(!transport.protected_payload.as_ref().unwrap().is_borrowed());
+    assert_eq!(kept.encode().unwrap(), octets);
 }
 
 /// A message to keep borrows nothing: it is `Send + 'static`, and it outlives the
@@ -109,4 +137,20 @@ fn an_owned_message_outlives_its_octets() {
         hex::encode(kept.encode().unwrap()),
         "7e00670100062e0501c1ffff120581250908696e7465726e6574"
     );
+}
+
+/// A boxed message is kept in its box, with `IntoOwned` in scope.
+#[test]
+fn a_boxed_message_is_kept_in_its_box() {
+    use oxirush_nas::IntoOwned;
+    use oxirush_nas::nas_5gs::{GmmMessage, Message, OwnedUlNasTransport};
+    let kept: Box<OwnedUlNasTransport> = {
+        let octets = hex::decode("7e00670100062e0501c1ffff120581250908696e7465726e6574").unwrap();
+        let message = Message::decode(&octets).unwrap();
+        let Message::Gmm(_, GmmMessage::UlNasTransport(transport)) = &message else {
+            panic!("{message:?}")
+        };
+        transport.clone().into_owned()
+    };
+    assert_eq!(kept.dnn.unwrap().value, *b"\x08internet");
 }
