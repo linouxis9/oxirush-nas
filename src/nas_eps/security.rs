@@ -80,9 +80,9 @@ use oxirush_security::nas_eps as eps;
 use oxirush_security::nas_eps::{KAsme, KNasEnc, KNasInt};
 
 /// A message that a security context verified, and what it was verified
-/// with.
+/// with. `Debug` prints the length of plain octets: they can hold a password.
 #[non_exhaustive]
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Clone, PartialEq)]
 pub struct Verified<M> {
     /// The message under the security header: decoded, or its plain octets
     /// from `unprotect_raw`.
@@ -101,6 +101,8 @@ pub struct Verified<M> {
     /// takes.
     pub plain: Vec<u8>,
 }
+
+crate::common::display::debug_verified!();
 
 /// The octets of a protected message before the plain one: the security
 /// header type and the protocol discriminator, the code and the sequence

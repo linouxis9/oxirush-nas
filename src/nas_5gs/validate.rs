@@ -74,7 +74,7 @@ crate::common::ie_rules! {
     DsTtEthernetPortMacAddress<'_>: lengths(6, 6);
     EapMessage<'_>: lengths(4, 1500), display;
     EcnMarkingForL4sIndication<'_>: lengths(0, 255);
-    EpsNasMessageContainer<'_>: lengths(1, usize::MAX);
+    EpsNasMessageContainer<'_>: lengths(1, usize::MAX), display;
     EpsNasSecurityAlgorithms: sender, display;
     EthernetHeaderCompressionConfiguration<'_>: lengths(1, 1);
     ExtendedCagInformationList<'_>: lengths(0, usize::MAX), sender, receiver;
@@ -155,7 +155,7 @@ crate::common::ie_rules! {
     S1UeSecurityCapability<'_>: lengths(2, 5), sender;
     SecurityAlgorithms: sender, display;
     ServiceAreaList<'_>: lengths(4, 112), sender, receiver;
-    ServiceLevelAaContainer<'_>: lengths(1, 65535);
+    ServiceLevelAaContainer<'_>: lengths(1, 65535), display;
     ServiceType;
     SessionAmbr<'_>: lengths(6, 6), sender, display;
     SmPduDnRequestContainer<'_>: lengths(1, 253);

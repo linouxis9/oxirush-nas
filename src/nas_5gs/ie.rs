@@ -6104,8 +6104,11 @@ oxirush_utils::named_values! {
 }
 crate::common::enums::values_readable!(ServiceLevelAaPayloadType);
 
-#[derive(Debug, Clone, PartialEq, Eq)]
 /// Service level aa parameter values.
+///
+/// `Debug` and `Display` print only the length of a payload and of an unknown
+/// parameter: the payload can be the answer to a challenge.
+#[derive(Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum ServiceLevelAaParameter {
     /// Device identifier.
@@ -6134,7 +6137,32 @@ pub enum ServiceLevelAaParameter {
 #[cfg(feature = "tree")]
 crate::common::readable::readable!(enum ServiceLevelAaParameter { DeviceId(String), ServerAddress(ServiceLevelAaServerAddress), Response(ServiceLevelAaResponse), PayloadType(ServiceLevelAaPayloadType), Payload(Vec<u8>), PendingIndication(bool), ServiceStatusIndication(bool), Unknown { parameter_type, contents } });
 #[cfg(feature = "tree")]
-crate::common::readable::serde_by_readable!(ServiceLevelAaParameter);
+crate::common::readable::serde_by_readable!(secret ServiceLevelAaParameter);
+
+impl core::fmt::Debug for ServiceLevelAaParameter {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        let mut one =
+            |name: &str, value: &dyn core::fmt::Debug| f.debug_tuple(name).field(value).finish();
+        let hidden = |octets: &[u8]| crate::common::display::Hidden(octets.len());
+        match self {
+            Self::DeviceId(device) => one("DeviceId", device),
+            Self::ServerAddress(address) => one("ServerAddress", address),
+            Self::Response(response) => one("Response", response),
+            Self::PayloadType(kind) => one("PayloadType", kind),
+            Self::Payload(payload) => one("Payload", &hidden(payload)),
+            Self::PendingIndication(pending) => one("PendingIndication", pending),
+            Self::ServiceStatusIndication(status) => one("ServiceStatusIndication", status),
+            Self::Unknown {
+                parameter_type,
+                contents,
+            } => f
+                .debug_struct("Unknown")
+                .field("parameter_type", parameter_type)
+                .field("contents", &hidden(contents))
+                .finish(),
+        }
+    }
+}
 
 impl ServiceLevelAaContainer<'_> {
     /// Decode the container into structured parameters.
@@ -7645,7 +7673,7 @@ impl core::fmt::Debug for MbsSecurityKeySet {
 #[cfg(feature = "tree")]
 crate::common::readable::readable!(struct MbsSecurityKeySet { key_domain_id, msk_id, msk, mtk_id, encrypted_mtk });
 #[cfg(feature = "tree")]
-crate::common::readable::serde_by_readable!(MbsSecurityKeySet);
+crate::common::readable::serde_by_readable!(secret MbsSecurityKeySet);
 
 impl MbsSecurityKeySet {
     /// The value of its members, in their order. A later version may add a
@@ -7692,7 +7720,7 @@ pub struct ReceivedMbsSession {
 #[cfg(feature = "tree")]
 crate::common::readable::readable!(struct ReceivedMbsSession { decision, rejection_cause, tmgi, ipv4, ipv6, service_area, timer, security_keys });
 #[cfg(feature = "tree")]
-crate::common::readable::serde_by_readable!(ReceivedMbsSession);
+crate::common::readable::serde_by_readable!(secret ReceivedMbsSession);
 
 impl ReceivedMbsSession {
     /// The value of its members, in their order. A later version may add a
@@ -9496,7 +9524,7 @@ impl core::fmt::Debug for CipheringDataSet {
 #[cfg(feature = "tree")]
 crate::common::readable::readable!(struct CipheringDataSet { set_id, ciphering_key, c0, eutra_pos_sib_types, nr_pos_sib_types, validity_start_time, validity_duration, tai_list as tai_list_5gs_octets });
 #[cfg(feature = "tree")]
-crate::common::readable::serde_by_readable!(CipheringDataSet);
+crate::common::readable::serde_by_readable!(secret CipheringDataSet);
 
 impl CipheringDataSet {
     /// The value of its members, in their order. A later version may add a
@@ -15543,7 +15571,7 @@ impl core::fmt::Debug for RelayKeyResponseParametersValue {
 #[cfg(feature = "tree")]
 crate::common::readable::readable!(struct RelayKeyResponseParametersValue { key_knr_prose, nonce_2, cp_pruk_id });
 #[cfg(feature = "tree")]
-crate::common::readable::serde_by_readable!(RelayKeyResponseParametersValue);
+crate::common::readable::serde_by_readable!(secret RelayKeyResponseParametersValue);
 
 impl RelayKeyResponseParametersValue {
     /// The value of its members, in their order. A later version may add a
@@ -15854,7 +15882,7 @@ mod shown {
         fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
             match self.eap_code() {
                 Some(code) => write!(f, "{code:?}"),
-                None => display::Octets(&self.value).fmt(f),
+                None => display::Hidden(self.value.len()).fmt(f),
             }
         }
     }
@@ -15922,24 +15950,46 @@ mod shown {
     }
 
     /// What a payload container carries: the 5GSM message that it decodes
-    /// to, or its octets. The container is read as either: its type is
+    /// to, or its length. The container is read as either: its type is
     /// another IE.
     impl fmt::Display for PayloadContainer<'_> {
         fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
             match self.decode_as_n1_sm_message() {
                 Ok(message) => message.fmt(f),
-                Err(_) => display::Octets(&self.value).fmt(f),
+                Err(_) => display::Hidden(self.value.len()).fmt(f),
+            }
+        }
+    }
+
+    /// The message that an EPS NAS message container carries, or the length of
+    /// the container.
+    impl fmt::Display for EpsNasMessageContainer<'_> {
+        fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+            match crate::nas_eps::Message::decode(&self.value) {
+                Ok(message) => message.fmt(f),
+                Err(_) => display::Hidden(self.value.len()).fmt(f),
+            }
+        }
+    }
+
+    /// The parameters of a service-level-AA container, or the length of the
+    /// container if they do not decode.
+    impl fmt::Display for ServiceLevelAaContainer<'_> {
+        fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+            match self.parameters() {
+                Ok(parameters) => write!(f, "{parameters:?}"),
+                Err(_) => display::Hidden(self.value.len()).fmt(f),
             }
         }
     }
 
     /// What a NAS message container carries: the message that it decodes to,
-    /// or its octets, as those of a message that is ciphered.
+    /// or its length, as that of a message that is ciphered.
     impl fmt::Display for MessageContainer<'_> {
         fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
             match self.decode_as_nas_message() {
                 Ok(message) => message.fmt(f),
-                Err(_) => display::Octets(&self.value).fmt(f),
+                Err(_) => display::Hidden(self.value.len()).fmt(f),
             }
         }
     }

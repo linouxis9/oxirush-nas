@@ -202,7 +202,7 @@ crate::common::ie_rules! {
     PdnAddress<'_>: sender, receiver, display;
     PdnType: sender(1..=3 | 5 | 6);
     PkmfAddress<'_>: sender;
-    ProtocolConfigurationOptions<'_>;
+    ProtocolConfigurationOptions<'_>: display;
     PTmsiSignature<'_>;
     QualityOfService<'_>: sender, receiver;
     RadioPriority: sender(1..=4);

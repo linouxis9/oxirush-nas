@@ -60,17 +60,85 @@ pub(crate) fn known(
     oxirush_utils::tree::named(names, name).ok_or_else(|| none_of(name, names, what))
 }
 
+std::thread_local! {
+    /// Whether the errors hide the values ([`hiding`]).
+    static HIDDEN: core::cell::Cell<bool> = const { core::cell::Cell::new(false) };
+}
+
+/// Calls `read`. If `hide`, its errors do not show a value that a tree writes. They
+/// show a name that is like one of those that exist.
+pub(crate) fn hiding<T>(hide: bool, read: impl FnOnce() -> T) -> T {
+    struct Restored(bool);
+    impl Drop for Restored {
+        fn drop(&mut self) {
+            HIDDEN.set(self.0);
+        }
+    }
+    let _restored = Restored(HIDDEN.replace(hide || HIDDEN.get()));
+    read()
+}
+
+/// `value` in an error, as a tree writes it: its type inside [`hiding`].
+pub(crate) fn written(value: &Value) -> String {
+    match HIDDEN.get() {
+        true => type_of(value).into(),
+        false => value.to_string(),
+    }
+}
+
+/// `value` in an error, as [`to_value`] gives it. Inside [`hiding`], each text of
+/// octets is their number.
+pub(crate) fn typed(value: &Value) -> String {
+    fn hide(value: &mut Value) {
+        match value {
+            Value::String(text) => {
+                let digits = text.strip_prefix("0x").unwrap_or(text);
+                if let Some(octets) = oxirush_utils::tree::unhex(digits) {
+                    *value = crate::common::display::Hidden(octets.len())
+                        .to_string()
+                        .into();
+                }
+            }
+            Value::Array(items) => items.iter_mut().for_each(hide),
+            Value::Object(members) => members.values_mut().for_each(hide),
+            _ => {}
+        }
+    }
+    let mut value = value.clone();
+    if HIDDEN.get() {
+        hide(&mut value);
+    }
+    value.to_string()
+}
+
+/// The type of `value`, for an error.
+pub(crate) fn type_of(value: &Value) -> &'static str {
+    match value {
+        Value::Null => "null",
+        Value::Bool(_) => "a boolean",
+        Value::Number(_) => "a number",
+        Value::String(_) => "a string",
+        Value::Array(_) => "a list",
+        Value::Object(_) => "an object",
+    }
+}
+
 /// The error for `name`, which is none of `names`: it lists them, or of
 /// many it gives the nearest, as oxirush-utils says of the names of a type
 /// ([`oxirush_utils::tree::nearest`]), or those that start as it does: the
 /// name of a timer IE ends in `-value`.
 pub(crate) fn none_of(name: &str, names: &[&str], what: &str) -> String {
+    // A text that is like none of the names can be a secret
+    let no = match HIDDEN.get() && oxirush_utils::tree::nearest(names, name, 1).is_empty() {
+        true => format!("no such {what}"),
+        false => format!("no {what} `{name}`"),
+    };
     if names.is_empty() {
-        return format!("no {what} `{name}`: there is none");
+        return format!("{no}: there is none");
     }
     let count = names.len();
     if count <= LISTED {
-        return format!("no {what} `{name}`, expected one of {}", names.join(", "));
+        return format!("{no}, expected one of {}", names.join(", "));
     }
     let mut near = oxirush_utils::tree::nearest(names, name, 3);
     if near.is_empty() {
@@ -83,13 +151,13 @@ pub(crate) fn none_of(name: &str, names: &[&str], what: &str) -> String {
     }
     match near[..] {
         [] => format!(
-            "no {what} `{name}`, expected one of {}, and {} more",
+            "{no}, expected one of {}, and {} more",
             names[..8].join(", "),
             count - 8
         ),
-        [one] => format!("no {what} `{name}`; the nearest of its {count} is {one}"),
+        [one] => format!("{no}; the nearest of its {count} is {one}"),
         [ref near @ .., last] => format!(
-            "no {what} `{name}`; the nearest of its {count} are {} and {last}",
+            "{no}; the nearest of its {count} are {} and {last}",
             near.join(", ")
         ),
     }
@@ -178,6 +246,7 @@ pub(crate) fn from_value<T: Readable>(value: &Value) -> Result<T, String> {
 /// What `value` is, as an error says it is not what is expected.
 pub(crate) fn unexpected(value: &Value) -> String {
     match value {
+        value if HIDDEN.get() => written(value),
         Value::Null => "unit value".into(),
         Value::Bool(value) => format!("boolean `{value}`"),
         Value::Number(number) => match (number.as_u64(), number.as_i64(), number.as_f64()) {
@@ -287,13 +356,13 @@ pub(crate) fn each_item(
 ) -> Result<(), String> {
     match value {
         Value::Array(items) if items.len() == length => items.iter().try_for_each(read),
-        Value::Array(_) => Err(format!("{value} is not a list of {length}")),
+        Value::Array(_) => Err(format!("{} is not a list of {length}", written(value))),
         value => match octets_from(value, Some(length)) {
             Some(octets) if octets.len() == length => {
                 (octets.into_iter()).try_for_each(|octet| read(&Value::from(octet)))
             }
-            _ if length == 1 => Err(format!("{value} is not one octet")),
-            _ => Err(format!("{value} is not {length} octets")),
+            _ if length == 1 => Err(format!("{} is not one octet", written(value))),
+            _ => Err(format!("{} is not {length} octets", written(value))),
         },
     }
 }
@@ -422,7 +491,8 @@ pub(crate) fn variant<'v>(
         }
         value => {
             return Err(format!(
-                "{value} is not a name, or a name with its contents"
+                "{} is not a name, or a name with its contents",
+                written(value)
             ));
         }
     };
@@ -433,7 +503,10 @@ pub(crate) fn variant<'v>(
 pub(crate) fn unit_variant(name: &str, contents: Option<&Value>) -> Result<(), String> {
     match contents {
         None | Some(Value::Null) => Ok(()),
-        Some(contents) => Err(format!("`{name}` has no contents, and {contents} is given")),
+        Some(contents) => Err(format!(
+            "`{name}` has no contents, and {} is given",
+            written(contents)
+        )),
     }
 }
 
@@ -1043,7 +1116,15 @@ pub(crate) use readable;
 /// [`Readable`], and through it `Serialize` and `Deserialize`: the serde form
 /// of such a type is its readable form, which is what a tree has of it.
 macro_rules! serde_by_readable {
-    ($($name:ty),+ $(,)?) => {$(
+    // After `secret`, the types that can hold a key or a password: their
+    // errors do not show what is written.
+    (secret $($name:ty),+ $(,)?) => {
+        $crate::common::readable::serde_by_readable!(@each true, $($name),+);
+    };
+    ($($name:ty),+ $(,)?) => {
+        $crate::common::readable::serde_by_readable!(@each false, $($name),+);
+    };
+    (@each $secret:literal, $($name:ty),+) => {$(
         impl oxirush_utils::tree::Tree for $name {
             const NAME: &'static str = stringify!($name);
 
@@ -1055,7 +1136,8 @@ macro_rules! serde_by_readable {
                 value: &oxirush_utils::tree::Value,
                 reading: &mut oxirush_utils::tree::Reading,
             ) -> core::result::Result<Self, oxirush_utils::tree::Refused> {
-                $crate::common::readable::Readable::read(value)
+                let read = || $crate::common::readable::Readable::read(value);
+                $crate::common::readable::hiding($secret, read)
                     .map_err(|why| reading.refuse(oxirush_utils::tree::ErrorKind::Value, why))
             }
         }

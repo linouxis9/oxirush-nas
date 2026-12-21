@@ -110,9 +110,9 @@ use oxirush_security::nas_eps::{KAsme, Nh};
 use oxirush_utils::identity::Algorithm;
 
 /// A message that a security context verified, and what it was verified
-/// with.
+/// with. `Debug` prints the length of plain octets: they can hold a password.
 #[non_exhaustive]
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Clone, PartialEq)]
 pub struct Verified<M> {
     /// The message to act on: decoded, or its plain octets from
     /// `unprotect_raw`. It is the message under the security header, or
@@ -137,6 +137,8 @@ pub struct Verified<M> {
     /// NAS COUNT that the message takes.
     pub plain: Vec<u8>,
 }
+
+crate::common::display::debug_verified!(sent);
 
 /// What is under a security header: its octets, the message that they are,
 /// and the complete initial NAS message that this one carries ciphered,

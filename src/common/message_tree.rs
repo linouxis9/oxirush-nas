@@ -84,6 +84,14 @@ pub(crate) trait Decoded: Readable + Valued + Clone + PartialEq {
     }
 }
 
+/// Reads the value of an IE of the type `T` with `read`. If the IE can hold a
+/// secret, the error does not show what is written. A container reads the tree
+/// of its message, whose IEs hide their own.
+fn hiding<T: Decoded, V>(read: impl FnOnce() -> V) -> V {
+    let message = matches!(T::VALUE_TAKES, tree::Takes::Message);
+    readable::hiding(T::SECRET && !message, read)
+}
+
 /// An IE of a message, as a tree shows it, in the [`Scope`] of the message.
 pub(crate) trait Ie {
     /// The value of the IE; `None` when its octets have none.
@@ -127,7 +135,9 @@ impl<T: Decoded> Ie for T {
     }
 
     fn encoded_ie(&self, value: &Value, scope: Scope) -> Result<Box<dyn Any>, String> {
-        Ok(Box::new(self.with_decoded(value, scope)?.kept()))
+        Ok(Box::new(
+            hiding::<T, _>(|| self.with_decoded(value, scope))?.kept(),
+        ))
     }
 
     #[cfg(test)]
@@ -200,7 +210,7 @@ pub(crate) trait ViaWritten<T> {
 
 impl<T: Decoded> ViaWritten<T> for WrittenProbe<T> {
     fn writer(&self) -> Option<Writer<T>> {
-        Some(|value| T::unwritten().with_decoded(value, Scope::NONE))
+        Some(|value| hiding::<T, _>(|| T::unwritten().with_decoded(value, Scope::NONE)))
     }
 }
 
@@ -245,10 +255,12 @@ pub(crate) fn ie_written<T: Valued>(value: &Value, writer: Option<Writer<T>>) ->
 /// `Tree` for an IE type, and through it `Serialize` and `Deserialize`:
 /// what the tree of a message shows of the IE, its value where that writes
 /// it back and its octets otherwise; and the octets of the IE as a message
-/// writes them. `$blank` is the IE without a value.
+/// writes them. `$blank` is the IE without a value, and `$secret` says whether
+/// it can hold a key or a password.
 macro_rules! ie_tree {
-    ($name:ident $(<$life:lifetime>)?, $blank:expr) => {
+    ($name:ident $(<$life:lifetime>)?, $blank:expr, $secret:literal) => {
         impl$(<$life>)? $crate::common::message_tree::Valued for $name$(<$life>)? {
+            const SECRET: bool = $secret;
             type Kept = <Self as oxirush_utils::fields::IntoOwned>::Owned;
 
             fn blank() -> Self {
@@ -392,7 +404,7 @@ impl Shown for crate::common::Octets<'_> {
 pub(crate) fn octets_value(octets: &Value, size: usize) -> Result<Vec<u8>, String> {
     let written = (octets.as_str())
         .and_then(oxirush_utils::tree::unhex)
-        .ok_or_else(|| format!("{octets} is not octets in hexadecimal"))?;
+        .ok_or("the value is not octets in hexadecimal")?;
     match size {
         1 | 2 if written.len() == size => Ok(written),
         1 => Err(format!("{octets} is not one octet")),
@@ -406,6 +418,9 @@ pub(crate) type Visit<'a> = dyn FnMut(Field<'_>) + 'a;
 
 /// An IE type, as a message holds it: [`ie_tree`] implements it.
 pub(crate) trait Valued: Sized {
+    /// Whether the octets can hold a key or a password.
+    const SECRET: bool;
+
     /// The IE that borrows nothing, which a tree writes into a message as a
     /// value of `'static`.
     type Kept: 'static;
@@ -956,7 +971,7 @@ impl ConfigurationUnit {
                 "the container of the identifier 0x{:04x} cannot have the contents `{}` in the \
                  direction {}",
                 entry.identifier,
-                oxirush_utils::tree::hex(&entry.contents),
+                entry.shown(),
                 towards(direction)
             ),
             None => refused(error),
@@ -2201,8 +2216,9 @@ pub(crate) fn too_short(value: &Value, octets: usize) -> String {
     match value.as_object().is_some_and(Map::is_empty) {
         true => format!("{value} writes no member of the IE"),
         false => format!(
-            "{value} writes {octets} of the octets of the IE, which has more: a member of \
-             each of its octets is written"
+            "{} writes {octets} of the octets of the IE, which has more: a member of \
+             each of its octets is written",
+            readable::written(value)
         ),
     }
 }
@@ -2212,14 +2228,18 @@ pub(crate) fn carried<T: Decoded>(ie: T, written: &Value, scope: Scope) -> Resul
     match ie.decoded(scope) {
         Some(carried) if carried == *written => Ok(ie),
         Some(carried) => Err(format!(
-            "{written} cannot be encoded: the IE would be {carried}"
+            "{} cannot be encoded: the IE would be {}",
+            readable::typed(written),
+            readable::typed(&carried)
         )),
         None => {
             let octets = readable::to_value(&ie)?;
             let octets = octets.get("value").unwrap_or(&octets);
             Err(format!(
-                "{written} cannot be encoded: the IE would have the octets {octets}, which are \
-                 read as no value"
+                "{} cannot be encoded: the IE would have the octets {}, which are \
+                 read as no value",
+                readable::typed(written),
+                readable::typed(octets)
             ))
         }
     }
@@ -2227,7 +2247,10 @@ pub(crate) fn carried<T: Decoded>(ie: T, written: &Value, scope: Scope) -> Resul
 
 /// The members of a value that is an object, for the macros below.
 pub(crate) fn members(value: &Value) -> Result<&Map, String> {
-    (value.as_object()).ok_or_else(|| format!("{value} is not an object of the members of the IE"))
+    (value.as_object()).ok_or_else(|| {
+        let found = readable::type_of(value);
+        format!("expected an object of the members of the IE, found {found}")
+    })
 }
 
 /// Octets as the numbers they are, where an IE has a list of identities.

@@ -4,6 +4,25 @@ All notable changes to `oxirush-nas` are recorded here.
 
 ## Unreleased
 
+### Security
+
+- `Debug` and `Display` print no password and no answer to a challenge, only the length:
+  `hidden (13 octets)`. This is what they print of:
+  - the protocol configuration options, which can hold the password of PAP. A `PcoEntry`
+    still shows the contents of an identifier that has no secret, such as a DNS server
+    address.
+  - the payload of a service-level-AA container.
+  - octets that can be a whole message: a payload container, a NAS message container, the
+    contents of a `MultiplePayloadEntry`, `Message::Opaque`, `Verified::plain` and the
+    `plain` of `Error::AuthenticMessageRefused`. `Display` still prints the message of a
+    container that decodes.
+
+  `Debug` prints the passwords in 0.1.1 to 0.8.0, and `Display` in 0.6.0 to 0.8.0. If one of
+  these versions wrote messages to a log, look for passwords in that log.
+- An error for a tree does not show what the tree has in an IE that can hold a password or
+  a key, or in `{"octets": …}`. In 0.5.0 to 0.8.0 it shows the value:
+  `"7333636" is not octets in hexadecimal`.
+
 ### Added
 
 - `is_defined_in()` of each message type (`GmmMessageType`, `GsmMessageType`,

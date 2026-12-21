@@ -29,6 +29,7 @@
 //! (or a security-protected envelope). [`Message::decode`] and
 //! [`Message::encode`] are the main entry points.
 
+use crate::common::display::Hidden;
 use crate::common::{Direction, Octets, Reader, Writer};
 use crate::nas_5gs::*;
 use crate::prelude::*;
@@ -1692,7 +1693,7 @@ impl<'a> TryFrom<(GsmMessageType, &mut &'a [u8])> for GsmMessage<'a> {
 /// }
 /// ```
 #[non_exhaustive]
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Clone, PartialEq)]
 #[allow(clippy::large_enum_variant)]
 pub enum Message<'a> {
     /// A 5G Mobility Management message (registration, authentication, security, etc.).
@@ -1701,8 +1702,27 @@ pub enum Message<'a> {
     Gsm(GsmHeader, GsmMessage<'a>),
     /// A security-protected envelope containing an inner plain 5GMM message.
     SecurityProtected(SecurityHeader, Box<Message<'a>>),
-    /// Ciphertext carried by a security-protected 5GMM envelope.
+    /// Ciphertext carried by a security-protected 5GMM envelope. `Debug` prints
+    /// its length: under the null ciphering algorithm it is the plain message.
     Opaque(Octets<'a>),
+}
+
+impl core::fmt::Debug for Message<'_> {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match self {
+            Self::Gmm(header, message) => {
+                f.debug_tuple("Gmm").field(header).field(message).finish()
+            }
+            Self::Gsm(header, message) => {
+                f.debug_tuple("Gsm").field(header).field(message).finish()
+            }
+            Self::SecurityProtected(header, inner) => (f.debug_tuple("SecurityProtected"))
+                .field(header)
+                .field(inner)
+                .finish(),
+            Self::Opaque(octets) => write!(f, "Opaque({})", Hidden(octets.len())),
+        }
+    }
 }
 
 /// [`Message`] that borrows nothing; see `into_owned`.

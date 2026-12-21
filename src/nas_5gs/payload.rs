@@ -204,10 +204,13 @@ impl EventNotificationContainer {
     }
 }
 
-#[non_exhaustive]
-#[derive(Debug, Clone, PartialEq, Eq)]
 /// A payload container entry of a payload container of the type "multiple
 /// payloads": its type, its optional IEs and its contents.
+///
+/// `Debug` prints only the length of the contents: they can hold a password,
+/// in the protocol configuration options of a 5GSM message.
+#[non_exhaustive]
+#[derive(Clone, PartialEq, Eq)]
 pub struct MultiplePayloadEntry {
     /// Payload container type.
     pub payload_container_type: crate::nas_5gs::PayloadContainerType,
@@ -220,7 +223,20 @@ pub struct MultiplePayloadEntry {
 #[cfg(feature = "tree")]
 crate::common::readable::readable!(struct MultiplePayloadEntry { payload_container_type as tree, optional_ies, contents });
 #[cfg(feature = "tree")]
-crate::common::readable::serde_by_readable!(MultiplePayloadEntry);
+crate::common::readable::serde_by_readable!(secret MultiplePayloadEntry);
+
+impl core::fmt::Debug for MultiplePayloadEntry {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("MultiplePayloadEntry")
+            .field("payload_container_type", &self.payload_container_type)
+            .field("optional_ies", &self.optional_ies)
+            .field(
+                "contents",
+                &crate::common::display::Hidden(self.contents.len()),
+            )
+            .finish()
+    }
+}
 
 impl MultiplePayloadEntry {
     /// The value of its members, in their order. A later version may add a
@@ -250,7 +266,7 @@ pub struct MultiplePayloadContainer {
 #[cfg(feature = "tree")]
 crate::common::readable::readable!(struct MultiplePayloadContainer { entries });
 #[cfg(feature = "tree")]
-crate::common::readable::serde_by_readable!(MultiplePayloadContainer);
+crate::common::readable::serde_by_readable!(secret MultiplePayloadContainer);
 
 impl MultiplePayloadContainer {
     /// The value of its members, in their order. A later version may add a

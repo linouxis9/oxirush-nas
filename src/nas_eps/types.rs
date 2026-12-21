@@ -105,15 +105,8 @@ nas_ie_lve!(
     ///
     /// Its sets hold the ciphering keys of the positioning SIBs: `Debug`
     /// prints the length of its octets alone.
-    CipheringKeyData, own_debug
+    CipheringKeyData, secret
 );
-/// The ciphering keys of the positioning SIBs, by the length of their IE.
-impl core::fmt::Debug for CipheringKeyData<'_> {
-    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        crate::common::display::hidden_octets(f, "CipheringKeyData", &self.value)
-    }
-}
-
 /// A key by its length alone: `hidden (16 octets)`.
 impl core::fmt::Display for CipheringKeyData<'_> {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
@@ -206,7 +199,7 @@ nas_ie_v!(
 );
 nas_ie_lve!(
     /// ESM message container (TS 24.301 §9.9.3.15). LV-E format.
-    EsmMessageContainer
+    EsmMessageContainer, secret
 );
 nas_ie_lv!(
     /// Extended APN aggregate maximum bit rate (TS 24.301 §9.9.4.29). LV format.
@@ -375,7 +368,7 @@ nas_ie_lv!(
 );
 nas_ie_lv!(
     /// Protocol configuration options (TS 24.301 §9.9.4.11). LV format.
-    ProtocolConfigurationOptions
+    ProtocolConfigurationOptions, secret
 );
 nas_ie_v!(
     /// Radio priority (TS 24.301 §9.9.4.13). Half octet.
@@ -391,7 +384,7 @@ nas_ie_lve!(
 );
 nas_ie_lve!(
     /// Replayed NAS message container (TS 24.301 §9.9.3.51). LV-E format.
-    ReplayedNasMessageContainer
+    ReplayedNasMessageContainer, secret
 );
 nas_ie_lv!(
     /// UE security capability (TS 24.301 §9.9.3.36). LV format.

@@ -579,10 +579,12 @@ of each IE by its name. You print a message with it, write one from it, and
 edit one.
 
 `with_tree()` encodes the IEs that you changed and keeps the octets of the
-others. An IE written `{"octets": "…"}` is sent as those octets. A tree
-carries the keys of a message, RES and RES\* among them, which `Display` and
-`Debug` hide: do not log it. `Serialize` and `Deserialize` go through the
-tree, in any serde format.
+others. An IE written `{"octets": "…"}` is sent as those octets.
+`Serialize` and `Deserialize` go through the tree, in any serde format.
+
+Do not log a tree. It has the passwords and the keys of the message, such as
+RES\* or the password of PAP in the protocol configuration options. `Display`
+and `Debug` print only their length.
 
 ```rust
 use oxirush_nas::nas_5gs::Message;

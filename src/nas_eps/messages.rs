@@ -29,6 +29,7 @@
 //! the main entry points.
 
 pub(crate) use crate::common::UnknownIes;
+use crate::common::display::Hidden;
 use crate::common::{Decode, Direction, Encode, Error, Octets, Reader, Result, Writer};
 use crate::common::{nas_message, nas_message_impl_default};
 use crate::nas_eps::*;
@@ -2379,7 +2380,7 @@ impl<'a> Decode<'a> for EmmTransport<'a> {
 /// assert_eq!(message.encode().unwrap(), [0x07, 0x44, 0x03]);
 /// ```
 #[non_exhaustive]
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Clone, PartialEq)]
 #[allow(clippy::large_enum_variant)]
 pub enum Message<'a> {
     /// Plain EMM message.
@@ -2392,8 +2393,32 @@ pub enum Message<'a> {
     ServiceRequest(ServiceRequest),
     /// EMM TRANSPORT (SHT 11).
     EmmTransport(EmmTransport<'a>),
-    /// Encrypted or otherwise opaque body of a security-protected PDU.
+    /// Encrypted or otherwise opaque body of a security-protected PDU. `Debug`
+    /// prints its length: under the null ciphering algorithm it is the plain
+    /// message.
     Opaque(Octets<'a>),
+}
+
+impl core::fmt::Debug for Message<'_> {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match self {
+            Self::Emm(header, message) => {
+                f.debug_tuple("Emm").field(header).field(message).finish()
+            }
+            Self::Esm(header, message) => {
+                f.debug_tuple("Esm").field(header).field(message).finish()
+            }
+            Self::SecurityProtected(header, inner) => (f.debug_tuple("SecurityProtected"))
+                .field(header)
+                .field(inner)
+                .finish(),
+            Self::ServiceRequest(message) => {
+                f.debug_tuple("ServiceRequest").field(message).finish()
+            }
+            Self::EmmTransport(message) => f.debug_tuple("EmmTransport").field(message).finish(),
+            Self::Opaque(octets) => write!(f, "Opaque({})", Hidden(octets.len())),
+        }
+    }
 }
 
 /// [`Message`] that borrows nothing; see `into_owned`.

@@ -26,15 +26,24 @@
 
 /// The struct of an IE type whose value is a `$value`, with `new()`.
 macro_rules! nas_ie_struct {
-    // Octets of which the IE type writes its own `Debug`: one that holds a key
-    // prints their length alone, as `Display` does.
+    // `secret`: octets that can hold a key or a password. `Debug` prints
+    // their length, and an error does not show what a tree writes.
+    ($(#[$meta:meta])* $name:ident, $doc:literal, octets, secret) => {
+        crate::common::nas_ie_struct!($(#[$meta])* $name, $doc, octets, own_debug);
+        impl core::fmt::Debug for $name<'_> {
+            fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+                crate::common::display::hidden_octets(f, stringify!($name), &self.value)
+            }
+        }
+    };
+    // The same, with a `Debug` that the type writes.
     ($(#[$meta:meta])* $name:ident, $doc:literal, octets, own_debug) => {
         crate::common::nas_ie_struct!(@octets [$(#[$meta])* #[derive(Clone, PartialEq, Eq)]]
-            $name, $doc);
+            $name, $doc, true);
     };
     ($(#[$meta:meta])* $name:ident, $doc:literal, octets) => {
         crate::common::nas_ie_struct!(@octets [$(#[$meta])* #[derive(Debug, Clone, PartialEq, Eq)]]
-            $name, $doc);
+            $name, $doc, false);
     };
     // A value of one or two octets: the IE is `Copy`, as its value is.
     ($(#[$meta:meta])* $name:ident, $doc:literal, $value:ty) => {
@@ -60,10 +69,10 @@ macro_rules! nas_ie_struct {
         #[cfg(feature = "tree")]
         crate::common::readable::readable!(struct $name { value });
         #[cfg(feature = "tree")]
-        crate::common::message_tree::ie_tree!($name, <$name>::blank());
+        crate::common::message_tree::ie_tree!($name, <$name>::blank(), false);
     };
     // Octets, which a decoded IE borrows from what it is decoded from.
-    (@octets [$($attributes:tt)*] $name:ident, $doc:literal) => {
+    (@octets [$($attributes:tt)*] $name:ident, $doc:literal, $secret:literal) => {
         $($attributes)*
         pub struct $name<'a> {
             #[doc = $doc]
@@ -100,7 +109,7 @@ macro_rules! nas_ie_struct {
         #[cfg(feature = "tree")]
         crate::common::readable::readable!(struct $name<'a> { value });
         #[cfg(feature = "tree")]
-        crate::common::message_tree::ie_tree!($name<'a>, $name::blank());
+        crate::common::message_tree::ie_tree!($name<'a>, $name::blank(), $secret);
     };
 }
 
@@ -229,10 +238,9 @@ macro_rules! nas_ie_lv {
             }
         }
     };
-    // `own_debug`: an IE that writes its own `Debug`, as one that holds a
-    // key does.
-    ($(#[$meta:meta])* $name:ident $(, $own_debug:ident)?) => {
-        crate::common::nas_ie_struct!($(#[$meta])* $name, "Value octets.", octets $(, $own_debug)?);
+    // `secret` or `own_debug`: see `nas_ie_struct`.
+    ($(#[$meta:meta])* $name:ident $(, $secret:ident)?) => {
+        crate::common::nas_ie_struct!($(#[$meta])* $name, "Value octets.", octets $(, $secret)?);
         crate::common::nas_ie_lv!(@codec $name);
         #[cfg(all(test, feature = "tree"))]
         impl crate::common::IeFormat for $name<'_> {
@@ -270,10 +278,9 @@ macro_rules! nas_ie_lve {
             }
         }
     };
-    // `own_debug`: an IE that writes its own `Debug`, as one that holds a
-    // key does.
-    ($(#[$meta:meta])* $name:ident $(, $own_debug:ident)?) => {
-        crate::common::nas_ie_struct!($(#[$meta])* $name, "Value octets.", octets $(, $own_debug)?);
+    // `secret` or `own_debug`: see `nas_ie_struct`.
+    ($(#[$meta:meta])* $name:ident $(, $secret:ident)?) => {
+        crate::common::nas_ie_struct!($(#[$meta])* $name, "Value octets.", octets $(, $secret)?);
         crate::common::nas_ie_lve!(@codec $name);
         #[cfg(all(test, feature = "tree"))]
         impl crate::common::IeFormat for $name<'_> {

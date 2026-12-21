@@ -301,8 +301,7 @@ mod tree {
             if let Some(bare) = self.bare {
                 return self.write_bare(bare, octets, value);
             }
-            let members = (value.as_object())
-                .ok_or_else(|| format!("{value} is not an object of the members of the IE"))?;
+            let members = crate::common::message_tree::members(value)?;
             let built = octets.is_empty();
             for (name, written) in members {
                 let Some(row) =

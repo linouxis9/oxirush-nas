@@ -18,6 +18,7 @@
 //! Shared NAS codec traits, errors, and wire helpers.
 
 use crate::common::Direction;
+use crate::common::display::Hidden;
 use crate::common::names::printed;
 use crate::prelude::*;
 use core::fmt;
@@ -45,7 +46,7 @@ use oxirush_utils::fields::{Borrowing, MakeOctets};
 /// assert!(matches!(error, Error::InvalidMandatoryIe { .. }));
 /// ```
 #[non_exhaustive]
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub enum Error {
     /// The octets end before the value that is read from them does: an IE
     /// or a part of one that is decoded alone is cut short.
@@ -136,8 +137,9 @@ pub enum Error {
     /// one that its security header type or its direction protects. Its NAS
     /// COUNT is used, as that of every message whose code is right
     /// (TS 24.501 and TS 24.301 §4.4.3.3). `plain` is the message under the
-    /// security header, deciphered, which a receiver logs and answers:
-    /// `answer_to_refused` reads it.
+    /// security header, deciphered, which a receiver answers:
+    /// `answer_to_refused` reads it. `Debug` prints its length: it can hold a
+    /// password.
     AuthenticMessageRefused {
         /// Why the plain message is refused.
         error: Box<Error>,
@@ -156,6 +158,60 @@ pub enum Error {
     /// as ATTACH REQUEST, from an integrity-only envelope: decode the PDU
     /// without the security context to do so.
     IntegrityCheckFailed,
+}
+
+impl fmt::Debug for Error {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let mut tuple =
+            |name: &str, value: &dyn fmt::Debug| f.debug_tuple(name).field(value).finish();
+        match self {
+            Self::BufferTooShort => f.write_str("BufferTooShort"),
+            Self::UnknownMessageType(kind) => tuple("UnknownMessageType", kind),
+            Self::EncodingError(why) => tuple("EncodingError", why),
+            Self::DecodingError(why) => tuple("DecodingError", why),
+            Self::MessageTooShort => f.write_str("MessageTooShort"),
+            Self::UnknownProtocolDiscriminator(octet) => {
+                tuple("UnknownProtocolDiscriminator", octet)
+            }
+            Self::ReservedSecurityHeaderType(kind) => tuple("ReservedSecurityHeaderType", kind),
+            Self::UnknownSessionMessageType {
+                identity,
+                pti,
+                message_type,
+            } => (f.debug_struct("UnknownSessionMessageType"))
+                .field("identity", identity)
+                .field("pti", pti)
+                .field("message_type", message_type)
+                .finish(),
+            Self::ReservedPduSessionIdentity {
+                identity,
+                pti,
+                message_type,
+            } => (f.debug_struct("ReservedPduSessionIdentity"))
+                .field("identity", identity)
+                .field("pti", pti)
+                .field("message_type", message_type)
+                .finish(),
+            Self::InvalidMandatoryIe { ie, fault, reason } => (f
+                .debug_struct("InvalidMandatoryIe"))
+            .field("ie", ie)
+            .field("fault", fault)
+            .field("reason", reason)
+            .finish(),
+            Self::UnknownIeCutShort { iei, octets } => (f.debug_struct("UnknownIeCutShort"))
+                .field("iei", iei)
+                .field("octets", octets)
+                .finish(),
+            Self::NasCountExhausted => f.write_str("NasCountExhausted"),
+            Self::AuthenticMessageRefused { error, plain } => (f
+                .debug_struct("AuthenticMessageRefused"))
+            .field("error", error)
+            .field("plain", &Hidden(plain.len()))
+            .finish(),
+            Self::SecurityRefused(why) => tuple("SecurityRefused", why),
+            Self::IntegrityCheckFailed => f.write_str("IntegrityCheckFailed"),
+        }
+    }
 }
 
 impl fmt::Display for Error {

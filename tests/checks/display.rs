@@ -65,7 +65,7 @@ fn the_values_of_eps_ies_and_messages_are_shown() {
         Some(e::ReplayedNasMessageContainer::new(octets("0741")));
     assert_eq!(
         e::Message::new_emm(complete).to_string(),
-        "EMM SecurityModeComplete (replayed-nas-message-container: 0741)"
+        "EMM SecurityModeComplete (replayed-nas-message-container: hidden (2 octets))"
     );
 }
 
@@ -127,7 +127,7 @@ fn a_5gs_message_shows_its_payload_its_rules_and_its_flags() {
     );
     assert_eq!(
         f::Message::new_5gmm(downlink).to_string(),
-        "5GMM DlNasTransport (payload-container-type: ue-policy, payload-container: 0102)"
+        "5GMM DlNasTransport (payload-container-type: ue-policy, payload-container: hidden (2 octets))"
     );
     // QoS rules that do not read, or none, show their octets
     let accept = |rules: Vec<u8>| {

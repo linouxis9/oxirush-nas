@@ -588,10 +588,7 @@ impl ServiceRequest {
                     "an IE is written with a `value` or `octets`".into(),
                 ));
             }
-            let bytes = |octets: &oxirush_utils::tree::Value| {
-                let bytes = octets.as_str().and_then(oxirush_utils::tree::unhex);
-                bytes.ok_or_else(|| refused(format!("{octets} is not octets in hexadecimal")))
-            };
+            let bytes = |octets| message_tree::octets_value(octets, 0).map_err(refused);
             match (field, value, octets) {
                 ("protocol-discriminator", Some(value), None) => {
                     if from_value::<u8>(value) != Ok(7) {

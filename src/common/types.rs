@@ -71,7 +71,7 @@ nas_ie_lve!(
     /// Extended protocol configuration options (TS 24.008 §10.5.6.3A;
     /// TS 24.501 §9.11.4.6, TS 24.301 §9.9.4.26).
     /// LV-E format.
-    ExtendedProtocolConfigurationOptions
+    ExtendedProtocolConfigurationOptions, secret
 );
 nas_ie_v!(
     /// GPRS timer (TS 24.008 §10.5.7.3; TS 24.501 §9.11.2.3, TS 24.301 §9.9.3.16).
@@ -158,15 +158,8 @@ nas_ie_lv!(
     ///     "AuthenticationResponseParameter { value: hidden (16 octets) }"
     /// );
     /// ```
-    AuthenticationResponseParameter, own_debug
+    AuthenticationResponseParameter, secret
 );
-/// RES and RES\*, by their length.
-impl core::fmt::Debug for AuthenticationResponseParameter<'_> {
-    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        crate::common::display::hidden_octets(f, "AuthenticationResponseParameter", &self.value)
-    }
-}
-
 /// A key by its length alone: `hidden (16 octets)`.
 impl core::fmt::Display for AuthenticationResponseParameter<'_> {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
@@ -289,7 +282,7 @@ crate::common::ie_rules! {
     EpsBearerContextStatus<'_>: lengths(2, 2), sender, display;
     ExtendedDrxParameters<'_>: lengths(1, 2), sender;
     ExtendedEmergencyNumberList<'_>: lengths(4, 65535), sender;
-    ExtendedProtocolConfigurationOptions<'_>: lengths(1, 65535);
+    ExtendedProtocolConfigurationOptions<'_>: lengths(1, 65535), display;
     GprsTimer: display;
     GprsTimer2<'_>: lengths(1, 1), sender, display;
     GprsTimer3<'_>: lengths(1, 1), sender, display;

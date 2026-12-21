@@ -28,6 +28,8 @@
 //!   `imsi-...`, and a TAI as `208-93-000001`;
 //! - a list whole up to four entries, then its first three and how many
 //!   more;
+//! - octets that can hold a key or a password, as those of the protocol
+//!   configuration options, by their count;
 //! - other octets whole up to sixteen, then their count.
 
 use crate::common::ts24008::GprsTimerValue;
@@ -285,7 +287,14 @@ pub(crate) struct Hidden(pub usize);
 
 impl fmt::Display for Hidden {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "hidden ({} octets)", self.0)
+        let octets = if self.0 == 1 { "octet" } else { "octets" };
+        write!(f, "hidden ({} {octets})", self.0)
+    }
+}
+
+impl fmt::Debug for Hidden {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        fmt::Display::fmt(self, f)
     }
 }
 
@@ -293,11 +302,56 @@ impl fmt::Display for Hidden {
 /// `CipheringKeyData { value: hidden (40 octets) }`.
 pub(crate) fn hidden_octets(f: &mut fmt::Formatter<'_>, name: &str, octets: &[u8]) -> fmt::Result {
     f.debug_struct(name)
-        .field("value", &format_args!("{}", Hidden(octets.len())))
+        .field("value", &Hidden(octets.len()))
         .finish()
 }
 
+/// Implements `Debug` for the `Verified` of a system, which holds a decoded
+/// message or its plain octets, and has the members `$member` besides.
+#[cfg(feature = "security")]
+macro_rules! debug_verified {
+    ($($member:ident)?) => {
+        crate::common::display::debug_verified!(@of OwnedMessage, |message| message, $($member)?);
+        crate::common::display::debug_verified!(@of Vec<u8>, |octets| {
+            crate::common::display::Hidden(octets.len())
+        }, $($member)?);
+    };
+    (@of $message:ty, |$one:ident| $shown:expr, $($member:ident)?) => {
+        impl fmt::Debug for Verified<$message> {
+            fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+                #[allow(clippy::ptr_arg, reason = "the member is an Option of a Vec")]
+                fn shown($one: &$message) -> impl fmt::Debug + '_ {
+                    $shown
+                }
+                f.debug_struct("Verified")
+                    .field("message", &shown(&self.message))
+                    .field("security_header_type", &self.security_header_type)
+                    .field("count", &self.count)
+                    $(.field(stringify!($member), &self.$member.as_ref().map(shown)))?
+                    .field("plain", &crate::common::display::Hidden(self.plain.len()))
+                    .finish()
+            }
+        }
+    };
+}
+#[cfg(feature = "security")]
+pub(crate) use debug_verified;
+
 // ── The IEs of TS 24.008 that both systems have, one type for both ──
+
+/// The length of the options, which can hold the password of PAP.
+impl fmt::Display for ExtendedProtocolConfigurationOptions<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        Hidden(self.value.len()).fmt(f)
+    }
+}
+
+/// The length of the options, which can hold the password of PAP.
+impl fmt::Display for crate::nas_eps::ProtocolConfigurationOptions<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        Hidden(self.value.len()).fmt(f)
+    }
+}
 
 /// RAND, whole: it travels in clear.
 impl fmt::Display for AuthenticationParameterRand<'_> {

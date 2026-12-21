@@ -659,7 +659,11 @@ crate::common::readable::readable!(
 crate::common::readable::serde_by_readable!(PcoDirection);
 
 /// One protocol or container unit of TS 24.008 §10.5.6.3.1.
-#[derive(Debug, Clone, PartialEq, Eq)]
+///
+/// `Debug` prints only the length of contents that can hold a password: those
+/// of PAP, CHAP, EAP and a service-level-AA container, and those of an
+/// identifier that this crate does not know.
+#[derive(Clone, PartialEq, Eq)]
 pub struct PcoEntry {
     /// Protocol ID or container ID.
     pub identifier: u16,
@@ -670,7 +674,16 @@ pub struct PcoEntry {
 #[cfg(feature = "tree")]
 crate::common::readable::readable!(struct PcoEntry { identifier, contents });
 #[cfg(feature = "tree")]
-crate::common::readable::serde_by_readable!(PcoEntry);
+crate::common::readable::serde_by_readable!(secret PcoEntry);
+
+impl core::fmt::Debug for PcoEntry {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("PcoEntry")
+            .field("identifier", &format_args!("{:#06x}", self.identifier))
+            .field("contents", &format_args!("{}", self.shown()))
+            .finish()
+    }
+}
 
 fn pco_empty_indicator(identifier: u16, direction: PcoDirection) -> bool {
     match direction {
@@ -730,6 +743,20 @@ fn pco_reserved_container(identifier: u16, direction: PcoDirection) -> bool {
 }
 
 impl PcoEntry {
+    /// The contents in hexadecimal, or their length if they can hold a secret.
+    pub(crate) fn shown(&self) -> String {
+        use crate::common::display::{Hex, Hidden};
+        match self.identifier {
+            // A service-level-AA container and an EAP message
+            0x0041 | 0x0051 => Hidden(self.contents.len()).to_string(),
+            // The other containers of Table 10.5.154, IPCP and LCP
+            0x0001..=0x0058 | 0x8021 | 0xc021 => Hex(&self.contents).to_string(),
+            // PAP, CHAP, EAP, the containers of an operator and those of a
+            // later release
+            _ => Hidden(self.contents.len()).to_string(),
+        }
+    }
+
     /// Sender check for the container-specific rules defined directly by
     /// TS 24.008 §10.5.6.3. Unsupported and delegated protocol identifiers
     /// remain opaque and usable.
@@ -803,7 +830,7 @@ pub struct Pco {
 #[cfg(feature = "tree")]
 crate::common::readable::readable!(struct Pco { configuration_protocol, entries });
 #[cfg(feature = "tree")]
-crate::common::readable::serde_by_readable!(Pco);
+crate::common::readable::serde_by_readable!(secret Pco);
 
 impl Pco {
     /// The value of its members, in their order. A later version may add a

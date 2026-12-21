@@ -680,7 +680,7 @@ impl core::fmt::Debug for CipheringDataSet {
 #[cfg(feature = "tree")]
 crate::common::readable::readable!(struct CipheringDataSet { set_id, ciphering_key, c0, pos_sib_types, validity_start_time, validity_duration, tai_list as tai_list_eps_octets });
 #[cfg(feature = "tree")]
-crate::common::readable::serde_by_readable!(CipheringDataSet);
+crate::common::readable::serde_by_readable!(secret CipheringDataSet);
 
 impl CipheringDataSet {
     /// The value of its members, in their order. A later version may add a
@@ -5809,23 +5809,23 @@ mod shown {
         }
     }
 
-    /// What an ESM message container carries: the ESM message, or its octets.
+    /// What an ESM message container carries: the ESM message, or its length.
     impl fmt::Display for EsmMessageContainer<'_> {
         fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
             match self.decode_as_esm_message() {
                 Ok(message) => message.fmt(f),
-                Err(_) => display::Octets(&self.value).fmt(f),
+                Err(_) => display::Hidden(self.value.len()).fmt(f),
             }
         }
     }
 
     /// What a replayed NAS message container carries: the ATTACH REQUEST or
-    /// the TRACKING AREA UPDATE REQUEST, or its octets.
+    /// the TRACKING AREA UPDATE REQUEST, or its length.
     impl fmt::Display for ReplayedNasMessageContainer<'_> {
         fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
             match self.decode_as_emm_message() {
                 Ok(message) => message.fmt(f),
-                Err(_) => display::Octets(&self.value).fmt(f),
+                Err(_) => display::Hidden(self.value.len()).fmt(f),
             }
         }
     }

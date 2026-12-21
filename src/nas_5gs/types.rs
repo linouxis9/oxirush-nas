@@ -224,7 +224,7 @@ nas_ie_lve!(
 );
 nas_ie_lve!(
     /// Payload Container (TS 24.501 §9.11.3.39). LV-E format.
-    PayloadContainer
+    PayloadContainer, secret
 );
 nas_ie_lve!(
     /// QoS Rules (TS 24.501 §9.11.4.13). LV-E format.
@@ -548,15 +548,8 @@ nas_ie_lve!(
     ///
     /// Its sets hold the ciphering keys of the positioning SIBs: `Debug`
     /// prints the length of its octets alone.
-    CipheringKeyData, own_debug
+    CipheringKeyData, secret
 );
-/// The ciphering keys of the positioning SIBs, by the length of their IE.
-impl core::fmt::Debug for CipheringKeyData<'_> {
-    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        crate::common::display::hidden_octets(f, "CipheringKeyData", &self.value)
-    }
-}
-
 /// A key by its length alone: `hidden (16 octets)`.
 impl core::fmt::Display for CipheringKeyData<'_> {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
@@ -573,7 +566,7 @@ nas_ie_lve!(
 );
 nas_ie_lve!(
     /// EPS NAS Message Container (TS 24.501 §9.11.3.24). LV-E format.
-    EpsNasMessageContainer
+    EpsNasMessageContainer, secret
 );
 nas_ie_lve!(
     /// Extended CAG Information List (TS 24.501 §9.11.3.86). LV-E format.
@@ -593,7 +586,7 @@ nas_ie_lve!(
 );
 nas_ie_lve!(
     /// NAS Message Container (TS 24.501 §9.11.3.33). LV-E format.
-    MessageContainer
+    MessageContainer, secret
 );
 nas_ie_lve!(
     /// NSAG Information (TS 24.501 §9.11.3.87). LV-E format.
@@ -624,15 +617,8 @@ nas_ie_lve!(
     ///
     /// Its MBS security key sets hold the MSK: `Debug` prints the length of
     /// its octets alone.
-    ReceivedMbsContainer, own_debug
+    ReceivedMbsContainer, secret
 );
-/// The MSKs of its sessions, by the length of the IE.
-impl core::fmt::Debug for ReceivedMbsContainer<'_> {
-    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        crate::common::display::hidden_octets(f, "ReceivedMbsContainer", &self.value)
-    }
-}
-
 /// A key by its length alone: `hidden (16 octets)`.
 impl core::fmt::Display for ReceivedMbsContainer<'_> {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
@@ -645,7 +631,7 @@ nas_ie_lve!(
 );
 nas_ie_lve!(
     /// Service-level-AA Container (TS 24.501 §9.11.2.10). LV-E format.
-    ServiceLevelAaContainer
+    ServiceLevelAaContainer, secret
 );
 nas_ie_lve!(
     /// SOR Transparent Container (TS 24.501 §9.11.3.51). LV-E format.
@@ -675,15 +661,8 @@ nas_ie_lv!(
     ///
     /// It holds a key: `Debug` and `Display` print the length of its octets
     /// alone.
-    Aun3DeviceSecurityKey, own_debug
+    Aun3DeviceSecurityKey, secret
 );
-/// The key of an AUN3 device, by the length of its IE.
-impl core::fmt::Debug for Aun3DeviceSecurityKey<'_> {
-    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        crate::common::display::hidden_octets(f, "Aun3DeviceSecurityKey", &self.value)
-    }
-}
-
 /// A key by its length alone: `hidden (16 octets)`.
 impl core::fmt::Display for Aun3DeviceSecurityKey<'_> {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
@@ -742,15 +721,8 @@ nas_ie_lve!(
     /// Relay key response parameters (TS 24.501 §9.11.3.90). LV-E format.
     ///
     /// They hold K_NR_ProSe: `Debug` prints the length of their octets alone.
-    RelayKeyResponseParameters, own_debug
+    RelayKeyResponseParameters, secret
 );
-/// K_NR_ProSe, by the length of the IE.
-impl core::fmt::Debug for RelayKeyResponseParameters<'_> {
-    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        crate::common::display::hidden_octets(f, "RelayKeyResponseParameters", &self.value)
-    }
-}
-
 /// A key by its length alone: `hidden (16 octets)`.
 impl core::fmt::Display for RelayKeyResponseParameters<'_> {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
