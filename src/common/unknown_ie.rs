@@ -64,7 +64,9 @@ impl UnknownIe<'_> {
 ///
 /// They are kept in one buffer, each after its length, so that a message
 /// of many of them costs little more than its octets: a hostile message
-/// is one of thousands of IEs of one octet.
+/// is one of thousands of IEs of one octet. For this they do not borrow the
+/// octets of the message, as its other IEs do: a list of slices would take
+/// 16 octets for each IE, where an IE of one octet takes two here.
 ///
 /// ```
 /// use oxirush_nas::nas_5gs::Message;

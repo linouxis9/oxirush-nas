@@ -426,10 +426,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 ## Receive messages into one buffer
 
-`Message::decode` borrows the octets of each IE from the buffer that it reads,
-and copies none of them. `into_owned()` copies them for a message that you keep
+`Message::decode` borrows the octets of each IE from the buffer that it reads. It
+copies those of the IEs that it does not read alone, which `unknown_ies()` keeps. `into_owned()` copies them for a message that you keep
 after the buffer is reused: an `OwnedMessage` is `Send + 'static`, and octets of
-up to 22 are kept in place. `OwnedMessage::decode_owned` decodes a message to
+up to 22 are kept in place. A part of a message is kept with
+`part.clone().into_owned()`: the clone copies no octets. `OwnedMessage::decode_owned` decodes a message to
 keep in one pass, copying each value as it reads it. A message that a container
 carries borrows the container, and a security context gives an `OwnedMessage`,
 since it decodes the octets that it deciphers.

@@ -104,6 +104,12 @@ macro_rules! nas_ie_struct {
     };
 }
 
+/// An IE whose value is one octet: a type 3 IE of one octet, or a type 1 IE,
+/// whose value is a half octet, bits 4 to 1 of an octet that has its IEI or
+/// another half octet in bits 8 to 5. A message puts the half octet beside
+/// its IEI, or beside the half octet that shares its octet. An IE that has a
+/// mandatory octet to itself is that octet, with the spare half octet in bits
+/// 8 to 5 of its value: this is what the type encodes and decodes alone.
 macro_rules! nas_ie_v {
     ($(#[$meta:meta])* $name:ident) => {
         crate::common::nas_ie_struct!(

@@ -388,7 +388,8 @@ pub trait Encode {
 
 /// Decode a NAS IE or message: what [`Encode`] writes.
 ///
-/// A value of octets borrows them from the input: `decode` copies nothing, and
+/// A value of octets borrows them from the input: `decode` copies none, but
+/// those of the IEs that a message keeps unread in its `unknown_ies`, and
 /// `into_owned()` of the value copies them when it is to be kept.
 ///
 /// ```
