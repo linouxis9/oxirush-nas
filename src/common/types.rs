@@ -243,27 +243,27 @@ impl RegistrationWaitRange<'_> {
 
     /// Build from minimum and maximum GPRS timers.
     pub fn from_timers(min_timer: GprsTimer, max_timer: GprsTimer) -> Self {
-        Self::new(vec![min_timer.value, max_timer.value])
+        Self::new([min_timer.value, max_timer.value])
     }
 }
 
 impl Default for TimeZoneAndTime<'_> {
     /// Default: all-zero 7-byte payload (year=0, month=0, ... tz=0).
     fn default() -> Self {
-        Self::new(vec![0u8; 7])
+        Self::new([0u8; 7])
     }
 }
 
 impl Default for ExtendedDrxParameters<'_> {
     fn default() -> Self {
-        Self::new(vec![0])
+        Self::new([0])
     }
 }
 
 impl Default for NetworkName<'_> {
     /// Default: extension bit set, GSM 7-bit coding, no Add CI, no spare bits, empty name.
     fn default() -> Self {
-        Self::new(vec![0x80])
+        Self::new([0x80])
     }
 }
 

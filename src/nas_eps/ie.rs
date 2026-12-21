@@ -314,7 +314,7 @@ impl DrxParameter<'_> {
         non_drx_timer: u8,
     ) -> core::result::Result<Self, ValueError> {
         within("non-drx-timer", non_drx_timer, 0, 7)?;
-        Ok(Self::new(vec![
+        Ok(Self::new([
             split_pg_cycle_code,
             (u8::from(s1_drx_value)) << 4 | u8::from(split_on_ccch) << 3 | non_drx_timer,
         ]))
@@ -352,7 +352,7 @@ crate::common::field_table::table_ie!(VoiceDomainPreferenceAndUeUsageSetting, oc
 impl VoiceDomainPreferenceAndUeUsageSetting<'_> {
     /// Build with the spare bits clear.
     pub fn from_fields(preference: VoiceDomainPreference, data_centric: bool) -> Self {
-        Self::new(vec![u8::from(data_centric) << 2 | u8::from(preference)])
+        Self::new([u8::from(data_centric) << 2 | u8::from(preference)])
     }
 
     /// The sender rule that [`Self::is_well_formed`] checks, as `validate()` says it.
@@ -380,7 +380,7 @@ crate::common::field_table::table_ie!(N1UeNetworkCapability, octets, 1..=1, rece
 impl Default for N1UeNetworkCapability<'_> {
     /// One octet with no capability indicated.
     fn default() -> Self {
-        Self::new(vec![0])
+        Self::new([0])
     }
 }
 
@@ -408,7 +408,7 @@ impl NetworkResourceIdentifierContainer<'_> {
     /// Build from a 10-bit NRI container value.
     pub fn from_nri(nri: u16) -> core::result::Result<Self, ValueError> {
         within("nri-container-value", nri, 0, 0x03ff)?;
-        Ok(Self::new(vec![(nri >> 2) as u8, ((nri & 0x03) << 6) as u8]))
+        Ok(Self::new([(nri >> 2) as u8, ((nri & 0x03) << 6) as u8]))
     }
 
     /// The sender rule that [`Self::is_well_formed`] checks, as `validate()` says it.
@@ -1635,7 +1635,7 @@ impl MobileIdentity<'_> {
     /// Build the "No Identity" value an EMM IDENTITY RESPONSE uses: three
     /// zero octets (TS 24.008 Table 10.5.4).
     pub fn from_no_identity() -> Self {
-        Self::new(vec![0; 3])
+        Self::new([0; 3])
     }
 
     /// Raw type of identity (bits 3-1 of the first octet).
@@ -3934,7 +3934,7 @@ impl TrafficFlowAggregateDescription<'_> {
 
     /// The value a UE sends when the IE serves no purpose: "Ignore this IE".
     pub fn ignore() -> Self {
-        Self::new(vec![0x00])
+        Self::new([0x00])
     }
 
     /// The sender rule that [`Self::is_well_formed`] checks, as `validate()` says it.
@@ -4035,7 +4035,7 @@ impl T3412ExtendedValue<'_> {
         value: u8,
     ) -> core::result::Result<Self, ValueError> {
         within("timer-value", value, 0, 31)?;
-        Ok(Self::new(vec![(u8::from(unit)) << 5 | value]))
+        Ok(Self::new([(u8::from(unit)) << 5 | value]))
     }
 
     /// The sender rule that [`Self::is_well_formed`] checks, as `validate()` says it.
@@ -4184,7 +4184,7 @@ crate::common::field_table::table_ie!(EpsNetworkFeatureSupport, octets, 1..=3, r
 impl Default for EpsNetworkFeatureSupport<'_> {
     /// One octet with no feature indicated.
     fn default() -> Self {
-        Self::new(vec![0])
+        Self::new([0])
     }
 }
 
@@ -4224,9 +4224,7 @@ crate::common::field_table::table_ie!(ReAttemptIndicator, octets, 1..=1, receive
 impl ReAttemptIndicator<'_> {
     /// Build from the two restriction flags with spare bits clear.
     pub fn from_flags(eplmnc_not_allowed: bool, ratc_not_allowed: bool) -> Self {
-        Self::new(vec![
-            (u8::from(eplmnc_not_allowed) << 1) | u8::from(ratc_not_allowed),
-        ])
+        Self::new([(u8::from(eplmnc_not_allowed) << 1) | u8::from(ratc_not_allowed)])
     }
 
     /// The sender rule that [`Self::is_well_formed`] checks, as `validate()` says it.
@@ -4613,7 +4611,7 @@ crate::common::field_table::table_ie!(NbS1DrxParameter, octets, 1..=1, receives 
 impl NbS1DrxParameter<'_> {
     /// Build from a DRX value with the spare bits clear.
     pub fn from_drx_value(value: NbS1DrxValue) -> Self {
-        Self::new(vec![u8::from(value)])
+        Self::new([u8::from(value)])
     }
 
     /// The sender rule that [`Self::is_well_formed`] checks, as `validate()` says it.
@@ -4670,7 +4668,7 @@ impl NotificationIndicator<'_> {
 
     /// Build from a typed indicator.
     pub fn from_indicator(indicator: NotificationIndicatorValue) -> Self {
-        Self::new(vec![u8::from(indicator)])
+        Self::new([u8::from(indicator)])
     }
 }
 
@@ -4742,7 +4740,7 @@ impl PacketFlowIdentifier<'_> {
     /// Build from a typed PFI: a dynamic value is 8 to 127.
     pub fn from_pfi(pfi: PacketFlowId) -> core::result::Result<Self, ValueError> {
         match (pfi, pfi.as_u8()) {
-            (_, Some(octet)) => Ok(Self::new(vec![octet])),
+            (_, Some(octet)) => Ok(Self::new([octet])),
             (PacketFlowId::Dynamic(value), None) => {
                 Err(ValueError::range("packet-flow-identifier", value, 8, 127))
             }
@@ -4780,8 +4778,8 @@ impl TransactionIdentifier<'_> {
     pub fn from_ti(flag: bool, value: u8) -> core::result::Result<Self, ValueError> {
         let flag = u8::from(flag) << 7;
         match value {
-            0..=6 => Ok(Self::new(vec![flag | value << 4])),
-            7..=127 => Ok(Self::new(vec![flag | 0x70, 0x80 | value])),
+            0..=6 => Ok(Self::new([flag | value << 4])),
+            7..=127 => Ok(Self::new([flag | 0x70, 0x80 | value])),
             _ => Err(ValueError::range("ti-value", value, 0, 127)),
         }
     }
@@ -4810,7 +4808,7 @@ impl UeRadioCapabilityIdAvailability<'_> {
 
     /// Build with the spare bits clear.
     pub fn from_available(available: bool) -> Self {
-        Self::new(vec![u8::from(available)])
+        Self::new([u8::from(available)])
     }
 }
 
@@ -4825,7 +4823,7 @@ crate::common::field_table::table_ie!(UeRadioCapabilityIdRequest, octets, 1..=1,
 impl UeRadioCapabilityIdRequest<'_> {
     /// Build with the spare bits clear.
     pub fn from_requested(requested: bool) -> Self {
-        Self::new(vec![u8::from(requested)])
+        Self::new([u8::from(requested)])
     }
 }
 

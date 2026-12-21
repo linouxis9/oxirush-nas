@@ -167,6 +167,19 @@ All notable changes to `oxirush-nas` are recorded here.
   are in their place with `wiped` of oxirush-security, rather than with a
   clearing of the stack of its own, which left the registers. It needs an
   oxirush-security that has `wiped`.
+- `validate()` allocates nothing for most messages that have no finding: it encodes a
+  message only for a rule about its octets or for a finding. A SECURITY MODE COMMAND takes
+  400 instructions in place of 1,697, and a REGISTRATION REQUEST with a 5G-GUTI 816 in
+  place of 3,004.
+- `decode()` reads the mandatory IEs of a message, then puts the optional ones where the
+  message stays: they were copied there with the whole message. A REGISTRATION REQUEST with
+  a 5G-GUTI takes 1,296 instructions in place of 1,574, and `encode_into()` of a
+  SECURITY MODE COMMAND 331 in place of 503.
+- `from_tree()` finds the members of a tree by their first and last letter, and takes 7 to
+  26 % fewer instructions.
+- A constructor of an IE that has up to 22 octets allocates nothing
+  (`SessionAmbr::from_kbps()`, `UeSecurityCapability::from_capabilities()`), and a bit rate
+  finds its unit with fewer divisions.
 - A path that names an IE that a message does not have is read without lists of
   names: whether the type of the message can have the IE is told from the tables of
   its type, which `select()`, `select_in()` and `select_at()` asked by building and

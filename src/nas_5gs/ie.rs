@@ -282,7 +282,7 @@ impl MobileIdentity<'_> {
     /// TS 24.501 §9.11.3.4: single octet with type-of-identity = 0; upper nibble is spare
     /// (set to zero).
     pub fn from_no_identity() -> Self {
-        Self::new(vec![0x00])
+        Self::new([0x00])
     }
 
     /// The sender rule that [`Self::is_well_formed`] checks, as `validate()` says it.
@@ -837,14 +837,14 @@ impl T3512Value<'_> {
         value: u8,
     ) -> core::result::Result<Self, ValueError> {
         within("timer-value", value, 0, 31)?;
-        Ok(Self::new(vec![(u8::from(unit)) << 5 | value]))
+        Ok(Self::new([(u8::from(unit)) << 5 | value]))
     }
 
     /// Build the smallest exact encoding of a duration, of 320 hours too.
     pub fn from_seconds(seconds: u64) -> core::result::Result<Self, ValueError> {
         let long = GprsTimer3Unit::ThreeHundredTwentyHours;
         match crate::common::ts24008::gprs_timer3_octet_from_seconds("seconds", seconds) {
-            Ok(octet) => Ok(Self::new(vec![octet])),
+            Ok(octet) => Ok(Self::new([octet])),
             Err(_)
                 if seconds.is_multiple_of(long.seconds_multiplier())
                     && seconds / long.seconds_multiplier() <= 31 =>
@@ -857,7 +857,7 @@ impl T3512Value<'_> {
 
     /// Build a deactivated timer.
     pub fn deactivated() -> Self {
-        Self::new(vec![(u8::from(GprsTimer3Unit::Deactivated)) << 5])
+        Self::new([(u8::from(GprsTimer3Unit::Deactivated)) << 5])
     }
 
     /// The sender rule that [`Self::is_well_formed`] checks, as `validate()` says it.
@@ -1156,12 +1156,12 @@ impl UeSecurityCapability<'_> {
 
     /// Construct from EA and IA bytes (2-byte 5G-only form).
     pub fn from_capabilities(ea: u8, ia: u8) -> Self {
-        Self::new(vec![ea, ia])
+        Self::new([ea, ia])
     }
 
     /// Construct from EA, IA, EEA, EIA bytes (4-byte form including EPS algorithms).
     pub fn from_capabilities_extended(ea: u8, ia: u8, eea: u8, eia: u8) -> Self {
-        Self::new(vec![ea, ia, eea, eia])
+        Self::new([ea, ia, eea, eia])
     }
 }
 
@@ -1415,7 +1415,7 @@ impl RegistrationResult<'_> {
     /// The IE of a registration result, with none of its flags set:
     /// `from_result(RegistrationResultValue::ThreeGppAccess)`.
     pub fn from_result(result: RegistrationResultValue) -> Self {
-        Self::new(vec![u8::from(result)])
+        Self::new([u8::from(result)])
     }
 }
 
@@ -1431,7 +1431,7 @@ impl RegistrationResult<'_> {
 impl Default for RegistrationResult<'_> {
     /// Default: 3GPP access registration result, no flags set.
     fn default() -> Self {
-        Self::new(vec![u8::from(RegistrationResultValue::ThreeGppAccess)])
+        Self::new([u8::from(RegistrationResultValue::ThreeGppAccess)])
     }
 }
 
@@ -1996,7 +1996,7 @@ impl SessionAmbr<'_> {
 
     /// Build from raw DL and UL fields.
     pub fn from_raw_fields(dl_unit: u8, dl_value: u16, ul_unit: u8, ul_value: u16) -> Self {
-        Self::new(vec![
+        Self::new([
             dl_unit,
             (dl_value >> 8) as u8,
             dl_value as u8,
@@ -2085,15 +2085,14 @@ fn kbps_to_ambr_unit(kbps: u64) -> Option<(u8, u16)> {
         (0x02, 4),
         (0x01, 1),
     ];
-    for &(unit, multiplier) in &UNITS {
-        if kbps.is_multiple_of(multiplier) {
-            let value = kbps / multiplier;
-            if value <= u64::from(u16::MAX) {
-                return Some((unit, value as u16));
-            }
-        }
-    }
-    None
+    // A unit that is larger than the rate, or that needs a larger value, is passed over
+    // without a division.
+    let fits = |multiplier: u64| {
+        (multiplier <= kbps || kbps == 0) && kbps <= multiplier * u64::from(u16::MAX)
+    };
+    (UNITS.iter().filter(|(_, multiplier)| fits(*multiplier)))
+        .find(|(_, multiplier)| kbps.is_multiple_of(*multiplier))
+        .map(|&(unit, multiplier)| (unit, (kbps / multiplier) as u16))
 }
 
 // ---------------------------------------------------------------------------
@@ -2230,9 +2229,9 @@ impl NetworkFeatureSupport<'_> {
             b1 |= 0x02;
         }
         if b1 != 0 {
-            Self::new(vec![b0, b1])
+            Self::new([b0, b1])
         } else {
-            Self::new(vec![b0])
+            Self::new([b0])
         }
     }
 }
@@ -2248,7 +2247,7 @@ impl NetworkFeatureSupport<'_> {
 
 impl Default for NetworkFeatureSupport<'_> {
     fn default() -> Self {
-        Self::new(vec![0])
+        Self::new([0])
     }
 }
 
@@ -2678,7 +2677,7 @@ impl MaximumNumberOfSupportedPacketFilters<'_> {
         within("maximum-number-of-supported-packet-filters", n, 17, 1024)?;
         let b0 = (n >> 3) as u8;
         let b1 = ((n & 0x07) << 5) as u8;
-        Ok(Self::new(vec![b0, b1]))
+        Ok(Self::new([b0, b1]))
     }
 
     /// Whether spare bits 1-5 of octet 4 are zero.
@@ -2749,7 +2748,7 @@ impl Additional5gSecurityInformation<'_> {
         if hdp {
             v |= 0x01;
         }
-        Self::new(vec![v])
+        Self::new([v])
     }
 }
 
@@ -2826,7 +2825,7 @@ impl IntraN1ModeNasTransparentContainer<'_> {
         key_set_identifier: KeySetIdentifier,
         sequence_number: u8,
     ) -> Self {
-        let mut ie = Self::new(vec![0; 7]);
+        let mut ie = Self::new([0; 7]);
         ie.set_message_authentication_code(message_authentication_code)
             .set_security_algorithms(security_algorithms)
             .set_k_amf_change_flag(k_amf_change_flag)
@@ -2914,7 +2913,7 @@ impl S1ModeToN1ModeNasTransparentContainer<'_> {
         ncc: u8,
         key_set_identifier: KeySetIdentifier,
     ) -> core::result::Result<Self, ValueError> {
-        let mut ie = Self::new(vec![0; 8]);
+        let mut ie = Self::new([0; 8]);
         ie.set_message_authentication_code(message_authentication_code)
             .set_security_algorithms(security_algorithms)
             .set_ncc(ncc)?
@@ -3086,7 +3085,7 @@ impl GmmCapability<'_> {
         if s1_mode {
             b |= 0x01;
         }
-        Self::new(vec![b])
+        Self::new([b])
     }
 
     /// Build from checked capability contents. Octet 1 (= wire octet 3) is the
@@ -3176,7 +3175,7 @@ crate::common::field_table::table_ie!(DrxParameters, octets, 1..=1, receives 1, 
 impl DrxParameters<'_> {
     /// Construct a value from drx value.
     pub fn from_drx_value(drx: DrxValue) -> Self {
-        Self::new(vec![u8::from(drx)])
+        Self::new([u8::from(drx)])
     }
 }
 
@@ -3193,7 +3192,7 @@ crate::common::field_table::table_ie!(UpdateType, octets, 1..=1, receives 1);
 
 impl Default for UpdateType<'_> {
     fn default() -> Self {
-        Self::new(vec![0])
+        Self::new([0])
     }
 }
 
@@ -3242,7 +3241,7 @@ impl GsmCapability<'_> {
         if rqos {
             b |= 0x01;
         }
-        Self::new(vec![b])
+        Self::new([b])
     }
 
     /// Build from checked capability contents (wire octets 3..15).
@@ -3279,7 +3278,7 @@ impl GsmCapability<'_> {
 
 impl Default for GsmCapability<'_> {
     fn default() -> Self {
-        Self::new(vec![0])
+        Self::new([0])
     }
 }
 
@@ -3324,7 +3323,7 @@ impl GsmCongestionReAttemptIndicator<'_> {
         if catbo {
             b |= 0x02;
         }
-        Self::new(vec![b])
+        Self::new([b])
     }
 }
 
@@ -3347,7 +3346,7 @@ impl GsmNetworkFeatureSupport<'_> {
         if naps {
             b |= 0x02;
         }
-        Self::new(vec![b])
+        Self::new([b])
     }
 }
 
@@ -3734,7 +3733,7 @@ crate::common::field_table::table_ie!(UeUsageSetting, octets, 1..=1, receives 1)
 impl UeUsageSetting<'_> {
     /// Construct a value from data centric.
     pub fn from_data_centric(data_centric: bool) -> Self {
-        Self::new(vec![if data_centric { 0x01 } else { 0x00 }])
+        Self::new([if data_centric { 0x01 } else { 0x00 }])
     }
 }
 
@@ -3793,7 +3792,7 @@ impl ReAttemptIndicator<'_> {
         if ratc_not_allowed {
             v |= 0x01;
         }
-        Self::new(vec![v])
+        Self::new([v])
     }
 
     /// The sender rule that [`Self::is_well_formed`] checks, as `validate()` says it.
@@ -3826,12 +3825,12 @@ impl Rsn<'_> {
 
     /// Construct a value from rsn.
     pub fn from_rsn(rsn: RsnValue) -> Self {
-        Self::new(vec![u8::from(rsn)])
+        Self::new([u8::from(rsn)])
     }
 
     /// Construct a value from rsn raw.
     pub fn from_rsn_raw(rsn: u8) -> Self {
-        Self::new(vec![rsn])
+        Self::new([rsn])
     }
 }
 
@@ -8272,7 +8271,7 @@ impl ExtendedRejectedNssai<'_> {
             };
             pos += 1;
             let back_off_timer = if type_of_list == 1 {
-                Some(GprsTimer3::new(vec![*data.get(pos)?]))
+                Some(GprsTimer3::new([*data.get(pos)?]))
             } else {
                 None
             };
@@ -9717,7 +9716,7 @@ impl PduSessionPairId<'_> {
 
     /// Build from a pair ID value.
     pub fn from_pair_id(id: u8) -> Self {
-        Self::new(vec![id])
+        Self::new([id])
     }
 }
 
@@ -9842,7 +9841,7 @@ crate::common::field_table::table_ie!(EthernetHeaderCompressionConfiguration, oc
 impl EthernetHeaderCompressionConfiguration<'_> {
     /// Build from a typed CID length value.
     pub fn from_cid_length(cid: EthHdrCompCidLen) -> Self {
-        Self::new(vec![u8::from(cid)])
+        Self::new([u8::from(cid)])
     }
 }
 
@@ -9859,7 +9858,7 @@ crate::common::field_table::table_ie!(AdditionalInformationRequested, octets, 1.
 impl AdditionalInformationRequested<'_> {
     /// Build from the ciphering-key-data-requested flag.
     pub fn from_cipher_key_data_requested(requested: bool) -> Self {
-        Self::new(vec![if requested { 0x01 } else { 0x00 }])
+        Self::new([if requested { 0x01 } else { 0x00 }])
     }
 
     /// The sender rule that [`Self::is_well_formed`] checks, as `validate()` says it.
@@ -10316,7 +10315,7 @@ crate::common::field_table::table_ie!(NbN1ModeDrxParameters, octets, 1..=1, rece
 impl NbN1ModeDrxParameters<'_> {
     /// Build from typed DRX value.
     pub fn from_drx_value(drx: NbN1DrxValue) -> Self {
-        Self::new(vec![u8::from(drx)])
+        Self::new([u8::from(drx)])
     }
 }
 
@@ -10406,7 +10405,7 @@ impl Truncated5gSTmsiConfiguration<'_> {
             let rule = "and `pointer-length` make 8 bits or more";
             return Err(ValueError::combination("set-id-length", rule));
         }
-        Ok(Self::new(vec![(set_id_length << 4) | pointer_length]))
+        Ok(Self::new([(set_id_length << 4) | pointer_length]))
     }
 
     fn first_byte_or_zero(&self) -> u8 {
@@ -10460,7 +10459,7 @@ impl Truncated5gSTmsiConfiguration<'_> {
 
 impl Default for Truncated5gSTmsiConfiguration<'_> {
     fn default() -> Self {
-        Self::new(vec![0])
+        Self::new([0])
     }
 }
 
@@ -10568,7 +10567,7 @@ impl PeipsAssistanceInformation<'_> {
     pub fn from_entry(
         entry: PeipsAssistanceInformationEntry,
     ) -> core::result::Result<Self, ValueError> {
-        Ok(Self::new(vec![entry.to_validated_byte()?]))
+        Ok(Self::new([entry.to_validated_byte()?]))
     }
 
     /// Build a paging subgroup ID parameter; an error for one above 7.
@@ -14823,7 +14822,7 @@ crate::common::field_table::table_ie!(RanTimingSynchronization, octets, 1..=1, r
 impl RanTimingSynchronization<'_> {
     /// Construct a value from recreation request.
     pub fn from_recreation_request(req: bool) -> Self {
-        Self::new(vec![if req { 0x01 } else { 0x00 }])
+        Self::new([if req { 0x01 } else { 0x00 }])
     }
 }
 
@@ -14840,7 +14839,7 @@ crate::common::field_table::table_ie!(Non3GppAccessPathSwitchingIndication, octe
 impl Non3GppAccessPathSwitchingIndication<'_> {
     /// Construct a value from naps.
     pub fn from_naps(naps: bool) -> Self {
-        Self::new(vec![if naps { 0x01 } else { 0x00 }])
+        Self::new([if naps { 0x01 } else { 0x00 }])
     }
 }
 
@@ -14857,7 +14856,7 @@ crate::common::field_table::table_ie!(Non3GppPathSwitchingInformation, octets, 1
 impl Non3GppPathSwitchingInformation<'_> {
     /// Construct a value from nsonr.
     pub fn from_nsonr(nsonr: bool) -> Self {
-        Self::new(vec![if nsonr { 0x01 } else { 0x00 }])
+        Self::new([if nsonr { 0x01 } else { 0x00 }])
     }
 }
 
@@ -14874,7 +14873,7 @@ crate::common::field_table::table_ie!(Aun3Indication, octets, 1..=1, receives 1)
 impl Aun3Indication<'_> {
     /// Construct a value from aun 3 reg.
     pub fn from_aun3reg(aun3reg: bool) -> Self {
-        Self::new(vec![if aun3reg { 0x01 } else { 0x00 }])
+        Self::new([if aun3reg { 0x01 } else { 0x00 }])
     }
 }
 
@@ -14903,7 +14902,7 @@ impl FeatureAuthorizationIndication<'_> {
     /// Construct a value from its HPASE bit (1: high priority access UEs are not
     /// exempt from service area restrictions) and its MBSRAI.
     pub fn from_flags(hpase: bool, mbsrai: FeatureAuthMbsraiValue) -> Self {
-        let mut ie = Self::new(vec![0]);
+        let mut ie = Self::new([0]);
         ie.set_hpase(hpase).set_mbsrai_raw(u8::from(mbsrai));
         ie
     }
@@ -15089,12 +15088,12 @@ impl ExtendedGmmCause<'_> {
 
     /// Construct a value from satellite nr allowed.
     pub fn from_satellite_nr_allowed(allowed: bool) -> Self {
-        Self::new(vec![if allowed { 0x00 } else { 0x01 }])
+        Self::new([if allowed { 0x00 } else { 0x01 }])
     }
 
     /// Construct a value from satellite nr not allowed.
     pub fn from_satellite_nr_not_allowed(not_allowed: bool) -> Self {
-        Self::new(vec![if not_allowed { 0x01 } else { 0x00 }])
+        Self::new([if not_allowed { 0x01 } else { 0x00 }])
     }
 
     /// Strict validation for exact length and spare bits.
@@ -15171,7 +15170,7 @@ impl LpWuspsAssistanceInformation<'_> {
         paging_subgroup_id: u8,
     ) -> core::result::Result<Self, ValueError> {
         within("paging-subgroup-id", paging_subgroup_id, 0, 30)?;
-        Ok(Self::new(vec![paging_subgroup_id & 0x1F]))
+        Ok(Self::new([paging_subgroup_id & 0x1F]))
     }
 
     /// Build from UE paging probability information of 0 to 20.
@@ -15180,7 +15179,7 @@ impl LpWuspsAssistanceInformation<'_> {
     ) -> core::result::Result<Self, ValueError> {
         let member = "ue-paging-probability-information";
         within(member, probability_information, 0, 20)?;
-        Ok(Self::new(vec![(1 << 5) | (probability_information & 0x1F)]))
+        Ok(Self::new([(1 << 5) | (probability_information & 0x1F)]))
     }
 }
 

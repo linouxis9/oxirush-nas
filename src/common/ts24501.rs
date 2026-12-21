@@ -45,7 +45,7 @@ crate::common::field_table::table_ie!(UeStatus, octets, 1..=1, receives 0, trail
 impl UeStatus<'_> {
     /// Build from both registration states with the spare bits clear.
     pub fn from_status(n1_reg: bool, s1_reg: bool) -> Self {
-        Self::new(vec![(u8::from(n1_reg) << 1) | u8::from(s1_reg)])
+        Self::new([(u8::from(n1_reg) << 1) | u8::from(s1_reg)])
     }
 
     /// The sender rule that [`Self::is_well_formed`] checks, as `validate()` says it.
@@ -174,7 +174,7 @@ impl RegistrationWaitRange<'_> {
         max_seconds: u64,
     ) -> core::result::Result<Self, crate::common::ValueError> {
         use crate::common::ts24008::gprs_timer_octet_from_seconds as octet;
-        Ok(Self::new(vec![
+        Ok(Self::new([
             octet("minimum-registration-wait-time", min_seconds)?,
             octet("maximum-registration-wait-time", max_seconds)?,
         ]))

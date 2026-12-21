@@ -586,7 +586,7 @@ macro_rules! eps_algorithm_octets_ie {
         impl $name<'_> {
             /// Build the two-octet form from the EEA and EIA octets.
             pub fn from_eea_eia(eea: u8, eia: u8) -> Self {
-                Self::new(vec![eea, eia])
+                Self::new([eea, eia])
             }
 
             /// EPS encryption algorithms octet (EEA0 to EEA7).
@@ -803,7 +803,8 @@ pub(crate) fn eps_extended_unit_value(
 ) -> Option<(u8, u16)> {
     units.into_iter().find_map(|unit| {
         let multiplier = unit_kbps(unit);
-        (kbps.is_multiple_of(multiplier) && kbps / multiplier <= u64::from(u16::MAX))
+        // Without a division for a unit that needs a larger value.
+        (kbps <= multiplier * u64::from(u16::MAX) && kbps.is_multiple_of(multiplier))
             .then(|| (unit, (kbps / multiplier) as u16))
     })
 }
@@ -864,7 +865,7 @@ impl EpsBearerContextStatus<'_> {
 
     /// Build from EBIs 1 to 15.
     pub fn from_bearers(ebis: &[u8]) -> core::result::Result<Self, crate::common::ValueError> {
-        let mut status = Self::new(vec![0, 0]);
+        let mut status = Self::new([0, 0]);
         for (entry, &ebi) in ebis.iter().enumerate() {
             status
                 .set_active(ebi, true)
@@ -1124,7 +1125,7 @@ macro_rules! header_compression_configuration_ie {
             ) -> core::result::Result<Self, crate::common::ValueError> {
                 crate::common::within("max-cid", max_cid, 1, 16383)?;
                 let [high, low] = max_cid.to_be_bytes();
-                Ok(Self::new(vec![profiles.as_u8(), high, low]))
+                Ok(Self::new([profiles.as_u8(), high, low]))
             }
 
             /// Build with additional setup parameters; the container holds at
@@ -1318,7 +1319,7 @@ impl WusAssistanceInformation<'_> {
 
     /// Build from a UE paging probability.
     pub fn from_paging_probability(probability: UePagingProbability) -> Self {
-        Self::new(vec![u8::from(probability)])
+        Self::new([u8::from(probability)])
     }
 
     /// The sender rule that [`Self::is_well_formed`] checks, as `validate()` says it.
@@ -1350,7 +1351,7 @@ crate::common::field_table::table_ie!(UeRequestType, octets, 1..=1, receives 1, 
 impl UeRequestType<'_> {
     /// Build with the spare bits clear.
     pub fn from_request_type(request_type: UeRequestTypeValue) -> Self {
-        Self::new(vec![u8::from(request_type)])
+        Self::new([u8::from(request_type)])
     }
 
     /// The sender rule that [`Self::is_well_formed`] checks, as `validate()` says it.
@@ -1551,10 +1552,7 @@ impl AccessTechnologyUtilizationControl<'_> {
         restricted_bitmap: u8,
     ) -> core::result::Result<Self, crate::common::ValueError> {
         crate::common::within("restricted-bitmap", restricted_bitmap, 0, 0x3f)?;
-        Ok(Self::new(vec![
-            u8::from(equivalent_plmns),
-            restricted_bitmap,
-        ]))
+        Ok(Self::new([u8::from(equivalent_plmns), restricted_bitmap]))
     }
 
     /// The sender rule that [`Self::is_well_formed`] checks, as `validate()` says it.
@@ -2123,7 +2121,7 @@ macro_rules! additional_request_result_ie {
             pub fn from_paging_restriction_decision(
                 decision: crate::common::ts24301::PagingRestrictionDecision,
             ) -> Self {
-                Self::new(vec![u8::from(decision)])
+                Self::new([u8::from(decision)])
             }
 
             /// The sender rule that [`Self::is_well_formed`] checks, as `validate()` says it.

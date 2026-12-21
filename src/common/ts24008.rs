@@ -392,21 +392,19 @@ impl GprsTimer2<'_> {
         value: u8,
     ) -> core::result::Result<Self, crate::common::ValueError> {
         crate::common::within("timer-value", value, 0, 31)?;
-        Ok(Self::new(vec![(u8::from(unit)) << 5 | value]))
+        Ok(Self::new([(u8::from(unit)) << 5 | value]))
     }
 
     /// Build the smallest exact encoding of a duration.
     pub fn from_seconds(seconds: u64) -> core::result::Result<Self, crate::common::ValueError> {
-        Ok(Self::new(vec![
+        Ok(Self::new([
             crate::common::ts24008::gprs_timer_octet_from_seconds("seconds", seconds)?,
         ]))
     }
 
     /// Build a deactivated timer.
     pub fn deactivated() -> Self {
-        Self::new(vec![
-            (u8::from(crate::common::ts24008::GprsTimerUnit::Deactivated)) << 5,
-        ])
+        Self::new([(u8::from(crate::common::ts24008::GprsTimerUnit::Deactivated)) << 5])
     }
 
     /// The sender rule that [`Self::is_well_formed`] checks, as `validate()` says it.
@@ -484,21 +482,19 @@ impl GprsTimer3<'_> {
         value: u8,
     ) -> core::result::Result<Self, crate::common::ValueError> {
         crate::common::within("timer-value", value, 0, 31)?;
-        Ok(Self::new(vec![(u8::from(unit)) << 5 | value]))
+        Ok(Self::new([(u8::from(unit)) << 5 | value]))
     }
 
     /// Build the smallest exact encoding of a duration.
     pub fn from_seconds(seconds: u64) -> core::result::Result<Self, crate::common::ValueError> {
-        Ok(Self::new(vec![
+        Ok(Self::new([
             crate::common::ts24008::gprs_timer3_octet_from_seconds("seconds", seconds)?,
         ]))
     }
 
     /// Build a deactivated timer.
     pub fn deactivated() -> Self {
-        Self::new(vec![
-            (u8::from(crate::common::ts24008::GprsTimer3Unit::Deactivated)) << 5,
-        ])
+        Self::new([(u8::from(crate::common::ts24008::GprsTimer3Unit::Deactivated)) << 5])
     }
 
     /// The sender rule that [`Self::is_well_formed`] checks, as `validate()` says it.
@@ -1301,7 +1297,7 @@ crate::common::field_table::table_ie!(DaylightSavingTime, octets, 1..=1, receive
 impl DaylightSavingTime<'_> {
     /// Build from an adjustment with the spare bits clear.
     pub fn from_adjustment(adjustment: DaylightSavingAdjustment) -> Self {
-        Self::new(vec![u8::from(adjustment)])
+        Self::new([u8::from(adjustment)])
     }
 
     /// The sender rule that [`Self::is_well_formed`] checks, as `validate()` says it.

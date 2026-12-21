@@ -610,7 +610,9 @@ pub(crate) fn decode_keeping<'i, 'a, T: Keeping<'a>, M: MakeOctets<'i, 'a>>(
     faults: Faults<'_, '_>,
 ) -> Result<T> {
     let mut message = T::decode_mandatory_ies::<M>(buffer, faults)?;
-    message.decode_optional_ies::<M>(buffer, faults.options)?;
+    if !buffer.is_empty() {
+        message.decode_optional_ies::<M>(buffer, faults.options)?;
+    }
     Ok(message)
 }
 
@@ -620,7 +622,9 @@ pub(crate) fn decode_boxed<'i, 'a, T: Keeping<'a>, M: MakeOctets<'i, 'a>>(
     faults: Faults<'_, '_>,
 ) -> Result<Box<T>> {
     let mut message = Box::new(T::decode_mandatory_ies::<M>(buffer, faults)?);
-    message.decode_optional_ies::<M>(buffer, faults.options)?;
+    if !buffer.is_empty() {
+        message.decode_optional_ies::<M>(buffer, faults.options)?;
+    }
     Ok(message)
 }
 
