@@ -139,13 +139,15 @@ impl<'a> Decode<'a> for GmmHeader {
     fn decode_from_with<'i, M: oxirush_utils::fields::MakeOctets<'i, 'a>>(
         buffer: &mut &'i [u8],
     ) -> Result<Self> {
-        if buffer.remaining() < 3 {
+        let Some((&octets, rest)) = buffer.split_first_chunk() else {
             return Err(Error::MessageTooShort);
-        }
-
-        let extended_protocol_discriminator = buffer.get_u8();
-        let security_header_type_octet = buffer.get_u8();
-        let message_type_value = buffer.get_u8();
+        };
+        *buffer = rest;
+        let [
+            extended_protocol_discriminator,
+            security_header_type_octet,
+            message_type_value,
+        ] = octets;
 
         let security_header_type = SecurityHeaderType::try_from(security_header_type_octet & 0x0F)?;
         let message_type = GmmMessageType::from(message_type_value);
@@ -1956,12 +1958,8 @@ impl<'a> Message<'a> {
                     return Err(Error::MessageTooShort);
                 }
 
-                let security_header_type_octet = buffer[1];
-                let security_header_type =
-                    SecurityHeaderType::try_from(security_header_type_octet & 0x0F)?;
-                if security_header_type
-                    != SecurityHeaderType::PlainFiveGsNasMessageNotSecurityProtected
-                {
+                if buffer[1] & 0x0F != 0 {
+                    let security_header_type = SecurityHeaderType::try_from(buffer[1] & 0x0F)?;
                     return Err(Error::DecodingError(format!(
                         "plain 5GS NAS message cannot carry security header type {security_header_type:?}"
                     )));
@@ -2250,39 +2248,24 @@ impl<'a> Message<'a> {
         buffer: &mut &'i [u8],
         faults: crate::common::Faults<'_, '_>,
     ) -> Result<Self> {
-        if buffer.remaining() < 1 {
-            return Err(Error::MessageTooShort);
-        }
-
-        match buffer[0] {
-            EXTENDED_PROTOCOL_DISCRIMINATOR_5GMM => {
-                if buffer.remaining() < 2 {
-                    return Err(Error::MessageTooShort);
-                }
-
-                let security_header_type_octet = buffer[1];
-                match SecurityHeaderType::try_from(security_header_type_octet & 0x0F)? {
-                    SecurityHeaderType::PlainFiveGsNasMessageNotSecurityProtected => {
-                        Self::decode_plain::<M>(buffer, faults)
+        match **buffer {
+            [EXTENDED_PROTOCOL_DISCRIMINATOR_5GMM, octet, ..] if octet & 0x0F != 0 => {
+                let sht = SecurityHeaderType::try_from(octet & 0x0F)?;
+                let security_header = SecurityHeader::decode_from(buffer)?;
+                let inner = if matches!(
+                    sht,
+                    SecurityHeaderType::IntegrityProtectedAndCiphered
+                        | SecurityHeaderType::IntegrityProtectedAndCipheredWithNewFiveGNasSecurityContext
+                ) {
+                    if !buffer.has_remaining() {
+                        return Err(Error::MessageTooShort);
                     }
-                    sht => {
-                        let security_header = SecurityHeader::decode_from(buffer)?;
-                        let inner = if matches!(
-                            sht,
-                            SecurityHeaderType::IntegrityProtectedAndCiphered
-                                | SecurityHeaderType::IntegrityProtectedAndCipheredWithNewFiveGNasSecurityContext
-                        ) {
-                            if !buffer.has_remaining() {
-                                return Err(Error::MessageTooShort);
-                            }
-                            Self::Opaque(M::octets(buffer.split_to(buffer.remaining())))
-                        } else {
-                            Self::decode_plain::<M>(buffer, faults)?
-                        };
+                    Self::Opaque(M::octets(buffer.split_to(buffer.remaining())))
+                } else {
+                    Self::decode_plain::<M>(buffer, faults)?
+                };
 
-                        Ok(Message::SecurityProtected(security_header, Box::new(inner)))
-                    }
-                }
+                Ok(Message::SecurityProtected(security_header, Box::new(inner)))
             }
             _ => Self::decode_plain::<M>(buffer, faults),
         }

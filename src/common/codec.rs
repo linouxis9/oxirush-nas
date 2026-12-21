@@ -584,14 +584,23 @@ impl<'b> Reading<'b> {
 /// The [`Reading`] that a decoder is given.
 pub(crate) type Faults<'a, 'b> = &'a mut Reading<'b>;
 
-/// A message, which is read by a [`Reading`].
+/// A message, which is read by a [`Reading`] in two parts. The optional IEs
+/// are read into the message where it is, so that a large message is moved
+/// once.
 pub(crate) trait Keeping<'a>: Sized {
-    /// Read the message from the front of `buffer` by `faults`, with each
-    /// value of octets made by `M`.
-    fn decode_reading<'i, M: MakeOctets<'i, 'a>>(
+    /// Read the mandatory IEs from the front of `buffer` by `faults`, with
+    /// each value of octets made by `M`: the message without an optional IE.
+    fn decode_mandatory_ies<'i, M: MakeOctets<'i, 'a>>(
         buffer: &mut &'i [u8],
         faults: Faults<'_, '_>,
     ) -> Result<Self>;
+
+    /// Read the optional IEs, which are the rest of `buffer`.
+    fn decode_optional_ies<'i, M: MakeOctets<'i, 'a>>(
+        &mut self,
+        buffer: &mut &'i [u8],
+        options: DecodeOptions,
+    ) -> Result<()>;
 }
 
 /// Decode the message `T` from the front of `buffer` by the reading
@@ -600,7 +609,19 @@ pub(crate) fn decode_keeping<'i, 'a, T: Keeping<'a>, M: MakeOctets<'i, 'a>>(
     buffer: &mut &'i [u8],
     faults: Faults<'_, '_>,
 ) -> Result<T> {
-    T::decode_reading::<M>(buffer, faults)
+    let mut message = T::decode_mandatory_ies::<M>(buffer, faults)?;
+    message.decode_optional_ies::<M>(buffer, faults.options)?;
+    Ok(message)
+}
+
+/// Decode as [`decode_keeping`] does, into a box.
+pub(crate) fn decode_boxed<'i, 'a, T: Keeping<'a>, M: MakeOctets<'i, 'a>>(
+    buffer: &mut &'i [u8],
+    faults: Faults<'_, '_>,
+) -> Result<Box<T>> {
+    let mut message = Box::new(T::decode_mandatory_ies::<M>(buffer, faults)?);
+    message.decode_optional_ies::<M>(buffer, faults.options)?;
+    Ok(message)
 }
 
 /// [`Error::BufferTooShort`], for `ok_or_else`: the error is made when

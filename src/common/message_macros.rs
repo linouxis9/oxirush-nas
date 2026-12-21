@@ -67,6 +67,7 @@ fn place_of(index: &IeiIndex, iei: u8) -> Option<usize> {
 /// With a list in `faults`, an IE that has its octets and is too short for
 /// the table or syntactically incorrect is kept as it is, and reported in
 /// the list: the receiver reads the rest of the message that it rejects.
+#[inline]
 pub(crate) fn decode_mandatory_ie<'i, T>(
     buffer: &mut &'i [u8],
     field: &'static str,
@@ -76,26 +77,49 @@ pub(crate) fn decode_mandatory_ie<'i, T>(
     reason: impl FnOnce(&T) -> Option<String>,
     faults: crate::common::Faults<'_, '_>,
 ) -> Result<T> {
-    let ie = crate::common::IeName::of(field);
     let before = buffer.len();
-    let (fault, reason) = match decode(buffer) {
-        Ok(value) => {
-            let (fault, reason) = match before - buffer.len() < min_length {
-                true => (IeFault::TooShort, None),
-                false if receivable(&value) => return Ok(value),
-                false => (IeFault::Syntax, reason(&value).map(Box::new)),
-            };
-            if let Some(faults) = &mut faults.faults {
-                faults.push(Error::InvalidMandatoryIe { ie, fault, reason });
-                return Ok(value);
-            }
-            (fault, reason)
-        }
-        Err(Error::BufferTooShort) if before == 0 => (IeFault::Missing, None),
-        Err(Error::BufferTooShort) => (IeFault::Truncated, None),
-        Err(_) => (IeFault::Syntax, None),
+    let value = decode(buffer).map_err(|error| undecoded(field, error, before))?;
+    let too_short = before - buffer.len() < min_length;
+    if too_short || !receivable(&value) {
+        let (fault, reason) = match too_short {
+            true => (IeFault::TooShort, None),
+            false => (IeFault::Syntax, reason(&value)),
+        };
+        keep_or_refuse(field, fault, reason, faults)?;
+    }
+    Ok(value)
+}
+
+/// The error of a mandatory IE that is not decoded, from `octets` octets.
+#[cold]
+fn undecoded(field: &'static str, error: Error, octets: usize) -> Error {
+    let fault = match error {
+        Error::BufferTooShort if octets == 0 => IeFault::Missing,
+        Error::BufferTooShort => IeFault::Truncated,
+        _ => IeFault::Syntax,
     };
-    Err(Error::InvalidMandatoryIe { ie, fault, reason })
+    let (ie, reason) = (crate::common::IeName::of(field), None);
+    Error::InvalidMandatoryIe { ie, fault, reason }
+}
+
+/// Adds the error of a mandatory IE that has its octets to the list of
+/// `faults`, or returns it without a list.
+#[cold]
+fn keep_or_refuse(
+    field: &'static str,
+    fault: IeFault,
+    reason: Option<String>,
+    faults: crate::common::Faults<'_, '_>,
+) -> Result<()> {
+    let (ie, reason) = (crate::common::IeName::of(field), reason.map(Box::new));
+    let error = Error::InvalidMandatoryIe { ie, fault, reason };
+    match &mut faults.faults {
+        Some(faults) => {
+            faults.push(error);
+            Ok(())
+        }
+        None => Err(error),
+    }
 }
 
 /// The IEs that were kept so far, as the order that a decoded message keeps:
@@ -110,94 +134,69 @@ fn kept_so_far(table: IeiTable, kept: u64, order: &mut IeOrder) {
 }
 
 /// What decodes the IE of an IEI of the table of a message, from a copy of
-/// the buffer that is still at the IEI, and keeps it in its field if it may:
-/// not one that is repeated, nor one out of sequence unless the reading
-/// takes those. The last two arguments say whether the IE is repeated and
-/// whether it is out of sequence.
-pub(crate) type DecodeKnown<'a, 'i> = dyn FnMut(u8, &mut &'i [u8], bool, bool) -> Result<bool> + 'a;
+/// the buffer that is still at the IEI. The last argument says whether it may
+/// keep the value in its field, and it returns whether it did.
+pub(crate) type DecodeKnown<'a, 'i> = dyn FnMut(u8, &mut &'i [u8], bool) -> Result<bool> + 'a;
 
 /// Decode the optional part of a message into the fields `known` assigns,
 /// `unknown_ies` and `order`.
 ///
-/// `known` decodes the IE at a place of the table from a copy of the
-/// buffer. Its flag says whether the IE is the first of its kind and in
-/// sequence: only then may it keep the value, and it returns whether it did.
+/// `known` decodes the IE at a place of the table. It may keep the first IE of
+/// its kind, in sequence unless `options` takes the others.
 ///
 /// `order` stays empty for a message whose optional IEs are all kept, in the
 /// order of the table and with the first IEI of their place: encoding the
 /// fields in the order of the table gives the octets back, and nothing has
 /// to be remembered. The order is written from the first IE that is unknown,
 /// ignored, or under another IEI of its place.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn decode_optional_ies<'i>(
     buffer: &mut &'i [u8],
     table: IeiTable,
     index: &IeiIndex,
     tlve_start: u8,
+    options: crate::common::DecodeOptions,
     unknown_ies: &mut UnknownIes,
     order: &mut IeOrder,
     known: &mut DecodeKnown<'_, 'i>,
 ) -> Result<()> {
     // The places of the table that had an IE, and those whose IE was kept.
     let (mut seen, mut kept) = (0_u64, 0_u64);
-    let mut furthest: Option<u8> = None;
     let mut in_table_order = true;
     while let Some(&peek) = buffer.first() {
         let iei = if peek >= 0x80 { peek & 0xF0 } else { peek };
         let at = index[usize::from(iei)];
-        if in_table_order && (at == NO_IE || seen >> at & 1 == 1) {
-            in_table_order = false;
-            kept_so_far(table, kept, order);
-        }
         if at == NO_IE {
-            // Unknown IEI: skip it by the TS 24.007 §11.2.4 format rule and
-            // keep its octets for re-encoding. One encoded as "comprehension
-            // required" is kept too, flagged by
-            // `UnknownIe::is_comprehension_required`: the receiver, not the
-            // decoder, answers it (TS 24.301/24.501 §7.5.1).
-            let length = match generic_ie_length(buffer, tlve_start) {
-                Ok(length) => length,
-                // A malformed unknown non-comprehension-required IE is
-                // ignored (§7.6.1). Its boundary is unknowable, so the rest
-                // of the PDU is retained as that IE.
-                Err(_) if !(peek <= 0x0f || matches!(peek, 0x7e | 0x7f)) => buffer.len(),
-                // A comprehension-required one that is cut short has no
-                // boundary to keep it by: invalid mandatory information.
-                Err(_) => {
-                    return Err(Error::UnknownIeCutShort {
-                        iei: peek,
-                        octets: buffer.len(),
-                    });
-                }
-            };
-            let raw = buffer.split_to(length);
+            if in_table_order {
+                in_table_order = false;
+                kept_so_far(table, kept, order);
+            }
+            let raw = buffer.split_to(unknown_ie_length(buffer, peek, tlve_start)?);
             order.push(Placed::Unknown);
             unknown_ies.push_raw(raw);
             continue;
         }
         // Only the first occurrence is handled (§7.6.3), and an
         // out-of-sequence IE is ignored (§7.6.2).
-        let repeated = seen >> at & 1 == 1;
-        seen |= 1 << at;
-        let out_of_sequence = furthest.is_some_and(|furthest| at < furthest);
-        furthest = Some(furthest.map_or(at, |furthest| furthest.max(at)));
+        let place = 1_u64 << at;
+        let repeated = seen & place != 0;
+        let out_of_sequence = seen >> at > 1;
+        seen |= place;
+        let first = !repeated && (!out_of_sequence || options.out_of_sequence);
         // An ignored IE is still decoded, on the copy, to find where its
         // known format ends. A truncated one is syntactically incorrect and
         // therefore absent (§7.7.1): it takes the rest of the PDU.
         let mut probe = *buffer;
-        let decoded = known(iei, &mut probe, repeated, out_of_sequence);
-        let length = match decoded {
-            Ok(_) => buffer.len() - probe.len(),
-            Err(_) => buffer.len(),
-        };
+        let decoded = known(iei, &mut probe, first);
         if matches!(decoded, Ok(true)) {
-            buffer.advance(length);
-            kept |= 1 << at;
+            *buffer = probe;
             // Another IEI of the place, and an IE taken out of sequence,
             // are given back in the order they came.
             if in_table_order && (iei != table[usize::from(at)][0] || out_of_sequence) {
                 in_table_order = false;
-                kept_so_far(table, kept & !(1 << at), order);
+                kept_so_far(table, kept, order);
             }
+            kept |= place;
             if !in_table_order {
                 order.push(Placed::Known(iei));
             }
@@ -215,11 +214,36 @@ pub(crate) fn decode_optional_ies<'i>(
         } else {
             IgnoredIeReason::Malformed
         };
+        let length = match decoded {
+            Ok(_) => buffer.len() - probe.len(),
+            Err(_) => buffer.len(),
+        };
         let raw = buffer.split_to(length);
         order.push(Placed::Ignored(reason));
         unknown_ies.push_raw(raw);
     }
     Ok(())
+}
+
+/// The length of the unknown IE at the front of `buffer`, whose first octet is
+/// `peek`, by the format rule of TS 24.007 §11.2.4. Its octets are kept for
+/// re-encoding. One encoded as "comprehension required" is kept too, flagged by
+/// `UnknownIe::is_comprehension_required`: the receiver, not the decoder,
+/// answers it (TS 24.301/24.501 §7.5.1).
+fn unknown_ie_length(buffer: &[u8], peek: u8, tlve_start: u8) -> Result<usize> {
+    match generic_ie_length(buffer, tlve_start) {
+        Ok(length) => Ok(length),
+        // A malformed unknown non-comprehension-required IE is
+        // ignored (§7.6.1). Its boundary is unknowable, so the rest
+        // of the PDU is retained as that IE.
+        Err(_) if !(peek <= 0x0f || matches!(peek, 0x7e | 0x7f)) => Ok(buffer.len()),
+        // A comprehension-required one that is cut short has no
+        // boundary to keep it by: invalid mandatory information.
+        Err(_) => Err(Error::UnknownIeCutShort {
+            iei: peek,
+            octets: buffer.len(),
+        }),
+    }
 }
 
 /// Encode the optional part of a message that keeps an order: replay the
@@ -999,34 +1023,9 @@ macro_rules! nas_message {
         }
 
         impl<'a> crate::common::Keeping<'a> for $name<'a> {
-            fn decode_reading<'i, M: oxirush_utils::fields::MakeOctets<'i, 'a>>(
-                buffer: &mut &'i [u8],
-                faults: crate::common::Faults<'_, '_>,
-            ) -> Result<Self> {
-                Self::decode_keeping::<M>(buffer, faults)
-            }
-        }
-
-        impl<'a> Decode<'a> for $name<'a> {
-            fn decode_from_with<'i, M: oxirush_utils::fields::MakeOctets<'i, 'a>>(
-                buffer: &mut &'i [u8],
-            ) -> Result<Self> {
-                Self::decode_keeping::<M>(buffer, &mut crate::common::Reading::strict())
-            }
-
-            fn decode_lenient_from_with<'i, M: oxirush_utils::fields::MakeOctets<'i, 'a>>(
-                buffer: &mut &'i [u8],
-                faults: &mut Vec<Error>,
-            ) -> Result<Self> {
-                Self::decode_keeping::<M>(buffer, &mut crate::common::Reading::keeping(faults, crate::common::DecodeOptions::STRICT))
-            }
-        }
-
-        impl<'a> $name<'a> {
-            /// Decode the message, strictly or keeping the faults of its
-            /// mandatory IEs. `M` makes no octets for a message without IEs.
-            #[allow(unused_variables, clippy::extra_unused_type_parameters)]
-            fn decode_keeping<'i, M: oxirush_utils::fields::MakeOctets<'i, 'a>>(
+            // A message without IEs uses none of its arguments.
+            #[allow(unused_variables)]
+            fn decode_mandatory_ies<'i, M: oxirush_utils::fields::MakeOctets<'i, 'a>>(
                 buffer: &mut &'i [u8],
                 faults: crate::common::Faults<'_, '_>,
             ) -> Result<Self> {
@@ -1036,13 +1035,25 @@ macro_rules! nas_message {
                     let $mfield = nas_message!(@mandatory buffer, faults, $mfield, $mtype,
                         [$($mattr)?], [$($mmin)?])?;
                 )*
-                let mut message = Self::new( $($mfield),* );
+                Ok(Self::new( $($mfield),* ))
+            }
+
+            fn decode_optional_ies<'i, M: oxirush_utils::fields::MakeOctets<'i, 'a>>(
+                &mut self,
+                buffer: &mut &'i [u8],
+                options: crate::common::DecodeOptions,
+            ) -> Result<()> {
+                #[allow(unused_imports)]
+                use crate::common::Reader;
+                // Those of the message are empty.
+                let mut unknown_ies = UnknownIes::new();
+                let mut order = crate::common::IeOrder::new();
                 // A value the receiver does not accept is treated as not
                 // present, and its IE is kept with the unknown IEs.
                 #[allow(unused_variables)]
-                let options = faults.options;
-                let mut known = |iei: u8, probe: &mut &'i [u8], repeated: bool, out_of_sequence: bool| {
-                    let first = !repeated && (!out_of_sequence || options.out_of_sequence);
+                let mut known = |iei: u8, probe: &mut &'i [u8], first: bool| {
+                    // The closure holds the message, not each of its fields.
+                    let message = &mut *self;
                     let before = probe.len();
                     match iei {
                         $( $($iei)|+ => {
@@ -1063,11 +1074,32 @@ macro_rules! nas_message {
                     Self::OPTIONAL_IEIS,
                     Self::OPTIONAL_IEI_INDEX,
                     UNKNOWN_TLVE_START,
-                    &mut message.unknown_ies,
-                    &mut message.optional_ie_order,
+                    options,
+                    &mut unknown_ies,
+                    &mut order,
                     &mut known,
                 )?;
-                Ok(message)
+                // Each unknown IE has its place in the order.
+                if !order.is_empty() {
+                    self.unknown_ies = unknown_ies;
+                    self.optional_ie_order = order;
+                }
+                Ok(())
+            }
+        }
+
+        impl<'a> Decode<'a> for $name<'a> {
+            fn decode_from_with<'i, M: oxirush_utils::fields::MakeOctets<'i, 'a>>(
+                buffer: &mut &'i [u8],
+            ) -> Result<Self> {
+                crate::common::decode_keeping::<Self, M>(buffer, &mut crate::common::Reading::strict())
+            }
+
+            fn decode_lenient_from_with<'i, M: oxirush_utils::fields::MakeOctets<'i, 'a>>(
+                buffer: &mut &'i [u8],
+                faults: &mut Vec<Error>,
+            ) -> Result<Self> {
+                crate::common::decode_keeping::<Self, M>(buffer, &mut crate::common::Reading::keeping(faults, crate::common::DecodeOptions::STRICT))
             }
         }
     };
@@ -1489,9 +1521,8 @@ macro_rules! nas_messages {
                 faults: $crate::common::Faults<'_, '_>,
             ) -> $crate::common::Result<Self> {
                 match kind {
-                    $($kind::$variant => Ok(Self::$variant(Box::new(
-                        $crate::common::decode_keeping::<$body<'a>, M>(buffer, faults)?,
-                    ))),)+
+                    $($kind::$variant => $crate::common::decode_boxed::<$body<'a>, M>(buffer, faults)
+                        .map(Self::$variant),)+
                     $($kind::$shared => $decoder::<M>(buffer, faults),)*
                     $kind::Unknown(code) => Err($crate::common::Error::UnknownMessageType(code)),
                 }

@@ -3483,12 +3483,12 @@ impl<'a> Message<'a> {
         if data.len() >= 2 && data[0] == EPS_EMM_PROTOCOL_DISCRIMINATOR && data[1] == 0x45 {
             let mut body = &data[2..];
             let message = match direction {
-                Direction::Uplink => EmmMessage::DetachRequestUeOriginating(Box::new(
-                    crate::common::decode_keeping::<_, M>(&mut body, faults)?,
-                )),
-                Direction::Downlink => EmmMessage::DetachRequestUeTerminated(Box::new(
-                    crate::common::decode_keeping::<_, M>(&mut body, faults)?,
-                )),
+                Direction::Uplink => EmmMessage::DetachRequestUeOriginating(
+                    crate::common::decode_boxed::<_, M>(&mut body, faults)?,
+                ),
+                Direction::Downlink => EmmMessage::DetachRequestUeTerminated(
+                    crate::common::decode_boxed::<_, M>(&mut body, faults)?,
+                ),
             };
             if body.has_remaining() {
                 return Err(crate::common::trailing(body.len()));
