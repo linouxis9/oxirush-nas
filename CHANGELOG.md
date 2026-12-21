@@ -67,6 +67,14 @@ All notable changes to `oxirush-nas` are recorded here.
   `decode_owned_with()` decode a message to keep in one pass, each octet value copied as
   it is read. A message that a container carries (`decode_as_n1_sm_message()`,
   `decode_as_nas_message()`) borrows the container.
+- Against f7e81bd, the last commit before the borrowed decode, medians of ten rounds on one
+  core (`benches/README.md`): `decode` takes 104 ns for a DL NAS TRANSPORT of 1,500 octets
+  in place of 198 ns, 310 ns for a REGISTRATION REQUEST in place of 352 ns, and 197 ns for
+  a message of the 5GS fixtures in place of 230 ns. The 1,500 octets take one allocation of
+  152 octets in place of two of 1,646. `decode_owned()` allocates what the `decode` of
+  f7e81bd did, and takes about as long, but for a protected DL NAS TRANSPORT of 292 octets:
+  196 ns in place of 180 ns. `encode_into()` of a SECURITY MODE COMMAND takes 67 ns in place
+  of 62 ns.
 - Breaking: `Octets` is the octets of oxirush-utils 0.6: borrowed, or owned, in place up
   to 22 octets as before. `Octets::from(&slice)` and `X::new(&slice)` borrow the slice,
   where they copied it; so do the constructors that take a slice or another IE

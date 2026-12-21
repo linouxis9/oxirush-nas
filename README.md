@@ -702,6 +702,9 @@ another implementation says how much slower it is than this crate: "about
 the same" when the medians are within 10 % or the ten times overlap.
 free5GC has no EPS, and packet-dissector only decodes. `to_tree` of a 5GS message takes 5.1 µs,
 `from_tree` 9.9 µs, and `protect` and `unprotect` 589 and 817 ns.
+These are times of 0.8, whose `decode` copied the octets. On the same machine at 1fee9e3,
+a DL NAS TRANSPORT of 1,500 octets decodes in 104 ns, in place of 198 ns, with one
+allocation of 152 octets, and in 172 ns to keep (`decode_owned`).
 [`benches/README.md`](benches/README.md) has every figure, the allocations,
 pycrate, the method and the commands.
 
