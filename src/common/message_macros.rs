@@ -39,7 +39,7 @@ const NO_IE: u8 = u8::MAX;
 
 /// The index of the table `table`.
 pub(crate) const fn iei_index(table: IeiTable) -> IeiIndex {
-    assert!(table.len() <= 128, "a message has at most 128 optional IEs");
+    assert!(table.len() <= 64, "a message has at most 64 optional IEs");
     let mut index = [NO_IE; 256];
     let mut at = 0;
     while at < table.len() {
@@ -101,7 +101,7 @@ pub(crate) fn decode_mandatory_ie<'i, T>(
 /// The IEs that were kept so far, as the order that a decoded message keeps:
 /// each by the first IEI of its place in the table, in the order of the
 /// table, which is the order they came in.
-fn kept_so_far(table: IeiTable, kept: u128, order: &mut IeOrder) {
+fn kept_so_far(table: IeiTable, kept: u64, order: &mut IeOrder) {
     for (at, group) in table.iter().enumerate() {
         if kept >> at & 1 == 1 {
             order.push(Placed::Known(group[0]));
@@ -138,7 +138,7 @@ pub(crate) fn decode_optional_ies<'i>(
     known: &mut DecodeKnown<'_, 'i>,
 ) -> Result<()> {
     // The places of the table that had an IE, and those whose IE was kept.
-    let (mut seen, mut kept) = (0_u128, 0_u128);
+    let (mut seen, mut kept) = (0_u64, 0_u64);
     let mut furthest: Option<u8> = None;
     let mut in_table_order = true;
     while let Some(&peek) = buffer.first() {
@@ -363,28 +363,66 @@ pub(crate) fn invalid_ie(field: &'static str, rule: &str) -> ValidationError {
     }
 }
 
-/// Report a field whose encoding, as written by `encode`, is outside the
-/// whole-IE length range of the message table. `encoded` is a buffer that
-/// the fields of a message are encoded in one after the other.
-pub(crate) fn check_table_length(
-    findings: &mut Vec<ValidationError>,
-    field: &'static str,
-    range: core::ops::RangeInclusive<usize>,
-    encoded: &mut Vec<u8>,
-    encode: &dyn Fn(&mut Vec<u8>) -> Result<()>,
-) {
-    encoded.clear();
-    if !(encode(encoded).is_ok() && range.contains(&encoded.len())) {
+/// The findings of the sender rules of the IEs of a message.
+pub(crate) struct SenderFindings {
+    rules: Vec<ValidationError>,
+    /// The findings of the lengths of the message table, which follow those of
+    /// the rules.
+    lengths: Vec<ValidationError>,
+}
+
+impl SenderFindings {
+    /// No finding yet.
+    pub(crate) fn new() -> Self {
+        Self {
+            rules: Vec::new(),
+            lengths: Vec::new(),
+        }
+    }
+
+    /// Check the IE `ie` of the field `field` against the rules of its type,
+    /// then against its least and its greatest length in the message table,
+    /// where the table gives them. `length` is its length in the message, or
+    /// `None` where it does not encode.
+    ///
+    /// The table has the same length as the rule, with the octets of the IEI
+    /// and of the length: an IE that breaks the rule has one finding.
+    #[inline]
+    pub(crate) fn ie(
+        &mut self,
+        field: &'static str,
+        ie: &impl crate::common::IeRules,
+        table: Option<(usize, usize)>,
+        length: Option<usize>,
+    ) {
+        if let Some(rule) = ie.sender_fault() {
+            self.rules.push(invalid_ie(field, rule));
+        } else if let Some(rule) = ie.sender_length_fault() {
+            self.rules.push(invalid_ie(field, &rule));
+        } else if let Some((least, most)) = table
+            && !length.is_some_and(|length| (least..=most).contains(&length))
+        {
+            self.outside(field, least, most);
+        }
+    }
+
+    #[cold]
+    fn outside(&mut self, field: &'static str, least: usize, most: usize) {
         // A table that gives no upper limit has `usize::MAX` for it.
-        let message = match *range.end() {
-            usize::MAX => format!("message-table length is under {}", range.start()),
-            most => format!("message-table length is outside {}..={most}", range.start()),
+        let message = match most {
+            usize::MAX => format!("message-table length is under {least}"),
+            most => format!("message-table length is outside {least}..={most}"),
         };
-        findings.push(ValidationError {
+        self.lengths.push(ValidationError {
             severity: Severity::Error,
             field,
             message,
         });
+    }
+
+    /// The findings, those of the rules first.
+    pub(crate) fn into_findings(self) -> Vec<ValidationError> {
+        crate::common::joined(self.rules, self.lengths)
     }
 }
 
@@ -398,6 +436,10 @@ pub(crate) trait MessageBody: crate::common::Encode + crate::common::Validate {
     fn unknown_ies(&self) -> &UnknownIes;
     /// Findings on optional IEs that were ignored during decoding.
     fn ie_order_findings(&self) -> Vec<ValidationError>;
+    /// Whether `encode_into` takes the IEs to which the message table gives
+    /// no length. `validate()` has a finding for another one that it does
+    /// not take.
+    fn encodes(&self) -> bool;
     /// Visit the IEs that the message has, for its tree.
     #[cfg(feature = "tree")]
     fn ies(
@@ -623,52 +665,30 @@ macro_rules! nas_message {
             /// fields ([`IeRules`](crate::common::IeRules)).
             pub(crate) fn sender_check_findings(&self) -> Vec<crate::common::ValidationError> {
                 #[allow(unused_imports)]
-                use crate::common::{IeRules, invalid_ie};
+                use crate::common::Encodes;
                 #[allow(unused_mut)]
-                let mut findings = Vec::new();
-                // The fields that the table gives a length are encoded in
-                // one buffer, one after the other.
-                #[allow(unused_mut, unused_variables)]
-                let mut encoded = Vec::<u8>::new();
-                // The fields that the rule of their IE type has found at
-                // fault: the table has the same length with the octets of
-                // the IEI and of the length, which the rule says or holds,
-                // and does not say it again.
-                #[allow(unused_mut, unused_variables)]
-                let mut said = Vec::<&'static str>::new();
+                let mut findings = crate::common::SenderFindings::new();
                 $(
-                    if let Some(rule) = self.$mfield.sender_fault() {
-                        findings.push(invalid_ie(stringify!($mfield), rule));
-                        said.push(stringify!($mfield));
-                    } else if let Some(rule) = self.$mfield.sender_length_fault() {
-                        findings.push(invalid_ie(stringify!($mfield), &rule));
-                        said.push(stringify!($mfield));
-                    }
+                    findings.ie(
+                        stringify!($mfield),
+                        &self.$mfield,
+                        nas_message!(@length $({wire_len $mmin, $mmax})?),
+                        nas_message!(@encodes &self.$mfield $(, $mattr)?)
+                            .then(|| nas_message!(@len_mand self, $mfield $(, $mattr)?)),
+                    );
                 )*
                 $(
-                    if let Some(value) = &self.$ofield {
-                        if let Some(rule) = value.sender_fault() {
-                            findings.push(invalid_ie(stringify!($ofield), rule));
-                            said.push(stringify!($ofield));
-                        } else if let Some(rule) = value.sender_length_fault() {
-                            findings.push(invalid_ie(stringify!($ofield), &rule));
-                            said.push(stringify!($ofield));
-                        }
+                    if let Some(ie) = &self.$ofield {
+                        findings.ie(
+                            stringify!($ofield),
+                            ie,
+                            nas_message!(@length $({wire_len $omin, $omax})?),
+                            nas_message!(@encodes ie $(, $oattr)?)
+                                .then(|| nas_message!(@len_opt ie $(, $oattr)?)),
+                        );
                     }
                 )*
-                $(
-                    if !said.contains(&stringify!($mfield)) {
-                        nas_message!(@sender_mlength findings, encoded, self, $mfield
-                            $(, $mattr)? $({wire_len $mmin, $mmax})?);
-                    }
-                )*
-                $(
-                    if !said.contains(&stringify!($ofield)) {
-                        nas_message!(@sender_olength findings, encoded, self, $ofield,
-                            ($($iei)|+) $(, $oattr)? $({wire_len $omin, $omax})?);
-                    }
-                )*
-                findings
+                findings.into_findings()
             }
         }
 
@@ -777,6 +797,15 @@ macro_rules! nas_message {
             }
             fn ie_order_findings(&self) -> Vec<crate::common::ValidationError> {
                 Self::ie_order_findings(self)
+            }
+            fn encodes(&self) -> bool {
+                #[allow(unused_imports)]
+                use crate::common::Encodes;
+                true
+                    $( && (nas_message!(@in_table $({wire_len $mmin, $mmax})?)
+                        || nas_message!(@encodes &self.$mfield $(, $mattr)?)) )*
+                    $( && (nas_message!(@in_table $({wire_len $omin, $omax})?)
+                        || self.$ofield.as_ref().is_none_or(|ie| nas_message!(@encodes ie $(, $oattr)?))) )*
             }
             #[cfg(feature = "tree")]
             #[allow(unused_variables, unused_mut, unused_assignments)]
@@ -893,6 +922,16 @@ macro_rules! nas_message {
         impl Encode for $name<'_> {
             fn encode_into(&self, buffer: &mut Vec<u8>) -> Result<()> {
                 $( nas_message!(@encode_mand buffer, self, $mfield $(, $mattr)?); )*
+                // The usual message has its IEs in the order of its table
+                if self.optional_ie_order.is_empty() && self.unknown_ies.is_empty() {
+                    $(
+                        if let Some(value) = &self.$ofield {
+                            let iei = nas_message!(@canonical_iei $($iei)|+);
+                            nas_message!(@encode_opt buffer, value, iei $(, $oattr)?);
+                        }
+                    )*
+                    return Ok(());
+                }
                 #[allow(unused_variables)]
                 let known = |buffer: &mut Vec<u8>, iei: u8| -> Result<()> {
                     match iei {
@@ -910,7 +949,6 @@ macro_rules! nas_message {
                 #[allow(unused_mut, unused_variables, unused_assignments)]
                 let present = {
                     // A table has at most 64 optional IEs: one bit each
-                    const _: () = assert!($name::OPTIONAL_IEIS.len() <= 64);
                     let (mut present, mut place) = (0_u64, 0_u32);
                     $(
                         present |= u64::from(self.$ofield.is_some()) << place;
@@ -1057,21 +1095,14 @@ macro_rules! nas_message {
     (@min) => { 0 };
     (@min $min:expr) => { $min };
 
-    (@sender_mlength $findings:ident, $encoded:ident, $self:ident, $field:ident
-        $(, $attr:ident)? {wire_len $min:expr, $max:expr}) => {
-        crate::common::check_table_length(
-            &mut $findings,
-            stringify!($field),
-            $min..=$max,
-            &mut $encoded,
-            &|buffer| {
-                nas_message!(@encode_mand buffer, $self, $field $(, $attr)?);
-                Ok(())
-            },
-        );
-    };
-    (@sender_mlength $findings:ident, $encoded:ident, $self:ident, $field:ident
-        $(, $attr:ident)?) => {};
+    // Whether the table gives the IE a length.
+    (@in_table) => { false };
+    (@in_table {wire_len $min:expr, $max:expr}) => { true };
+
+    // Whether the message encodes the IE. One that has a half octet has four
+    // bits.
+    (@encodes $ie:expr) => { Encodes::encodes($ie) };
+    (@encodes $ie:expr, $half:ident) => { $ie.value <= 0x0f };
 
     // The length of an IE in the message, its IEI included, where the table
     // of the message gives it.
@@ -1079,25 +1110,6 @@ macro_rules! nas_message {
     (@least {wire_len $min:expr, $max:expr}) => { Some(stringify!($min)) };
     (@length) => { None };
     (@length {wire_len $min:expr, $max:expr}) => { Some(($min, $max)) };
-    (@sender_olength $findings:ident, $encoded:ident, $self:ident, $field:ident,
-        ($($iei:literal)|+) $(, $attr:ident)? {wire_len $min:expr, $max:expr}) => {
-        if let Some(value) = &$self.$field {
-            crate::common::check_table_length(
-                &mut $findings,
-                stringify!($field),
-                $min..=$max,
-                &mut $encoded,
-                &|buffer| {
-                    let iei = nas_message!(@canonical_iei $($iei)|+);
-                    nas_message!(@encode_opt buffer, value, iei $(, $attr)?);
-                    Ok(())
-                },
-            );
-        }
-    };
-    (@sender_olength $findings:ident, $encoded:ident, $self:ident, $field:ident,
-        ($($iei:literal)|+) $(, $attr:ident)?) => {};
-
     // Whether a receiver accepts the decoded value of `$field`: its type's
     // syntax and minimum-length checks, for the types that have them.
     (@reason $value:expr, $field:ident) => {

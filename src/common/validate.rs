@@ -103,17 +103,30 @@ impl Bounded {
     }
 }
 
+/// The findings of `first`, then those of `second`.
+pub(crate) fn joined(
+    mut first: Vec<ValidationError>,
+    second: Vec<ValidationError>,
+) -> Vec<ValidationError> {
+    // The usual message has none.
+    if first.is_empty() {
+        return second;
+    }
+    first.extend(second);
+    first
+}
+
 /// Append findings for unknown IEs encoded as "comprehension required" or
 /// whose octets are not one IE of the format of their IEI, and the optional
 /// IE order findings of the message. `tlve_start` is the first IEI of the
 /// TLV-E IEs of the system, as the decoder takes it.
 pub(crate) fn with_optional_ie_checks(
-    mut errors: Vec<ValidationError>,
+    errors: Vec<ValidationError>,
     unknown_ies: &crate::common::UnknownIes,
     order_findings: Vec<ValidationError>,
     tlve_start: u8,
 ) -> Vec<ValidationError> {
-    errors.extend(order_findings);
+    let mut errors = joined(errors, order_findings);
     // The usual message has no such IE.
     if unknown_ies.is_empty() {
         return errors;

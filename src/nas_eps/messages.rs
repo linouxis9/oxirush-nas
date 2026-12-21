@@ -2032,8 +2032,9 @@ impl EmmHeader {
     }
 }
 
-impl Encode for EmmHeader {
-    fn encode_into(&self, buffer: &mut Vec<u8>) -> Result<()> {
+impl EmmHeader {
+    /// The octets of the header.
+    fn octets(&self) -> Result<[u8; 2]> {
         if self.protocol_discriminator != EPS_EMM_PROTOCOL_DISCRIMINATOR
             || self.security_header_type != SecurityHeaderType::PlainNasMessageNotSecurityProtected
         {
@@ -2043,8 +2044,13 @@ impl Encode for EmmHeader {
                     .into(),
             ));
         }
-        buffer.put_u8(self.protocol_discriminator);
-        buffer.put_u8(u8::from(self.message_type));
+        Ok([self.protocol_discriminator, u8::from(self.message_type)])
+    }
+}
+
+impl Encode for EmmHeader {
+    fn encode_into(&self, buffer: &mut Vec<u8>) -> Result<()> {
+        buffer.extend_from_slice(&self.octets()?);
         Ok(())
     }
 
@@ -2102,8 +2108,9 @@ impl EsmHeader {
     }
 }
 
-impl Encode for EsmHeader {
-    fn encode_into(&self, buffer: &mut Vec<u8>) -> Result<()> {
+impl EsmHeader {
+    /// The octets of the header.
+    fn octets(&self) -> Result<[u8; 3]> {
         // The reserved PTI 255 is encodable; `validate()` reports it.
         if self.protocol_discriminator != EPS_ESM_PROTOCOL_DISCRIMINATOR
             || self.eps_bearer_identity > 15
@@ -2114,9 +2121,17 @@ impl Encode for EsmHeader {
                     .into(),
             ));
         }
-        buffer.put_u8((self.eps_bearer_identity << 4) | self.protocol_discriminator);
-        buffer.put_u8(self.procedure_transaction_identity);
-        buffer.put_u8(u8::from(self.message_type));
+        Ok([
+            (self.eps_bearer_identity << 4) | self.protocol_discriminator,
+            self.procedure_transaction_identity,
+            u8::from(self.message_type),
+        ])
+    }
+}
+
+impl Encode for EsmHeader {
+    fn encode_into(&self, buffer: &mut Vec<u8>) -> Result<()> {
+        buffer.extend_from_slice(&self.octets()?);
         Ok(())
     }
 
@@ -2648,6 +2663,26 @@ impl<'a> Message<'a> {
             message = inner;
         }
         message
+    }
+}
+
+impl Message<'_> {
+    /// Whether the message is a plain one that `encode` takes, where its
+    /// message struct has no finding. The octets of another message say it.
+    pub(crate) fn plain_encodes(&self) -> bool {
+        match self {
+            Self::Emm(header, message) => {
+                header.message_type == message.message_type()
+                    && header.octets().is_ok()
+                    && message.body().encodes()
+            }
+            Self::Esm(header, message) => {
+                header.message_type == message.message_type()
+                    && header.octets().is_ok()
+                    && message.body().encodes()
+            }
+            _ => false,
+        }
     }
 }
 

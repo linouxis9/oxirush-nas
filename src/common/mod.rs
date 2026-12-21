@@ -61,13 +61,13 @@ pub(crate) use ie_macros::IeFormat;
 #[allow(unused_imports)]
 pub(crate) use ie_macros::nas_ie_flags;
 pub(crate) use ie_macros::{
-    nas_ie_lv, nas_ie_lve, nas_ie_struct, nas_ie_v, nas_ie_v_fixed, nas_ie_v_u16,
+    Encodes, nas_ie_lv, nas_ie_lve, nas_ie_struct, nas_ie_v, nas_ie_v_fixed, nas_ie_v_u16,
 };
 pub(crate) use labels::{
     decode_labels, decode_labels_with_maximum, encode_labels, labels_are_framed, labels_are_valid,
 };
 pub(crate) use message_macros::{
-    IeiIndex, IeiTable, MessageBody, check_table_length, decode_mandatory_ie, decode_optional_ies,
+    IeiIndex, IeiTable, MessageBody, SenderFindings, decode_mandatory_ie, decode_optional_ies,
     encode_optional_ies, iei_index, invalid_ie, nas_message, nas_message_empty,
     nas_message_impl_default, nas_messages, optional_ie_order_findings,
 };
@@ -81,7 +81,7 @@ pub use security::{MAX_REPLAY_WINDOW, replayed_count};
 pub(crate) use unknown_ie::{IeOrder, IgnoredIeReason, NO_UNKNOWN_IES, Placed, generic_ie_length};
 pub use unknown_ie::{UnknownIe, UnknownIes, UnknownIesIter};
 pub(crate) use validate::{
-    Bounded, IeRules, ReceiverSyntaxCheck, ie_rules, with_optional_ie_checks,
+    Bounded, IeRules, ReceiverSyntaxCheck, ie_rules, joined, with_optional_ie_checks,
 };
 pub use validate::{Severity, Validate, ValidationError};
 pub use value::{ValueError, ValueFault};

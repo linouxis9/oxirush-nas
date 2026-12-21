@@ -1337,6 +1337,7 @@ impl Validate for Message<'_> {
             }
         }
         if !matches!(self, Self::EmmTransport(_))
+            && !(errors.is_empty() && self.plain_encodes())
             && let Err(error) = self.encode()
         {
             errors.push(ValidationError {

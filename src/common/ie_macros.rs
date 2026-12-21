@@ -139,6 +139,7 @@ macro_rules! nas_ie_v {
                 1
             }
         }
+        impl crate::common::Encodes for $name {}
         impl<'a> Decode<'a> for $name {
             fn decode_from_with<'i, M: oxirush_utils::fields::MakeOctets<'i, 'a>>(
                 buffer: &mut &'i [u8],
@@ -166,6 +167,7 @@ macro_rules! nas_ie_v_u16 {
                 2
             }
         }
+        impl crate::common::Encodes for $name {}
         impl<'a> Decode<'a> for $name {
             fn decode_from_with<'i, M: oxirush_utils::fields::MakeOctets<'i, 'a>>(
                 buffer: &mut &'i [u8],
@@ -200,6 +202,11 @@ macro_rules! nas_ie_v_fixed {
                 self.value.len()
             }
         }
+        impl crate::common::Encodes for $name<'_> {
+            fn encodes(&self) -> bool {
+                self.value.len() == $len
+            }
+        }
         impl<'a> Decode<'a> for $name<'a> {
             fn decode_from_with<'i, M: oxirush_utils::fields::MakeOctets<'i, 'a>>(
                 buffer: &mut &'i [u8],
@@ -227,6 +234,11 @@ macro_rules! nas_ie_lv {
             }
             fn encoded_len(&self) -> usize {
                 1 + self.value.len()
+            }
+        }
+        impl crate::common::Encodes for $name<'_> {
+            fn encodes(&self) -> bool {
+                u8::try_from(self.value.len()).is_ok()
             }
         }
         impl<'a> Decode<'a> for $name<'a> {
@@ -266,6 +278,11 @@ macro_rules! nas_ie_lve {
             }
             fn encoded_len(&self) -> usize {
                 2 + self.value.len()
+            }
+        }
+        impl crate::common::Encodes for $name<'_> {
+            fn encodes(&self) -> bool {
+                u16::try_from(self.value.len()).is_ok()
             }
         }
         impl<'a> Decode<'a> for $name<'a> {
@@ -371,6 +388,14 @@ macro_rules! nas_ie_flags {
             )* }
         }
     };
+}
+
+/// Whether `encode_into` takes an IE: a value that its format has no length
+/// for is an error there.
+pub(crate) trait Encodes {
+    fn encodes(&self) -> bool {
+        true
+    }
 }
 
 /// The format of an IE type, as the macro that writes it says it: what the

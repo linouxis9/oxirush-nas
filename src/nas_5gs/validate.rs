@@ -41,7 +41,7 @@
 use crate::nas_5gs::*;
 use crate::prelude::*;
 
-use crate::common::{ReceiverSyntaxCheck, with_optional_ie_checks};
+use crate::common::{ReceiverSyntaxCheck, joined, with_optional_ie_checks};
 pub(crate) use crate::common::{Severity, Validate, ValidationError};
 
 // The rules of the IE types that `validate()` checks: the value lengths of
@@ -371,8 +371,7 @@ impl Validate for Message<'_> {
                     });
                 }
                 push_header_spare(&mut errs, hdr.spare_half_octet);
-                errs.extend(msg.validate());
-                errs
+                joined(errs, msg.validate())
             }
             Message::Gsm(hdr, msg) => {
                 let mut errs = Vec::new();
@@ -411,8 +410,7 @@ impl Validate for Message<'_> {
                         message: "Invalid 5GSM procedure transaction identity".into(),
                     });
                 }
-                errs.extend(msg.validate());
-                errs
+                joined(errs, msg.validate())
             }
             Message::SecurityProtected(hdr, inner) => {
                 let mut errs = Vec::new();
@@ -553,12 +551,12 @@ impl Validate for Message<'_> {
                         }
                     }
                 }
-                errs.extend(inner.validate());
-                errs
+                joined(errs, inner.validate())
             }
             Message::Opaque(_) => Vec::new(),
         };
         if !matches!(self, Self::Opaque(_))
+            && !(errors.is_empty() && self.plain_encodes())
             && let Err(error) = self.encode()
         {
             errors.push(ValidationError {

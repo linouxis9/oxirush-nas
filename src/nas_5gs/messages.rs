@@ -98,8 +98,9 @@ fn security_header_type_octet(
     Ok((spare_half_octet << 4) | security_header_type as u8)
 }
 
-impl Encode for GmmHeader {
-    fn encode_into(&self, buffer: &mut Vec<u8>) -> Result<()> {
+impl GmmHeader {
+    /// The octets of the header.
+    fn octets(&self) -> Result<[u8; 3]> {
         if self.extended_protocol_discriminator != EXTENDED_PROTOCOL_DISCRIMINATOR_5GMM {
             return Err(Error::EncodingError(format!(
                 "plain 5GMM header shall use EPD=0x7e, got 0x{:02x}",
@@ -115,12 +116,17 @@ impl Encode for GmmHeader {
             )));
         }
 
-        let security_header_type_octet =
-            security_header_type_octet(self.security_header_type, self.spare_half_octet)?;
+        Ok([
+            self.extended_protocol_discriminator,
+            security_header_type_octet(self.security_header_type, self.spare_half_octet)?,
+            u8::from(self.message_type),
+        ])
+    }
+}
 
-        buffer.put_u8(self.extended_protocol_discriminator);
-        buffer.put_u8(security_header_type_octet);
-        buffer.put_u8(u8::from(self.message_type));
+impl Encode for GmmHeader {
+    fn encode_into(&self, buffer: &mut Vec<u8>) -> Result<()> {
+        buffer.extend_from_slice(&self.octets()?);
         Ok(())
     }
 
@@ -201,8 +207,9 @@ impl GsmHeader {
     }
 }
 
-impl Encode for GsmHeader {
-    fn encode_into(&self, buffer: &mut Vec<u8>) -> Result<()> {
+impl GsmHeader {
+    /// The octets of the header.
+    fn octets(&self) -> Result<[u8; 4]> {
         if self.extended_protocol_discriminator != EXTENDED_PROTOCOL_DISCRIMINATOR_5GSM {
             return Err(Error::EncodingError(format!(
                 "5GSM header shall use EPD=0x2e, got 0x{:02x}",
@@ -211,10 +218,18 @@ impl Encode for GsmHeader {
         }
         // The reserved PTI 255 is encodable for negative tests; receivers
         // reject it on decode.
-        buffer.put_u8(self.extended_protocol_discriminator);
-        buffer.put_u8(self.pdu_session_identity);
-        buffer.put_u8(self.procedure_transaction_identity);
-        buffer.put_u8(u8::from(self.message_type));
+        Ok([
+            self.extended_protocol_discriminator,
+            self.pdu_session_identity,
+            self.procedure_transaction_identity,
+            u8::from(self.message_type),
+        ])
+    }
+}
+
+impl Encode for GsmHeader {
+    fn encode_into(&self, buffer: &mut Vec<u8>) -> Result<()> {
+        buffer.extend_from_slice(&self.octets()?);
         Ok(())
     }
 
@@ -2008,6 +2023,26 @@ impl<'a> Message<'a> {
             message = inner;
         }
         message
+    }
+}
+
+impl Message<'_> {
+    /// Whether the message is a plain one that `encode` takes, where its
+    /// message struct has no finding. The octets of another message say it.
+    pub(crate) fn plain_encodes(&self) -> bool {
+        match self {
+            Message::Gmm(header, message) => {
+                header.message_type == message.message_type()
+                    && header.octets().is_ok()
+                    && message.body().encodes()
+            }
+            Message::Gsm(header, message) => {
+                header.message_type == message.message_type()
+                    && header.octets().is_ok()
+                    && message.body().encodes()
+            }
+            Message::SecurityProtected(..) | Message::Opaque(_) => false,
+        }
     }
 }
 
