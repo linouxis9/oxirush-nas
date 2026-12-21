@@ -34,16 +34,27 @@ use oxirush_utils::tree::{Map, Value};
 /// The letters and the digits of a name, in lower case: those of any way to
 /// write it.
 pub(crate) fn letters(name: &str) -> String {
-    (name.chars())
-        .filter(char::is_ascii_alphanumeric)
-        .map(|c| c.to_ascii_lowercase())
-        .collect()
+    letters_of(name).map(char::from).collect()
+}
+
+/// [`letters`], one at a time.
+pub(crate) fn letters_of(name: &str) -> impl DoubleEndedIterator<Item = u8> + '_ {
+    (name.bytes().filter(u8::is_ascii_alphanumeric)).map(|octet| octet.to_ascii_lowercase())
 }
 
 /// Whether two names are the same: they are written alike, but for their
 /// case and their separators, or they have the same letters and digits.
 pub(crate) fn same_name(one: &str, other: &str) -> bool {
-    oxirush_utils::tree::named(&[one], other).is_some()
+    if one == other {
+        return true;
+    }
+    let (mut letters, mut others) = (letters_of(one), letters_of(other));
+    match (letters.next(), others.next()) {
+        (Some(first), Some(other)) => first == other && letters.eq(others),
+        // Names without letters: their separators decide.
+        (None, None) => oxirush_utils::tree::named(&[one], other).is_some(),
+        _ => false,
+    }
 }
 
 /// The one of `names` that `name` is: the one written like it, if any.
