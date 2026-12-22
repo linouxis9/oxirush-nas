@@ -230,6 +230,8 @@ pub(crate) struct Core<S: System> {
     /// The replay window, in the heap, which a context has only once it is
     /// set: a context without one takes no COUNT below the next one.
     window: Option<Box<Window<S::Accepted>>>,
+    /// Whether a COUNT went on from zero, with the null integrity algorithm.
+    wrapped: bool,
 }
 
 impl<S: System> Clone for Core<S> {
@@ -240,6 +242,7 @@ impl<S: System> Clone for Core<S> {
             ciphering: self.ciphering,
             counts: self.counts,
             window: self.window.clone(),
+            wrapped: self.wrapped,
         }
     }
 }
@@ -275,6 +278,7 @@ impl<S: System> Core<S> {
             ciphering,
             counts: S::Counts::default(),
             window: None,
+            wrapped: false,
         })
     }
 
@@ -295,7 +299,8 @@ impl<S: System> Core<S> {
 
     /// The keys that `derive` makes for other algorithms, in the place of the
     /// keys of the context, which are wiped as they are dropped. The COUNTs
-    /// stay.
+    /// stay. After a COUNT that went on from zero they do not protect any
+    /// more: the keys of the other algorithms may have been used with them.
     pub(crate) fn reselect(
         &mut self,
         integrity: Algorithm,
@@ -303,6 +308,9 @@ impl<S: System> Core<S> {
         derive: impl FnOnce(Algorithm, Algorithm) -> Keys<S::IntegrityKey, S::CipheringKey>,
     ) -> Result<(), Error> {
         Self::check_algorithms(integrity, ciphering)?;
+        if self.wrapped && integrity != Algorithm::Null {
+            return Err(Error::NasCountExhausted);
+        }
         let keys = &mut *self.keys;
         oxirush_security::wiped(|| {
             *keys = Held::of(derive(integrity, ciphering), integrity, ciphering)
@@ -350,7 +358,14 @@ impl<S: System> Core<S> {
         let next = &mut self.counts.as_mut()[place][at];
         let (before, after) = (next.0, NextCount::after(count, wraps));
         *next = after;
-        if let Some(window) = self.window.as_deref_mut().filter(|_| !wraps) {
+        if wraps {
+            self.wrapped |= after.0 <= before;
+            // Nothing is a replay for the null integrity algorithm, and
+            // everything below the next COUNT for the one that comes after it
+            if let Some(window) = self.window.as_deref_mut() {
+                window.accepted.as_mut()[place][at] = low_bits(window.size);
+            }
+        } else if let Some(window) = self.window.as_deref_mut() {
             // The highest COUNT before, if there was one, is now `moved` below
             // the new one, and those below it as many further
             let bits = &mut window.accepted.as_mut()[place][at];

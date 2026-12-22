@@ -505,6 +505,14 @@ impl SecurityContext {
 
     /// Derives the NAS keys of other algorithms from the same KASME. The COUNTs
     /// do not change.
+    ///
+    /// # Errors
+    ///
+    /// - [`Error::SecurityRefused`] if `integrity` is `Null` and `ciphering` is
+    ///   not.
+    /// - [`Error::NasCountExhausted`] if a COUNT started again from zero with
+    ///   EIA0 and `integrity` is not `Null`. The old keys may have been used
+    ///   with these COUNTs: authenticate the UE again.
     pub fn reselect_algorithms(
         &mut self,
         kasme: &KAsme,

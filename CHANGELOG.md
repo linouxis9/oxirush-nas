@@ -101,6 +101,10 @@ A decoded message now borrows the received octets, so decoding copies less. See
 - `validate()` accepted a PDU session identity of 0 or above 15 in a NAS TRANSPORT.
 - `validate()` accepted the forbidden TAIs of a REGISTRATION REJECT under the IEI 3B of an
   earlier version of the specification.
+- With a replay window, a message that `unprotect()` had accepted could be accepted again, if
+  the context used NIA0 or EIA0 for a time and then took its earlier algorithms again.
+- `reselect_algorithms()` gave the earlier keys back after a NAS COUNT that started again from
+  zero with NIA0 or EIA0. It now returns `Error::NasCountExhausted`.
 
 ### Migration from 0.8
 

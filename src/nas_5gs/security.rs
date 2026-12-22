@@ -542,6 +542,14 @@ impl SecurityContext {
     /// Derives the NAS keys of other algorithms from the same KAMF. The COUNTs
     /// do not change.
     ///
+    /// # Errors
+    ///
+    /// - [`Error::SecurityRefused`] if `integrity` is `Null` and `ciphering` is
+    ///   not.
+    /// - [`Error::NasCountExhausted`] if a COUNT started again from zero with
+    ///   NIA0 and `integrity` is not `Null`. The old keys may have been used
+    ///   with these COUNTs: authenticate the UE again.
+    ///
     /// ```
     /// use oxirush_nas::identity::Algorithm;
     /// use oxirush_nas::nas_5gs::*;
@@ -2761,6 +2769,113 @@ mod tests {
         ue.set_replay_window(8).unwrap();
         assert_eq!(downlink(&mut ue, 5), Err(Error::IntegrityCheckFailed));
         assert_eq!(downlink(&mut ue, 8), Ok(count(8)));
+    }
+
+    /// The contexts of an AMF and of a UE from one KAMF, with the algorithms
+    /// that `algorithm` gives for integrity and for ciphering.
+    fn both_with(kamf: &KAmf, algorithm: Algorithm) -> [SecurityContext; 2] {
+        [(); 2].map(|()| SecurityContext::from_fresh_kamf(kamf, algorithm, algorithm).unwrap())
+    }
+
+    #[test]
+    fn a_replay_window_takes_the_counts_of_the_null_algorithm_as_accepted() {
+        // The null integrity algorithm between two uses of the keys of NIA2:
+        // the messages that these keys verified stay replays
+        let kamf = KAmf::new(&[0x11; 32]);
+        let (downlink, access) = (Direction::Downlink, NasConnection::ThreeGpp);
+        let [mut amf, mut ue] = both_with(&kamf, Algorithm::Aes);
+        ue.set_replay_window(64).unwrap();
+        let first = sent(&mut amf, 5);
+        for at in [0, 4] {
+            ue.unprotect(&first[at], downlink, access).unwrap();
+        }
+        for end in [&mut amf, &mut ue] {
+            end.reselect_algorithms(&kamf, Algorithm::Null, Algorithm::Null)
+                .unwrap();
+        }
+        for message in sent(&mut amf, 3) {
+            ue.unprotect(&message, downlink, access).unwrap();
+        }
+        for end in [&mut amf, &mut ue] {
+            end.reselect_algorithms(&kamf, Algorithm::Aes, Algorithm::Aes)
+                .unwrap();
+        }
+        for (at, message) in first.iter().enumerate() {
+            let received = ue.unprotect(message, downlink, access);
+            assert_eq!(
+                received.map(|verified| verified.count),
+                Err(Error::IntegrityCheckFailed),
+                "{at}"
+            );
+        }
+        let next = &sent(&mut amf, 1)[0];
+        let received = ue.unprotect(next, downlink, access);
+        assert_eq!(received.map(|verified| verified.count), Ok(count(8)));
+    }
+
+    #[test]
+    fn keys_do_not_come_back_after_a_count_that_went_on_from_zero() {
+        // The COUNT of the null integrity algorithm goes on from zero (TS
+        // 24.501 §4.4.3.5): with the keys of NIA2 again, COUNT 0 would be used
+        // twice under one key
+        let kamf = KAmf::new(&[0x11; 32]);
+        let (downlink, access) = (Direction::Downlink, NasConnection::ThreeGpp);
+        let [mut amf, mut ue] = both_with(&kamf, Algorithm::Aes);
+        let first = &sent(&mut amf, 1)[0];
+        ue.unprotect(first, downlink, access).unwrap();
+        for end in [&mut amf, &mut ue] {
+            end.reselect_algorithms(&kamf, Algorithm::Null, Algorithm::Null)
+                .unwrap();
+            end.set_nas_count(downlink, access, Some(NasCount::MAX));
+        }
+        ue.unprotect(&sent(&mut amf, 1)[0], downlink, access)
+            .unwrap();
+        for end in [&mut amf, &mut ue] {
+            assert_eq!(end.nas_count(downlink, access), Some(count(0)));
+            assert_eq!(
+                end.reselect_algorithms(&kamf, Algorithm::Aes, Algorithm::Aes),
+                Err(Error::NasCountExhausted)
+            );
+        }
+        // The context goes on with the null algorithms
+        ue.unprotect(&sent(&mut amf, 1)[0], downlink, access)
+            .unwrap();
+    }
+
+    #[test]
+    fn no_count_is_accepted_twice_when_the_replay_window_changes() {
+        // Messages in any order, some never delivered, with a window whose
+        // size changes between them
+        let mut state = 0x2f6e_2b1d_u64;
+        let mut random = |below: usize| {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            (state % below as u64) as usize
+        };
+        for _ in 0..20 {
+            let (mut amf, mut ue) = two_ends();
+            let wire = sent(&mut amf, 200);
+            let mut accepted = vec![false; wire.len()];
+            let (mut latest, mut late) = (0_usize, 0);
+            for _ in 0..600 {
+                if random(5) == 0 {
+                    let size = [0, 1, 3, 8, 32, 63, 64][random(7)];
+                    ue.set_replay_window(size).unwrap();
+                }
+                let at = (latest + 6).saturating_sub(random(80)).min(wire.len() - 1);
+                let received =
+                    ue.unprotect(&wire[at], Direction::Downlink, NasConnection::ThreeGpp);
+                if let Ok(verified) = received {
+                    assert_eq!(verified.count, count(at as u32));
+                    assert!(!accepted[at], "COUNT {at} was accepted twice");
+                    accepted[at] = true;
+                    late += usize::from(at < latest);
+                    latest = latest.max(at);
+                }
+            }
+            assert!(late > 0, "no message was accepted after a later one");
+        }
     }
 
     #[test]
