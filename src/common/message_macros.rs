@@ -418,11 +418,6 @@ impl<'m> OptionalPart<'m> {
     /// The findings on the IEs that a receiver ignores. Each is an error of the sender
     /// (§7.5.1).
     pub(crate) fn findings(&self) -> Vec<ValidationError> {
-        // The usual message came in the order of its table, with nothing kept
-        // beside its IEs.
-        if self.order.is_empty() {
-            return Vec::new();
-        }
         let mut findings = crate::common::Bounded::new();
         let mut furthest = 0;
         let _ = self.visit(|ie| {
@@ -789,7 +784,12 @@ macro_rules! nas_message {
 
             /// Findings on the optional IEs that a receiver ignores.
             pub(crate) fn ie_order_findings(&self) -> Vec<crate::common::ValidationError> {
-                self.optional_part().findings()
+                // The usual message came in the order of its table, with nothing
+                // kept beside its IEs.
+                match self.optional_ie_order.is_empty() {
+                    true => Vec::new(),
+                    false => self.optional_part().findings(),
+                }
             }
 
             /// The findings of the sender rules of the IE types of the
