@@ -391,7 +391,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         findings,
         [
             "[Error] unknown_ies: IEI 0x5f was ignored as repeated",
-            "[Error] unknown_ies: Unknown IEI 0x04 is encoded as comprehension required",
+            "[Error] unknown_ies: unknown IEI 0x04 is encoded as \"comprehension required\"",
         ]
     );
 
@@ -419,8 +419,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let error = received.clone().err().ok_or("the message decodes")?;
     assert_eq!(
         error.to_string(),
-        "mandatory IE `5gs-mobile-identity` has a value that is syntactically incorrect: \
-         invalid 5g-guti: expected 11 octets, found 10"
+        "mandatory IE `5gs-mobile-identity` has a malformed value: invalid 5g-guti: \
+         expected 11 octets, found 10"
     );
 
     // What a network answers: 5GMM STATUS with cause #96
@@ -535,11 +535,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let error = |path| paths::select(&accept.to_tree(), path).map(|_| ()).unwrap_err().to_string();
     assert_eq!(
         error("/nas/t3512"),
-        "`t3512` is no IE of a message `registration-accept` at /nas/t3512"
+        "a message `registration-accept` has no IE `t3512` at /nas/t3512"
     );
     assert_eq!(
         error("/nas/5g-guti/value/guti/tmsi"),
-        "a path is the tree's names joined: write `/nas/5g-guti/guti/tmsi` \
+        "expected a path of the names of the tree: write `/nas/5g-guti/guti/tmsi` \
          at /nas/5g-guti/value/guti/tmsi"
     );
     Ok(())

@@ -16,15 +16,15 @@ fn a_message_of_the_other_system_names_the_decoder_that_reads_it() {
     assert_eq!(error, Error::UnknownProtocolDiscriminator(0x7e));
     assert_eq!(
         error.to_string(),
-        "unknown protocol discriminator: the first octet is 0x7e, the extended protocol \
-         discriminator of a 5GMM message: decode it with `nas_5gs`"
+        "unknown protocol discriminator 0x7e, which starts a 5GMM message: decode it with \
+         `nas_5gs`"
     );
 
     // PDU SESSION RELEASE COMPLETE of 5GS
     assert_eq!(
         text(e::Message::decode(&[0x2e, 0x05, 0x01, 0xd4])),
-        "unknown protocol discriminator: the first octet is 0x2e, the extended protocol \
-         discriminator of a 5GSM message: decode it with `nas_5gs`"
+        "unknown protocol discriminator 0x2e, which starts a 5GSM message: decode it with \
+         `nas_5gs`"
     );
 
     // ATTACH COMPLETE of EPS, plain and in a security header, given to the
@@ -33,8 +33,8 @@ fn a_message_of_the_other_system_names_the_decoder_that_reads_it() {
         assert_eq!(
             text(f::Message::decode(&[first, 0x43, 0x00, 0x00])),
             format!(
-                "unknown protocol discriminator: the first octet is {first:#04x}, which has the \
-                 protocol discriminator of an EMM message: decode it with `nas_eps`"
+                "unknown protocol discriminator {first:#04x}, which starts an EMM message: decode \
+                 it with `nas_eps`"
             )
         );
     }
@@ -42,14 +42,14 @@ fn a_message_of_the_other_system_names_the_decoder_that_reads_it() {
     // An ESM message, with its EPS bearer identity in the first octet
     assert_eq!(
         text(f::Message::decode(&[0x52, 0x01, 0xd0, 0x11])),
-        "unknown protocol discriminator: the first octet is 0x52, which has the protocol \
-         discriminator of an ESM message: decode it with `nas_eps`"
+        "unknown protocol discriminator 0x52, which starts an ESM message: decode it with \
+         `nas_eps`"
     );
 
     // Neither
     assert_eq!(
         text(e::Message::decode(&[0x05, 0x41])),
-        "unknown protocol discriminator: the first octet is 0x05"
+        "unknown protocol discriminator 0x05"
     );
 }
 
@@ -88,8 +88,8 @@ fn a_mandatory_ie_says_whether_it_is_missing_cut_short_or_wrong() {
     // A 5GS mobile identity whose type of identity is reserved
     assert_eq!(
         text(f::Message::decode(&[0x7e, 0x00, 0x5c, 0x00, 0x01, 0x07])),
-        "mandatory IE `mobile-identity` has a value that is syntactically incorrect: `eui-64` \
-         has 1 octet, and must have 9 at least"
+        "mandatory IE `mobile-identity` has a malformed value: invalid eui-64: expected at \
+         least 9 octets, found 1"
     );
 
     // An unknown IE that is "comprehension required" (IEI 0x0f), cut short
@@ -97,8 +97,8 @@ fn a_mandatory_ie_says_whether_it_is_missing_cut_short_or_wrong() {
         text(f::Message::decode(&[
             0x7e, 0x00, 0x44, 0x16, 0x0f, 0x05, 0xaa
         ])),
-        "an unknown IE 0x0f, which is encoded as \"comprehension required\", is cut short: \
-         the message ends 3 octets after its start"
+        "the unknown IE 0x0f, encoded as \"comprehension required\", is cut short: the \
+         message ends 3 octets after its start"
     );
 }
 
@@ -106,7 +106,7 @@ fn a_mandatory_ie_says_whether_it_is_missing_cut_short_or_wrong() {
 fn the_other_errors_say_what_was_read() {
     assert_eq!(
         text(f::Message::decode(&[])),
-        "the message is too short: it ends inside its header"
+        "the octets end inside the header of the message"
     );
     assert_eq!(
         text(f::Message::decode(&[0x7e, 0x00, 0x01])),
@@ -132,7 +132,7 @@ fn the_other_errors_say_what_was_read() {
     // An IE alone: the octets of an NSSAI that says four octets and has two
     assert_eq!(
         text(f::Nssai::decode(&[0x04, 0x01, 0x01])),
-        "the octets end before the value does"
+        "the octets end inside the value"
     );
 }
 
@@ -142,8 +142,8 @@ fn a_mistake_says_what_to_write_instead() {
     // One octet after a 5GMM STATUS: an IE 0x00, comprehension required
     assert_eq!(
         text(f::Message::decode(&[0x7e, 0x00, 0x64, 0x16, 0x00])),
-        "an unknown IE 0x00, which is encoded as \"comprehension required\", is cut short: \
-         the message ends 1 octet after its start"
+        "the unknown IE 0x00, encoded as \"comprehension required\", is cut short: the message \
+         ends 1 octet after its start"
     );
     #[cfg(feature = "tree")]
     {
@@ -154,40 +154,42 @@ fn a_mistake_says_what_to_write_instead() {
         // message, or the nearest of them
         assert_eq!(
             five_gs(tree!({"message-type": "5gmm-status", "5gmm-cause": 22, "t3346": 60})),
-            "cannot encode: no IE `t3346`, expected one of 5gmm-cause"
+            "cannot encode: unknown IE \"t3346\", expected one of 5gmm-cause"
         );
         assert_eq!(
             five_gs(tree!({
                 "message-type": "registration-reject", "5gmm-cause": 22, "t3346": 60
             })),
-            "cannot encode: no IE `t3346`; the nearest of its 16 is t3346-value"
+            "cannot encode: unknown IE \"t3346\", expected one of 16, such as t3346-value"
         );
         // A cause by its number in a text, as the specifications write it
         assert_eq!(
             five_gs(tree!({"message-type": "5gmm-status", "5gmm-cause": "#22"})),
-            "cannot encode: 5gmm-cause: no name `#22`: a number is written as one, 22"
+            "cannot encode: unknown name \"#22\": write a number without quotes, as 22 in \
+             `5gmm-cause`"
         );
         // A message of the other system, and a misspelt one
         assert_eq!(
             five_gs(tree!({"message-type": "attach-reject", "emm-cause": "illegal-ue"})),
-            "cannot encode: no 5GS message `attach-reject`: it is an EPS message, which \
-             `nas_eps` reads"
+            "cannot encode: unknown 5GS message \"attach-reject\": it is an EPS message, use \
+             `nas_eps`"
         );
         assert_eq!(
             eps(tree!({"message-type": "registration-reject", "5gmm-cause": 22})),
-            "cannot encode: no EPS message `registration-reject`: it is a 5GS message, \
-             which `nas_5gs` reads"
+            "cannot encode: unknown EPS message \"registration-reject\": it is a 5GS message, use \
+             `nas_5gs`"
         );
         // A name near none: the first names, and how many more
         let far = eps(tree!({"message-type": "qqq", "emm-cause": "illegal-ue"}));
         assert!(
-            far.starts_with("cannot encode: no message `qqq`, expected one of ")
-                && far.ends_with(", and 51 more"),
+            far.starts_with("cannot encode: unknown message \"qqq\", expected one of ")
+                && far.ends_with(" and 51 more"),
             "{far}"
         );
         assert_eq!(
             eps(tree!({"message-type": "atach-reject", "emm-cause": "illegal-ue"})),
-            "cannot encode: no message `atach-reject`; the nearest of its 59 is attach-reject"
+            "cannot encode: unknown message \"atach-reject\", expected one of 59, such as \
+             attach-reject"
         );
     }
 }
@@ -201,7 +203,7 @@ fn an_error_is_four_words() {
     let exhausted = Error::NasCountExhausted;
     assert_eq!(
         exhausted.to_string(),
-        "every NAS COUNT of the direction was used with these keys"
+        "no NAS COUNT is left for these keys in this direction"
     );
     let refused = Error::AuthenticMessageRefused {
         error: Box::new(Error::UnknownMessageType(0xff)),
@@ -209,7 +211,7 @@ fn an_error_is_four_words() {
     };
     assert_eq!(
         refused.to_string(),
-        "the message is authentic and is refused: unknown message type 0xff"
+        "the message is authentic, but it is refused: unknown message type 0xff"
     );
     let inside = std::error::Error::source(&refused).map(|inside| inside.to_string());
     assert_eq!(inside.as_deref(), Some("unknown message type 0xff"));
@@ -367,7 +369,7 @@ fn each_faulty_mandatory_ie_is_listed() {
             ie: IeName::of("mobile_identity"),
             fault: IeFault::Syntax,
             reason: Some(Box::new(
-                "`eui-64` has 1 octet, and must have 9 at least".into()
+                "invalid eui-64: expected at least 9 octets, found 1".into()
             )),
         }]
     );
@@ -514,7 +516,7 @@ fn an_ie_out_of_sequence_is_taken_with_the_option() {
     );
     assert!(
         findings(taken.validate())
-            .contains(&"IEI 0x12 is out of the message table order".to_owned())
+            .contains(&"IEI 0x12 is not in the order of the message table".to_owned())
     );
     assert_eq!(taken.encode().unwrap(), octets);
     assert_ne!(strict, taken);
@@ -584,9 +586,7 @@ fn a_finding_on_an_ie_says_the_rule_that_it_breaks() {
     .unwrap();
     let message = rule(request.validate(), "fgs_mobile_identity");
     assert!(
-        message.starts_with(
-            "IE breaks a sender rule: an identity of its type as TS 24.501 §9.11.3.4 writes it"
-        ),
+        message.starts_with("expected an identity as TS 24.501 §9.11.3.4 codes it"),
         "{message}"
     );
     // ATTACH REQUEST with a DRX parameter whose split PG cycle code is 99
@@ -599,8 +599,8 @@ fn a_finding_on_an_ie_says_the_rule_that_it_breaks() {
     let message = rule(attach.validate(), "drx_parameter");
     assert_eq!(
         message,
-        "IE breaks a sender rule: two octets: a split PG cycle code of at most 98, and an S1 \
-         mode DRX value of 0 or 6 to 9 (TS 24.008 §10.5.5.6)"
+        "expected two octets: a split PG cycle code of at most 98, and an S1 mode DRX value of 0 \
+         or 6 to 9 (TS 24.008 §10.5.5.6)"
     );
 }
 
@@ -1051,8 +1051,8 @@ fn an_ie_has_one_name_and_its_value_the_reason_it_is_refused() {
     let error = f::Message::decode(&octets).unwrap_err();
     assert_eq!(
         error.to_string(),
-        "mandatory IE `5gs-mobile-identity` has a value that is syntactically incorrect: \
-         invalid 5g-guti: expected 11 octets, found 10"
+        "mandatory IE `5gs-mobile-identity` has a malformed value: invalid 5g-guti: \
+         expected 11 octets, found 10"
     );
     assert_eq!(
         format!("{error:?}"),
@@ -1068,8 +1068,8 @@ fn an_ie_has_one_name_and_its_value_the_reason_it_is_refused() {
     let octets = hex::decode("0741710af602f8390001021122332e02e0e000040201d031").unwrap();
     assert_eq!(
         e::Message::decode(&octets).unwrap_err().to_string(),
-        "mandatory IE `eps-mobile-identity` has a value that is syntactically incorrect: \
-         invalid guti: expected 11 octets, found 10"
+        "mandatory IE `eps-mobile-identity` has a malformed value: invalid guti: \
+         expected 11 octets, found 10"
     );
 }
 
@@ -1085,7 +1085,9 @@ fn a_tree_out_of_range_is_refused_in_the_words_of_the_crate() {
     });
     let refused = f::Message::from_tree(command).unwrap_err().to_string();
     assert!(
-        refused.ends_with("300 is not a number from 0 to 255"),
+        refused.ends_with(
+            "expected a number from 0 to 255, found 300 in `sst` in entry 0 in `allowed-nssai`"
+        ),
         "{refused}"
     );
     let reject = f::Message::decode_owned(&hex::decode("7e0044165f012a").unwrap()).unwrap();
@@ -1093,7 +1095,7 @@ fn a_tree_out_of_range_is_refused_in_the_words_of_the_crate() {
     edit["5gmm-cause"] = tree!({"octets": "ffff"});
     assert_eq!(
         reject.with_tree(edit).unwrap_err().to_string(),
-        "cannot encode: 5gmm-cause: \"ffff\" is not one octet"
+        "cannot encode: expected one octet, found \"ffff\" in `5gmm-cause`"
     );
 }
 
@@ -1108,14 +1110,14 @@ fn a_security_context_refuses_what_it_does_not_do() {
     assert!(matches!(error, Error::SecurityRefused(_)));
     assert_eq!(
         error.to_string(),
-        "5GS NIA0, which does not protect, takes NEA0 alone"
+        "5GS NIA0 does not protect the message: expected NEA0 with it"
     );
     let kasme = e::KAsme::new(&[0x11; 32]);
     let (eia0, eea2) = (Algorithm::Null, Algorithm::Aes);
     let error = e::SecurityContext::from_fresh_kasme(&kasme, eia0, eea2).unwrap_err();
     assert_eq!(
         error.to_string(),
-        "EPS EIA0, which does not protect, takes EEA0 alone"
+        "EPS EIA0 does not protect the message: expected EEA0 with it"
     );
 }
 

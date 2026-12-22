@@ -211,17 +211,14 @@ mod tree {
                 Form::Flag => {
                     return (value.as_bool())
                         .map(u16::from)
-                        .ok_or_else(|| format!("{value} is not true or false"));
+                        .ok_or_else(|| format!("expected true or false, found {value}"));
                 }
                 Form::Number => readable::from_value::<u16>(value)?,
                 Form::Named { read, .. } => read(value)?,
             };
             match number <= self.max() {
                 true => Ok(number),
-                false => Err(format!(
-                    "{number} is more than {}, the most that its bits hold",
-                    self.max()
-                )),
+                false => Err(format!("expected at most {}, found {number}", self.max())),
             }
         }
 
@@ -313,7 +310,7 @@ mod tree {
                 };
                 let number = row
                     .read(written)
-                    .map_err(|error| format!("{name}: {error}"))?;
+                    .map_err(|error| format!("{error} in `{name}`"))?;
                 if built || row.get(octets) != number {
                     if octets.len() < row.octets() {
                         octets.resize(row.octets(), 0);
@@ -337,7 +334,7 @@ mod tree {
         fn write_bare(&self, bare: Bare, octets: &mut Octets, value: &Value) -> Result<(), String> {
             let row = &self.rows[0];
             let Form::Named { read, name, .. } = row.form else {
-                return Err(format!("{value} is no value of the IE"));
+                return Err(format!("unknown value {value}"));
             };
             let is_number = value.is_number()
                 || value

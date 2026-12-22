@@ -75,7 +75,7 @@ fn security_header_type_octet(
 ) -> Result<u8> {
     if spare_half_octet > 0x0F {
         return Err(Error::EncodingError(format!(
-            "A spare half octet has four bits, got 0x{spare_half_octet:02x}"
+            "expected a spare half octet of at most 0x0f, found 0x{spare_half_octet:02x}"
         )));
     }
     Ok((spare_half_octet << 4) | security_header_type as u8)
@@ -86,7 +86,7 @@ impl GmmHeader {
     fn octets(&self) -> Result<[u8; 3]> {
         if self.extended_protocol_discriminator != EXTENDED_PROTOCOL_DISCRIMINATOR_5GMM {
             return Err(Error::EncodingError(format!(
-                "plain 5GMM header shall use EPD=0x7e, got 0x{:02x}",
+                "expected the extended protocol discriminator 0x7e of 5GMM, found 0x{:02x}",
                 self.extended_protocol_discriminator
             )));
         }
@@ -94,7 +94,7 @@ impl GmmHeader {
             != SecurityHeaderType::PlainFiveGsNasMessageNotSecurityProtected
         {
             return Err(Error::EncodingError(format!(
-                "plain 5GMM header shall use SHT=PlainFiveGsNasMessageNotSecurityProtected, got {:?}",
+                "expected the security header type of a plain message, found {:?}",
                 self.security_header_type
             )));
         }
@@ -137,12 +137,14 @@ impl<'a> Decode<'a> for GmmHeader {
 
         if extended_protocol_discriminator != EXTENDED_PROTOCOL_DISCRIMINATOR_5GMM {
             return Err(Error::DecodingError(format!(
-                "plain 5GMM header shall use EPD=0x7e, got 0x{extended_protocol_discriminator:02x}"
+                "expected the extended protocol discriminator 0x7e of 5GMM, found \
+                 0x{extended_protocol_discriminator:02x}"
             )));
         }
         if security_header_type != SecurityHeaderType::PlainFiveGsNasMessageNotSecurityProtected {
             return Err(Error::DecodingError(format!(
-                "plain 5GMM header shall use SHT=PlainFiveGsNasMessageNotSecurityProtected, got {security_header_type:?}"
+                "expected the security header type of a plain message, found \
+                 {security_header_type:?}"
             )));
         }
 
@@ -194,7 +196,7 @@ impl GsmHeader {
     fn octets(&self) -> Result<[u8; 4]> {
         if self.extended_protocol_discriminator != EXTENDED_PROTOCOL_DISCRIMINATOR_5GSM {
             return Err(Error::EncodingError(format!(
-                "5GSM header shall use EPD=0x2e, got 0x{:02x}",
+                "expected the extended protocol discriminator 0x2e of 5GSM, found 0x{:02x}",
                 self.extended_protocol_discriminator
             )));
         }
@@ -237,7 +239,8 @@ impl<'a> Decode<'a> for GsmHeader {
 
         if extended_protocol_discriminator != EXTENDED_PROTOCOL_DISCRIMINATOR_5GSM {
             return Err(Error::DecodingError(format!(
-                "5GSM header shall use EPD=0x2e, got 0x{extended_protocol_discriminator:02x}"
+                "expected the extended protocol discriminator 0x2e of 5GSM, found \
+                 0x{extended_protocol_discriminator:02x}"
             )));
         }
         if pdu_session_identity > 15 {
@@ -304,7 +307,7 @@ impl Encode for SecurityHeader {
     fn encode_into(&self, buffer: &mut Vec<u8>) -> Result<()> {
         if self.extended_protocol_discriminator != EXTENDED_PROTOCOL_DISCRIMINATOR_5GMM {
             return Err(Error::EncodingError(format!(
-                "security-protected outer header shall use EPD=0x7e, got 0x{:02x}",
+                "expected the extended protocol discriminator 0x7e of 5GMM, found 0x{:02x}",
                 self.extended_protocol_discriminator
             )));
         }
@@ -312,7 +315,9 @@ impl Encode for SecurityHeader {
             == SecurityHeaderType::PlainFiveGsNasMessageNotSecurityProtected
         {
             return Err(Error::EncodingError(
-                "security-protected outer header cannot use SHT=PlainFiveGsNasMessageNotSecurityProtected".into(),
+                "expected the security header type of a protected message, found that of a plain \
+                 one"
+                .into(),
             ));
         }
 
@@ -348,12 +353,15 @@ impl<'a> Decode<'a> for SecurityHeader {
 
         if extended_protocol_discriminator != EXTENDED_PROTOCOL_DISCRIMINATOR_5GMM {
             return Err(Error::DecodingError(format!(
-                "security-protected outer header shall use EPD=0x7e, got 0x{extended_protocol_discriminator:02x}"
+                "expected the extended protocol discriminator 0x7e of 5GMM, found \
+                 0x{extended_protocol_discriminator:02x}"
             )));
         }
         if security_header_type == SecurityHeaderType::PlainFiveGsNasMessageNotSecurityProtected {
             return Err(Error::DecodingError(
-                "security-protected outer header cannot use SHT=PlainFiveGsNasMessageNotSecurityProtected".into(),
+                "expected the security header type of a protected message, found that of a plain \
+                 one"
+                .into(),
             ));
         }
 
@@ -1737,7 +1745,8 @@ pub(crate) fn validate_security_protected_inner_message(
 ) -> Result<()> {
     if security_header_type == SecurityHeaderType::PlainFiveGsNasMessageNotSecurityProtected {
         return Err(Error::EncodingError(
-            "a security protected message has a security header type that protects, which the plain one does not".into(),
+            "expected the security header type of a protected message, found that of a plain one"
+                .into(),
         ));
     }
 
@@ -1745,33 +1754,36 @@ pub(crate) fn validate_security_protected_inner_message(
         Message::Gmm(header, inner) => (header, inner),
         Message::Gsm(_, _) => {
             return Err(Error::EncodingError(
-                "security-protected 5GS NAS message shall carry a plain 5GMM message; 5GSM messages are protected only via the enclosing 5GMM message"
+                "expected a plain 5GMM message inside a protected one, found a 5GSM message: put \
+                 it in a 5GMM message"
                     .into(),
             ));
         }
         Message::SecurityProtected(_, _) | Message::Opaque(_) => {
             return Err(Error::EncodingError(
-                "security-protected 5GS NAS message shall carry a plain 5GMM message".into(),
+                "expected a plain 5GMM message inside a protected one".into(),
             ));
         }
     };
 
     if header.extended_protocol_discriminator != EXTENDED_PROTOCOL_DISCRIMINATOR_5GMM {
         return Err(Error::EncodingError(format!(
-            "inner plain 5GMM message shall use EPD=0x7e, got 0x{:02x}",
+            "expected the extended protocol discriminator 0x7e of 5GMM inside a protected \
+             message, found 0x{:02x}",
             header.extended_protocol_discriminator
         )));
     }
     if header.security_header_type != SecurityHeaderType::PlainFiveGsNasMessageNotSecurityProtected
     {
         return Err(Error::EncodingError(format!(
-            "inner plain 5GMM message shall use SHT=PlainFiveGsNasMessageNotSecurityProtected, got {:?}",
+            "expected the security header type of a plain message inside a protected one, found \
+             {:?}",
             header.security_header_type
         )));
     }
     if header.message_type != inner.message_type() {
         return Err(Error::EncodingError(format!(
-            "inner 5GMM header message type {:?} does not match payload {:?}",
+            "expected the same message type in the header and in the body, found {:?} and {:?}",
             header.message_type,
             inner.message_type()
         )));
@@ -1783,7 +1795,8 @@ pub(crate) fn validate_security_protected_inner_message(
                 != SecurityHeaderType::IntegrityProtectedWithNewFiveGNasSecurityContext =>
         {
             Err(Error::EncodingError(
-                "SecurityModeCommand requires integrity protection with new context".into(),
+                "expected the header type \"integrity protected with new 5G NAS security \
+                 context\" for a SECURITY MODE COMMAND".into(),
             ))
         }
         _ if matches!(inner, GmmMessage::SecurityModeComplete(_))
@@ -1791,14 +1804,16 @@ pub(crate) fn validate_security_protected_inner_message(
                 != SecurityHeaderType::IntegrityProtectedAndCipheredWithNewFiveGNasSecurityContext =>
         {
             Err(Error::EncodingError(
-                "SecurityModeComplete requires ciphering with new context".into(),
+                "expected the header type \"integrity protected and ciphered with new 5G NAS \
+                 security context\" for a SECURITY MODE COMPLETE".into(),
             ))
         }
         SecurityHeaderType::IntegrityProtectedWithNewFiveGNasSecurityContext
             if !matches!(inner, GmmMessage::SecurityModeCommand(_)) =>
         {
             Err(Error::EncodingError(
-                "security header type IntegrityProtectedWithNewFiveGNasSecurityContext is only valid for SecurityModeCommand per TS 24.501 Table 9.3.1 note 1"
+                "expected a SECURITY MODE COMMAND under the header type \"integrity protected \
+                 with new 5G NAS security context\" (TS 24.501 Table 9.3.1)"
                     .into(),
             ))
         }
@@ -1806,7 +1821,8 @@ pub(crate) fn validate_security_protected_inner_message(
             if !matches!(inner, GmmMessage::SecurityModeComplete(_)) =>
         {
             Err(Error::EncodingError(
-                "security header type IntegrityProtectedAndCipheredWithNewFiveGNasSecurityContext is only valid for SecurityModeComplete per TS 24.501 Table 9.3.1 note 2"
+                "expected a SECURITY MODE COMPLETE under the header type \"integrity protected \
+                 and ciphered with new 5G NAS security context\" (TS 24.501 Table 9.3.1)"
                     .into(),
             ))
         }
@@ -1840,7 +1856,7 @@ impl<'a> Message<'a> {
     pub fn decode_null_ciphered_payload(&self) -> Result<Message<'_>> {
         let Self::SecurityProtected(_, inner) = self else {
             return Err(Error::DecodingError(
-                "5GS message has no security envelope".into(),
+                "expected a protected message, found a plain one".into(),
             ));
         };
         let Self::Opaque(payload) = inner.as_ref() else {
@@ -1925,7 +1941,8 @@ impl<'a> Message<'a> {
                 if buffer[1] & 0x0F != 0 {
                     let security_header_type = SecurityHeaderType::try_from(buffer[1] & 0x0F)?;
                     return Err(Error::DecodingError(format!(
-                        "plain 5GS NAS message cannot carry security header type {security_header_type:?}"
+                        "expected the security header type of a plain message, found \
+                         {security_header_type:?}"
                     )));
                 }
 
@@ -2078,7 +2095,8 @@ impl Encode for Message<'_> {
             Message::Gmm(header, message) => {
                 if header.message_type != message.message_type() {
                     return Err(Error::EncodingError(format!(
-                        "5GMM header message type {:?} does not match payload {:?}",
+                        "expected the same message type in the header and in the body, found \
+                         {:?} and {:?}",
                         header.message_type,
                         message.message_type()
                     )));
@@ -2089,7 +2107,8 @@ impl Encode for Message<'_> {
             Message::Gsm(header, message) => {
                 if header.message_type != message.message_type() {
                     return Err(Error::EncodingError(format!(
-                        "5GSM header message type {:?} does not match payload {:?}",
+                        "expected the same message type in the header and in the body, found \
+                         {:?} and {:?}",
                         header.message_type,
                         message.message_type()
                     )));
@@ -2103,17 +2122,22 @@ impl Encode for Message<'_> {
                     Message::Opaque(data) if ciphered && !data.is_empty() => {}
                     Message::Opaque(_) => {
                         return Err(Error::EncodingError(
-                            "opaque 5GS payload requires a ciphered security header and nonempty ciphertext".into(),
+                            "expected a ciphered security header type and at least 1 octet of \
+                             ciphertext"
+                                .into(),
                         ));
                     }
                     _ if ciphered => {
                         return Err(Error::EncodingError(
-                            "ciphered 5GS security envelope requires opaque ciphertext".into(),
+                            "expected ciphertext under a ciphered security header type, found a \
+                             message in clear"
+                                .into(),
                         ));
                     }
                     Message::SecurityProtected(_, _) => {
                         return Err(Error::EncodingError(
-                            "security-protected 5GS NAS message cannot contain another security envelope"
+                            "expected a plain message inside a protected one, found another \
+                             protected message"
                                 .into(),
                         ));
                     }
@@ -3247,7 +3271,7 @@ mod envelope_tests {
         assert!(message.validate().iter().any(|finding| {
             finding.severity == crate::common::Severity::Error
                 && finding.field == "requested_nssai"
-                && finding.message.contains("message-table length")
+                && finding.message.contains("octets in the message")
         }));
     }
 
@@ -3475,7 +3499,8 @@ mod envelope_tests {
             (
                 &[0x7e, 0x01, 1, 2, 3, 4, 0, 0x7e, 0x01],
                 Error::DecodingError(
-                    "plain 5GS NAS message cannot carry security header type IntegrityProtected"
+                    "expected the security header type of a plain message, found \
+                     IntegrityProtected"
                         .into(),
                 ),
             ),
@@ -3619,7 +3644,7 @@ mod envelope_tests {
         assert!(
             findings
                 .iter()
-                .any(|finding| finding.message.contains("a value of 1 to 13 octets")),
+                .any(|finding| finding.message.contains("expected 1 to 13 octets")),
             "{findings:?}"
         );
     }

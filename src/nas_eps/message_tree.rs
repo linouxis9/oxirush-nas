@@ -186,7 +186,8 @@ impl TreeMessage for Message<'_> {
         let discriminator = |written: u8, sublayer: &str, is: u8| {
             (written != is).then(|| {
                 format!(
-                    "`protocol-discriminator` is {written}, and that of {sublayer} message is {is}"
+                    "invalid protocol-discriminator: expected {is} for {sublayer} message, \
+                     found {written}"
                 )
             })
         };
@@ -198,9 +199,9 @@ impl TreeMessage for Message<'_> {
                     (header.security_header_type != PlainNasMessageNotSecurityProtected).then(
                         || {
                             format!(
-                                "`security-header-type` is {written}, and that of a plain message \
-                             is \"plain-nas-message-not-security-protected\": the header that protects a message is \
-                             its `security-header`"
+                                "invalid security-header-type: expected \
+                                 \"plain-nas-message-not-security-protected\", found {written}: \
+                                 write `security-header` for a protected message"
                             )
                         },
                     )
@@ -208,8 +209,9 @@ impl TreeMessage for Message<'_> {
             Self::Esm(header, _) => discriminator(header.protocol_discriminator, "an ESM", 2)
                 .or_else(|| {
                     let bearer = header.eps_bearer_identity;
-                    (bearer > 15)
-                        .then(|| format!("`eps-bearer-identity` is {bearer}, and must be 0 to 15"))
+                    (bearer > 15).then(|| {
+                        format!("invalid eps-bearer-identity: expected 0 to 15, found {bearer}")
+                    })
                 }),
             _ => None,
         }
@@ -278,7 +280,7 @@ impl Message<'_> {
                 .any(|name| same_name(name, "ksi-and-sequence-number"))
             {
                 return Err(Error::EncodingError(
-                    "a message is written from a tree whose `message-type` names it".into(),
+                    "expected a tree with a `message-type`".into(),
                 ));
             }
             let members = members
@@ -301,11 +303,11 @@ impl Message<'_> {
                         to_ue.map_err(|to_ue| format!("from the UE: {from_ue}; to the UE: {to_ue}"))
                     }),
                 Some(kind) => alone("Emm", &format!("{kind:?}")),
-                None => Err(format!("no message `{named}`")),
+                None => Err(format!("unknown message {named:?}")),
             },
             Some((_, place)) => match esm_types().nth(place) {
                 Some(kind) => alone("Esm", &format!("{kind:?}")),
-                None => Err(format!("no message `{named}`")),
+                None => Err(format!("unknown message {named:?}")),
             },
             None => Err(no_message(&named)),
         }
@@ -348,20 +350,15 @@ impl Message<'_> {
         let (protection, tree) = message_tree::protection_of(tree).map_err(Error::EncodingError)?;
         if protection.is_some() {
             return Err(Error::EncodingError(
-                "a message that ends before a mandatory IE is written plain: a security \
-                 context protects its octets"
+                "a message that ends before a mandatory IE cannot be protected: write it without \
+                 a security header"
                     .into(),
             ));
         }
         let (members, named) = message_tree::typed_members::<Self>(tree, message_tree::Scope::NONE)
             .map_err(Error::EncodingError)?;
-        let named = named.ok_or_else(|| {
-            Error::EncodingError(
-                "a message that ends before a mandatory IE is written from a tree whose \
-                 `message-type` names it"
-                    .into(),
-            )
-        })?;
+        let named = named
+            .ok_or_else(|| Error::EncodingError("expected a tree with a `message-type`".into()))?;
         let incomplete = |family: &str, kind: &str| {
             message_tree::incomplete::<Self>(
                 &[family],
@@ -385,11 +382,11 @@ impl Message<'_> {
                     })
                 }
                 Some(kind) => incomplete("Emm", &format!("{kind:?}")),
-                None => Err(format!("no message `{named}`")),
+                None => Err(format!("unknown message {named:?}")),
             },
             Some((_, place)) => match esm_types().nth(place) {
                 Some(kind) => incomplete("Esm", &format!("{kind:?}")),
-                None => Err(format!("no message `{named}`")),
+                None => Err(format!("unknown message {named:?}")),
             },
             None => Err(no_message(&named)),
         }
@@ -472,12 +469,10 @@ impl EmmTransport<'_> {
         if header.security_header_type
             != crate::nas_eps::SecurityHeaderType::SecurityHeaderForTheEmmTransportMessage
         {
-            return Err(
-                "security-header: an EMM TRANSPORT has the security header type \
-                 `security-header-for-the-emm-transport-message`, and a message under another \
-                 one is written with `from_tree`"
-                    .into(),
-            );
+            return Err("invalid security-header: expected the type \
+                        `security-header-for-the-emm-transport-message` for an EMM TRANSPORT; use \
+                        `from_tree` for a message under another header"
+                .into());
         }
         let (mut ciphered, mut data) = (ciphered, None);
         for (name, written) in rest.as_object().into_iter().flatten() {
@@ -489,16 +484,15 @@ impl EmmTransport<'_> {
                 .and_then(|written| written.get("octets"))
                 .map(|octets| {
                     let octets = octets.as_str().and_then(oxirush_utils::tree::unhex);
-                    octets.ok_or_else(|| format!("{name}: its octets are hexadecimal"))
+                    octets.ok_or_else(|| format!("invalid {name}: expected octets in hexadecimal"))
                 });
             match octets {
                 Some(octets) if same_name(name, "ciphered-message") => ciphered = Some(octets?),
                 Some(octets) if same_name(name, Self::DATA_CONTAINER) => data = Some(octets?),
                 _ => {
                     return Err(format!(
-                        "`{name}` is no entry of an EMM TRANSPORT: it has a `security-header` \
-                         with a `value`, and the `octets` of a `ciphered-message` or of a \
-                         `{}`",
+                        "unknown member `{name}` of an EMM TRANSPORT, expected a \
+                         `security-header`, and the `octets` of a `ciphered-message` or of a `{}`",
                         Self::DATA_CONTAINER
                     ));
                 }
@@ -506,7 +500,7 @@ impl EmmTransport<'_> {
         }
         if ciphered.is_some() && data.is_some() {
             return Err(format!(
-                "an EMM TRANSPORT has a `ciphered-message` or a `{}`, not both",
+                "expected a `ciphered-message` or a `{}` in an EMM TRANSPORT, found both",
                 Self::DATA_CONTAINER
             ));
         }
@@ -570,7 +564,7 @@ impl ServiceRequest {
                 continue;
             };
             let field = left.swap_remove(at);
-            let refused = |reason: String| format!("{name}: {reason}");
+            let refused = |reason: String| format!("{reason} in `{name}`");
             let octets = (written.as_object().filter(|written| written.len() == 1))
                 .and_then(|written| written.get("octets"));
             let (value, octets) = match octets {
@@ -581,7 +575,7 @@ impl ServiceRequest {
             };
             if (value, octets) == (None, None) {
                 return Err(refused(
-                    "an IE is written with a `value` or `octets`".into(),
+                    "expected a value or the `octets` of the IE, found null".into(),
                 ));
             }
             let bytes = |octets| message_tree::octets_value(octets, 0).map_err(refused);
@@ -589,7 +583,7 @@ impl ServiceRequest {
                 ("protocol-discriminator", Some(value), None) => {
                     if from_value::<u8>(value) != Ok(7) {
                         return Err(refused(format!(
-                            "{value} is not 7, the discriminator of EMM"
+                            "expected 7, the discriminator of EMM, found {value}"
                         )));
                     }
                 }
@@ -603,7 +597,7 @@ impl ServiceRequest {
                     };
                     if !(12..=15).contains(&request.security_header_type) {
                         return Err(refused(format!(
-                            "{value} is not service-request, or 12 to 15"
+                            "expected service-request or 12 to 15, found {value}"
                         )));
                     }
                 }
@@ -612,36 +606,40 @@ impl ServiceRequest {
                     for (part, written) in message_tree::members(value).map_err(refused)? {
                         let known = ["ksi", "sequence-number"];
                         let at = known.iter().position(|known| same_name(known, part));
-                        let at = at.ok_or_else(|| refused(format!("no member `{part}`")))?;
+                        let at = at.ok_or_else(|| {
+                            refused(format!(
+                                "unknown member {part:?}, expected ksi or sequence-number"
+                            ))
+                        })?;
                         parts[at] = from_value(written).map_err(refused)?;
                     }
                     if parts[0] > 7 || parts[1] > 31 {
                         return Err(refused(
-                            "a ksi is 0 to 7 and a sequence-number 0 to 31".into(),
+                            "expected a ksi from 0 to 7 and a sequence-number from 0 to 31".into(),
                         ));
                     }
                     request.ksi_and_sequence_number = parts[0] << 5 | parts[1];
                 }
                 ("ksi-and-sequence-number", None, Some(octets)) => {
                     let [octet] = bytes(octets)?[..] else {
-                        return Err(refused("its octets are one octet".into()));
+                        return Err(refused("expected one octet".into()));
                     };
                     request.ksi_and_sequence_number = octet;
                 }
                 ("message-authentication-code", None, Some(octets)) => {
                     let Ok(mac) = <[u8; 2]>::try_from(bytes(octets)?) else {
-                        return Err(refused("its octets are two octets".into()));
+                        return Err(refused("expected two octets".into()));
                     };
                     request.message_authentication_code = u16::from_be_bytes(mac);
                 }
                 ("message-authentication-code", ..) => {
-                    return Err(refused("it has its `octets` alone".into()));
+                    return Err(refused("expected `octets`, found a value".into()));
                 }
-                _ => return Err(refused("it is the header: it has a `value` alone".into())),
+                _ => return Err(refused("expected a value, found `octets`".into())),
             }
         }
         match left.first().filter(|_| alone) {
-            Some(field) => Err(format!("`{field}` is not written")),
+            Some(field) => Err(format!("missing `{field}`")),
             None => Ok(request),
         }
     }
@@ -692,7 +690,7 @@ pub(crate) fn is_message(kind: &str) -> bool {
 /// it names, or the nearest names.
 fn no_message(kind: &str) -> String {
     if crate::nas_5gs::message_tree::is_message(kind) {
-        return format!("no EPS message `{kind}`: it is a 5GS message, which `nas_5gs` reads");
+        return format!("unknown EPS message {kind:?}: it is a 5GS message, use `nas_5gs`");
     }
     let kinds: Vec<&str> = (EmmMessageType::NAMES.iter().chain(EsmMessageType::NAMES))
         .copied()
@@ -944,9 +942,7 @@ impl Message<'_> {
                             .to_string();
                         members.shift_remove(&name)
                     })
-                    .ok_or_else(|| {
-                        Error::EncodingError("`security-header` is not written".into())
-                    })?;
+                    .ok_or_else(|| Error::EncodingError("missing `security-header`".into()))?;
                 let header =
                     message_tree::security_header(&header, &[]).map_err(Error::EncodingError)?;
                 EmmTransport::of_tree(header, None, &rest).map(Self::EmmTransport)
@@ -1241,7 +1237,7 @@ built_ie!(CsfbResponse, |accepted| Ok(Self::from_accepted(accepted)), {
 built_ie!(
     LcsIndicator,
     |mt_lr: bool| {
-        let rule = "is true in an IE that is sent: a message without the IE says false";
+        let rule = "true: leave the IE out for false";
         mt_lr.then(Self::mt_lr).ok_or(ValueError::combination("is-mt-lr", rule))
     },
     { is_mt_lr: bool }
@@ -1478,7 +1474,7 @@ decoded_ie!(
     |ie| ie.key_sequence_number_strict(),
     |_, number| match number {
         7 => {
-            let expected = "0 to 6: 7 says that no key is available, and is written as `octets`";
+            let expected = "0 to 6: write the `octets` for 7, no key available";
             Err(ValueError::value("key-sequence", number, expected))
         }
         number => CipheringKeySequenceNumber::from_key_sequence_number(number),
@@ -1549,7 +1545,7 @@ built_ie!(
                 &container.unwrap_or_default(),
             ),
             (None, Some(_)) => {
-                let rule = "is written with `additional-setup-type`";
+                let rule = "`additional-setup-type` with it";
                 Err(ValueError::combination("additional-setup-container", rule))
             }
         }
@@ -1620,11 +1616,11 @@ decoded_ie!(
             (Some(presentation), Some(screening)) => Some((u8::from(presentation), u8::from(screening))),
             (None, None) => None,
             (Some(_), None) => {
-                let rule = "is written with `screening`: octet 3a has both or neither";
+                let rule = "`screening` with it: octet 3a has both";
                 return Err(ValueError::combination("presentation", rule));
             }
             (None, Some(_)) => {
-                let rule = "is written with `presentation`: octet 3a has both or neither";
+                let rule = "`presentation` with it: octet 3a has both";
                 return Err(ValueError::combination("screening", rule));
             }
         };

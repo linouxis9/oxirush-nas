@@ -243,7 +243,7 @@ impl UeRadioCapabilityIdAvailability<'_> {
 
     /// The rule of a sender, as a finding says it.
     fn sender_rule(&self) -> &'static str {
-        "a first octet of 0 or 1"
+        "0 or 1 in the first octet"
     }
 }
 
@@ -255,7 +255,7 @@ impl UeRadioCapabilityIdRequest<'_> {
 
     /// The rule of a sender, as a finding says it.
     fn sender_rule(&self) -> &'static str {
-        "a first octet of 0 or 1"
+        "0 or 1 in the first octet"
     }
 }
 
@@ -284,7 +284,7 @@ fn check_network_eps_qos(
     let assigned = ie.qos().is_some_and(|qos| qos.qci_is_network_valid())
         && (ie.value.len() < 5 || ie.value[1..5].iter().all(|&rate| rate != 0));
     if !assigned && !errors.iter().any(|error| error.field == field) {
-        let rule = "from the network an assigned QCI and no reserved bit rate octet (§9.9.4.3)";
+        let rule = "an assigned QCI and no reserved bit rate octet from the network (§9.9.4.3)";
         errors.push(invalid_ie(field, rule));
     }
 }
@@ -300,7 +300,7 @@ impl Validate for AttachAccept<'_> {
                 &mut errors,
                 "guti",
                 ie.as_guti().is_some(),
-                "a GUTI as TS 24.301 §9.9.3.12 writes it",
+                "a GUTI as TS 24.301 §9.9.3.12 codes it",
             );
         }
         // §8.2.1.4: a new TMSI, assigned or unassigned
@@ -309,7 +309,7 @@ impl Validate for AttachAccept<'_> {
                 &mut errors,
                 "ms_identity",
                 ie.is_well_formed() && (ie.as_tmsi().is_some() || ie.as_imsi().is_some()),
-                "a TMSI, or the IMSI that unassigns one, as TS 24.008 §10.5.1.4 writes it",
+                "a TMSI, or the IMSI that unassigns one, as TS 24.008 §10.5.1.4 codes it",
             );
         }
         check_esm_message_container(
@@ -351,7 +351,7 @@ impl Validate for AttachRequest<'_> {
                 &mut errors,
                 "additional_guti",
                 ie.as_guti().is_some(),
-                "a GUTI as TS 24.301 §9.9.3.12 writes it",
+                "a GUTI as TS 24.301 §9.9.3.12 codes it",
             );
         }
         check_esm_message_container(
@@ -363,7 +363,7 @@ impl Validate for AttachRequest<'_> {
             errors.push(ValidationError {
                 severity: Severity::Warning,
                 field: "t3412_extended_value",
-                message: "Extended T3412 requires T3324".into(),
+                message: "expected a T3324 value with it".into(),
             });
         }
         if self.ue_determined_plmn_with_disaster_condition.is_some()
@@ -372,7 +372,7 @@ impl Validate for AttachRequest<'_> {
             errors.push(ValidationError {
                 severity: Severity::Error,
                 field: "ue_determined_plmn_with_disaster_condition",
-                message: "Disaster condition PLMN requires disaster roaming request type".into(),
+                message: "expected the attach type of disaster roaming with it".into(),
             });
         }
         if self.eps_mobile_identity.identity_type() == Some(MobileIdentityTypeEps::Guti)
@@ -381,7 +381,7 @@ impl Validate for AttachRequest<'_> {
             errors.push(ValidationError {
                 severity: Severity::Error,
                 field: "old_guti_type",
-                message: "Old GUTI type is required when ATTACH REQUEST uses a GUTI".into(),
+                message: "required with a GUTI".into(),
             });
         }
         if let Ok(Message::Esm(_, EsmMessage::PdnConnectivityRequest(request))) =
@@ -391,7 +391,9 @@ impl Validate for AttachRequest<'_> {
             errors.push(ValidationError {
                 severity: Severity::Warning,
                 field: "esm_message_container",
-                message: "APN is forbidden in an ATTACH REQUEST PDN container".into(),
+                message: "expected no APN in the PDN CONNECTIVITY REQUEST of an attach: the \
+                          network asks for it"
+                    .into(),
             });
         }
         errors
@@ -405,7 +407,7 @@ impl Validate for AuthenticationFailure<'_> {
             errors.push(ValidationError {
                 severity: Severity::Error,
                 field: "authentication_failure_parameter",
-                message: "AUTS is required exactly for synchronization failure".into(),
+                message: "required with the cause 0x15, synch failure, and only with it".into(),
             });
         }
         errors
@@ -440,13 +442,15 @@ impl Validate for ExtendedServiceRequest<'_> {
             &mut errors,
             "m_tmsi",
             self.m_tmsi.as_tmsi().is_some() && self.m_tmsi.is_well_formed(),
-            "an M-TMSI as TS 24.008 §10.5.1.4 writes it",
+            "an M-TMSI as TS 24.008 §10.5.1.4 codes it",
         );
         if self.has_conditional_ie_error() {
             errors.push(ValidationError {
                 severity: Severity::Error,
                 field: "csfb_response",
-                message: "CSFB response requires mobile terminating CS fallback service".into(),
+                message: "expected it with the service type \"mobile terminating CS fallback\", \
+                          and only with it"
+                    .into(),
             });
         }
         if self.paging_restriction.is_some()
@@ -458,8 +462,7 @@ impl Validate for ExtendedServiceRequest<'_> {
             errors.push(ValidationError {
                 severity: Severity::Error,
                 field: "paging_restriction",
-                message: "Paging restriction requires a UE request type (8.2.15.6, 8.2.33.7)"
-                    .into(),
+                message: "expected a UE request type with it (8.2.15.6, 8.2.33.7)".into(),
             });
         }
         errors
@@ -473,7 +476,7 @@ impl Validate for GutiReallocationCommand<'_> {
             &mut errors,
             "guti",
             self.guti.as_guti().is_some(),
-            "a GUTI as TS 24.301 §9.9.3.12 writes it",
+            "a GUTI as TS 24.301 §9.9.3.12 codes it",
         );
         errors
     }
@@ -486,7 +489,7 @@ impl Validate for IdentityResponse<'_> {
             &mut errors,
             "mobile_identity",
             self.mobile_identity.is_well_formed(),
-            "a mobile identity as TS 24.008 §10.5.1.4 writes it",
+            "a mobile identity as TS 24.008 §10.5.1.4 codes it",
         );
         errors
     }
@@ -499,21 +502,24 @@ impl Validate for SecurityModeCommand<'_> {
             &mut errors,
             "nas_key_set_identifier",
             !self.nas_key_set_identifier.no_key_available(),
-            "a key set identifier other than 7, no key",
+            "a key set identifier of 0 to 6",
         );
         let algorithms = &self.selected_nas_security_algorithms;
         if algorithms.ciphering_raw() > 3 || algorithms.integrity_raw() > 3 {
             errors.push(ValidationError {
                 severity: Severity::Error,
                 field: "selected_nas_security_algorithms",
-                message: "Selected EPS algorithm is not specified in TS 33.401".into(),
+                message: "unknown algorithm: expected EEA0 to EEA3 and EIA0 to EIA3 (TS 33.401)"
+                    .into(),
             });
         }
         if algorithms.integrity_raw() == 0 {
             errors.push(ValidationError {
                 severity: Severity::Warning,
                 field: "selected_nas_security_algorithms",
-                message: "EIA0 is only used for unauthenticated emergency or RLOS sessions".into(),
+                message: "the null integrity algorithm EIA0 is only for unauthenticated \
+                          emergency or RLOS sessions"
+                    .into(),
             });
         }
         errors
@@ -528,7 +534,7 @@ impl Validate for SecurityModeComplete<'_> {
                 &mut errors,
                 "imeisv",
                 ie.as_imeisv().is_some(),
-                "an IMEISV as TS 24.008 §10.5.1.4 writes it",
+                "an IMEISV as TS 24.008 §10.5.1.4 codes it",
             );
         }
         errors
@@ -550,7 +556,8 @@ impl Validate for ServiceReject<'_> {
             errors.push(ValidationError {
                 severity: Severity::Error,
                 field: "t3442_value",
-                message: "T3442 is required for CS service temporarily not available".into(),
+                message: "required with the cause 0x27, CS service temporarily not available"
+                    .into(),
             });
         }
         errors
@@ -565,7 +572,7 @@ impl Validate for TrackingAreaUpdateAccept<'_> {
                 &mut errors,
                 "guti",
                 ie.as_guti().is_some(),
-                "a GUTI as TS 24.301 §9.9.3.12 writes it",
+                "a GUTI as TS 24.301 §9.9.3.12 codes it",
             );
         }
         // §8.2.26.7: a new TMSI, assigned or unassigned
@@ -574,14 +581,14 @@ impl Validate for TrackingAreaUpdateAccept<'_> {
                 &mut errors,
                 "ms_identity",
                 ie.is_well_formed() && (ie.as_tmsi().is_some() || ie.as_imsi().is_some()),
-                "a TMSI, or the IMSI that unassigns one, as TS 24.008 §10.5.1.4 writes it",
+                "a TMSI, or the IMSI that unassigns one, as TS 24.008 §10.5.1.4 codes it",
             );
         }
         if self.t3412_extended_value.is_some() && self.t3412_value.is_none() {
             errors.push(ValidationError {
                 severity: Severity::Error,
                 field: "t3412_value",
-                message: "T3412 value is required with extended T3412".into(),
+                message: "required with an extended T3412 value".into(),
             });
         }
         errors
@@ -604,35 +611,35 @@ impl Validate for TrackingAreaUpdateRequest<'_> {
             &mut errors,
             "old_guti",
             self.old_guti.as_guti().is_some(),
-            "a GUTI as TS 24.301 §9.9.3.12 writes it",
+            "a GUTI as TS 24.301 §9.9.3.12 codes it",
         );
         if let Some(ie) = &self.additional_guti {
             check_eps_ie_valid(
                 &mut errors,
                 "additional_guti",
                 ie.as_guti().is_some(),
-                "a GUTI as TS 24.301 §9.9.3.12 writes it",
+                "a GUTI as TS 24.301 §9.9.3.12 codes it",
             );
         }
         if self.old_guti_type.is_none() {
             errors.push(ValidationError {
                 severity: Severity::Error,
                 field: "old_guti_type",
-                message: "Old GUTI type is required in TRACKING AREA UPDATE REQUEST".into(),
+                message: "required in a TRACKING AREA UPDATE REQUEST".into(),
             });
         }
         if self.eps_update_type.value & 0x07 != 3 && self.ue_network_capability.is_none() {
             errors.push(ValidationError {
                 severity: Severity::Error,
                 field: "ue_network_capability",
-                message: "UE network capability is required for nonperiodic TAU".into(),
+                message: "required except in a periodic update".into(),
             });
         }
         if self.t3412_extended_value.is_some() && self.t3324_value.is_none() {
             errors.push(ValidationError {
                 severity: Severity::Warning,
                 field: "t3412_extended_value",
-                message: "Extended T3412 requires T3324".into(),
+                message: "expected a T3324 value with it".into(),
             });
         }
         if self.ue_determined_plmn_with_disaster_condition.is_some()
@@ -641,7 +648,7 @@ impl Validate for TrackingAreaUpdateRequest<'_> {
             errors.push(ValidationError {
                 severity: Severity::Error,
                 field: "ue_determined_plmn_with_disaster_condition",
-                message: "Disaster condition PLMN requires disaster roaming request type".into(),
+                message: "expected the update type of disaster roaming with it".into(),
             });
         }
         if self.ue_request_type.as_ref().is_some_and(|ie| {
@@ -650,8 +657,7 @@ impl Validate for TrackingAreaUpdateRequest<'_> {
             errors.push(ValidationError {
                 severity: Severity::Error,
                 field: "ue_request_type",
-                message: "TAU REQUEST carries only NAS signalling connection release (8.2.29.35)"
-                    .into(),
+                message: "expected \"NAS signalling connection release\" (8.2.29.35)".into(),
             });
         }
         if self.paging_restriction.is_some()
@@ -661,14 +667,16 @@ impl Validate for TrackingAreaUpdateRequest<'_> {
             errors.push(ValidationError {
                 severity: Severity::Error,
                 field: "paging_restriction",
-                message: "Paging restriction requires UE request type NAS signalling connection release (8.2.29.36)".into(),
+                message: "expected the UE request type \"NAS signalling connection release\" \
+                          with it (8.2.29.36)"
+                    .into(),
             });
         }
         if self.drx_parameter_in_nb_s1_mode.is_some() && self.eps_update_type.value & 0x07 == 3 {
             errors.push(ValidationError {
                 severity: Severity::Warning,
                 field: "drx_parameter_in_nb_s1_mode",
-                message: "NB-S1 DRX parameter is not sent in periodic TAU (8.2.29.32)".into(),
+                message: "expected none in a periodic update (8.2.29.32)".into(),
             });
         }
         errors
@@ -690,8 +698,7 @@ impl Validate for ControlPlaneServiceRequest<'_> {
             errors.push(ValidationError {
                 severity: Severity::Error,
                 field: "paging_restriction",
-                message: "Paging restriction requires a UE request type (8.2.15.6, 8.2.33.7)"
-                    .into(),
+                message: "expected a UE request type with it (8.2.15.6, 8.2.33.7)".into(),
             });
         }
         errors
@@ -708,14 +715,16 @@ macro_rules! check_esm_options {
             check_eps_ie_valid(
                 &mut $errors,
                 "protocol_configuration_options",
-                ie.is_well_formed(PcoDirection::$direction), "the units of configuration options that its direction has",
+                ie.is_well_formed(PcoDirection::$direction), "units of configuration options of \
+                                                              its direction",
 );
         }
         if let Some(ie) = &$message.extended_protocol_configuration_options {
             check_eps_ie_valid(
                 &mut $errors,
                 "extended_protocol_configuration_options",
-                ie.is_well_formed(PcoDirection::$direction), "the units of configuration options that its direction has",
+                ie.is_well_formed(PcoDirection::$direction), "units of configuration options of \
+                                                              its direction",
 );
         }
         $(
@@ -736,7 +745,7 @@ macro_rules! check_esm_options {
             $errors.push(ValidationError {
                 severity: Severity::Error,
                 field: "protocol_configuration_options",
-                message: "PCO and extended PCO are mutually exclusive".into(),
+                message: "expected a PCO or an extended PCO, found both".into(),
             });
         }
     };
@@ -748,7 +757,7 @@ macro_rules! check_esm_options {
             $errors.push(ValidationError {
                 severity: Severity::Warning,
                 field: "extended_protocol_configuration_options",
-                message: "PCO and ePCO apply to exclusive end-to-end support cases".into(),
+                message: "expected a PCO or an extended PCO, found both".into(),
             });
         }
     };
@@ -779,8 +788,7 @@ impl Validate for ActivateDedicatedEpsBearerContextRequest<'_> {
             errors.push(ValidationError {
                 severity: Severity::Warning,
                 field: "extended_eps_qos",
-                message: "Extended EPS QoS needs EPS QoS at its maximum, with extended-2 octets"
-                    .into(),
+                message: "expected an EPS QoS at its maximum with it, with its extension 2".into(),
             });
         }
         errors
@@ -814,8 +822,7 @@ impl Validate for ActivateDefaultEpsBearerContextRequest<'_> {
             errors.push(ValidationError {
                 severity: Severity::Warning,
                 field: "extended_apn_ambr",
-                message: "Extended APN-AMBR needs APN-AMBR at its maximum, with extended-2 octets"
-                    .into(),
+                message: "expected an APN-AMBR at its maximum with it, with its extension 2".into(),
             });
         }
         errors
@@ -832,15 +839,14 @@ impl Validate for BearerResourceAllocationReject<'_> {
             errors.push(ValidationError {
                 severity: Severity::Error,
                 field: "re_attempt_indicator",
-                message: "Re-attempt indicator is not allowed for this cause and timer combination"
-                    .into(),
+                message: "expected none with this ESM cause and back-off timer".into(),
             });
         }
         if self.back_off_timer_value.is_some() && self.esm_cause.value == 65 {
             errors.push(ValidationError {
                 severity: Severity::Warning,
                 field: "back_off_timer_value",
-                message: "Back-off timer is not sent with ESM cause #65 (8.3.7.3)".into(),
+                message: "expected none with the ESM cause 65 (8.3.7.3)".into(),
             });
         }
         errors
@@ -855,8 +861,7 @@ impl Validate for BearerResourceAllocationRequest<'_> {
             errors.push(ValidationError {
                 severity: Severity::Warning,
                 field: "extended_eps_qos",
-                message: "Extended EPS QoS needs EPS QoS at its maximum, with extended-2 octets"
-                    .into(),
+                message: "expected an EPS QoS at its maximum with it, with its extension 2".into(),
             });
         }
         errors
@@ -873,8 +878,7 @@ impl Validate for BearerResourceModificationReject<'_> {
             errors.push(ValidationError {
                 severity: Severity::Error,
                 field: "re_attempt_indicator",
-                message: "Re-attempt indicator is not allowed for this cause and timer combination"
-                    .into(),
+                message: "expected none with this ESM cause and back-off timer".into(),
             });
         }
         errors
@@ -894,8 +898,7 @@ impl Validate for BearerResourceModificationRequest<'_> {
             errors.push(ValidationError {
                 severity: Severity::Warning,
                 field: "extended_eps_qos",
-                message: "Extended EPS QoS needs EPS QoS at its maximum, with extended-2 octets"
-                    .into(),
+                message: "expected an EPS QoS at its maximum with it, with its extension 2".into(),
             });
         }
         errors
@@ -918,7 +921,7 @@ impl Validate for DeactivateEpsBearerContextRequest<'_> {
             errors.push(ValidationError {
                 severity: Severity::Warning,
                 field: "t3396_value",
-                message: "T3396 is sent with ESM cause #26 (8.3.12.3)".into(),
+                message: "expected none with another ESM cause than 26 (8.3.12.3)".into(),
             });
         }
         errors
@@ -965,8 +968,7 @@ impl Validate for ModifyEpsBearerContextRequest<'_> {
             errors.push(ValidationError {
                 severity: Severity::Warning,
                 field: "extended_eps_qos",
-                message: "Extended EPS QoS needs EPS QoS at its maximum, with extended-2 octets"
-                    .into(),
+                message: "expected an EPS QoS at its maximum with it, with its extension 2".into(),
             });
         }
         if self.extended_apn_ambr.is_some()
@@ -975,8 +977,7 @@ impl Validate for ModifyEpsBearerContextRequest<'_> {
             errors.push(ValidationError {
                 severity: Severity::Warning,
                 field: "extended_apn_ambr",
-                message: "Extended APN-AMBR needs APN-AMBR at its maximum, with extended-2 octets"
-                    .into(),
+                message: "expected an APN-AMBR at its maximum with it, with its extension 2".into(),
             });
         }
         errors
@@ -995,8 +996,7 @@ impl Validate for PdnConnectivityReject<'_> {
             errors.push(ValidationError {
                 severity: Severity::Error,
                 field: "re_attempt_indicator",
-                message: "Re-attempt indicator is not allowed for this cause and timer combination"
-                    .into(),
+                message: "expected none with this ESM cause and back-off timer".into(),
             });
         }
         if self.back_off_timer_value.is_some()
@@ -1005,7 +1005,7 @@ impl Validate for PdnConnectivityReject<'_> {
             errors.push(ValidationError {
                 severity: Severity::Warning,
                 field: "back_off_timer_value",
-                message: "Back-off timer is not sent with this ESM cause (8.3.19.3)".into(),
+                message: "expected none with this ESM cause (8.3.19.3)".into(),
             });
         }
         errors
@@ -1020,7 +1020,7 @@ impl Validate for PdnConnectivityRequest<'_> {
             errors.push(ValidationError {
                 severity: Severity::Error,
                 field: "access_point_name",
-                message: "APN is forbidden for RLOS and emergency PDN requests".into(),
+                message: "expected none in an RLOS or emergency request".into(),
             });
         }
         errors
@@ -1119,7 +1119,7 @@ fn check_esm_message_container(
         errors.push(ValidationError {
             severity,
             field: "esm_message_container",
-            message: "ESM message container does not hold one complete ESM PDU".into(),
+            message: "expected one complete ESM message".into(),
         });
     }
 }
@@ -1132,12 +1132,15 @@ fn check_eps_ie(
     maximum: Option<usize>,
 ) {
     if actual < minimum || maximum.is_some_and(|maximum| actual > maximum) {
+        let message = match maximum {
+            Some(most) if most == minimum => format!("expected {most}, found {actual}"),
+            Some(most) => format!("expected {minimum} to {most}, found {actual}"),
+            None => format!("expected at least {minimum} octets, found {actual}"),
+        };
         errors.push(ValidationError {
             severity: Severity::Error,
             field,
-            message: format!(
-                "EPS IE length/value {actual} is outside the TS 24.301 range {minimum}..{maximum:?}"
-            ),
+            message,
         });
     }
 }
@@ -1163,14 +1166,14 @@ impl Validate for EmmTransport<'_> {
             errors.push(ValidationError {
                 severity: Severity::Error,
                 field: "security_header_type",
-                message: "EMM TRANSPORT requires its security header type".into(),
+                message: "expected the type of an EMM TRANSPORT".into(),
             });
         }
         if self.data_container.is_some() && self.protected_payload.is_some() {
             errors.push(ValidationError {
                 severity: Severity::Error,
                 field: "protected_payload",
-                message: "EMM TRANSPORT cannot contain clear and opaque payloads together".into(),
+                message: "expected a payload in clear or a protected one, found both".into(),
             });
         }
         if let Some(data) = &self.data_container {
@@ -1179,7 +1182,7 @@ impl Validate for EmmTransport<'_> {
                 &mut errors,
                 "data_container",
                 valid_emm_data_container(data, false),
-                "an EMM TRANSPORT data container of its direction",
+                "the EMM TRANSPORT data container of its direction",
             );
         }
         // Table 8.2.35.1.1: the data container has at least two octets, and
@@ -1192,7 +1195,7 @@ impl Validate for EmmTransport<'_> {
             errors.push(ValidationError {
                 severity: Severity::Error,
                 field: "protected_payload",
-                message: "EMM TRANSPORT data container is shorter than two octets".into(),
+                message: "expected at least 2 octets".into(),
             });
         }
         errors
@@ -1214,7 +1217,7 @@ impl EmmTransport<'_> {
             errors.push(ValidationError {
                 severity: Severity::Error,
                 field: "data_container",
-                message: "Downlink EMM TRANSPORT data container has non-zero DDX bits".into(),
+                message: "expected DDX bits of zero in a message from the network".into(),
             });
         }
         errors
@@ -1232,7 +1235,7 @@ impl Validate for Message<'_> {
                     errors.push(ValidationError {
                         severity: Severity::Error,
                         field: "security_header_type",
-                        message: "Security header type does not match the protected message".into(),
+                        message: "expected the type of the message that it protects".into(),
                     });
                 }
                 errors
@@ -1289,7 +1292,9 @@ impl Validate for Message<'_> {
                 errors.push(ValidationError {
                     severity: Severity::Error,
                     field: "eps_bearer_identity",
-                    message: "EPS bearer identity does not match the ESM procedure".into(),
+                    message: "expected the EPS bearer identity of the ESM procedure: 0 for a \
+                              transaction, and 1 to 15 for a bearer"
+                        .into(),
                 });
             }
             let pti = header.procedure_transaction_identity;
@@ -1306,7 +1311,8 @@ impl Validate for Message<'_> {
                 errors.push(ValidationError {
                     severity: Severity::Error,
                     field: "procedure_transaction_identity",
-                    message: "Procedure transaction identity does not match the ESM procedure"
+                    message: "expected the transaction identity of the ESM procedure: 0 without \
+                              a transaction, 1 to 254 with one, and never 255"
                         .into(),
                 });
             }

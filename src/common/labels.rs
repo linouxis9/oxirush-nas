@@ -114,7 +114,7 @@ pub(crate) fn encode_labels(
             ));
         }
         if !valid_label(bytes) {
-            let rule = "has labels that start and end with a letter or a digit";
+            let rule = "labels that start and end with a letter or a digit";
             return Err(ValueError::combination(member, rule));
         }
         value.push(bytes.len() as u8);

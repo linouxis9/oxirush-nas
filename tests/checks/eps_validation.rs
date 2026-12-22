@@ -201,7 +201,7 @@ fn a_sender_writes_the_values_that_an_ie_type_has() {
     let notification = Notification::new(NotificationIndicator::new(vec![2]));
     assert_eq!(
         message(&notification.validate(), "notification_indicator"),
-        "IE breaks a sender rule: the one octet 0x01, \"paging for CS fallback\""
+        "expected the one octet 0x01, \"paging for CS fallback\""
     );
     assert!(
         Notification::new(NotificationIndicator::new(vec![1]))
@@ -218,7 +218,7 @@ fn a_sender_writes_the_values_that_an_ie_type_has() {
         Some(UeRadioCapabilityIdAvailability::new(vec![2]));
     assert_eq!(
         message(&request.validate(), "ue_radio_capability_id_availability"),
-        "IE breaks a sender rule: a first octet of 0 or 1"
+        "expected 0 or 1 in the first octet"
     );
     let mut command = security_mode_command(0x02);
     command.ue_radio_capability_id_request = Some(UeRadioCapabilityIdRequest::new(vec![1]));
@@ -229,7 +229,7 @@ fn a_sender_writes_the_values_that_an_ie_type_has() {
     command.ue_radio_capability_id_request = Some(UeRadioCapabilityIdRequest::new(vec![2]));
     assert_eq!(
         message(&command.validate(), "ue_radio_capability_id_request"),
-        "IE breaks a sender rule: a first octet of 0 or 1"
+        "expected 0 or 1 in the first octet"
     );
 }
 
@@ -249,14 +249,14 @@ fn an_eps_qos_has_maximum_bit_rates_that_are_not_both_zero() {
             &request(vec![1, 0xff, 0xff, 0x40, 0x40]),
             "required_traffic_flow_qos"
         ),
-        "IE breaks a sender rule: maximum bit rates that are not zero (TS 24.301 §9.9.4.3)"
+        "expected maximum bit rates that are not zero (TS 24.301 §9.9.4.3)"
     );
     assert!(
         message(
             &request(vec![1, 0x40, 0x40, 0x40]),
             "required_traffic_flow_qos"
         )
-        .starts_with("IE breaks a sender rule: bit rates with extensions")
+        .starts_with("expected bit rates with extensions")
     );
 }
 
@@ -363,11 +363,11 @@ fn the_selected_algorithms_are_those_of_ts_33_401() {
     assert!(errors(0x33).is_empty());
     assert_eq!(
         errors(0x34),
-        ["Selected EPS algorithm is not specified in TS 33.401"]
+        ["unknown algorithm: expected EEA0 to EEA3 and EIA0 to EIA3 (TS 33.401)"]
     );
     assert_eq!(
         errors(0x42),
-        ["Selected EPS algorithm is not specified in TS 33.401"]
+        ["unknown algorithm: expected EEA0 to EEA3 and EIA0 to EIA3 (TS 33.401)"]
     );
 }
 
@@ -482,7 +482,7 @@ fn an_esm_message_has_a_pco_or_an_epco() {
     let response = with_both_options!(EsmInformationResponse::new());
     assert_eq!(
         message(&response, "protocol_configuration_options"),
-        "PCO and extended PCO are mutually exclusive"
+        "expected a PCO or an extended PCO, found both"
     );
 }
 
@@ -690,13 +690,17 @@ fn an_emm_transport_has_one_data_container_of_two_octets_at_least() {
     let empty = emm_transport(Some(Vec::new()), None).validate();
     assert_eq!(fields(&empty), ["data_container", "data_container"]);
     assert!(
-        empty[0].message.starts_with("EPS IE length/value 1 "),
+        empty[0]
+            .message
+            .starts_with("expected at least 2 octets, found 1"),
         "{empty:?}"
     );
     let short = emm_transport(Some(vec![0x05]), None).validate();
     assert_eq!(fields(&short), ["data_container"]);
     assert!(
-        short[0].message.starts_with("IE breaks a sender rule"),
+        short[0]
+            .message
+            .starts_with("expected the EMM TRANSPORT data container"),
         "{short:?}"
     );
     let mut other = emm_transport(Some(data), None);

@@ -349,7 +349,7 @@ fn a_message_that_does_not_end_where_it_lacks_an_ie_is_not_written() {
         refused(tree!({"message-type": "authentication-request", "abba": {"octets": "0000"}}));
     assert_eq!(
         error,
-        "a NAS message that lacks `ngksi` ends before it: `abba` is written after it"
+        "expected no IE after the missing `ngksi`, found `abba`"
     );
     // ... without its ABBA, with an optional IE
     let error = refused(tree!({
@@ -359,8 +359,7 @@ fn a_message_that_does_not_end_where_it_lacks_an_ie_is_not_written() {
     }));
     assert_eq!(
         error,
-        "a NAS message that lacks `abba` ends before it: `authentication-parameter-rand` is \
-         written after it"
+        "expected no IE after the missing `abba`, found `authentication-parameter-rand`"
     );
     // ... with every mandatory IE
     let error = refused(tree!({
@@ -375,14 +374,17 @@ fn a_message_that_does_not_end_where_it_lacks_an_ie_is_not_written() {
         "message-type": "registration-request",
         "5gs-registration-type": {"registration-type": "initial-registration", "follow-on-request": false}
     }));
-    assert!(error.contains("shares its octet"), "{error}");
+    assert!(
+        error.contains("which shares an octet with the IE before it"),
+        "{error}"
+    );
     // Under a security header
     let error = refused(tree!({
         "security-header": {"security-header-type": "integrity-protected", "message-authentication-code": 0, "sequence-number": 0},
         "message-type": "authentication-request",
         "ngksi": {"native": 1}
     }));
-    assert!(error.contains("written plain"), "{error}");
+    assert!(error.contains("cannot be protected"), "{error}");
 
     // ATTACH REQUEST with its attach type and without its eKSI
     let error = match nas_eps::Message::write_incomplete(tree!({
@@ -392,5 +394,8 @@ fn a_message_that_does_not_end_where_it_lacks_an_ie_is_not_written() {
         Err(Error::EncodingError(error)) => error,
         other => panic!("{other:?}"),
     };
-    assert!(error.contains("shares its octet"), "{error}");
+    assert!(
+        error.contains("which shares an octet with the IE before it"),
+        "{error}"
+    );
 }

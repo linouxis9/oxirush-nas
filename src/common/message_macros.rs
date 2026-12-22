@@ -436,7 +436,7 @@ impl<'m> OptionalPart<'m> {
                     }
                     if at < furthest {
                         findings.error("optional_ies", || {
-                            format!("IEI 0x{iei:02x} is out of the message table order")
+                            format!("IEI 0x{iei:02x} is not in the order of the message table")
                         });
                     }
                     furthest = furthest.max(at);
@@ -466,7 +466,7 @@ pub(crate) fn invalid_ie(field: &'static str, rule: &str) -> ValidationError {
     ValidationError {
         severity: Severity::Error,
         field,
-        message: format!("IE breaks a sender rule: {rule}"),
+        message: format!("expected {rule}"),
     }
 }
 
@@ -515,10 +515,8 @@ impl SenderFindings {
     #[cold]
     fn outside(&mut self, field: &'static str, least: usize, most: usize) {
         // A table that gives no upper limit has `usize::MAX` for it.
-        let message = match most {
-            usize::MAX => format!("message-table length is under {least}"),
-            most => format!("message-table length is outside {least}..={most}"),
-        };
+        let octets = crate::common::octet_range(least, most);
+        let message = format!("expected {octets} in the message");
         self.lengths.push(ValidationError {
             severity: Severity::Error,
             field,
@@ -1276,7 +1274,7 @@ macro_rules! nas_message {
     (@encode_opt $buf:ident, $value:ident, $iei:expr, tv1) => {
         if $value.value > 0x0f {
             return Err(Error::EncodingError(
-                "a half octet has four bits".into(),
+                "expected at most 0x0f in a half octet".into(),
             ));
         }
         $buf.push($iei | $value.value);
@@ -1288,7 +1286,7 @@ macro_rules! nas_message {
     (@encode_mand $buf:ident, $self:ident, $field:ident, low_half_first) => {
         if $self.$field.value > 0x0f {
             return Err(Error::EncodingError(
-                concat!(stringify!($field), " is a half octet of four bits").into(),
+                concat!("invalid ", stringify!($field), ": expected at most 0x0f in a half octet").into(),
             ));
         }
         $buf.push($self.$field.value);
@@ -1296,7 +1294,7 @@ macro_rules! nas_message {
     (@encode_mand $buf:ident, $self:ident, $field:ident, high_half_last) => {
         if $self.$field.value > 0x0f {
             return Err(Error::EncodingError(
-                concat!(stringify!($field), " is a half octet of four bits").into(),
+                concat!("invalid ", stringify!($field), ": expected at most 0x0f in a half octet").into(),
             ));
         }
         if let Some(octet) = $buf.last_mut() {
@@ -1312,7 +1310,7 @@ macro_rules! nas_message {
     // before it.
     (@end_before $field:ident, high_half_last) => {
         Err(Error::EncodingError(format!(
-            "a message cannot end before `{}`: it shares its octet with the IE before it",
+            "a message cannot end before `{}`, which shares an octet with the IE before it",
             crate::common::names::name!(stringify!($field))
         )))
     };

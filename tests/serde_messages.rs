@@ -65,7 +65,7 @@ fn a_document_that_is_no_message_is_refused() {
         .unwrap_err()
         .to_string();
     assert!(error.starts_with("invalid Message: "), "{error}");
-    assert!(error.contains("no message `nope`"), "{error}");
+    assert!(error.contains("unknown message \"nope\""), "{error}");
 }
 
 /// An IE is what the tree of a message shows of it: its value, where that
@@ -843,8 +843,8 @@ fn the_ies_that_a_table_has_no_place_for_are_in_the_tree() {
         tree["unknown-ies"] = refused.clone();
         assert_eq!(
             f::Message::from_tree(tree.clone()).unwrap_err().to_string(),
-            "cannot encode: `unknown-ies` is the IEs by their octets in hexadecimal, each with \
-             its IEI first, with a space between two of them",
+            "cannot encode: invalid unknown-ies: expected the octets of each IE in \
+             hexadecimal, with its IEI first and a space between two IEs",
             "{refused}"
         );
     }

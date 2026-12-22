@@ -277,7 +277,7 @@ macro_rules! nas_security_algorithms_ie {
 
             /// The sender rule that [`Self::is_well_formed`] checks, as `validate()` says it.
             pub(crate) const SENDER_RULE: &'static str =
-                "bits 8 and 4 are clear (spare in TS 24.301, reserved values in TS 24.501)";
+                "bits 8 and 4 clear (spare in TS 24.301, reserved values in TS 24.501)";
             /// Returns whether a sender may send this value: bits 8 and 4 are
             /// zero.
             pub fn is_well_formed(&self) -> bool {
@@ -1910,7 +1910,7 @@ macro_rules! tai_list_ie {
                             within_usize("count", *tacs, 1, MAX_TAI_LIST_ELEMENTS).map_err(at)?;
                             let last = u64::from(*first_tac) + *tacs as u64 - 1;
                             if last > u64::from(TaiListEntry::MAX_TAC) {
-                                let fits = "low enough for the last TAC of the range to fit";
+                                let fits = "a TAC with which the last TAC of the range fits";
                                 return Err(at(ValueError::value("first-tac", *first_tac, fits)));
                             }
                             value.push(0x20 | (*tacs - 1) as u8);
@@ -2067,14 +2067,16 @@ macro_rules! paging_restriction_ie {
                         value[1 + usize::from(id / 8)] |= 1 << (id % 8);
                     }
                 } else if !$ids.is_empty() {
-                    let rule = "are written with a restriction type that has their bitmap";
+                    let rule = "no identities for a restriction type without a bitmap";
                     return Err(crate::common::ValueError::combination($field, rule));
                 }
                 Ok(Self::new(value))
             }
 
             /// The sender rule that [`Self::is_well_formed`] checks, as `validate()` says it.
-            pub(crate) const SENDER_RULE: &'static str = "a type that is not reserved, the spare bits zero, and the bitmap with the types that have it, alone";
+            pub(crate) const SENDER_RULE: &'static str = "a type that is not reserved, spare \
+                                                          bits of zero, and a bitmap if the type \
+                                                          has one";
             /// Returns whether a sender may send this value: a defined type,
             /// zero spare bits, and a bitmap if the type has one.
             pub fn is_well_formed(&self) -> bool {
@@ -2132,7 +2134,8 @@ macro_rules! additional_request_result_ie {
             }
 
             /// The sender rule that [`Self::is_well_formed`] checks, as `validate()` says it.
-            pub(crate) const SENDER_RULE: &'static str = "one octet, a decision that is not reserved and the spare bits zero";
+            pub(crate) const SENDER_RULE: &'static str = "one octet with a decision that is not \
+                                                          reserved and spare bits of zero";
             /// Returns whether a sender may send this value: one octet with a
             /// defined decision and zero spare bits.
             pub fn is_well_formed(&self) -> bool {
@@ -2166,13 +2169,13 @@ macro_rules! control_plane_only_indication_ie {
             /// Creates the IE. `cpoi` must be `true`: without the indication,
             /// leave the IE out.
             pub fn from_cpoi(cpoi: bool) -> core::result::Result<Self, crate::common::ValueError> {
-                let rule = "is true in an IE that is sent: a message without the IE says false";
+                let rule = "true: leave the IE out for false";
                 (cpoi.then(Self::control_plane_only))
                     .ok_or(crate::common::ValueError::combination("cpoi", rule))
             }
 
             /// The sender rule that [`Self::is_well_formed`] checks, as `validate()` says it.
-            pub(crate) const SENDER_RULE: &'static str = "CPOI set and the spare bits zero";
+            pub(crate) const SENDER_RULE: &'static str = "CPOI set and spare bits of zero";
             /// Returns whether a sender may send this value: CPOI set and the
             /// spare bits zero.
             pub fn is_well_formed(&self) -> bool {

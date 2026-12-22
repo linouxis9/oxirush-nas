@@ -72,7 +72,7 @@
 //! let refused = kind.set_registration_type(RegistrationTypeValue::Other(8)).unwrap_err();
 //! assert_eq!(
 //!     refused.to_string(),
-//!     "5GS registration type value: 8 is more than 7, the most that its bits hold"
+//!     "invalid 5GS registration type value: expected at most 7, found 8"
 //! );
 //! assert_eq!(kind.value, 0x00);
 //! # }

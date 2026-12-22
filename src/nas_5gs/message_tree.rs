@@ -236,8 +236,8 @@ impl TreeMessage for Message<'_> {
         let discriminator = |written: u8, sublayer: &str, is: u8| {
             (written != is).then(|| {
                 format!(
-                    "`extended-protocol-discriminator` is {written}, and that of a {sublayer} \
-                     message is {is}"
+                    "invalid extended-protocol-discriminator: expected {is} for a {sublayer} \
+                     message, found {written}"
                 )
             })
         };
@@ -249,16 +249,17 @@ impl TreeMessage for Message<'_> {
                         (header.security_header_type != PlainFiveGsNasMessageNotSecurityProtected)
                             .then(|| {
                                 format!(
-                                    "`security-header-type` is {written}, and that of a plain \
-                                 message is \"plain-5gs-nas-message-not-security-protected\": the header that protects a \
-                                 message is its `security-header`"
+                                    "invalid security-header-type: expected \
+                                     \"plain-5gs-nas-message-not-security-protected\", found \
+                                     {written}: write `security-header` for a protected message"
                                 )
                             })
                     })
                     .or_else(|| {
                         let spare = header.spare_half_octet;
-                        (spare > 15)
-                            .then(|| format!("`spare-half-octet` is {spare}, and must be 0 to 15"))
+                        (spare > 15).then(|| {
+                            format!("invalid spare-half-octet: expected 0 to 15, found {spare}")
+                        })
                     })
             }
             Self::Gsm(header, _) => {
@@ -328,11 +329,8 @@ impl Message<'_> {
     ) -> Result<(oxirush_utils::tree::Map, &'static str, String)> {
         let (members, named) = message_tree::typed_members::<Self>(tree, message_tree::Scope::NONE)
             .map_err(Error::EncodingError)?;
-        let named = named.ok_or_else(|| {
-            Error::EncodingError(
-                "a message is written from a tree whose `message-type` names it".into(),
-            )
-        })?;
+        let named = named
+            .ok_or_else(|| Error::EncodingError("expected a tree with a `message-type`".into()))?;
         let (family, kind) = match message_type_place(&named) {
             Some((0, place)) => (
                 "Gmm",
@@ -344,7 +342,8 @@ impl Message<'_> {
             ),
             None => return Err(Error::EncodingError(no_message(&named))),
         };
-        let kind = kind.ok_or_else(|| Error::EncodingError(format!("no message `{named}`")))?;
+        let kind =
+            kind.ok_or_else(|| Error::EncodingError(format!("unknown message {named:?}")))?;
         Ok((members, family, kind))
     }
 
@@ -384,8 +383,8 @@ impl Message<'_> {
         let (protection, tree) = message_tree::protection_of(tree).map_err(Error::EncodingError)?;
         if protection.is_some() {
             return Err(Error::EncodingError(
-                "a message that ends before a mandatory IE is written plain: a security \
-                 context protects its octets"
+                "a message that ends before a mandatory IE cannot be protected: write it without \
+                 a security header"
                     .into(),
             ));
         }
@@ -494,7 +493,7 @@ fn decided(
             ("spare-half-octet", tree!(0)),
         ]);
     }
-    let kind = kind.ok_or("the `message-type` of a message names it")?;
+    let kind = kind.ok_or("expected a `message-type`")?;
     let kind = &message_tree::type_named::<Message>(kind)?;
     match message_type_place(kind).map(|(family, _)| family) {
         Some(0) => Ok(vec![
@@ -519,7 +518,7 @@ pub(crate) fn is_message(kind: &str) -> bool {
 /// it names, or the nearest names.
 fn no_message(kind: &str) -> String {
     if crate::nas_eps::message_tree::is_message(kind) {
-        return format!("no 5GS message `{kind}`: it is an EPS message, which `nas_eps` reads");
+        return format!("unknown 5GS message {kind:?}: it is an EPS message, use `nas_eps`");
     }
     let kinds: Vec<&str> = (GmmMessageType::NAMES.iter().chain(GsmMessageType::NAMES))
         .copied()
@@ -970,7 +969,7 @@ impl N1SmContainer<'_> {
             Some(message) => message_tree::edited(&message, value, inside)?,
             // A container without octets carries what the tree names.
             None if self.0.value.is_empty() => message_tree::contained(value, inside)?,
-            None => return Err("the octets are not a 5GSM message: write them".into()),
+            None => return Err("the octets are not a 5GSM message: write the `octets`".into()),
         };
         let container =
             PayloadContainer::from_n1_sm_message(&message).map_err(message_tree::unencoded)?;
@@ -1095,20 +1094,22 @@ impl MultiplePayloads<'_> {
             Some(container) => container.entries,
             None if self.0.value.is_empty() => Vec::new(),
             None => {
-                return Err("the octets are not a multiple payloads container: write them".into());
+                return Err(
+                    "the octets are not a multiple payloads container: write the `octets`".into(),
+                );
             }
         };
         let members = message_tree::members(value)?;
         if let Some(name) = (members.keys()).find(|name| !readable::same_name(name, "entries")) {
-            return Err(format!("no member `{name}`, expected entries"));
+            return Err(format!("unknown member {name:?}, expected entries"));
         }
         let Some(Value::Array(items)) = members.values().next() else {
-            return Err("`entries` is the list of the payload container entries".into());
+            return Err("expected `entries`, the list of the payload container entries".into());
         };
         let mut entries = Vec::with_capacity(items.len());
         for (at, item) in items.iter().enumerate() {
             let entry = Self::entry(item, had.get(at), scope)
-                .map_err(|error| format!("entry {at}: {error}"))?;
+                .map_err(|error| format!("{error} in entry {at}"))?;
             entries.push(entry);
         }
         PayloadContainer::from_multiple_payload_container(&MultiplePayloadContainer::new(entries))
@@ -1129,7 +1130,7 @@ impl MultiplePayloads<'_> {
         let name = (members.keys())
             .find(|name| readable::same_name(name, "contents"))
             .map(str::to_owned)
-            .ok_or("`contents` is not written")?;
+            .ok_or("missing `contents`")?;
         let contents = members.shift_remove(&name).unwrap_or_default();
         members.insert("contents", Value::Array(Vec::new()));
         if !(members.keys()).any(|name| readable::same_name(name, "optional-ies")) {
@@ -1145,12 +1146,13 @@ impl MultiplePayloads<'_> {
                     PayloadContainer::new(had.map(|had| had.contents.clone()).unwrap_or_default());
                 let (written, _) = N1SmContainer(&had)
                     .written(&contents, scope)
-                    .map_err(|error| format!("contents: {error}"))?;
+                    .map_err(|error| format!("{error} in `contents`"))?;
                 written.value.to_vec()
             }
             None => {
                 return Err(
-                    "`contents` of an entry that is not of N1 SM information are its `octets`"
+                    "invalid contents: expected `octets` in an entry that is not N1 SM \
+                     information"
                         .into(),
                 );
             }
@@ -1391,7 +1393,7 @@ built_ie!(
                 &container.unwrap_or_default(),
             ),
             (None, Some(_)) => {
-                let rule = "is written with `additional-setup-type`";
+                let rule = "`additional-setup-type` with it";
                 Err(ValueError::combination("additional-setup-container", rule))
             }
         }
@@ -1614,8 +1616,8 @@ impl SuciForm {
                         output,
                     )?,
                     _ => {
-                        let rule = "is written with the null scheme and without `scheme-output`, \
-                                    and `scheme-output` with another scheme and without `msin`";
+                        let rule = "either `msin` with the null scheme, or `scheme-output` with \
+                                    another scheme";
                         return Err(ValueError::combination("msin", rule));
                     }
                 })
@@ -1995,8 +1997,7 @@ decoded_ie!(
                 PduAddress::from_ipv4v6_with_smf_ipv6_link_local_address(id, ipv4, smf)
             }
             (None, None, _) => {
-                let rule = "or `ipv6-interface-id` is written: a PDU address has one of them or \
-                            both";
+                let rule = "at least one of `ipv4` and `ipv6-interface-id`";
                 return Err(ValueError::combination("ipv4", rule));
             }
         })

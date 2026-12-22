@@ -29,7 +29,7 @@ use core::fmt;
 /// let error = TimeZone::from_quarter_hours(80).unwrap_err();
 /// assert_eq!(error.member, "time-zone");
 /// assert_eq!(error.fault, ValueFault::Range { given: 80, min: -79, max: 79 });
-/// assert_eq!(error.to_string(), "`time-zone` is 80, and must be -79 to 79");
+/// assert_eq!(error.to_string(), "invalid time-zone: expected -79 to 79, found 80");
 /// ```
 #[non_exhaustive]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -96,9 +96,9 @@ pub enum ValueFault {
         /// What is allowed.
         expected: &'static str,
     },
-    /// The members do not go together.
+    /// The member is wrong for another reason, such as the other members.
     Combination {
-        /// The rule that they break.
+        /// What was expected, such as `` `mapped-sst` with it ``.
         rule: &'static str,
     },
     /// The identity is not valid. The error of oxirush-utils says why.
@@ -150,7 +150,7 @@ impl ValueError {
         Self::of(member, ValueFault::Character { given, expected })
     }
 
-    /// `member` is `given`, and must be `expected`.
+    /// `member` is `given`, and not `expected`.
     pub(crate) fn value(
         member: &'static str,
         given: impl Into<i128>,
@@ -272,73 +272,67 @@ pub(crate) fn counted(
     }
 }
 
-/// The limits `min` to `max`, as a refusal ends, in the words of the errors
-/// of oxirush-utils: "and must have 3", "and must have 2 or 3", "and must
-/// have 4 at least", "and must be 1 to 15".
-fn limits(
-    f: &mut fmt::Formatter<'_>,
-    verb: &str,
-    min: i128,
-    max: i128,
-    unbounded: bool,
-) -> fmt::Result {
+/// The limits `min` to `max`, as an error says what it expected: "expected 3",
+/// "expected 2 or 3", "expected at least 4", "expected 1 to 15".
+fn limits(f: &mut fmt::Formatter<'_>, min: i128, max: i128, unbounded: bool) -> fmt::Result {
     match (min == max, unbounded) {
-        (true, _) => write!(f, ", and must {verb} {min}"),
-        (_, true) => write!(f, ", and must {verb} {min} at least"),
-        _ if min + 1 == max => write!(f, ", and must {verb} {min} or {max}"),
-        _ => write!(f, ", and must {verb} {min} to {max}"),
+        (true, _) => write!(f, "expected {min}"),
+        (_, true) => write!(f, "expected at least {min}"),
+        _ if min + 1 == max => write!(f, "expected {min} or {max}"),
+        _ => write!(f, "expected {min} to {max}"),
     }
 }
 
-/// `given` of what `unit` names in the plural: "1 octet", "2 octets in a
-/// label", "1 entry".
-fn number_of(f: &mut fmt::Formatter<'_>, given: usize, unit: &str) -> fmt::Result {
+/// What `unit` names in the plural, for `count` of them: "octet", "octets in a
+/// label", "entry".
+fn unit_of(f: &mut fmt::Formatter<'_>, count: usize, unit: &str) -> fmt::Result {
     let (word, rest) = unit.split_at(unit.find(' ').unwrap_or(unit.len()));
-    match (given, word.strip_suffix("ies"), word.strip_suffix('s')) {
-        (1, Some(stem), _) => write!(f, "1 {stem}y{rest}"),
-        (1, None, Some(stem)) => write!(f, "1 {stem}{rest}"),
-        _ => write!(f, "{given} {unit}"),
+    match (count, word.strip_suffix("ies"), word.strip_suffix('s')) {
+        (1, Some(stem), _) => write!(f, " {stem}y{rest}"),
+        (1, None, Some(stem)) => write!(f, " {stem}{rest}"),
+        _ => write!(f, " {unit}"),
     }
 }
 
 impl fmt::Display for ValueError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let member = self.member;
-        if let Some(entry) = self.entry {
-            write!(f, "entry {entry}: ")?;
+        // The error of an identity names the identity itself.
+        if !matches!(self.fault, ValueFault::Identity(_)) {
+            write!(f, "invalid {}: ", self.member)?;
         }
+        let number_of = |f: &mut fmt::Formatter<'_>, given, min: usize, max: usize, unit| {
+            let unbounded = max == usize::MAX;
+            limits(f, min as i128, max as i128, unbounded)?;
+            unit_of(f, if unbounded { min } else { max }, unit)?;
+            write!(f, ", found {given}")
+        };
         match self.fault {
             ValueFault::Range { given, min, max } => {
-                write!(f, "`{member}` is {given}")?;
-                limits(f, "be", min, max, false)
+                limits(f, min, max, false)?;
+                write!(f, ", found {given}")
             }
             ValueFault::Length {
                 given,
                 min,
                 max,
                 unit,
-            } => {
-                write!(f, "`{member}` has ")?;
-                number_of(f, given, unit)?;
-                limits(f, "have", min as i128, max as i128, max == usize::MAX)
+            } => number_of(f, given, min, max, unit),
+            ValueFault::Count { given, min, max } => number_of(f, given, min, max, "entries"),
+            ValueFault::Repeated { given } => {
+                write!(f, "expected each value once, found {given} twice")
             }
-            ValueFault::Count { given, min, max } => {
-                write!(f, "`{member}` has ")?;
-                number_of(f, given, "entries")?;
-                limits(f, "have", min as i128, max as i128, max == usize::MAX)
-            }
-            ValueFault::Repeated { given } => write!(f, "`{member}` has {given} twice"),
             ValueFault::Character { given, expected } => {
-                write!(
-                    f,
-                    "`{member}` has the character `{given}`, and must have {expected}"
-                )
+                write!(f, "expected {expected}, found {given:?}")
             }
             ValueFault::Value { given, expected } => {
-                write!(f, "`{member}` is {given}, and must be {expected}")
+                write!(f, "expected {expected}, found {given}")
             }
-            ValueFault::Combination { rule } => write!(f, "`{member}` {rule}"),
+            ValueFault::Combination { rule } => write!(f, "expected {rule}"),
             ValueFault::Identity(error) => write!(f, "{error}"),
+        }?;
+        match self.entry {
+            Some(entry) => write!(f, " in entry {entry}"),
+            None => Ok(()),
         }
     }
 }
@@ -355,51 +349,51 @@ mod tests {
         let text = |error: ValueError| error.to_string();
         assert_eq!(
             text(ValueError::range("pdu-session-identity", 16, 1, 15)),
-            "`pdu-session-identity` is 16, and must be 1 to 15"
+            "invalid pdu-session-identity: expected 1 to 15, found 16"
         );
         assert_eq!(
             text(ValueError::length("mcc", "digits", 2, 3, 3)),
-            "`mcc` has 2 digits, and must have 3"
+            "invalid mcc: expected 3 digits, found 2"
         );
         assert_eq!(
             text(ValueError::length("res", "octets", 2, 4, usize::MAX)),
-            "`res` has 2 octets, and must have 4 at least"
+            "invalid res: expected at least 4 octets, found 2"
         );
         // One of them is in the singular
         assert_eq!(
             text(ValueError::length("mnc", "digits", 1, 2, 3)),
-            "`mnc` has 1 digit, and must have 2 or 3"
+            "invalid mnc: expected 2 or 3 digits, found 1"
         );
         assert_eq!(
             text(ValueError::length("dnn", "octets in a label", 1, 2, 63)),
-            "`dnn` has 1 octet in a label, and must have 2 to 63"
+            "invalid dnn: expected 2 to 63 octets in a label, found 1"
         );
         assert_eq!(
             text(ValueError::count("plmns", 1, 2, 15)),
-            "`plmns` has 1 entry, and must have 2 to 15"
+            "invalid plmns: expected 2 to 15 entries, found 1"
         );
         assert_eq!(
             text(ValueError::count("numbers", 0, 1, 15).at(2)),
-            "entry 2: `numbers` has 0 entries, and must have 1 to 15"
+            "invalid numbers: expected 1 to 15 entries, found 0 in entry 2"
         );
         assert_eq!(
             text(ValueError::repeated("pdu-session-identity", 5)),
-            "`pdu-session-identity` has 5 twice"
+            "invalid pdu-session-identity: expected each value once, found 5 twice"
         );
         assert_eq!(
             text(ValueError::character("digits", 'x', "decimal digits")),
-            "`digits` has the character `x`, and must have decimal digits"
+            "invalid digits: expected decimal digits, found 'x'"
         );
         assert_eq!(
             text(ValueError::value("rate", 5, "10 or more")),
-            "`rate` is 5, and must be 10 or more"
+            "invalid rate: expected 10 or more, found 5"
         );
         assert_eq!(
             text(ValueError::combination(
                 "presentation",
-                "is written with `screening`"
+                "`screening` with it"
             )),
-            "`presentation` is written with `screening`"
+            "invalid presentation: expected `screening` with it"
         );
         // The entry of the innermost list is kept
         assert_eq!(

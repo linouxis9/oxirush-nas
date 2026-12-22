@@ -140,7 +140,9 @@ fn a_coded_value_reads_and_writes_by_its_name() {
     // A name that does not exist is an error that lists those that do.
     let error = named(tree!("congestio")).unwrap_err();
     assert!(
-        error.contains("5gmm-cause: no name `congestio`; the nearest of its 50 is congestion"),
+        error.contains(
+            "unknown name \"congestio\", expected one of 50, such as congestion in `5gmm-cause`"
+        ),
         "{error}"
     );
     // The number of a cause that has a name is that cause.
@@ -198,7 +200,7 @@ fn the_octets_of_an_ie_are_written_as_they_are() {
     };
     assert_eq!(rate("0101"), Ok("2e0501c10101".into()));
     let error = rate("010203").unwrap_err();
-    assert!(error.contains("is not two octets"), "{error}");
+    assert!(error.contains("expected two octets, found"), "{error}");
 }
 
 #[test]
@@ -411,7 +413,7 @@ fn a_container_of_a_message_reads_and_writes_as_its_tree() {
     assert!(
         error
             .unwrap_err()
-            .contains("payload-container: pdu-session-type: no name `ipv5`")
+            .contains("in `pdu-session-type` in `payload-container`")
     );
     // A payload of another type, and a ciphered message, have octets alone.
     let lpp = fgs("7e00670300020102");
@@ -498,7 +500,8 @@ fn a_multiple_payloads_container_is_the_tree_of_its_entries() {
     });
     assert!(
         refused.contains(
-            "entry 1: `contents` of an entry that is not of N1 SM information are its `octets`"
+            "invalid contents: expected `octets` in an entry that is not N1 SM information in \
+             entry 1"
         ),
         "{refused}"
     );
@@ -507,19 +510,19 @@ fn a_multiple_payloads_container_is_the_tree_of_its_entries() {
         entry.unwrap().shift_remove("contents");
     });
     assert!(
-        refused.contains("entry 1: `contents` is not written"),
+        refused.contains("missing `contents` in entry 1"),
         "{refused}"
     );
     let refused = error(|tree| tree["payload-container"]["entry"] = tree!([]));
     assert!(
-        refused.contains("no member `entry`, expected entries"),
+        refused.contains("unknown member \"entry\", expected entries"),
         "{refused}"
     );
     let refused = error(|tree| {
         tree["payload-container"]["entries"][0]["contents"]["pdu-session-type"] = tree!("ipv5");
     });
     assert!(
-        refused.contains("entry 0: contents: pdu-session-type: no name `ipv5`"),
+        refused.contains("in `pdu-session-type` in `contents` in entry 0 in `payload-container`"),
         "{refused}"
     );
 
@@ -550,22 +553,25 @@ fn an_ie_is_taken_out_and_none_is_made_up() {
     // A mandatory IE and a field of the header stay.
     let error = remove("5gs-registration-result").unwrap_err();
     assert!(
-        error.contains("`5gs-registration-result` is mandatory"),
+        error.contains("cannot remove the mandatory IE `5gs-registration-result`"),
         "{error}"
     );
     let error = remove("message-type").unwrap_err();
-    assert!(error.contains("`message-type` is the header"), "{error}");
+    assert!(error.contains("invalid message-type: expected"), "{error}");
     // A name is the one of an IE that the message has.
     let add = |name: &str, ie: Value| fgs_edited(&accept, |tree| tree[name] = ie);
     let error = add("allowed-nsai", tree!({"octets": "0101"})).unwrap_err();
     assert!(
-        error.contains("no IE `allowed-nsai`; the nearest of its 64 is allowed-nssai"),
+        error.contains("unknown IE \"allowed-nsai\", expected one of 64, such as allowed-nssai"),
         "{error}"
     );
     let mut twice = accept.to_tree();
     twice["Allowed NSSAI"] = tree!({"octets": "0101"});
     let error = f::Message::from_tree(twice).unwrap_err().to_string();
-    assert!(error.contains("named twice"), "{error}");
+    assert!(
+        error.contains("duplicate member `allowed-nssai`"),
+        "{error}"
+    );
     // An IE is named in any case, and by the name of its field in the codec.
     for name in ["Allowed NSSAI", "allowed_nssai", "ALLOWED-NSSAI", "5G_GUTI"] {
         let mut tree = accept.to_tree();
@@ -629,7 +635,7 @@ fn a_tree_is_read_through_a_security_header_which_it_shows() {
             .unwrap()
             .shift_remove("security-header");
     });
-    assert!(error.unwrap_err().contains("security-header: "));
+    assert!(error.unwrap_err().contains("invalid security-header: "));
     // A ciphered message has its octets, and no IE to show.
     let ciphered = fgs("7e0200000000001234");
     let tree = ciphered.to_tree();
@@ -653,7 +659,7 @@ fn a_tree_is_read_through_a_security_header_which_it_shows() {
     let added = fgs_edited(&ciphered, |tree| {
         tree["5gmm-cause"] = tree!({"octets": "03"})
     });
-    assert!(added.unwrap_err().contains("no IE `"));
+    assert!(added.unwrap_err().contains("unknown IE \"5gmm-cause\""));
     assert!(ciphered.with_tree(tree!([])).is_err());
     // The same for EPS.
     let protected = eps("17aabbccdd05074403");
@@ -699,7 +705,10 @@ fn an_ie_that_a_tree_writes_has_the_octets_of_what_is_written() {
         "7e00420101"
     );
     let error = accept(tree!({"result": 8})).unwrap_err().to_string();
-    assert!(error.contains("result: 8 is more than 7"), "{error}");
+    assert!(
+        error.contains("expected at most 7, found 8 in `result`"),
+        "{error}"
+    );
     let request = |name: &str, value: Value| {
         let mut tree = tree!({
             "message-type": "registration-request",
@@ -766,15 +775,21 @@ fn the_tree_of_a_container_is_the_tree_of_its_message() {
 fn a_header_that_a_tree_writes_wrong_is_refused_with_why() {
     let protected = fgs("7e01aabbccdd057e006416");
     let error = fgs_edited(&protected, |tree| tree["security-header"] = tree!(5)).unwrap_err();
-    assert!(error.contains("expected struct SecurityHeader"), "{error}");
+    assert!(
+        error.contains("expected an object (SecurityHeader), found 5"),
+        "{error}"
+    );
     let error = fgs_edited(&protected, |tree| tree["message-type"] = tree!(5)).unwrap_err();
-    assert!(error.contains("5 is not a name"), "{error}");
+    assert!(error.contains("found 5"), "{error}");
     let ciphered = fgs("7e0200000000001234");
     let error = fgs_edited(&ciphered, |tree| {
         tree["ciphered-message"] = tree!({"octets": "zz"});
     })
     .unwrap_err();
-    assert!(error.contains("it has `octets` alone"), "{error}");
+    assert!(
+        error.contains("invalid ciphered-message: expected `octets` alone"),
+        "{error}"
+    );
 }
 
 /// The unknown IEs that a tree writes are those of the message that it writes.
@@ -787,7 +802,7 @@ fn the_unknown_ies_that_a_tree_writes_are_kept() {
     let ciphered = fgs("7e0200000000001234");
     let error = fgs_edited(&ciphered, |tree| tree["unknown-ies"] = tree!("700101")).unwrap_err();
     assert!(
-        error.contains("`unknown-ies` are IEs of a message"),
+        error.contains("without IEs of its own cannot have `unknown-ies`"),
         "{error}"
     );
 }
@@ -954,7 +969,7 @@ fn a_list_is_written_by_its_value_and_octets_have_none() {
     assert!(
         error
             .unwrap_err()
-            .contains("abba: this IE has octets and no value")
+            .contains("`abba` has no value to write: write its `octets`")
     );
 }
 
@@ -1104,14 +1119,16 @@ fn an_optional_ie_that_the_message_does_not_have_is_added() {
     for nothing in [Value::Null, tree!({"octets": null})] {
         let error = add("configured-nssai", nothing).unwrap_err();
         assert!(
-            error.contains("configured-nssai: an IE is written with a `value` or `octets`"),
+            error.contains(
+                "expected a value or the `octets` of the IE, found null in `configured-nssai`"
+            ),
             "{error}"
         );
     }
     let error = add("t3512-value", tree!("soon")).unwrap_err();
-    assert!(error.contains("t3512-value: "), "{error}");
+    assert!(error.contains(" in `t3512-value`"), "{error}");
     let error = add("5gmm-cause", tree!("congestion")).unwrap_err();
-    assert!(error.contains("no IE `5gmm-cause`"), "{error}");
+    assert!(error.contains("unknown IE \"5gmm-cause\""), "{error}");
     // Inside the message of a container: SECURITY MODE COMPLETE with the
     // REGISTRATION REQUEST it replays.
     let complete = fgs("7e005e7100137e004101000d0102f8390000000021436587f9");
@@ -1253,7 +1270,8 @@ fn the_parts_of_a_configuration_or_a_restriction_read_and_write_by_name() {
         })
     });
     assert!(error.unwrap_err().ends_with(
-        "`unrestricted-psis` are written with a restriction type that has their bitmap"
+        "invalid unrestricted-psis: expected no identities for a restriction type without a \
+         bitmap in `paging-restriction`"
     ));
     // EPS: a SERVICE REJECT is given S&F satellite operation parameters.
     let reject = eps("074e0a");
@@ -1542,9 +1560,7 @@ fn a_path_names_an_ie_however_it_is_written_and_what_is_not_there_is_nothing() {
     let error = paths::set(&mut edited, "/nas/t3512-value", timer.clone()).unwrap_err();
     assert_eq!(error.kind(), tree::ErrorKind::NoSuchMember);
     assert!(
-        error
-            .to_string()
-            .contains("`t3512-value` is no IE of a message"),
+        error.to_string().contains("has no IE `t3512-value`"),
         "{error}"
     );
     assert_eq!(edited, tree);
@@ -1558,7 +1574,7 @@ fn a_path_names_an_ie_however_it_is_written_and_what_is_not_there_is_nothing() {
         (
             "/nas/no-such-ie",
             NoSuchMember,
-            "`no-such-ie` is no IE of a message `registration-request`",
+            "a message `registration-request` has no IE `no-such-ie`",
         ),
         (
             "/nas/requested-nssai/0/misspelled",
@@ -1600,7 +1616,7 @@ fn a_path_names_an_ie_however_it_is_written_and_what_is_not_there_is_nothing() {
 fn a_path_is_the_names_of_the_tree() {
     use crate::paths;
     let joined = |written: &str, path: &str| {
-        format!("a path is the tree's names joined: write `{written}` at {path}")
+        format!("expected a path of the names of the tree: write `{written}` at {path}")
     };
     // REGISTRATION ACCEPT with a 5G-GUTI and an allowed NSSAI
     let accept = fgs("7e0042010177000bf202f8390100421122334415020101").to_tree();
@@ -1703,7 +1719,7 @@ fn octets_after_the_name_of_an_ie_are_its_octets() {
     assert_eq!(error.kind(), tree::ErrorKind::NoSuchMember);
     assert_eq!(
         error.to_string(),
-        "the tree has the value of this IE and not its octets, which the message has at \
+        "the tree has the value of this IE and not its `octets`: select them in the message at \
          /nas/5g-guti/octets"
     );
     assert_eq!(paths::select(&tree, "/nas/t3512-value/octets"), Ok(vec![]));
@@ -1801,7 +1817,7 @@ fn a_tree_is_edited_at_its_paths() {
     for (edit, reason) in [
         (
             paths::set(&mut tree, "/nas/no-such-ie", tree!(1)),
-            "`no-such-ie` is no IE of a message `registration-request`",
+            "a message `registration-request` has no IE `no-such-ie`",
         ),
         (
             paths::set(&mut tree, "/nas/requested-nssai/4/sst", tree!(1)),
@@ -1823,7 +1839,7 @@ fn a_tree_is_edited_at_its_paths() {
     // A mandatory IE stays: the message says so.
     let error = edited(&|tree| paths::remove(tree, "/nas/5gs-mobile-identity")).unwrap_err();
     assert!(
-        error.contains("`5gs-mobile-identity` is mandatory"),
+        error.contains("cannot remove the mandatory IE `5gs-mobile-identity`"),
         "{error}"
     );
 }
@@ -1888,7 +1904,7 @@ fn a_path_into_the_message_of_a_container_adds_an_ie_that_it_has_not() {
     let error = paths::set(&mut tree, "/nas/nas-message-container/no-such-ie", tree!(1));
     let error = error.unwrap_err().to_string();
     assert!(
-        error.contains("`no-such-ie` is no IE of a message `registration-request`"),
+        error.contains("a message `registration-request` has no IE `no-such-ie`"),
         "{error}"
     );
     let mut tree = fgs(&replayed).to_tree();
@@ -2112,7 +2128,10 @@ fn a_message_in_many_containers_is_read_to_a_depth_and_is_octets_further_in() {
         nested_registration_requests(8)
     );
     let error = written(9).unwrap_err().to_string();
-    assert!(error.contains("more containers than are read"), "{error}");
+    assert!(
+        error.contains("too many containers inside each other"),
+        "{error}"
+    );
 }
 
 #[test]
@@ -2270,26 +2289,30 @@ fn a_service_request_reads_and_writes_its_short_header() {
     paths::remove(&mut partial, "/nas/message-authentication-code").unwrap();
     let error = e::Message::from_tree(partial).unwrap_err().to_string();
     assert!(
-        error.contains("`message-authentication-code` is not written"),
+        error.contains("missing `message-authentication-code`"),
         "{error}"
     );
     // Nothing that the tree says is ignored.
     for (path, value, reason) in [
-        (ksi, tree!(8), "a ksi is 0 to 7"),
+        (ksi, tree!(8), "a ksi from 0 to 7"),
         (
             "/nas/ksi-and-sequence-number/typo",
             tree!(1),
-            "no member `typo`",
+            "unknown member \"typo\"",
+        ),
+        (octets, tree!({"octets": "0102"}), "expected one octet"),
+        (mac, tree!({"octets": "01"}), "expected two octets"),
+        (mac, tree!(1), "expected `octets`, found a value"),
+        (
+            header_type,
+            tree!(2),
+            "expected service-request or 12 to 15, found 2",
         ),
         (
-            octets,
-            tree!({"octets": "0102"}),
-            "its octets are one octet",
+            "/nas/protocol-discriminator",
+            tree!(2),
+            "expected 7, the discriminator of EMM",
         ),
-        (mac, tree!({"octets": "01"}), "its octets are two octets"),
-        (mac, tree!(1), "it has its `octets` alone"),
-        (header_type, tree!(2), "is not service-request, or 12 to 15"),
-        ("/nas/protocol-discriminator", tree!(2), "is not 7"),
     ] {
         let error = set(path, value).unwrap_err();
         assert!(error.contains(reason), "{path}: {error}");
@@ -2300,7 +2323,7 @@ fn a_service_request_reads_and_writes_its_short_header() {
     });
     let error = error.unwrap_err();
     assert!(
-        error.contains("no IE `emm-cause`, expected one of protocol-discriminator"),
+        error.contains("unknown IE \"emm-cause\", expected one of protocol-discriminator"),
         "{error}"
     );
 }
@@ -2349,19 +2372,19 @@ fn a_tree_names_its_message_by_its_name_or_by_its_number() {
     // A number that no message has, and what is neither a name nor a number
     let error = |tree: Value| f::Message::from_tree(tree).unwrap_err().to_string();
     let no_message = error(tree!({"message-type": 0xff}));
-    assert!(no_message.contains("no message `255`"), "{no_message}");
+    assert!(no_message.contains("unknown message 255"), "{no_message}");
     let no_type = error(tree!({"message-type": true}));
     assert!(
-        no_type.contains("is a name or the number of one"),
+        no_type.contains("invalid message-type: expected a name or a number"),
         "{no_type}"
     );
 
     let error = e::Message::from_tree(tree!({"message-type": 0xff})).unwrap_err();
-    assert!(error.to_string().contains("no message `255`"), "{error}");
+    assert!(error.to_string().contains("unknown message 255"), "{error}");
     let error = e::Message::from_tree(tree!({})).unwrap_err().to_string();
     assert_eq!(
         error,
-        "cannot encode: a message is written from a tree whose `message-type` names it"
+        "cannot encode: expected a tree with a `message-type`"
     );
 }
 
@@ -2746,7 +2769,7 @@ fn the_units_of_a_pdu_session_in_a_pdn_connection_have_their_names() {
     });
     let error = error.unwrap_err();
     assert!(
-        error.contains("`pdu-session-id` is a unit of the direction UE to network"),
+        error.contains("found `pdu-session-id` of the direction UE to network"),
         "{error}"
     );
     let error = eps_edited(&request("001a0105"), |tree| {
@@ -2940,17 +2963,17 @@ fn a_unit_of_the_other_direction_is_refused_with_the_unit_of_this_one() {
     };
     assert_eq!(
         refused(tree!([{"dns-server-ipv4-address": "8.8.8.8"}])),
-        "cannot encode: extended-protocol-configuration-options: `dns-server-ipv4-address` is a \
-         unit of the direction network to UE, and this message is sent in the direction UE to \
-         network: expected `dns-server-ipv4-address-request`, the unit of the same identifier \
-         (0x000d)"
+        "cannot encode: expected `dns-server-ipv4-address-request` in the direction UE to \
+         network, found `dns-server-ipv4-address` of the direction network to UE in \
+         `extended-protocol-configuration-options`"
     );
     // The two names of an identifier need not be alike
     let error = refused(tree!([{"selected-bearer-control-mode": "ms-only"}]));
     assert!(
         error.ends_with(
-            "expected `ms-support-of-network-requested-bearer-control`, the unit of the same \
-             identifier (0x0005)"
+            "expected `ms-support-of-network-requested-bearer-control` in the direction UE to \
+             network, found `selected-bearer-control-mode` of the direction network to UE in \
+             `extended-protocol-configuration-options`"
         ),
         "{error}"
     );
@@ -2960,9 +2983,9 @@ fn a_unit_of_the_other_direction_is_refused_with_the_unit_of_this_one() {
     let error = f::Message::from_tree(tree).unwrap_err().to_string();
     assert!(
         error.ends_with(
-            "`ipv4-link-mtu` is a unit of the direction network to UE, and this message is sent \
-             in the direction UE to network: expected `ipv4-link-mtu-request`, the unit of the \
-             same identifier (0x0010)"
+            "expected `ipv4-link-mtu-request` in the direction UE to network, found \
+             `ipv4-link-mtu` of the direction network to UE in \
+             `extended-protocol-configuration-options`"
         ),
         "{error}"
     );
@@ -2978,23 +3001,22 @@ fn a_unit_of_the_other_direction_is_refused_with_the_unit_of_this_one() {
     };
     assert_eq!(
         refused(tree!(["dns-server-ipv4-address-request"])),
-        "cannot encode: protocol-configuration-options: `dns-server-ipv4-address-request` is a \
-         unit of the direction UE to network, and this message is sent in the direction network \
-         to UE: expected `dns-server-ipv4-address`, the unit of the same identifier (0x000d)"
+        "cannot encode: expected `dns-server-ipv4-address` in the direction network to UE, found \
+         `dns-server-ipv4-address-request` of the direction UE to network in \
+         `protocol-configuration-options`"
     );
     // An identifier that the network has no unit of
     assert_eq!(
         refused(tree!(["ip-address-allocation-via-nas-signalling"])),
-        "cannot encode: protocol-configuration-options: \
-         `ip-address-allocation-via-nas-signalling` is a unit of the direction UE to network, and \
-         this message is sent in the direction network to UE, which has no unit of the same \
-         identifier (0x000a)"
+        "cannot encode: expected a unit of the direction network to UE, found \
+         `ip-address-allocation-via-nas-signalling` of the direction UE to network, and no unit \
+         has its identifier 0x000a in `protocol-configuration-options`"
     );
     // A name that no direction has is refused with the names that exist
     let error = refused(tree!(["dns-server-ipv4-adress-request"]));
     assert!(
         error.contains(
-            "no name `dns-server-ipv4-adress-request`; the nearest of its 28 are \
+            "unknown name \"dns-server-ipv4-adress-request\", expected one of 28, such as \
              dns-server-ipv4-address-request, dns-server-ipv6-address-request"
         ),
         "{error}"
@@ -3017,8 +3039,8 @@ fn a_value_that_is_refused_says_what_was_expected() {
     let error = refused(tree!([{"container": {"identifier": 13, "contents": "08080808"}}]));
     assert!(
         error.ends_with(
-            "the container of the identifier 0x000d cannot have the contents `08080808` in the \
-             direction UE to network"
+            "invalid container 0x000d: the contents `08080808` are not allowed in the direction \
+             UE to network in `extended-protocol-configuration-options`"
         ),
         "{error}"
     );
@@ -3033,8 +3055,8 @@ fn a_value_that_is_refused_says_what_was_expected() {
     .unwrap_err();
     assert_eq!(
         error,
-        "cannot encode: protocol-configuration-options: `protocol-configuration-options` has 252 \
-         octets, and must have 1 to 251"
+        "cannot encode: invalid protocol-configuration-options: expected 1 to 251 octets, found \
+         252 in `protocol-configuration-options`"
     );
 }
 
@@ -3051,17 +3073,18 @@ fn a_value_that_its_constructor_refuses_says_the_member_and_the_limit() {
     // A number outside its range, with the entry of the list that it is in
     assert_eq!(
         fgs_tree(tree!({"message-type": "service-accept", "pdu-session-status": [5, 16]})),
-        "cannot encode: pdu-session-status: entry 1: `pdu-session-identity` is 16, and must be 1 to 15"
+        "cannot encode: invalid pdu-session-identity: expected 1 to 15, found 16 in entry 1 in \
+         `pdu-session-status`"
     );
     assert_eq!(
         eps_tree(tree!({"message-type": "emm-information", "local-time-zone": -80})),
-        "cannot encode: local-time-zone: `time-zone` is -80, and must be -79 to 79"
+        "cannot encode: invalid time-zone: expected -79 to 79, found -80 in `local-time-zone`"
     );
 
     // Digits and octets outside their length
     assert_eq!(
         fgs_tree(tree!({"message-type": "identity-response", "mobile-identity": {"imei": "1234"}})),
-        "cannot encode: mobile-identity: `imei` has 4 digits, and must have 15"
+        "cannot encode: invalid imei: expected 15 digits, found 4 in `mobile-identity`"
     );
     assert_eq!(
         eps_tree(tree!({
@@ -3072,8 +3095,8 @@ fn a_value_that_its_constructor_refuses_says_the_member_and_the_limit() {
             "request-type": "initial",
             "access-point-name": "internet..mnc093",
         })),
-        "cannot encode: access-point-name: `access-point-name` has 0 octets in a label, and must \
-         have 1 to 63"
+        "cannot encode: invalid access-point-name: expected 1 to 63 octets in a label, found 0 \
+         in `access-point-name`"
     );
 
     // Entries outside their number
@@ -3083,7 +3106,7 @@ fn a_value_that_its_constructor_refuses_says_the_member_and_the_limit() {
             "5gs-registration-result": {"result": "3gpp-access"},
             "equivalent-plmns": plmns(16),
         })),
-        "cannot encode: equivalent-plmns: `plmns` has 16 entries, and must have 1 to 15"
+        "cannot encode: invalid plmns: expected 1 to 15 entries, found 16 in `equivalent-plmns`"
     );
     assert_eq!(
         eps_tree(tree!({
@@ -3091,7 +3114,7 @@ fn a_value_that_its_constructor_refuses_says_the_member_and_the_limit() {
             "eps-update-result": "ta-updated",
             "equivalent-plmns": plmns(16),
         })),
-        "cannot encode: equivalent-plmns: `plmns` has 16 entries, and must have 1 to 15"
+        "cannot encode: invalid plmns: expected 1 to 15 entries, found 16 in `equivalent-plmns`"
     );
 
     // Members that do not go together
@@ -3100,7 +3123,8 @@ fn a_value_that_its_constructor_refuses_says_the_member_and_the_limit() {
             "message-type": "configuration-update-command",
             "allowed-nssai": [{"sst": 1}, {"sst": 1, "mapped-sd": "000001"}],
         })),
-        "cannot encode: allowed-nssai: entry 1: `mapped-sd` is written with `mapped-sst`"
+        "cannot encode: invalid mapped-sd: expected `mapped-sst` with it in entry 1 in \
+         `allowed-nssai`"
     );
     assert_eq!(
         eps_tree(tree!({
@@ -3118,8 +3142,8 @@ fn a_value_that_its_constructor_refuses_says_the_member_and_the_limit() {
                 "additional-setup-container": "00",
             },
         })),
-        "cannot encode: header-compression-configuration: `additional-setup-container` is written \
-         with `additional-setup-type`"
+        "cannot encode: invalid additional-setup-container: expected `additional-setup-type` \
+         with it in `header-compression-configuration`"
     );
 
     // A value that is there twice, a character that the member does not
@@ -3132,20 +3156,20 @@ fn a_value_that_its_constructor_refuses_says_the_member_and_the_limit() {
     .unwrap_err();
     assert_eq!(
         error,
-        "cannot encode: pdu-session-reactivation-result-error-cause: entry 1: \
-         `pdu-session-identity` has 5 twice"
+        "cannot encode: invalid pdu-session-identity: expected each value once, found 5 twice in \
+         entry 1 in `pdu-session-reactivation-result-error-cause`"
     );
     assert_eq!(
         eps_tree(tree!({
             "message-type": "identity-response",
             "mobile-identity": {"imei": "35609204079301x"},
         })),
-        "cannot encode: mobile-identity: `imei` has the character `x`, and must have decimal digits"
+        "cannot encode: invalid imei: expected decimal digits, found 'x' in `mobile-identity`"
     );
     assert_eq!(
         fgs_tree(tree!({"message-type": "service-accept", "t3448-value": 100_000})),
-        "cannot encode: t3448-value: `seconds` is 100000, and must be up to 31 times 2 seconds, 1 \
-         minute or 6 minutes"
+        "cannot encode: invalid seconds: expected up to 31 times 2 seconds, 1 minute or 6 \
+         minutes, found 100000 in `t3448-value`"
     );
 
     // An edited tree and a tree alone are told what a tree is: the fields
@@ -3160,20 +3184,21 @@ fn a_value_that_its_constructor_refuses_says_the_member_and_the_limit() {
     .unwrap_err();
     assert_eq!(
         error,
-        "cannot encode: universal-time-and-local-time-zone: `time-zone-quarter-hours` is 80, and \
-         must be -79 to 79"
+        "cannot encode: invalid time-zone-quarter-hours: expected -79 to 79, found 80 in \
+         `universal-time-and-local-time-zone`"
     );
     let mut tree = eps("0761").to_tree();
     tree["local-time-zone"] = tree!(80);
     assert_eq!(
         e::Message::from_tree(tree).unwrap_err().to_string(),
-        "cannot encode: local-time-zone: `time-zone` is 80, and must be -79 to 79"
+        "cannot encode: invalid time-zone: expected -79 to 79, found 80 in `local-time-zone`"
     );
     let mut tree = accept.to_tree();
     tree["pdu-session-status"] = tree!([0]);
     assert_eq!(
         f::Message::from_tree(tree).unwrap_err().to_string(),
-        "cannot encode: pdu-session-status: entry 0: `pdu-session-identity` is 0, and must be 1 to 15"
+        "cannot encode: invalid pdu-session-identity: expected 1 to 15, found 0 in entry 0 in \
+         `pdu-session-status`"
     );
 
     // The message of a container says why it does not encode: the PDN
@@ -3185,8 +3210,8 @@ fn a_value_that_its_constructor_refuses_says_the_member_and_the_limit() {
     .unwrap_err();
     assert_eq!(
         error,
-        "cannot encode: esm-message-container: an ESM header has the protocol discriminator 2 \
-         and an EPS bearer identity of 0 to 15"
+        "cannot encode: expected the protocol discriminator 2 and an EPS bearer identity from 0 \
+         to 15 in an ESM header in `esm-message-container`"
     );
 }
 
@@ -3338,11 +3363,11 @@ fn nothing_that_is_written_is_cut_or_made_up() {
     assert_eq!(edited("010203").unwrap(), "7e0042010115050401010203");
     assert_eq!(
         edited("01020304"),
-        refused("allowed-nssai: \"01020304\" is not 3 octets")
+        refused("expected 3 octets, found \"01020304\" in `sd` in entry 0 in `allowed-nssai`")
     );
     assert_eq!(
         edited("0102"),
-        refused("allowed-nssai: \"0102\" is not 3 octets")
+        refused("expected 3 octets, found \"0102\" in `sd` in entry 0 in `allowed-nssai`")
     );
     let tree = |sd: Value| {
         fgs_tree(tree!({
@@ -3355,11 +3380,11 @@ fn nothing_that_is_written_is_cut_or_made_up() {
     assert_eq!(tree(tree!("010203")).unwrap(), "7e0042010115050401010203");
     assert_eq!(
         tree(tree!("01020304")),
-        refused("allowed-nssai: \"01020304\" is not 3 octets")
+        refused("expected 3 octets, found \"01020304\" in `sd` in entry 0 in `allowed-nssai`")
     );
     assert_eq!(
         tree(tree!([1, 2, 3, 4])),
-        refused("allowed-nssai: [1,2,3,4] is not a list of 3")
+        refused("expected a list of 3, found [1,2,3,4] in `sd` in entry 0 in `allowed-nssai`")
     );
     let contents = |sd: Value| {
         serde_json::from_value::<f::SNssaiContents>(
@@ -3395,11 +3420,11 @@ fn nothing_that_is_written_is_cut_or_made_up() {
     );
     assert_eq!(
         address(tree!("0a00000102")),
-        refused("pdn-address: \"0a00000102\" is not 4 octets")
+        refused("expected 4 octets, found \"0a00000102\" in `pdn-address`")
     );
     assert_eq!(
         address(tree!("0a0000")),
-        refused("pdn-address: \"0a0000\" is not 4 octets")
+        refused("expected 4 octets, found \"0a0000\" in `pdn-address`")
     );
     let identity = |mac: &'static str| {
         fgs_tree(tree!({
@@ -3412,7 +3437,7 @@ fn nothing_that_is_written_is_cut_or_made_up() {
         identity("010203040506").unwrap(),
         "7e005c000706010203040506"
     );
-    let error = "mobile-identity: \"01020304050607\" is not 6 octets";
+    let error = "expected 6 octets, found \"01020304050607\" in `address` in `mobile-identity`";
     assert_eq!(identity("01020304050607"), refused(error));
 
     // A value that writes no member of its IE: the IE had no octets, and
@@ -3426,21 +3451,21 @@ fn nothing_that_is_written_is_cut_or_made_up() {
         "7e00420101"
     );
     assert_eq!(accept(tree!({"sms-allowed": true})).unwrap(), "7e00420108");
-    let error = "5gs-registration-result: {} writes no member of the IE";
+    let error = "expected at least one member of the IE, found {} in `5gs-registration-result`";
     assert_eq!(accept(tree!({})), refused(error));
     let attach = eps("07411108298039103254769802f07000040201d011");
     let mut tree = attach.to_tree();
     tree["ue-network-capability"] = tree!({});
     assert_eq!(
         eps_tree(tree).map(|_| ()),
-        refused("ue-network-capability: {} writes no member of the IE")
+        refused("expected at least one member of the IE, found {} in `ue-network-capability`")
     );
     // A list without an entry, of an IE that has one at least
     let mut tree = fgs("2e0101c211000901000631310101ff0106060064060032").to_tree();
     tree["authorized-qos-rules"] = tree!([]);
     assert_eq!(
         fgs_tree(tree).map(|_| ()),
-        refused("authorized-qos-rules: `qos-rules` has 0 entries, and must have 1 at least")
+        refused("invalid qos-rules: expected at least 1 entry, found 0 in `authorized-qos-rules`")
     );
 
     // A header that the message is not sent with: the tree was taken, and
@@ -3453,18 +3478,21 @@ fn nothing_that_is_written_is_cut_or_made_up() {
     assert_eq!(reject("spare-half-octet", tree!(15)).unwrap(), "7ef04416");
     assert_eq!(
         reject("spare-half-octet", tree!(16)),
-        refused("`spare-half-octet` is 16, and must be 0 to 15")
+        refused("invalid spare-half-octet: expected 0 to 15, found 16")
     );
     assert_eq!(
         reject("security-header-type", tree!("integrity-protected")),
         refused(
-            "`security-header-type` is \"integrity-protected\", and that of a plain message is \
-             \"plain-5gs-nas-message-not-security-protected\": the header that protects a message is its `security-header`"
+            "invalid security-header-type: expected \
+             \"plain-5gs-nas-message-not-security-protected\", found \"integrity-protected\": \
+             write `security-header` for a protected message"
         )
     );
     assert_eq!(
         reject("extended-protocol-discriminator", tree!(46)),
-        refused("`extended-protocol-discriminator` is 46, and that of a 5GMM message is 126")
+        refused(
+            "invalid extended-protocol-discriminator: expected 126 for a 5GMM message, found 46"
+        )
     );
     let release = |member: &str, written: Value| {
         let mut tree = tree!({
@@ -3481,7 +3509,9 @@ fn nothing_that_is_written_is_cut_or_made_up() {
     );
     assert_eq!(
         release("extended-protocol-discriminator", tree!(126)),
-        refused("`extended-protocol-discriminator` is 126, and that of a 5GSM message is 46")
+        refused(
+            "invalid extended-protocol-discriminator: expected 46 for a 5GSM message, found 126"
+        )
     );
     let information = |member: &str, written: Value| {
         let mut tree = tree!({"message-type": "esm-information-request"});
@@ -3496,11 +3526,11 @@ fn nothing_that_is_written_is_cut_or_made_up() {
     );
     assert_eq!(
         information("eps-bearer-identity", tree!(16)),
-        refused("`eps-bearer-identity` is 16, and must be 0 to 15")
+        refused("invalid eps-bearer-identity: expected 0 to 15, found 16")
     );
     assert_eq!(
         information("protocol-discriminator", tree!(7)),
-        refused("`protocol-discriminator` is 7, and that of an ESM message is 2")
+        refused("invalid protocol-discriminator: expected 2 for an ESM message, found 7")
     );
     let reject = |member: &str, written: Value| {
         let mut tree = tree!({"message-type": "attach-reject", "emm-cause": "congestion"});
@@ -3509,13 +3539,14 @@ fn nothing_that_is_written_is_cut_or_made_up() {
     };
     assert_eq!(
         reject("protocol-discriminator", tree!(2)),
-        refused("`protocol-discriminator` is 2, and that of an EMM message is 7")
+        refused("invalid protocol-discriminator: expected 7 for an EMM message, found 2")
     );
     assert_eq!(
         reject("security-header-type", tree!("integrity-protected")),
         refused(
-            "`security-header-type` is \"integrity-protected\", and that of a plain message is \
-             \"plain-nas-message-not-security-protected\": the header that protects a message is its `security-header`"
+            "invalid security-header-type: expected \
+             \"plain-nas-message-not-security-protected\", found \"integrity-protected\": write \
+             `security-header` for a protected message"
         )
     );
     // A tree alone gives a message that has octets, as an edited one does
@@ -3523,7 +3554,7 @@ fn nothing_that_is_written_is_cut_or_made_up() {
     tree["spare-half-octet"] = tree!(16);
     assert_eq!(
         f::Message::from_tree(tree).map_err(|e| e.to_string()),
-        refused("`spare-half-octet` is 16, and must be 0 to 15")
+        refused("invalid spare-half-octet: expected 0 to 15, found 16")
     );
 }
 
@@ -3665,7 +3696,7 @@ fn the_trees_without_octets_are_what_a_context_deciphered() {
     });
     assert_eq!(
         f::Message::from_tree(tree).unwrap_err().to_string(),
-        "cannot encode: `spare-half-octet` is 16, and must be 0 to 15"
+        "cannot encode: invalid spare-half-octet: expected 0 to 15, found 16"
     );
     // And a plain message has octets or is refused: every fixture
     for (name, wire) in fixtures(include_str!("../tests/fixtures/nas-5gs.tsv")) {
@@ -3888,7 +3919,10 @@ fn the_protection_scheme_of_a_suci_is_shown_by_its_name() {
     let error = tree::from_value::<f::MobileIdentity>(&written)
         .unwrap_err()
         .to_string();
-    assert!(error.contains("is written with the null scheme"), "{error}");
+    assert!(
+        error.contains("expected either `msin` with the null scheme"),
+        "{error}"
+    );
 }
 
 /// An algorithm of a UE security capability that a value lists twice is refused, as
@@ -3900,7 +3934,7 @@ fn an_algorithm_listed_twice_is_refused_as_the_ie_has_it_once() {
         .unwrap_err()
         .to_string();
     assert!(
-        error.contains(r#"the IE would be {"ea":[1,2],"ia":[2]"#),
+        error.contains(r#"the IE would read as {"ea":[1,2],"ia":[2]"#),
         "{error}"
     );
 }
@@ -3945,7 +3979,7 @@ fn an_emm_transport_has_no_other_entry() {
     for entry in [tree!(1), tree!({"octets": "01"})] {
         let error = eps_edited(&transport, |tree| tree["other"] = entry).unwrap_err();
         assert!(
-            error.contains("`other` is no entry of an EMM TRANSPORT"),
+            error.contains("unknown member `other` of an EMM TRANSPORT"),
             "{error}"
         );
     }
@@ -3968,7 +4002,7 @@ fn a_value_that_a_setter_does_not_write_is_refused() {
     let error = tree::from_value::<f::S1UeNetworkCapability>(&written)
         .unwrap_err()
         .to_string();
-    assert!(error.contains("eia cannot be [1,7]"), "{error}");
+    assert!(error.contains("cannot set eia to [1,7]"), "{error}");
     let accept = fgs("7e00420181");
     assert_eq!(
         accept.to_tree()["5gs-registration-result"],

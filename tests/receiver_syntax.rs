@@ -313,7 +313,7 @@ fn a_message_of_many_ies_that_it_has_no_place_for_is_kept_and_reported_shortly()
     assert_eq!(texts[32], "967 more findings of this kind are not listed");
     assert_eq!(
         texts[33],
-        "Unknown IEI 0x01 is encoded as comprehension required"
+        "unknown IEI 0x01 is encoded as \"comprehension required\""
     );
     assert_eq!(texts[65], "968 more findings of this kind are not listed");
 

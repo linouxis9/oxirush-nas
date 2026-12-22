@@ -343,7 +343,7 @@ impl Validate for Message<'_> {
                         severity: Severity::Error,
                         field: "extended_protocol_discriminator",
                         message: format!(
-                            "Expected 0x7e for 5GMM, got 0x{:02x}",
+                            "expected 0x7e for a 5GMM message, found 0x{:02x}",
                             hdr.extended_protocol_discriminator
                         ),
                     });
@@ -355,7 +355,7 @@ impl Validate for Message<'_> {
                         severity: Severity::Error,
                         field: "security_header_type",
                         message: format!(
-                            "Plain 5GMM message shall use SHT=PlainFiveGsNasMessageNotSecurityProtected, got {:?}",
+                            "expected the type of a plain message, found {:?}",
                             hdr.security_header_type
                         ),
                     });
@@ -370,7 +370,7 @@ impl Validate for Message<'_> {
                         severity: Severity::Error,
                         field: "extended_protocol_discriminator",
                         message: format!(
-                            "Expected 0x2e for 5GSM, got 0x{:02x}",
+                            "expected 0x2e for a 5GSM message, found 0x{:02x}",
                             hdr.extended_protocol_discriminator
                         ),
                     });
@@ -379,10 +379,7 @@ impl Validate for Message<'_> {
                     errs.push(ValidationError {
                         severity: Severity::Error,
                         field: "pdu_session_identity",
-                        message: format!(
-                            "Invalid PDU session identity {}",
-                            hdr.pdu_session_identity
-                        ),
+                        message: format!("expected 1 to 15, found {}", hdr.pdu_session_identity),
                     });
                 }
                 if hdr.procedure_transaction_identity == 255
@@ -397,7 +394,9 @@ impl Validate for Message<'_> {
                     errs.push(ValidationError {
                         severity: Severity::Error,
                         field: "procedure_transaction_identity",
-                        message: "Invalid 5GSM procedure transaction identity".into(),
+                        message: "expected 1 to 254 in a request of the UE, and 0 to 254 in \
+                                  another message"
+                            .into(),
                     });
                 }
                 joined(errs, msg.validate())
@@ -409,7 +408,7 @@ impl Validate for Message<'_> {
                         severity: Severity::Error,
                         field: "extended_protocol_discriminator",
                         message: format!(
-                            "Security-protected outer header must use 0x7e (5GMM), got 0x{:02x}",
+                            "expected 0x7e for a protected message, found 0x{:02x}",
                             hdr.extended_protocol_discriminator
                         ),
                     });
@@ -420,7 +419,9 @@ impl Validate for Message<'_> {
                     errs.push(ValidationError {
                         severity: Severity::Error,
                         field: "security_header_type",
-                        message: "SecurityProtected wrapper has SHT=PlainFiveGsNasMessageNotSecurityProtected".into(),
+                        message: "expected the type of a protected message, found that of a \
+                                  plain one"
+                            .into(),
                     });
                 }
                 push_header_spare(&mut errs, hdr.spare_half_octet);
@@ -436,7 +437,8 @@ impl Validate for Message<'_> {
                             errs.push(ValidationError {
                                 severity: Severity::Error,
                                 field: "plain_fgs_nas_message",
-                                message: "Ciphertext requires a ciphered security header and nonempty body".into(),
+                                message: "expected a ciphered security header type and at least \
+                                          1 octet of ciphertext".into(),
                             });
                         }
                     }
@@ -444,14 +446,16 @@ impl Validate for Message<'_> {
                         severity: Severity::Error,
                         field: "plain_fgs_nas_message",
                         message:
-                            "Security-protected 5GS NAS message shall carry a plain inner 5GMM message"
+                            "expected a plain 5GMM message inside a protected one, found another \
+                             protected message"
                                 .into(),
                     }),
                     Message::Gsm(_, _) => errs.push(ValidationError {
                         severity: Severity::Error,
                         field: "plain_fgs_nas_message",
                         message:
-                            "Security-protected 5GS NAS message shall carry a plain inner 5GMM message; 5GSM messages are protected only via the enclosing 5GMM message"
+                            "expected a plain 5GMM message inside a protected one, found a 5GSM \
+                             message: put it in a 5GMM message"
                                 .into(),
                     }),
                     Message::Gmm(inner_hdr, inner_msg) => {
@@ -463,7 +467,8 @@ impl Validate for Message<'_> {
                             errs.push(ValidationError {
                                 severity: Severity::Error,
                                 field: "plain_fgs_nas_message",
-                                message: "Ciphered security header cannot carry cleartext".into(),
+                                message: "expected ciphertext under a ciphered security header \
+                                          type, found a message in clear".into(),
                             });
                         }
                         if inner_hdr.extended_protocol_discriminator
@@ -473,7 +478,7 @@ impl Validate for Message<'_> {
                                 severity: Severity::Error,
                                 field: "plain_fgs_nas_message.extended_protocol_discriminator",
                                 message: format!(
-                                    "inner plain 5GMM message shall use EPD=0x7e, got 0x{:02x}",
+                                    "expected 0x7e for a 5GMM message, found 0x{:02x}",
                                     inner_hdr.extended_protocol_discriminator
                                 ),
                             });
@@ -485,7 +490,7 @@ impl Validate for Message<'_> {
                                 severity: Severity::Error,
                                 field: "plain_fgs_nas_message.security_header_type",
                                 message: format!(
-                                    "inner plain 5GMM message shall use SHT=PlainFiveGsNasMessageNotSecurityProtected, got {:?}",
+                                    "expected the type of a plain message, found {:?}",
                                     inner_hdr.security_header_type
                                 ),
                             });
@@ -498,7 +503,9 @@ impl Validate for Message<'_> {
                                 severity: Severity::Error,
                                 field: "security_header_type",
                                 message:
-                                    "SecurityModeCommand requires integrity protection with new context"
+                                    "expected \"integrity protected with new 5G NAS security \
+                                     context\" for a SECURITY MODE COMMAND (TS 24.501 Table \
+                                     9.3.1)"
                                         .into(),
                             });
                         }
@@ -510,7 +517,9 @@ impl Validate for Message<'_> {
                                 severity: Severity::Error,
                                 field: "security_header_type",
                                 message:
-                                    "SecurityModeComplete requires ciphering with new context"
+                                    "expected \"integrity protected and ciphered with new 5G NAS \
+                                     security context\" for a SECURITY MODE COMPLETE (TS 24.501 \
+                                     Table 9.3.1)"
                                         .into(),
                             });
                         }
@@ -522,7 +531,9 @@ impl Validate for Message<'_> {
                                     severity: Severity::Error,
                                     field: "security_header_type",
                                     message:
-                                        "IntegrityProtectedWithNewFiveGNasSecurityContext is only valid for SecurityModeCommand per TS 24.501 Table 9.3.1 note 1"
+                                        "\"integrity protected with new 5G NAS security \
+                                         context\" is only for a SECURITY MODE COMMAND (TS \
+                                         24.501 Table 9.3.1)"
                                             .into(),
                                 });
                             }
@@ -533,7 +544,9 @@ impl Validate for Message<'_> {
                                     severity: Severity::Error,
                                     field: "security_header_type",
                                     message:
-                                        "IntegrityProtectedAndCipheredWithNewFiveGNasSecurityContext is only valid for SecurityModeComplete per TS 24.501 Table 9.3.1 note 2"
+                                        "\"integrity protected and ciphered with new 5G NAS \
+                                         security context\" is only for a SECURITY MODE COMPLETE \
+                                         (TS 24.501 Table 9.3.1)"
                                             .into(),
                                 });
                             }
@@ -637,7 +650,8 @@ macro_rules! impl_validate_snssai_eap {
                         errors.push(ValidationError {
                             severity: Severity::Error,
                             field: "s_nssai",
-                            message: "Mandatory S-NSSAI must use a valid 1–4 octet value".into(),
+                            message: "expected 1, 2 or 4 octets: an SST, with an SD or a mapped \
+                                      SST".into(),
                         });
                     }
                     push_ie_strict_result(&mut errors, "eap_message", self.eap_message.validate_strict());
@@ -689,7 +703,7 @@ fn push_header_spare(errors: &mut Vec<ValidationError>, spare_half_octet: u8) {
         errors.push(ValidationError {
             severity: Severity::Error,
             field: "spare_half_octet",
-            message: format!("Spare half octet must be zero, got 0x{spare_half_octet:x}"),
+            message: format!("expected 0, found 0x{spare_half_octet:x}"),
         });
     }
 }
@@ -700,9 +714,9 @@ fn push_payload_container_type(
 ) {
     if let Some(container_type) = container_type {
         let message = if container_type.value & 0xF0 != 0 {
-            Some("Spare half octet must be zero")
+            Some("expected bits 8 to 5 clear")
         } else if container_type.kind().name().is_none() {
-            Some("Payload container type is reserved")
+            Some("reserved payload container type")
         } else {
             None
         };
@@ -725,7 +739,7 @@ fn push_sor_direction(
         errors.push(ValidationError {
             severity: Severity::Error,
             field: "sor_transparent_container",
-            message: "SOR grammar or data type does not match the NAS message direction".into(),
+            message: "expected a container of the direction of the message".into(),
         });
     }
 }
@@ -773,13 +787,15 @@ fn push_optional_epco(
             errors.push(ValidationError {
                 severity: Severity::Error,
                 field: "extended_protocol_configuration_options",
-                message: "ePCO must contain at least one octet".into(),
+                message: "expected at least 1 octet, found none".into(),
             });
         } else if epco.value[0] & 0xf8 != 0x80 {
             errors.push(ValidationError {
                 severity: Severity::Error,
                 field: "extended_protocol_configuration_options",
-                message: "ePCO extension bit and spare bits are invalid".into(),
+                message: "expected the extension bit set and spare bits of zero in the first \
+                          octet"
+                    .into(),
             });
         }
     }
@@ -799,7 +815,7 @@ impl Validate for RegistrationRequest<'_> {
             errs.push(ValidationError {
                 severity: Severity::Error,
                 field: "fgs_registration_type",
-                message: format!("Invalid registration type value {reg_type}"),
+                message: format!("unknown registration type {reg_type}"),
             });
         }
 
@@ -808,7 +824,7 @@ impl Validate for RegistrationRequest<'_> {
             errs.push(ValidationError {
                 severity: Severity::Error,
                 field: "fgs_mobile_identity",
-                message: "Mobile identity is empty".into(),
+                message: "expected an identity, found no octets".into(),
             });
         } else {
             let id_type = self.fgs_mobile_identity.value[0] & 0x07;
@@ -818,7 +834,8 @@ impl Validate for RegistrationRequest<'_> {
                     severity: Severity::Warning,
                     field: "fgs_mobile_identity",
                     message: format!(
-                        "Unusual identity type {id_type} for registration (expected SUCI=1 or GUTI=2)"
+                        "expected a SUCI (1) or a 5G-GUTI (2) in a REGISTRATION REQUEST, found \
+                         the identity type {id_type}"
                     ),
                 });
             }
@@ -832,7 +849,10 @@ impl Validate for RegistrationRequest<'_> {
             errs.push(ValidationError {
                 severity: Severity::Error,
                 field: "non_current_native_nas_key_set_identifier",
-                message: format!("A native ngKSI is 0 to 6, got 0x{:x}", ksi.value),
+                message: format!(
+                    "expected a native ngKSI from 0 to 6, found 0x{:x}",
+                    ksi.value
+                ),
             });
         }
 
@@ -855,17 +875,17 @@ impl Validate for RegistrationRequest<'_> {
             (Some(_), Some(_)) => errs.push(ValidationError {
                 severity: Severity::Error,
                 field: "payload_container_type",
-                message: "REGISTRATION REQUEST only carries a UE policy payload container".into(),
+                message: "expected a UE policy container in a REGISTRATION REQUEST".into(),
             }),
             (None, Some(_)) => errs.push(ValidationError {
                 severity: Severity::Error,
                 field: "payload_container_type",
-                message: "Payload container type is required with a payload container".into(),
+                message: "required with a payload container".into(),
             }),
             (Some(_), None) => errs.push(ValidationError {
                 severity: Severity::Error,
                 field: "payload_container",
-                message: "Payload container is required with its type".into(),
+                message: "required with a payload container type".into(),
             }),
         }
 
@@ -883,7 +903,7 @@ impl Validate for RegistrationAccept<'_> {
             errs.push(ValidationError {
                 severity: Severity::Error,
                 field: "fgs_registration_result",
-                message: "Registration result value is empty".into(),
+                message: "expected 1 octet, found none".into(),
             });
         }
 
@@ -921,7 +941,7 @@ impl Validate for RegistrationReject<'_> {
             errs.push(ValidationError {
                 severity: Severity::Warning,
                 field: "fgmm_cause",
-                message: format!("Unknown 5GMM cause code 0x{:02x}", self.fgmm_cause.value),
+                message: format!("unknown 5GMM cause 0x{:02x}", self.fgmm_cause.value),
             });
         }
         if let Some(cause) = &self.extended_5gmm_cause {
@@ -959,15 +979,14 @@ impl Validate for AuthenticationRequest<'_> {
             errs.push(ValidationError {
                 severity: Severity::Error,
                 field: "authentication_parameter_rand",
-                message: "RAND and AUTN are required together for 5G AKA".into(),
+                message: "expected both RAND and AUTN for 5G AKA, or neither".into(),
             });
         }
         if (has_rand && has_autn) == self.eap_message.is_some() {
             errs.push(ValidationError {
                 severity: Severity::Error,
                 field: "eap_message",
-                message: "exactly one of the 5G AKA or EAP authentication challenges is required"
-                    .into(),
+                message: "expected one challenge, either of 5G AKA or of EAP".into(),
             });
         }
 
@@ -984,7 +1003,7 @@ impl Validate for AuthenticationFailure<'_> {
             errs.push(ValidationError {
                 severity: Severity::Error,
                 field: "authentication_failure_parameter",
-                message: "AUTS is required when cause is SynchFailure (0x15)".into(),
+                message: "required with the cause 0x15, synch failure".into(),
             });
         }
 
@@ -1002,14 +1021,14 @@ impl Validate for SecurityModeCommand<'_> {
             errs.push(ValidationError {
                 severity: Severity::Warning,
                 field: "selected_nas_security_algorithms",
-                message: format!("Unknown ciphering algorithm 0x{:x}", (sa.value >> 4) & 0x0F),
+                message: format!("unknown ciphering algorithm 0x{:x}", (sa.value >> 4) & 0x0F),
             });
         }
         if IntegrityAlgorithm::named(sa.integrity_raw()).is_none() {
             errs.push(ValidationError {
                 severity: Severity::Warning,
                 field: "selected_nas_security_algorithms",
-                message: format!("Unknown integrity algorithm 0x{:x}", sa.value & 0x0F),
+                message: format!("unknown integrity algorithm 0x{:x}", sa.value & 0x0F),
             });
         }
         // NIA0 is generally not allowed per TS 33.501 §5.5.1.2,
@@ -1018,7 +1037,9 @@ impl Validate for SecurityModeCommand<'_> {
             errs.push(ValidationError {
                 severity: Severity::Warning,
                 field: "selected_nas_security_algorithms",
-                message: "NIA0 (null integrity) selected — only valid for emergency services per TS 33.501 §5.5.1.2".into(),
+                message: "the null integrity algorithm NIA0 is only for emergency services (TS \
+                          33.501 §5.5.1.2)"
+                    .into(),
             });
         }
 
@@ -1039,8 +1060,7 @@ impl Validate for SecurityModeComplete<'_> {
             errors.push(ValidationError {
                 severity: Severity::Error,
                 field: "imeisv",
-                message: "IMEISV must contain a 9-octet mobile identity with matching length"
-                    .into(),
+                message: "expected an IMEISV of 9 octets".into(),
             });
         }
         if self
@@ -1052,7 +1072,7 @@ impl Validate for SecurityModeComplete<'_> {
             errors.push(ValidationError {
                 severity: Severity::Error,
                 field: "non_imeisv_pei",
-                message: "Transmitted IMEI spare digit must be zero".into(),
+                message: "expected the spare digit 0 at the end of an IMEI".into(),
             });
         }
         errors
@@ -1066,7 +1086,7 @@ impl Validate for IdentityRequest<'_> {
             errs.push(ValidationError {
                 severity: Severity::Error,
                 field: "identity_type",
-                message: "Spare bits in 5GS identity type must be zero".into(),
+                message: "expected spare bits of zero".into(),
             });
         }
         let id_type = self.identity_type.value & 0x07;
@@ -1074,7 +1094,7 @@ impl Validate for IdentityRequest<'_> {
             errs.push(ValidationError {
                 severity: Severity::Error,
                 field: "identity_type",
-                message: format!("Invalid identity type {id_type}"),
+                message: format!("unknown identity type {id_type}"),
             });
         }
         errs
@@ -1088,7 +1108,7 @@ impl Validate for IdentityResponse<'_> {
             errs.push(ValidationError {
                 severity: Severity::Error,
                 field: "mobile_identity",
-                message: "Mobile identity is empty".into(),
+                message: "expected an identity, found no octets".into(),
             });
         }
         if self
@@ -1099,7 +1119,7 @@ impl Validate for IdentityResponse<'_> {
             errs.push(ValidationError {
                 severity: Severity::Error,
                 field: "mobile_identity",
-                message: "Transmitted IMEI spare digit must be zero".into(),
+                message: "expected the spare digit 0 at the end of an IMEI".into(),
             });
         }
         errs
@@ -1114,7 +1134,7 @@ impl Validate for ServiceRequest<'_> {
                 severity: Severity::Error,
                 field: "service_type",
                 message: format!(
-                    "Reserved service type 0x{:x}",
+                    "reserved service type 0x{:x}",
                     self.service_type.service_type_raw()
                 ),
             });
@@ -1123,7 +1143,7 @@ impl Validate for ServiceRequest<'_> {
             errs.push(ValidationError {
                 severity: Severity::Error,
                 field: "fg_s_tmsi",
-                message: "5G-S-TMSI is empty".into(),
+                message: "expected a 5G-S-TMSI, found no octets".into(),
             });
         }
         errs
@@ -1161,14 +1181,14 @@ impl Validate for UlNasTransport<'_> {
             errs.push(ValidationError {
                 severity: Severity::Error,
                 field: "request_type",
-                message: "Request type uses a reserved sender value or non-zero spare bit".into(),
+                message: "expected a request type that a sender uses and a spare bit of 0".into(),
             });
         }
         if self.has_conditional_ie_error() {
             errs.push(ValidationError {
                 severity: Severity::Error,
                 field: "pdu_session_id",
-                message: "PDU session ID is required for N1 SM or CIoT user data payload".into(),
+                message: "required with N1 SM information or a CIoT user data container".into(),
             });
         }
 
@@ -1180,7 +1200,7 @@ impl Validate for UlNasTransport<'_> {
             errs.push(ValidationError {
                 severity: Severity::Error,
                 field: "additional_information",
-                message: "Additional information is required for LPP or SLPP payload".into(),
+                message: "required with an LPP or SLPP container".into(),
             });
         }
 
@@ -1188,7 +1208,7 @@ impl Validate for UlNasTransport<'_> {
             errs.push(ValidationError {
                 severity: Severity::Error,
                 field: "payload_container",
-                message: "Payload container is empty".into(),
+                message: "expected at least 1 octet, found none".into(),
             });
         }
 
@@ -1225,7 +1245,7 @@ impl Validate for DlNasTransport<'_> {
             errs.push(ValidationError {
                 severity: Severity::Error,
                 field: "pdu_session_id",
-                message: "PDU session ID is required for N1 SM or CIoT user data payload".into(),
+                message: "required with N1 SM information or a CIoT user data container".into(),
             });
         }
 
@@ -1240,7 +1260,8 @@ impl Validate for DlNasTransport<'_> {
             errs.push(ValidationError {
                 severity: Severity::Error,
                 field: "additional_information",
-                message: "Additional information is required for this positioning payload".into(),
+                message: "required with an LPP, SLPP, location services or UPP-CMI container"
+                    .into(),
             });
         }
 
@@ -1248,7 +1269,7 @@ impl Validate for DlNasTransport<'_> {
             errs.push(ValidationError {
                 severity: Severity::Error,
                 field: "payload_container",
-                message: "Payload container is empty".into(),
+                message: "expected at least 1 octet, found none".into(),
             });
         }
 
@@ -1279,8 +1300,7 @@ impl Validate for ControlPlaneServiceRequest<'_> {
             errs.push(ValidationError {
                 severity: Severity::Error,
                 field: "ciot_small_data_container",
-                message: "CIoT small data container shall not be combined with other optional IEs"
-                    .into(),
+                message: "expected no other optional IE with a CIoT small data container".into(),
             });
         }
 
@@ -1296,16 +1316,14 @@ impl Validate for ControlPlaneServiceRequest<'_> {
             errs.push(ValidationError {
                 severity: Severity::Error,
                 field: "payload_container_type",
-                message:
-                    "Payload container type is required when the payload container IE is present"
-                        .into(),
+                message: "required with a payload container".into(),
             });
         }
         if self.payload_container_type.is_some() && self.payload_container.is_none() {
             errs.push(ValidationError {
                 severity: Severity::Error,
                 field: "payload_container",
-                message: "Payload container is required when its type IE is present".into(),
+                message: "required with a payload container type".into(),
             });
         }
 
@@ -1313,7 +1331,7 @@ impl Validate for ControlPlaneServiceRequest<'_> {
             errs.push(ValidationError {
                 severity: Severity::Error,
                 field: "pdu_session_id",
-                message: "PDU session ID is required for a CIoT user data payload container".into(),
+                message: "required with a CIoT user data container".into(),
             });
         }
 
@@ -1332,7 +1350,9 @@ impl Validate for PduSessionEstablishmentRequest<'_> {
             errs.push(ValidationError {
                 severity: Severity::Error,
                 field: "integrity_protection_maximum_data_rate",
-                message: "UL and DL rates must use 64 kbps, NULL, or full-rate codes".into(),
+                message: "expected 64 kbps, NULL or the full data rate, for uplink and for \
+                          downlink"
+                    .into(),
             });
         }
         if let Some(session_type) = &self.pdu_session_type
@@ -1341,7 +1361,7 @@ impl Validate for PduSessionEstablishmentRequest<'_> {
             errs.push(ValidationError {
                 severity: Severity::Error,
                 field: "pdu_session_type",
-                message: "PDU session type uses a reserved value or non-zero spare bit".into(),
+                message: "expected a type that a sender uses and a spare bit of 0".into(),
             });
         }
         if let Some(ssc_mode) = &self.ssc_mode
@@ -1350,7 +1370,7 @@ impl Validate for PduSessionEstablishmentRequest<'_> {
             errs.push(ValidationError {
                 severity: Severity::Error,
                 field: "ssc_mode",
-                message: "SSC mode uses a reserved sender value or non-zero spare bit".into(),
+                message: "expected a mode that a sender uses and a spare bit of 0".into(),
             });
         }
         if let Some(address) = &self.suggested_interface_identifier {
@@ -1358,13 +1378,13 @@ impl Validate for PduSessionEstablishmentRequest<'_> {
                 errs.push(ValidationError {
                     severity: Severity::Error,
                     field: "suggested_interface_identifier",
-                    message: "PDU address contents do not match the selected type".into(),
+                    message: "expected the address of its PDU session type".into(),
                 });
             } else if address.smf_ipv6_ll_indicator() {
                 errs.push(ValidationError {
                     severity: Severity::Error,
                     field: "suggested_interface_identifier",
-                    message: "SI6LLA is not sent by the UE".into(),
+                    message: "expected no SMF address indication (SI6LLA) from the UE".into(),
                 });
             }
         }
@@ -1393,7 +1413,7 @@ impl Validate for PduSessionEstablishmentAccept<'_> {
             errs.push(ValidationError {
                 severity: Severity::Error,
                 field: "selected_pdu_session_type",
-                message: "PDU session type uses a reserved value or non-zero spare bit".into(),
+                message: "expected a type that a sender uses and a spare bit of 0".into(),
             });
         }
         let selected_ssc_mode = self.selected_ssc_mode.value;
@@ -1402,8 +1422,7 @@ impl Validate for PduSessionEstablishmentAccept<'_> {
             errs.push(ValidationError {
                 severity: Severity::Error,
                 field: "selected_ssc_mode",
-                message: "selected SSC mode uses a reserved sender value or non-zero spare bit"
-                    .into(),
+                message: "expected a mode that a sender uses and a spare bit of 0".into(),
             });
         }
         push_optional_epco(
@@ -1418,7 +1437,7 @@ impl Validate for PduSessionEstablishmentAccept<'_> {
             errs.push(ValidationError {
                 severity: Severity::Error,
                 field: "pdu_address",
-                message: "PDU address contents do not match the selected type".into(),
+                message: "expected the address of its PDU session type".into(),
             });
         }
 
@@ -1427,7 +1446,7 @@ impl Validate for PduSessionEstablishmentAccept<'_> {
             errs.push(ValidationError {
                 severity: Severity::Error,
                 field: "authorized_qos_rules",
-                message: "QoS rules are empty".into(),
+                message: "expected at least one QoS rule, found none".into(),
             });
         }
         push_ie_strict_result(
@@ -1460,7 +1479,7 @@ impl Validate for PduSessionEstablishmentReject<'_> {
             errs.push(ValidationError {
                 severity: Severity::Warning,
                 field: "fgsm_cause",
-                message: format!("Unknown 5GSM cause code 0x{:02x}", self.fgsm_cause.value),
+                message: format!("unknown 5GSM cause 0x{:02x}", self.fgsm_cause.value),
             });
         }
         if let Some(container) = &self.service_level_aa_container {
@@ -1497,9 +1516,7 @@ impl Validate for PduSessionModificationRequest<'_> {
             errs.push(ValidationError {
                 severity: Severity::Error,
                 field: "requested_qos_flow_descriptions",
-                message:
-                    "EPS bearer identity shall not be included in a mobile-originated 5GSM message"
-                        .into(),
+                message: "expected no EPS bearer identity in a message from the UE".into(),
             });
         }
         if let Some(container) = &self.service_level_aa_container {
@@ -1567,7 +1584,7 @@ impl Validate for ServiceLevelAuthenticationCommand<'_> {
             errs.push(ValidationError {
                 severity: Severity::Error,
                 field: "service_level_aa_container",
-                message: "Mandatory container must contain at least 3 octets".into(),
+                message: "expected at least 3 octets".into(),
             });
         }
         push_ie_strict_result(
@@ -1586,7 +1603,7 @@ impl Validate for ServiceLevelAuthenticationComplete<'_> {
             errs.push(ValidationError {
                 severity: Severity::Error,
                 field: "service_level_aa_container",
-                message: "Mandatory container must contain at least 3 octets".into(),
+                message: "expected at least 3 octets".into(),
             });
         }
         push_ie_strict_result(
@@ -1605,7 +1622,7 @@ impl Validate for RelayKeyRequest<'_> {
             errors.push(ValidationError {
                 severity: Severity::Error,
                 field: "relay_key_request_parameters",
-                message: "Mandatory relay key request parameters require at least 20 octets".into(),
+                message: "expected at least 20 octets".into(),
             });
         }
         errors
@@ -1619,8 +1636,7 @@ impl Validate for RelayKeyAccept<'_> {
             errors.push(ValidationError {
                 severity: Severity::Error,
                 field: "relay_key_response_parameters",
-                message: "Mandatory relay key response parameters require at least 49 octets"
-                    .into(),
+                message: "expected at least 49 octets".into(),
             });
         }
         push_optional_eap(&mut errors, self.eap_message.as_ref());
@@ -1637,7 +1653,7 @@ impl Validate for NotificationResponse<'_> {
             errors.push(ValidationError {
                 severity: Severity::Error,
                 field: "pdu_session_status",
-                message: "PDU session status must contain 2–32 octets".into(),
+                message: "expected 2 to 32 octets".into(),
             });
         }
         errors
@@ -1661,7 +1677,7 @@ impl Validate for RemoteUeReport<'_> {
                 errors.push(ValidationError {
                     severity: Severity::Error,
                     field,
-                    message: "Remote UE context list must contain at least 13 octets".into(),
+                    message: "expected at least 13 octets".into(),
                 });
             }
         }
@@ -1676,7 +1692,9 @@ impl Validate for PduSessionModificationComplete<'_> {
             errors.push(ValidationError {
                 severity: Severity::Error,
                 field: "fgsm_cause",
-                message: "IEI 0x59 is receiver-compatible Release-15.3 syntax and shall not be sent by a current-release implementation".into(),
+                message: "IEI 0x59 is of Release 15.3: a receiver reads it, and a sender leaves \
+                          it out"
+                    .into(),
             });
         }
         push_optional_epco(
@@ -1691,7 +1709,7 @@ impl Validate for PduSessionModificationComplete<'_> {
             errors.push(ValidationError {
                 severity: Severity::Error,
                 field: "port_management_information_container",
-                message: "Optional container must contain at least one octet".into(),
+                message: "expected at least 1 octet, found none".into(),
             });
         }
         errors
@@ -1707,7 +1725,7 @@ impl Validate for DeregistrationRequestUeOriginating<'_> {
                 severity: Severity::Error,
                 field: "de_registration_type",
                 message: format!(
-                    "Invalid access type value {}",
+                    "unknown access type {}",
                     self.de_registration_type.access_type_raw()
                 ),
             });
@@ -1717,7 +1735,7 @@ impl Validate for DeregistrationRequestUeOriginating<'_> {
             errs.push(ValidationError {
                 severity: Severity::Error,
                 field: "fgs_mobile_identity",
-                message: "Mobile identity is empty".into(),
+                message: "expected an identity, found no octets".into(),
             });
         }
 
@@ -1734,7 +1752,7 @@ impl Validate for DeregistrationRequestUeTerminated<'_> {
                 severity: Severity::Error,
                 field: "de_registration_type",
                 message: format!(
-                    "Invalid access type value {}",
+                    "unknown access type {}",
                     self.de_registration_type.access_type_raw()
                 ),
             });
@@ -1752,10 +1770,7 @@ impl Validate for Notification<'_> {
             errs.push(ValidationError {
                 severity: Severity::Error,
                 field: "access_type",
-                message: format!(
-                    "Invalid access type value {}",
-                    self.access_type.access_type_raw()
-                ),
+                message: format!("unknown access type {}", self.access_type.access_type_raw()),
             });
         }
 
@@ -1915,7 +1930,7 @@ mod tests {
         let message = Message::decode(&wire).unwrap();
         assert_eq!(message.encode().unwrap(), wire);
         assert!(message.validate().iter().any(|error| {
-            error.field == "identity_type" && error.message.contains("Spare bits")
+            error.field == "identity_type" && error.message.contains("spare bits of zero")
         }));
     }
 
@@ -1925,7 +1940,7 @@ mod tests {
         let message = Message::decode(&wire).unwrap();
         assert_eq!(message.encode().unwrap(), wire);
         assert!(message.validate().iter().any(|error| {
-            error.field == "payload_container_type" && error.message.contains("Spare")
+            error.field == "payload_container_type" && error.message.contains("bits 8 to 5 clear")
         }));
     }
 

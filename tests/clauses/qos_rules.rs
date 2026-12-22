@@ -784,7 +784,7 @@ fn a_rule_runs_to_the_end_of_its_length() {
     assert_eq!(received.parse_rules(), [Ok(added)]);
     // The strict check says that no rule could be read
     let error = ie("01000100").validate_strict().unwrap_err().to_string();
-    assert!(error.contains("could not be parsed"), "{error}");
+    assert!(error.contains("expected complete QoS rules"), "{error}");
 }
 
 #[test]

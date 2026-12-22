@@ -102,6 +102,17 @@ impl Bounded {
     }
 }
 
+/// The lengths `least` to `most` as an error says them: "1 octet", "at least 3
+/// octets", "2 to 13 octets". `most` is `usize::MAX` for no upper limit.
+pub(crate) fn octet_range(least: usize, most: usize) -> String {
+    let unit = |count| if count == 1 { "octet" } else { "octets" };
+    match most {
+        usize::MAX => format!("at least {least} {}", unit(least)),
+        most if most == least => format!("{least} {}", unit(least)),
+        most => format!("{least} to {most} octets"),
+    }
+}
+
 /// The findings of `first`, then those of `second`.
 pub(crate) fn joined(
     mut first: Vec<ValidationError>,
@@ -135,7 +146,7 @@ pub(crate) fn with_optional_ie_checks(
     {
         required.error("unknown_ies", || {
             format!(
-                "Unknown IEI 0x{:02x} is encoded as comprehension required",
+                "unknown IEI 0x{:02x} is encoded as \"comprehension required\"",
                 ie.iei
             )
         });
@@ -153,8 +164,8 @@ pub(crate) fn with_optional_ie_checks(
         if length != Ok(octets.len()) {
             framed.error("unknown_ies", || {
                 format!(
-                    "Unknown IEI 0x{:02x} has {} octets, which are not one IE of the format \
-                     of its IEI (TS 24.007 §11.2.4)",
+                    "unknown IEI 0x{:02x} has {} octets, which are not one IE of its format (TS \
+                     24.007 §11.2.4)",
                     ie.iei,
                     octets.len()
                 )
@@ -264,10 +275,7 @@ macro_rules! ie_rules {
         fn sender_length_fault(&self) -> Option<String> {
             let within = ($least..=$most).contains(&self.value.len());
             // A clause that gives no upper limit has `usize::MAX` for it.
-            (!within).then(|| match $most {
-                usize::MAX => format!("a value of at least {} octets", $least),
-                most => format!("a value of {} to {most} octets", $least),
-            })
+            (!within).then(|| $crate::common::octet_range($least, $most))
         }
     };
     (@sender) => {

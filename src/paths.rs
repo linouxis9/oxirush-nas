@@ -77,15 +77,15 @@
 //! let tree = tree!({"message-type": "registration-reject"});
 //! assert_eq!(
 //!     Message::from_tree(tree).unwrap_err().to_string(),
-//!     "cannot encode: `5gmm-cause` is not written"
+//!     "cannot encode: missing `5gmm-cause`"
 //! );
 //!
 //! // A value that its IE cannot carry says the member and the limit
 //! let tree = tree!({"message-type": "service-accept", "pdu-session-status": [5, 16]});
 //! assert_eq!(
 //!     Message::from_tree(tree).unwrap_err().to_string(),
-//!     "cannot encode: pdu-session-status: entry 1: `pdu-session-identity` is 16, and must be \
-//!      1 to 15"
+//!     "cannot encode: invalid pdu-session-identity: expected 1 to 15, found 16 in entry 1 in \
+//!      `pdu-session-status`"
 //! );
 //! ```
 //!
@@ -113,7 +113,7 @@
 //! tree["5gmm-cause"] = tree!({"octets": "ffff"});
 //! assert_eq!(
 //!     reject.with_tree(tree).unwrap_err().to_string(),
-//!     r#"cannot encode: 5gmm-cause: "ffff" is not one octet"#
+//!     r#"cannot encode: expected one octet, found "ffff" in `5gmm-cause`"#
 //! );
 //! ```
 //!
@@ -306,8 +306,9 @@
 //! tree["5gmm-cause"] = tree!("illegal-ue");
 //! assert_eq!(
 //!     protected.with_tree(tree.clone()).unwrap_err().to_string(),
-//!     "cannot encode: the message authentication code of `security-header` is that of the \
-//!      message as it was: write the code of the edited message, or edit the plain message"
+//!     "cannot encode: the message authentication code of `security-header` is the one of \
+//!      the message before the edit: write the code of the edited message too, or edit the plain \
+//!      message"
 //! );
 //!
 //! // The tree writes the code of the edited message
@@ -603,7 +604,7 @@ impl Trees {
                 None => break written,
             }
         };
-        let reason = format!("a path is the tree's names joined: write `{written}`");
+        let reason = format!("expected a path of the names of the tree: write `{written}`");
         Err(Error::new(ErrorKind::NoSuchMember, path, reason))
     }
 
@@ -624,8 +625,8 @@ impl Trees {
             // A message has the octets of each IE.
             None if self.message => next.absent(OCTETS, Shape::Octets(at.clone())),
             _ => {
-                let reason =
-                    "the tree has the value of this IE and not its octets, which the message has";
+                let reason = "the tree has the value of this IE and not its `octets`: select them \
+                              in the message";
                 return Err(Error::new(ErrorKind::NoSuchMember, "", reason));
             }
         }
@@ -659,7 +660,7 @@ impl Family for Trees {
         // No IE of the two systems has a value with a member `value`.
         if tree::same_name(segment, VALUE) && !has(VALUE) {
             self.joined.set(next.index());
-            let reason = "a path is the tree's names joined";
+            let reason = "expected a path of the names of the tree";
             return Err(Error::new(ErrorKind::Refused, "", reason));
         }
         if !tree::same_name(segment, OCTETS) || has(OCTETS) {
@@ -703,7 +704,7 @@ impl Family for Trees {
             false => Absent::Refused(Error::new(
                 ErrorKind::NoSuchMember,
                 "",
-                format!("`{name}` is no IE of a message `{kind}`"),
+                format!("a message `{kind}` has no IE `{name}`"),
             )),
         }
     }

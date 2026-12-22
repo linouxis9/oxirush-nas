@@ -144,8 +144,8 @@ pub(crate) fn type_of(value: &Value) -> &'static str {
 pub(crate) fn none_of(name: &str, names: &[&str], what: &str) -> String {
     // A text that is like none of the names can be a secret
     let no = match HIDDEN.get() && oxirush_utils::tree::nearest(names, name, 1).is_empty() {
-        true => format!("no such {what}"),
-        false => format!("no {what} `{name}`"),
+        true => format!("unknown {what}"),
+        false => format!("unknown {what} {name:?}"),
     };
     if names.is_empty() {
         return format!("{no}: there is none");
@@ -163,17 +163,13 @@ pub(crate) fn none_of(name: &str, names: &[&str], what: &str) -> String {
             .take(3)
             .collect();
     }
-    match near[..] {
-        [] => format!(
-            "{no}, expected one of {}, and {} more",
+    match near.is_empty() {
+        true => format!(
+            "{no}, expected one of {} and {} more",
             names[..8].join(", "),
             count - 8
         ),
-        [one] => format!("{no}; the nearest of its {count} is {one}"),
-        [ref near @ .., last] => format!(
-            "{no}; the nearest of its {count} are {} and {last}",
-            near.join(", ")
-        ),
+        false => format!("{no}, expected one of {count}, such as {}", near.join(", ")),
     }
 }
 
@@ -258,27 +254,13 @@ pub(crate) fn from_value<T: Readable>(value: &Value) -> Result<T, String> {
     T::read(value)
 }
 
-/// What `value` is, as an error says it is not what is expected.
-pub(crate) fn unexpected(value: &Value) -> String {
-    match value {
-        value if HIDDEN.get() => written(value),
-        Value::Null => "unit value".into(),
-        Value::Bool(value) => format!("boolean `{value}`"),
-        Value::Number(number) => match (number.as_u64(), number.as_i64(), number.as_f64()) {
-            (Some(number), _, _) => format!("integer `{number}`"),
-            (_, Some(number), _) => format!("integer `{number}`"),
-            (_, _, Some(number)) => format!("floating point `{number}`"),
-            _ => format!("number `{number}`"),
-        },
-        Value::String(text) => format!("string {text:?}"),
-        Value::Array(_) => "sequence".into(),
-        Value::Object(_) => "map".into(),
-    }
-}
-
 /// The error of a value that is not of the kind `expected`.
 pub(crate) fn invalid_type(value: &Value, expected: &str) -> String {
-    format!("invalid type: {}, expected {expected}", unexpected(value))
+    let found = match value {
+        Value::Array(_) | Value::Object(_) => type_of(value).into(),
+        value => written(value),
+    };
+    format!("expected {expected}, found {found}")
 }
 
 /// Octets as the member or the variant `name` shows them.
@@ -370,14 +352,20 @@ pub(crate) fn each_item(
     mut read: impl FnMut(&Value) -> Result<(), String>,
 ) -> Result<(), String> {
     match value {
-        Value::Array(items) if items.len() == length => items.iter().try_for_each(read),
-        Value::Array(_) => Err(format!("{} is not a list of {length}", written(value))),
+        Value::Array(items) if items.len() == length => entries(items, read),
+        Value::Array(_) => Err(format!(
+            "expected a list of {length}, found {}",
+            written(value)
+        )),
         value => match octets_from(value, Some(length)) {
             Some(octets) if octets.len() == length => {
                 (octets.into_iter()).try_for_each(|octet| read(&Value::from(octet)))
             }
-            _ if length == 1 => Err(format!("{} is not one octet", written(value))),
-            _ => Err(format!("{} is not {length} octets", written(value))),
+            _ if length == 1 => Err(format!("expected one octet, found {}", written(value))),
+            _ => Err(format!(
+                "expected {length} octets, found {}",
+                written(value)
+            )),
         },
     }
 }
@@ -455,23 +443,16 @@ pub(crate) fn members_into<'v>(
             for (member, value) in members {
                 let at = known(member, fields, "member")?;
                 if read[at].is_some() {
-                    return Err(format!("duplicate field `{}`", fields[at]));
+                    return Err(format!("duplicate member `{}`", fields[at]));
                 }
                 read[at] = Some(value);
             }
         }
         Value::Array(items) => {
-            if items.len() < fields.len() {
-                let plural = if fields.len() == 1 { "" } else { "s" };
+            if items.len() != fields.len() {
                 return Err(format!(
-                    "invalid length {}, expected struct {name} with {} element{plural}",
-                    items.len(),
-                    fields.len()
-                ));
-            }
-            if items.len() > fields.len() {
-                return Err(format!(
-                    "invalid length {}, expected fewer elements in array",
+                    "invalid {name}: expected {} members, found a list of {}",
+                    fields.len(),
                     items.len()
                 ));
             }
@@ -479,7 +460,7 @@ pub(crate) fn members_into<'v>(
                 read[at] = Some(item);
             }
         }
-        value => return Err(invalid_type(value, &format!("struct {name}"))),
+        value => return Err(invalid_type(value, &format!("an object ({name})"))),
     }
     Ok(())
 }
@@ -487,9 +468,25 @@ pub(crate) fn members_into<'v>(
 /// The member `field` of a struct, which `value` writes or leaves out.
 pub(crate) fn member<T: Readable>(value: Option<&Value>, field: &str) -> Result<T, String> {
     match value {
-        Some(value) => T::read(value),
-        None => T::missing().ok_or_else(|| format!("`{field}` is not written")),
+        Some(value) => T::read(value).map_err(|error| in_member(error, field)),
+        None => T::missing().ok_or_else(|| format!("missing `{field}`")),
     }
+}
+
+/// `error` with its place, the member `field`.
+#[cold]
+pub(crate) fn in_member(error: String, field: &str) -> String {
+    format!("{error} in `{field}`")
+}
+
+/// The items of a list, each read by `read`. An error names its entry.
+fn entries(
+    items: &[Value],
+    mut read: impl FnMut(&Value) -> Result<(), String>,
+) -> Result<(), String> {
+    (items.iter().enumerate()).try_for_each(|(entry, item)| {
+        read(item).map_err(|error| format!("{error} in entry {entry}"))
+    })
 }
 
 /// The variant of an enum of the variants `variants` that `value` writes,
@@ -506,7 +503,7 @@ pub(crate) fn variant<'v>(
         }
         value => {
             return Err(format!(
-                "{} is not a name, or a name with its contents",
+                "expected a name, or a name with its contents, found {}",
                 written(value)
             ));
         }
@@ -519,7 +516,7 @@ pub(crate) fn unit_variant(name: &str, contents: Option<&Value>) -> Result<(), S
     match contents {
         None | Some(Value::Null) => Ok(()),
         Some(contents) => Err(format!(
-            "`{name}` has no contents, and {} is given",
+            "expected `{name}` without contents, found {}",
             written(contents)
         )),
     }
@@ -570,7 +567,7 @@ fn whole<T>(
     // The range is written out only for an error.
     let (least, most) = range;
     let outside = |number: &dyn core::fmt::Display| {
-        format!("{number} is not a number from {least} to {most}")
+        format!("expected a number from {least} to {most}, found {number}")
     };
     if let Some(number) = value.as_str().and_then(hexadecimal) {
         return unsigned(number).ok_or_else(|| outside(&number));
@@ -658,7 +655,7 @@ impl Readable for bool {
     fn read(value: &Value) -> Result<Self, String> {
         value
             .as_bool()
-            .ok_or_else(|| invalid_type(value, "a boolean"))
+            .ok_or_else(|| invalid_type(value, "true or false"))
     }
 }
 
@@ -682,9 +679,9 @@ impl Readable for Ipv4Addr {
     }
 
     fn read(value: &Value) -> Result<Self, String> {
-        let text = (value.as_str()).ok_or_else(|| invalid_type(value, "IPv4 address"))?;
+        let text = (value.as_str()).ok_or_else(|| invalid_type(value, "an IPv4 address"))?;
         text.parse()
-            .map_err(|_| "invalid IPv4 address syntax".into())
+            .map_err(|_| invalid_type(value, "an IPv4 address"))
     }
 }
 
@@ -696,9 +693,9 @@ impl Readable for Ipv6Addr {
     }
 
     fn read(value: &Value) -> Result<Self, String> {
-        let text = (value.as_str()).ok_or_else(|| invalid_type(value, "IPv6 address"))?;
+        let text = (value.as_str()).ok_or_else(|| invalid_type(value, "an IPv6 address"))?;
         text.parse()
-            .map_err(|_| "invalid IPv6 address syntax".into())
+            .map_err(|_| invalid_type(value, "an IPv6 address"))
     }
 }
 
@@ -710,8 +707,9 @@ impl Readable for core::net::IpAddr {
     }
 
     fn read(value: &Value) -> Result<Self, String> {
-        let text = (value.as_str()).ok_or_else(|| invalid_type(value, "IP address"))?;
-        text.parse().map_err(|_| "invalid IP address syntax".into())
+        let text = (value.as_str()).ok_or_else(|| invalid_type(value, "an IP address"))?;
+        text.parse()
+            .map_err(|_| invalid_type(value, "an IP address"))
     }
 }
 
@@ -770,8 +768,12 @@ impl<T: Readable> Readable for Vec<T> {
             (Value::String(_), Some(octets)) => (octets.into_iter())
                 .map(|octet| T::read(&octet.into()))
                 .collect(),
-            (Value::Array(items), _) => items.iter().map(T::read).collect(),
-            (value, _) => Err(invalid_type(value, "a sequence")),
+            (Value::Array(items), _) => {
+                let mut read = Vec::with_capacity(items.len());
+                entries(items, |item| T::read(item).map(|item| read.push(item)))?;
+                Ok(read)
+            }
+            (value, _) => Err(invalid_type(value, "a list")),
         }
     }
 }
@@ -1089,14 +1091,15 @@ macro_rules! readable {
     };
     (@read $read:ident, $member:ident as $form:ident) => {
         match $read.next().flatten() {
-            Some(value) => $crate::common::forms::$form::read(value)?,
+            Some(value) => $crate::common::forms::$form::read(value)
+                .map_err(|error| $crate::common::readable::in_member(error, $crate::common::names::name!(stringify!($member))))?,
             None => $crate::common::forms::$form::missing()
-                .ok_or_else(|| format!("`{}` is not written", $crate::common::names::name!(stringify!($member))))?,
+                .ok_or_else(|| format!("missing `{}`", $crate::common::names::name!(stringify!($member))))?,
         }
     };
     (@read $read:ident, $member:ident = default) => {
         match $read.next().flatten() {
-            Some(value) => $crate::common::readable::Readable::read(value)?,
+            Some(value) => $crate::common::readable::member(Some(value), $crate::common::names::name!(stringify!($member)))?,
             None => Default::default(),
         }
     };
@@ -1196,11 +1199,11 @@ mod tests {
                 assert_eq!(from_value::<[u8; $n]>(&list($n)), Ok([0x5a; $n]));
                 for wrong in [$n - 1, $n + 1, 2 * $n] {
                     let written = text(wrong);
-                    let refused = Err(format!("{written} is not {} octets", $n));
+                    let refused = Err(format!("expected {} octets, found {written}", $n));
                     assert_eq!(from_value::<[u8; $n]>(&written), refused);
                     assert_eq!(from_value::<Option<[u8; $n]>>(&written), refused.map(Some));
                     let written = list(wrong);
-                    let refused = Err(format!("{written} is not a list of {}", $n));
+                    let refused = Err(format!("expected a list of {}, found {written}", $n));
                     assert_eq!(from_value::<[u8; $n]>(&written), refused);
                 }
             )+};
@@ -1210,10 +1213,10 @@ mod tests {
         // that has more is refused
         assert_eq!(from_value::<[u8; 3]>(&tree!("0x0102")), Ok([0, 1, 2]));
         assert_eq!(from_value::<[u8; 3]>(&tree!(258)), Ok([0, 1, 2]));
-        let refused = Err("\"0x01020304\" is not 3 octets".to_string());
+        let refused = Err("expected 3 octets, found \"0x01020304\"".to_string());
         assert_eq!(from_value::<[u8; 3]>(&tree!("0x01020304")), refused);
         // A list of another thing than octets has its number of them too
-        let refused = Err("[1,2,3] is not a list of 2".to_string());
+        let refused = Err("expected a list of 2, found [1,2,3]".to_string());
         assert_eq!(from_value::<(u8, u16)>(&tree!([1, 2, 3])), refused);
         assert_eq!(from_value::<(u8, u16)>(&tree!([1, 2])), Ok((1, 2)));
     }
@@ -1339,13 +1342,13 @@ mod tests {
     fn a_name_or_a_member_that_does_not_exist_is_an_error() {
         let error = from_value::<GmmCauseValue>(&tree!("congestio")).unwrap_err();
         assert!(
-            error == "no name `congestio`; the nearest of its 50 is congestion",
+            error == "unknown name \"congestio\", expected one of 50, such as congestion",
             "{error}"
         );
         let error = from_value::<SNssaiContents>(&tree!({"sst": 1, "sdd": "010203"})).unwrap_err();
         assert_eq!(
             error,
-            "no member `sdd`, expected one of sst, sd, mapped-sst, mapped-sd"
+            "unknown member \"sdd\", expected one of sst, sd, mapped-sst, mapped-sd"
         );
         for plmn in ["20893", "208-9", "2a8-93", ""] {
             assert!(from_value::<PlmnText>(&tree!(plmn)).is_err(), "{plmn}");
@@ -1354,29 +1357,23 @@ mod tests {
         assert!(from_value::<GmmCauseValue>(&tree!({"congestion": 1})).is_err());
     }
 
-    /// What an error says a value is, of each kind of number and of each other kind.
+    /// An error shows a number or a text as it is, and names a list or an object.
     #[test]
     fn an_error_says_what_the_value_is() {
-        for (value, said) in [
-            (tree!(null), "unit value"),
-            (tree!(true), "boolean `true`"),
-            (tree!(5), "integer `5`"),
-            (
-                tree!(9_223_372_036_854_775_808_u64),
-                "integer `9223372036854775808`",
-            ),
-            (tree!(-5), "integer `-5`"),
-            (tree!(1.5), "floating point `1.5`"),
-            (tree!("text"), "string \"text\""),
-            (tree!([1]), "sequence"),
-            (tree!({"a": 1}), "map"),
+        for (value, found) in [
+            (tree!(null), "null"),
+            (tree!(true), "true"),
+            (tree!(-5), "-5"),
+            (tree!(1.5), "1.5"),
+            (tree!("text"), "\"text\""),
+            (tree!([1]), "a list"),
+            (tree!({"a": 1}), "an object"),
         ] {
-            assert_eq!(unexpected(&value), said);
+            assert_eq!(
+                invalid_type(&value, "a number"),
+                format!("expected a number, found {found}")
+            );
         }
-        assert_eq!(
-            invalid_type(&tree!(true), "a string"),
-            "invalid type: boolean `true`, expected a string"
-        );
         // A number above the largest `i64` is read as a `usize` where it holds one
         #[cfg(target_pointer_width = "64")]
         assert_eq!(
@@ -1418,7 +1415,7 @@ mod tests {
         assert_eq!(read(tree!("10.0.0.1"), 4), Ok(vec![10, 0, 0, 1]));
         assert_eq!(
             read(tree!("0102"), 1),
-            Err("\"0102\" is not one octet".to_string())
+            Err("expected one octet, found \"0102\"".to_string())
         );
         assert_eq!(pair_items::<u8, u8>(&tree!([1, 2])), Ok((1, 2)));
     }
@@ -1438,7 +1435,7 @@ mod tests {
         assert_eq!(read, [Some(&tree!(1)), Some(&tree!(2))]);
         assert_eq!(
             members(&tree!([1]), "Pair", fields),
-            Err("invalid length 1, expected struct Pair with 2 elements".to_string())
+            Err("invalid Pair: expected 2 members, found a list of 1".to_string())
         );
         assert_eq!(
             members(&tree!([1]), "One", &fields[..1]).map(|read| read.len()),
@@ -1446,7 +1443,7 @@ mod tests {
         );
         assert_eq!(
             members(&tree!([1, 2, 3]), "Pair", fields),
-            Err("invalid length 3, expected fewer elements in array".to_string())
+            Err("invalid Pair: expected 2 members, found a list of 3".to_string())
         );
     }
 }

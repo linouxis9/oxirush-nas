@@ -97,7 +97,7 @@ fn a_receiver_says_why_an_identity_is_not_one_of_its_type() {
         ("45 09", "invalid imeisv: expected 16 digits, found 2"),
         (
             "06 aabb",
-            "`mac-address` has 3 octets, and must have 7 at least",
+            "invalid mac-address: expected at least 7 octets, found 3",
         ),
     ] {
         let error = Message::decode(&identity_response(&octets(value))).unwrap_err();

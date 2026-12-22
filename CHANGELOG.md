@@ -57,6 +57,9 @@ A decoded message now borrows the received octets, so decoding copies less. See
   `ExtendedLadnInformationEntry`.
 - **Breaking:** the trait `Decode` has a lifetime, and the method to implement is
   `decode_from_with`. The trait `Encode` has a new method, `encoded_len()`.
+- The text of every error is new. It says what was expected, then what was found, then the
+  place: `invalid mcc: expected 3 digits, found 2`. The findings of `validate()` have the same
+  form. If your tests compare these texts, compare the fields of the error instead.
 - **Breaking:** `unprotect_raw()` returns the plain octets only as `message`. Write `message`
   instead of `plain`.
 - **Breaking:** the crate needs oxirush-utils 0.6 and oxirush-security 0.6. If you also use
@@ -114,7 +117,7 @@ A decoded message now borrows the received octets, so decoding copies less. See
 | `Message::Opaque(vec)`, `data_container: Some(vec)` | `Message::Opaque(vec.into())`, `data_container: Some(vec.into())` |
 | `Octets::new()` | `Octets::EMPTY` |
 | `context.unprotect_raw(&octets, ..)?.plain` | `context.unprotect_raw(&octets, ..)?.message` |
-| `DetachType` | `UeDetachType` or `NetworkDetachType` |
+| `DetachType::from_ue_detach_kind(..)`, `DetachType::from_network_detach_kind(..)` | `UeDetachType::from_ue_detach_kind(..)`, `NetworkDetachType::from_network_detach_kind(..)` |
 | `fn f<T: Decode>(octets: &[u8]) -> T` | `fn f<'a, T: Decode<'a>>(octets: &'a [u8]) -> T` |
 | `impl Decode for X { fn decode_from(buffer: &mut &[u8]) }` | `impl<'a> Decode<'a> for X { fn decode_from_with<'i, M: MakeOctets<'i, 'a>>(buffer: &mut &'i [u8]) }`. Create octets with `M::octets(slice)` |
 | `impl Encode for X` | Add `fn encoded_len(&self) -> usize` |

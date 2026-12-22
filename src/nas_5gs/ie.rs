@@ -35,8 +35,7 @@ use crate::common::{Octets, counted, sized, within};
 use crate::nas_5gs::*;
 
 /// How an S-NSSAI is made, for the refusal of one that is not.
-const S_NSSAI_LENGTHS: &str = "has 1, 2, 4, 5 or 8 octets: an SST, with an SD, a mapped SST or both, \
-                               and with a mapped SD";
+const S_NSSAI_LENGTHS: &str = "1, 2, 4, 5 or 8 octets";
 
 // ============================================================================
 // Core IEs — identity, registration, security, tracking area
@@ -161,7 +160,7 @@ impl MobileIdentity<'_> {
     /// type of identity.
     pub fn set_mauri(&mut self, mauri: bool) -> core::result::Result<&mut Self, ValueError> {
         if self.value.is_empty() || (self.value[0] & 0x07) != 0x06 {
-            let rule = "is a bit of a MAC address, and the identity is of another type";
+            let rule = "a MAC address: no other identity has this bit";
             return Err(ValueError::combination("mauri", rule));
         }
         self.value[0] = 0x06 | if mauri { 0x08 } else { 0x00 };
@@ -283,7 +282,11 @@ impl MobileIdentity<'_> {
     }
 
     /// The sender rule that [`Self::is_well_formed`] checks, as `validate()` says it.
-    pub(crate) const SENDER_RULE: &'static str = "an identity of its type as TS 24.501 §9.11.3.4 writes it: no identity as the octet 00, or a SUCI, 5G-GUTI, IMEI, 5G-S-TMSI, IMEISV, MAC address or EUI-64 of its length and with its spare bits set";
+    pub(crate) const SENDER_RULE: &'static str = "an identity as TS 24.501 §9.11.3.4 codes it: \
+                                                  no identity as the octet 00, or a SUCI, \
+                                                  5G-GUTI, IMEI, 5G-S-TMSI, IMEISV, MAC address \
+                                                  or EUI-64 with the length of its type and \
+                                                  spare bits of 1";
     /// Returns whether a sender may send this value.
     pub fn is_well_formed(&self) -> bool {
         match self.identity_type() {
@@ -533,7 +536,7 @@ impl IdentityType {
     fn requested(identity_type: MobileIdentityType5gs) -> core::result::Result<u8, ValueError> {
         match identity_type {
             MobileIdentityType5gs::NoIdentity => {
-                let rule = "is a type of identity that is asked for, and `no-identity` is none";
+                let rule = "a type other than `no-identity`";
                 Err(ValueError::combination("type-of-identity", rule))
             }
             asked => Ok(asked as u8),
@@ -1255,13 +1258,10 @@ impl SNssaiContents {
     pub fn to_snssai(&self) -> core::result::Result<OwnedSNssai, ValueError> {
         // Reject illegal combinations.
         if self.mapped_sd.is_some() && self.mapped_sst.is_none() {
-            return Err(ValueError::combination(
-                "mapped-sd",
-                "is written with `mapped-sst`",
-            ));
+            return Err(ValueError::combination("mapped-sd", "`mapped-sst` with it"));
         }
         if self.mapped_sd.is_some() && self.sd.is_none() {
-            return Err(ValueError::combination("mapped-sd", "is written with `sd`"));
+            return Err(ValueError::combination("mapped-sd", "`sd` with it"));
         }
         let mut value = vec![self.sst];
         if let Some(sd) = self.sd {
@@ -1504,7 +1504,8 @@ impl<'a> PayloadContainer<'a> {
         let container = SorTransparentContainer::new(self.value.clone());
         if !container.receiver_syntax_is_valid() {
             return Err(Error::DecodingError(
-                "malformed SOR transparent container".into(),
+                "invalid SOR transparent container: expected its list type and complete lists"
+                    .into(),
             ));
         }
         Ok(container)
@@ -1523,7 +1524,9 @@ impl<'a> PayloadContainer<'a> {
         let container = UeParametersUpdateTransparentContainer::new(self.value.clone());
         if container.parse().is_none() {
             return Err(Error::DecodingError(
-                "malformed UE parameters update transparent container".into(),
+                "invalid UE parameters update transparent container: expected its data type and \
+                 complete data sets"
+                    .into(),
             ));
         }
         Ok(container)
@@ -2683,17 +2686,18 @@ impl MaximumNumberOfSupportedPacketFilters<'_> {
     pub fn validate_strict(&self) -> Result<()> {
         if self.value.len() != 2 {
             return Err(Error::DecodingError(
-                "maximum number of supported packet filters must be exactly 2 octets".into(),
+                "invalid maximum number of supported packet filters: expected 2 octets".into(),
             ));
         }
         if !self.spare_bits_are_zero() {
             return Err(Error::DecodingError(
-                "maximum number of supported packet filters spare bits shall be zero".into(),
+                "invalid maximum number of supported packet filters: expected spare bits of zero"
+                    .into(),
             ));
         }
         if !(17..=1024).contains(&self.max_filters()) {
             return Err(Error::DecodingError(
-                "maximum number of supported packet filters must be in 17..=1024".into(),
+                "invalid maximum number of supported packet filters: expected 17 to 1024".into(),
             ));
         }
         Ok(())
@@ -3095,7 +3099,7 @@ impl GmmCapability<'_> {
                 .skip(FGMM_CAPABILITY_SPARE_ONLY_START_INDEX)
                 .any(|octet| *octet != 0)
         {
-            let rule = "has its spare bits zero: bits 8 to 5 of octet 13, and octets 14 and 15";
+            let rule = "spare bits of zero: bits 8 to 5 of octet 13, and octets 14 and 15";
             return Err(ValueError::combination("5gmm-capability", rule));
         }
         Ok(Self::new(octets))
@@ -3119,17 +3123,17 @@ impl GmmCapability<'_> {
     pub fn validate_strict(&self) -> Result<()> {
         if self.value.is_empty() {
             return Err(Error::DecodingError(
-                "5GMM capability contents must not be empty".into(),
+                "invalid 5GMM capability: expected 1 to 13 octets, found none".into(),
             ));
         }
         if self.value.len() > FGMM_CAPABILITY_MAX_CONTENT_OCTETS {
             return Err(Error::DecodingError(
-                "5GMM capability contents exceed 13 octets".into(),
+                "invalid 5GMM capability: expected at most 13 octets".into(),
             ));
         }
         if !self.spare_octets_are_zero() {
             return Err(Error::DecodingError(
-                "5GMM capability extension spare bits must be zero".into(),
+                "invalid 5GMM capability: expected spare bits of zero in octets 13 to 15".into(),
             ));
         }
         Ok(())
@@ -3254,7 +3258,7 @@ impl GsmCapability<'_> {
         if octets.get(2).is_some_and(|octet| (octet & !0x03) != 0)
             || octets.iter().skip(3).any(|octet| *octet != 0)
         {
-            let rule = "has its spare bits zero: bits 8 to 3 of octet 5, and the octets after it";
+            let rule = "spare bits of zero: bits 8 to 3 of octet 5, and the octets after it";
             return Err(ValueError::combination("5gsm-capability", rule));
         }
         Ok(Self::new(octets))
@@ -3376,7 +3380,7 @@ impl MappedNssai<'_> {
         let mut value = Vec::new();
         for (entry, s) in snssais.iter().enumerate() {
             if s.value.len() != 1 && s.value.len() != 4 || s.parse().is_none() {
-                let rule = "is an SST, or an SST and an SD";
+                let rule = "an SST, or an SST and an SD";
                 return Err(ValueError::combination("s-nssai", rule).at(entry));
             }
             value.push(s.value.len() as u8);
@@ -3691,7 +3695,7 @@ impl RejectedNssai<'_> {
                 return Err(ValueError::value("cause", cause, "a defined cause").at(entry));
             }
             if (len != 1 && len != 4) || snssai.parse().is_none() {
-                let rule = "is an SST, or an SST and an SD";
+                let rule = "an SST, or an SST and an SD";
                 return Err(ValueError::combination("s-nssai", rule).at(entry));
             }
             value.push(((len as u8) << 4) | cause);
@@ -3871,7 +3875,9 @@ impl EapMessage<'_> {
             || self.eap_length() != Some(self.value.len() as u16)
         {
             return Err(Error::DecodingError(
-                "EAP message must contain 4–1500 octets with a matching EAP length".into(),
+                "invalid EAP message: expected 4 to 1500 octets and the same length in the EAP \
+                 header"
+                    .into(),
             ));
         }
         Ok(())
@@ -3947,7 +3953,8 @@ impl EpsNasMessageContainer<'_> {
             Ok(message)
         } else {
             Err(crate::common::Error::DecodingError(
-                "EPS NAS message container requires an ATTACH or TRACKING AREA UPDATE REQUEST"
+                "expected an ATTACH REQUEST or a TRACKING AREA UPDATE REQUEST in the EPS NAS \
+                 message container"
                     .into(),
             ))
         }
@@ -3958,7 +3965,8 @@ impl EpsNasMessageContainer<'_> {
     pub fn from_eps_message(message: &crate::nas_eps::Message) -> crate::common::Result<Self> {
         if !eps_container_message_is_supported(message) {
             return Err(crate::common::Error::EncodingError(
-                "EPS NAS message container requires an ATTACH or TRACKING AREA UPDATE REQUEST"
+                "expected an ATTACH REQUEST or a TRACKING AREA UPDATE REQUEST in the EPS NAS \
+                 message container"
                     .into(),
             ));
         }
@@ -5288,7 +5296,7 @@ impl QosRules<'_> {
         let mut value = Vec::new();
         for (at, rule) in rules.iter().enumerate() {
             let at = |error: ValueError| error.at(at);
-            let reserved = "is a defined operation";
+            let reserved = "a defined operation";
             if matches!(
                 rule.op_code,
                 QosRuleOpCode::Reserved | QosRuleOpCode::ReservedHigh
@@ -5300,26 +5308,20 @@ impl QosRules<'_> {
             }
             counted("packet-filters", rule.packet_filters.len(), 0, 0x0F).map_err(at)?;
             if !qos_rule_is_semantically_valid(rule) {
-                let rule = "have identifiers of 15 at most that are assigned once, a direction, \
-                            and components that go together";
+                let rule = "identifiers up to 15, each once, a direction, and components that \
+                            can go together";
                 return Err(at(ValueError::combination("packet-filters", rule)));
             }
             if rule.qfi.is_some() && rule.precedence.is_none() {
-                return Err(at(ValueError::combination(
-                    "qfi",
-                    "is written with `precedence`",
-                )));
+                return Err(at(ValueError::combination("qfi", "`precedence` with it")));
             }
             if rule.segregation.is_some() && rule.qfi.is_none() {
-                return Err(at(ValueError::combination(
-                    "segregation",
-                    "is written with `qfi`",
-                )));
+                return Err(at(ValueError::combination("segregation", "`qfi` with it")));
             }
             if matches!(rule.op_code, QosRuleOpCode::Create)
                 && (rule.precedence.is_none() || rule.qfi.is_none())
             {
-                let rule = "creates a rule with `precedence` and `qfi`";
+                let rule = "`precedence` and `qfi` with an operation that creates a rule";
                 return Err(at(ValueError::combination("rule-operation-code", rule)));
             }
 
@@ -5333,9 +5335,9 @@ impl QosRules<'_> {
                                 || rule.qfi.is_some()
                                 || rule.segregation.is_some())
                     {
-                        let rule = "has no packet filter when it deletes a rule or leaves its \
-                                    filters, and a rule that is deleted has no precedence, QFI \
-                                    or segregation";
+                        let rule = "no packet filters with an operation that deletes a rule or \
+                                    does not change its filters, and no precedence, QFI or \
+                                    segregation with one that deletes a rule";
                         return Err(at(ValueError::combination("rule-operation-code", rule)));
                     }
                     0
@@ -5344,7 +5346,7 @@ impl QosRules<'_> {
                     if rule.packet_filters.iter().any(|packet_filter| {
                         !matches!(packet_filter, QosPacketFilter::Delete { .. })
                     }) {
-                        let rule = "are identifiers alone when filters are deleted";
+                        let rule = "identifiers alone with an operation that deletes filters";
                         return Err(at(ValueError::combination("packet-filters", rule)));
                     }
                     rule.packet_filters.len() as u8
@@ -5353,7 +5355,7 @@ impl QosRules<'_> {
                     if rule.packet_filters.iter().any(|packet_filter| {
                         !matches!(packet_filter, QosPacketFilter::Match { .. })
                     }) {
-                        let rule = "have a direction and components when filters are created, \
+                        let rule = "a direction and components for filters that are created, \
                                     added or replaced";
                         return Err(at(ValueError::combination("packet-filters", rule)));
                     }
@@ -5379,8 +5381,7 @@ impl QosRules<'_> {
                         identifier,
                         components,
                     } => {
-                        let widths = "have values of the widths that TS 24.501 Table \
-                                      9.11.4.13.1 gives them";
+                        let widths = "values with the widths of TS 24.501 Table 9.11.4.13.1";
                         let refused = || at(ValueError::combination("components", widths));
                         let pf_len = components.iter().try_fold(0usize, |len, component| {
                             len.checked_add(qos_packet_filter_component_len(component)?)
@@ -5438,15 +5439,13 @@ impl QosRules<'_> {
     pub fn validate_strict(&self) -> Result<()> {
         let rules = self.rules();
         if !self.value.is_empty() && rules.is_empty() {
-            return Err(Error::DecodingError(
-                "QoS rules could not be parsed strictly".into(),
-            ));
+            return Err(Error::DecodingError("expected complete QoS rules".into()));
         }
         let rebuilt = Self::from_rules(&rules)
             .map_err(|_| Error::DecodingError("QoS rules fail semantic validation".into()))?;
         if rebuilt.value != self.value {
             return Err(Error::DecodingError(
-                "QoS rules are not in canonical strict form".into(),
+                "expected QoS rules that encode to the same octets".into(),
             ));
         }
         Ok(())
@@ -5785,15 +5784,15 @@ impl QosFlowDescriptions<'_> {
             within("qfi", d.qfi, 0, 0x3F).map_err(at)?;
             counted("parameters", d.params.len(), 0, 0x3F).map_err(at)?;
             let rule = match d.op_code {
-                QosFlowOpCode::Reserved => Some("is a defined operation"),
+                QosFlowOpCode::Reserved => Some("a defined operation"),
                 QosFlowOpCode::Create if !d.e_flag || d.params.is_empty() => {
-                    Some("creates a description with the E bit and with parameters")
+                    Some("the E bit and parameters with an operation that creates a description")
                 }
                 QosFlowOpCode::Delete if d.e_flag || !d.params.is_empty() => {
-                    Some("deletes a description without the E bit and without parameters")
+                    Some("no E bit and no parameters with an operation that deletes a description")
                 }
                 QosFlowOpCode::Modify if d.params.is_empty() => {
-                    Some("modifies a description with parameters")
+                    Some("parameters with an operation that modifies a description")
                 }
                 _ => None,
             };
@@ -5825,7 +5824,7 @@ impl QosFlowDescriptions<'_> {
                         within("eps-bearer-identity", *value, 5, 15).map_err(at)?;
                     }
                     QosFlowParameter::Unknown { .. } => {
-                        let rule = "are parameters that TS 24.501 Table 9.11.4.12.1 names";
+                        let rule = "parameters of TS 24.501 Table 9.11.4.12.1";
                         return Err(at(ValueError::combination("parameters", rule)));
                     }
                 }
@@ -5833,7 +5832,7 @@ impl QosFlowDescriptions<'_> {
             if mfbr_is_zero_in_both_directions(&d.params) {
                 return Err(at(ValueError::combination(
                     "mfbr",
-                    "is above 0 in one direction",
+                    "a rate above 0 in at least one direction",
                 )));
             }
 
@@ -6097,7 +6096,7 @@ impl ServiceLevelAaContainer<'_> {
                     core::str::from_utf8(contents)
                         .map_err(|_| {
                             Error::DecodingError(
-                                "service-level device ID is not valid UTF-8".into(),
+                                "invalid service-level device ID: expected UTF-8".into(),
                             )
                         })?
                         .to_owned(),
@@ -6105,7 +6104,8 @@ impl ServiceLevelAaContainer<'_> {
                 0x20 => {
                     let (&address_type, rest) = contents.split_first().ok_or_else(|| {
                         Error::DecodingError(
-                            "service-level-AA server address is missing its address type octet"
+                            "invalid service-level-AA server address: expected an address type \
+                             octet, found nothing"
                                 .into(),
                         )
                     })?;
@@ -6124,7 +6124,9 @@ impl ServiceLevelAaContainer<'_> {
                             crate::common::decode_labels_with_maximum(rest, 254).ok_or_else(
                                 || {
                                     Error::DecodingError(
-                                        "service-level-AA server FQDN is malformed".into(),
+                                        "invalid service-level-AA server address: expected an \
+                                         FQDN of valid labels"
+                                            .into(),
                                     )
                                 },
                             )?,
@@ -6138,7 +6140,8 @@ impl ServiceLevelAaContainer<'_> {
                         && matches!(address, ServiceLevelAaServerAddress::Unknown { .. })
                     {
                         return Err(Error::DecodingError(format!(
-                            "service-level-AA server address type 0x{address_type:02x} has invalid length {}",
+                            "invalid service-level-AA server address: expected an address of \
+                             type 0x{address_type:02x}, found {} octets",
                             rest.len()
                         )));
                     }
@@ -6156,7 +6159,7 @@ impl ServiceLevelAaContainer<'_> {
                 }
                 0x30 => {
                     return Err(Error::DecodingError(format!(
-                        "service-level-AA response shall be 1 octet, got {}",
+                        "invalid service-level-AA response: expected 1 octet, found {}",
                         contents.len()
                     )));
                 }
@@ -6171,7 +6174,7 @@ impl ServiceLevelAaContainer<'_> {
                 }
                 0x40 => {
                     return Err(Error::DecodingError(format!(
-                        "service-level-AA payload type shall be 1 octet, got {}",
+                        "invalid service-level-AA payload type: expected 1 octet, found {}",
                         contents.len()
                     )));
                 }
@@ -6180,7 +6183,8 @@ impl ServiceLevelAaContainer<'_> {
                 }
                 0x50 => {
                     return Err(Error::DecodingError(format!(
-                        "service-level-AA service status indication shall be 1 octet, got {}",
+                        "invalid service-level-AA service status indication: expected 1 octet, \
+                         found {}",
                         contents.len()
                     )));
                 }
@@ -6211,19 +6215,20 @@ impl ServiceLevelAaContainer<'_> {
 
             if payload_type_needs_payload && parameter_type != 0x70 {
                 return Err(Error::DecodingError(
-                    "service-level-AA payload type shall be immediately followed by payload".into(),
+                    "expected a service-level-AA payload right after its type".into(),
                 ));
             }
 
             if parameter_type == 0xA0 {
                 if type_octet & 0x0E != 0 {
                     return Err(Error::DecodingError(
-                        "service-level-AA pending indication spare bits shall be zero".into(),
+                        "invalid service-level-AA pending indication: expected spare bits of zero"
+                            .into(),
                     ));
                 }
                 if type_octet & 0x01 == 0 {
                     return Err(Error::DecodingError(
-                        "service-level-AA pending indication shall be set when present".into(),
+                        "invalid service-level-AA pending indication: expected 1, found 0".into(),
                     ));
                 }
                 payload_type_needs_payload = false;
@@ -6257,7 +6262,8 @@ impl ServiceLevelAaContainer<'_> {
                 0x10 => {
                     if contents.is_empty() || core::str::from_utf8(contents).is_err() {
                         return Err(Error::DecodingError(
-                            "service-level device ID shall be a non-empty UTF-8 string".into(),
+                            "invalid service-level device ID: expected at least 1 octet of UTF-8"
+                                .into(),
                         ));
                     }
                     payload_type_needs_payload = false;
@@ -6265,7 +6271,9 @@ impl ServiceLevelAaContainer<'_> {
                 0x20 => {
                     let Some((&address_type, address)) = contents.split_first() else {
                         return Err(Error::DecodingError(
-                            "service-level-AA server address is empty".into(),
+                            "invalid service-level-AA server address: expected an address type \
+                             octet, found nothing"
+                                .into(),
                         ));
                     };
                     let valid = match address_type {
@@ -6277,7 +6285,8 @@ impl ServiceLevelAaContainer<'_> {
                     };
                     if !valid {
                         return Err(Error::DecodingError(
-                            "service-level-AA server address has a reserved type or invalid length"
+                            "invalid service-level-AA server address: expected a defined type \
+                             and an address of its length"
                                 .into(),
                         ));
                     }
@@ -6290,7 +6299,8 @@ impl ServiceLevelAaContainer<'_> {
                         || (contents[0] >> 2) & 0x03 == 0x03
                     {
                         return Err(Error::DecodingError(
-                            "service-level-AA response contains an invalid length, spare bit, or reserved result"
+                            "invalid service-level-AA response: expected 1 octet with defined \
+                             results and spare bits of zero"
                                 .into(),
                         ));
                     }
@@ -6299,7 +6309,8 @@ impl ServiceLevelAaContainer<'_> {
                 0x40 => {
                     if contents.len() != 1 || !matches!(contents[0], 0x01 | 0x02) {
                         return Err(Error::DecodingError(format!(
-                            "service-level-AA payload type shall be one octet containing 1 or 2, got {contents:?}"
+                            "invalid service-level-AA payload type: expected 1 octet, 1 or 2, \
+                             found {contents:?}"
                         )));
                     }
                     payload_type_needs_payload = true;
@@ -6307,13 +6318,15 @@ impl ServiceLevelAaContainer<'_> {
                 0x50 => {
                     if contents.len() != 1 {
                         return Err(Error::DecodingError(format!(
-                            "service-level-AA service status indication shall be 1 octet, got {}",
+                            "invalid service-level-AA service status indication: expected 1 \
+                             octet, found {}",
                             contents.len()
                         )));
                     }
                     if contents[0] & !0x01 != 0 {
                         return Err(Error::DecodingError(
-                            "service-level-AA service status indication spare bits shall be zero"
+                            "invalid service-level-AA service status indication: expected spare \
+                             bits of zero"
                                 .into(),
                         ));
                     }
@@ -6330,7 +6343,7 @@ impl ServiceLevelAaContainer<'_> {
 
         if payload_type_needs_payload {
             return Err(Error::DecodingError(
-                "service-level-AA payload type shall be followed by payload".into(),
+                "expected a service-level-AA payload right after its type".into(),
             ));
         }
 
@@ -6400,7 +6413,7 @@ impl ServiceLevelAaContainer<'_> {
                         ServiceLevelAaResponseC2AuthorizationResult::Reserved
                     ) || matches!(response.slar, ServiceLevelAaResponseResult::Reserved)
                     {
-                        let rule = "has results that are defined";
+                        let rule = "defined results";
                         return Err(at(ValueError::combination(
                             "service-level-aa-response",
                             rule,
@@ -6424,7 +6437,7 @@ impl ServiceLevelAaContainer<'_> {
                 }
                 ServiceLevelAaParameter::PendingIndication(pending) => {
                     if !pending {
-                        let rule = "is written when it is true";
+                        let rule = "true: leave the parameter out for false";
                         return Err(at(ValueError::combination(
                             "service-level-aa-pending-indication",
                             rule,
@@ -6466,7 +6479,8 @@ impl ServiceLevelAaContainer<'_> {
         )?;
         let result = Self::new(value);
         if result.validate_strict().is_err() {
-            let rule = "has parameters that `validate_strict()` accepts: each once, of its length";
+            let rule = "parameters that `validate_strict()` accepts: each at most once, with its \
+                        own length";
             return Err(ValueError::combination("service-level-aa-container", rule));
         }
         Ok(result)
@@ -6919,7 +6933,7 @@ impl SorTransparentContainer<'_> {
 
     /// The sender rule that [`Self::is_well_formed`] checks, as `validate()` says it.
     pub(crate) const SENDER_RULE: &'static str =
-        "a steering of roaming container of its type, with complete lists";
+        "a steering of roaming container of its type with complete lists";
     /// Returns whether a sender may send this value.
     pub fn is_well_formed(&self) -> bool {
         self.syntax_is_valid(true)
@@ -6985,8 +6999,8 @@ impl SorTransparentContainer<'_> {
         value.extend_from_slice(body);
         let container = Self::new(value);
         if !container.is_well_formed_for(SorTransparentContainerDirection::NetworkToUe) {
-            let rule = "has the framing that the list type, the list indication and the \
-                        additional parameters select";
+            let rule = "the format that the list type, the list indication and the additional \
+                        parameters select";
             return Err(ValueError::combination("body", rule));
         }
         Ok(container)
@@ -7180,8 +7194,8 @@ impl MappedEpsBearerContext {
             params,
         };
         if !context.is_well_formed() {
-            let rule = "has an EPS bearer identity of 5 to 15, up to 15 parameters, each once, and the E \
-                    bit and the parameters that its operation has";
+            let rule = "an EPS bearer identity from 5 to 15, at most 15 parameters, each at most \
+                        once, and the E bit and the parameters of its operation";
             return Err(ValueError::combination("mapped-eps-bearer-context", rule));
         }
         Ok(context)
@@ -7280,8 +7294,8 @@ impl MappedEpsBearerContexts<'_> {
         for (at, context) in contexts.iter().enumerate() {
             let at = |error: ValueError| error.at(at);
             if !context.is_well_formed() {
-                let rule = "has an EPS bearer identity of 5 to 15, up to 15 parameters, each once, and the E \
-                        bit and the parameters that its operation has";
+                let rule = "an EPS bearer identity from 5 to 15, at most 15 parameters, each at \
+                            most once, and the E bit and the parameters of its operation";
                 return Err(at(ValueError::combination(
                     "mapped-eps-bearer-context",
                     rule,
@@ -7850,19 +7864,19 @@ impl ReceivedMbsContainer<'_> {
             if record.decision == MbsDecision::NoIndication {
                 return Err(at(ValueError::combination(
                     "mbsdi",
-                    "is a decision of the network",
+                    "a decision of the network",
                 )));
             }
             let cause = if matches!(
                 record.decision,
                 MbsDecision::JoinRejected | MbsDecision::RemoveUe
             ) {
-                let rule = "is written when the join is rejected or the UE is removed";
+                let rule = "a cause when the join is rejected or the UE is removed";
                 let cause = record.rejection_cause;
                 cause.ok_or(at(ValueError::combination("rejection-cause", rule)))?
             } else {
                 if record.rejection_cause.is_some() {
-                    let rule = "is written only when the join is rejected or the UE is removed";
+                    let rule = "no cause unless the join is rejected or the UE is removed";
                     return Err(at(ValueError::combination("rejection-cause", rule)));
                 }
                 MbsRejectionCause::NoAdditionalInformation
@@ -7882,12 +7896,12 @@ impl ReceivedMbsContainer<'_> {
                 (Some(_), Some(_)) => {
                     return Err(at(ValueError::combination(
                         "ipv4",
-                        "is not written with `ipv6`",
+                        "`ipv4` or `ipv6`, not both",
                     )));
                 }
             };
             if record.decision == MbsDecision::RemoveUe && ip_present {
-                let rule = "is not written when the UE is removed from the session";
+                let rule = "no address when the UE is removed from the session";
                 return Err(at(ValueError::combination("ipv4", rule)));
             }
             let timer_kind = match record.timer {
@@ -7937,7 +7951,7 @@ impl ReceivedMbsContainer<'_> {
                         _ => {
                             return Err(at(ValueError::combination(
                                 "mtk-id",
-                                "is written with `encrypted-mtk`",
+                                "`encrypted-mtk` with it",
                             )));
                         }
                     };
@@ -8218,7 +8232,7 @@ impl ExtendedRejectedNssai<'_> {
             if list.type_of_list == 0 && list.back_off_timer.is_some()
                 || list.type_of_list == 1 && !timed
             {
-                let rule = "of one octet is written in a list of type 1, and in no other";
+                let rule = "one octet in a list of type 1, and no timer in a list of another type";
                 return Err(at(ValueError::combination("back-off-timer", rule)));
             }
             value.push((list.type_of_list << 4) | (count - 1) as u8);
@@ -8233,7 +8247,7 @@ impl ExtendedRejectedNssai<'_> {
                 if SNssai::from_value(rejected.s_nssai.clone()).is_err() {
                     return Err(at(ValueError::combination(
                         "s-nssai",
-                        "is an SST, with an SD, a mapped SST or both, and with a mapped SD",
+                        "1, 2, 4, 5 or 8 octets",
                     )));
                 }
                 value.push(((rejected.s_nssai.len() as u8) << 4) | rejected.cause);
@@ -8403,11 +8417,11 @@ impl NsagInformation<'_> {
         for (at, entry) in entries.iter().enumerate() {
             let at = |error: ValueError| error.at(at);
             if !snssai_list_is_well_formed(&entry.s_nssai, CONFIGURED_S_NSSAIS) {
-                let rule = "is a list of S-NSSAIs, each with its length";
+                let rule = "a list of S-NSSAIs, each with its length";
                 return Err(at(ValueError::combination("s-nssai-list", rule)));
             }
             if !entry.tai_list.is_empty() && !tai_list_value_is_well_formed(&entry.tai_list) {
-                let rule = "is the value of a 5GS tracking area identity list";
+                let rule = "the value of a 5GS tracking area identity list";
                 return Err(at(ValueError::combination("tai-list", rule)));
             }
             let mut body = Vec::new();
@@ -8506,7 +8520,7 @@ impl NssrgInformation<'_> {
             if SNssai::new(entry.s_nssai.clone()).parse().is_none() {
                 return Err(at(ValueError::combination(
                     "s-nssai",
-                    "is an SST, with an SD, a mapped SST or both, and with a mapped SD",
+                    "1, 2, 4, 5 or 8 octets",
                 )));
             }
             counted("nssrg-values", entry.nssrg_values.len(), 1, 16).map_err(at)?;
@@ -8745,7 +8759,7 @@ impl OperatorDefinedAccessCategoryDefinitions<'_> {
             within("operator-defined-access-category-number", number, 0, 0x1f).map_err(at)?;
             counted("criteria", definition.criteria.len(), 1, usize::MAX).map_err(at)?;
             if definition.psac != definition.standardised_category.is_some() {
-                let rule = "is written when `psac` is true, and only then";
+                let rule = "a category if `psac` is true, and none if it is false";
                 return Err(at(ValueError::combination(
                     "standardized-access-category",
                     rule,
@@ -8769,7 +8783,7 @@ impl OperatorDefinedAccessCategoryDefinitions<'_> {
                         criteria.extend_from_slice(&[0, dnns.len() as u8]);
                         for dnn in dnns {
                             if !crate::common::labels_are_valid(dnn, 100) {
-                                let rule = "is the labels of a DNN, 100 octets at most";
+                                let rule = "the labels of a DNN, at most 100 octets";
                                 return Err(at(ValueError::combination("dnn", rule)));
                             }
                             criteria.push(dnn.len() as u8);
@@ -8794,7 +8808,7 @@ impl OperatorDefinedAccessCategoryDefinitions<'_> {
                             if !matches!(s_nssai.len(), 1 | 4)
                                 || SNssai::from_value(s_nssai.clone()).is_err()
                             {
-                                let rule = "is an SST, or an SST and an SD";
+                                let rule = "an SST, or an SST and an SD";
                                 return Err(at(ValueError::combination("s-nssai", rule)));
                             }
                             criteria.push(s_nssai.len() as u8);
@@ -8872,7 +8886,7 @@ impl LadnIndication<'_> {
         let mut value = Vec::new();
         for (at, dnn) in dnns.iter().enumerate() {
             if !Dnn::new(dnn.clone()).is_well_formed() {
-                let rule = "is the labels of a DNN, 100 octets at most";
+                let rule = "the labels of a DNN, at most 100 octets";
                 return Err(ValueError::combination("dnn", rule).at(at));
             }
             value.push(dnn.len() as u8);
@@ -8956,11 +8970,11 @@ impl LadnInformation<'_> {
             if !Dnn::new(entry.dnn.clone()).is_well_formed() {
                 return Err(at(ValueError::combination(
                     "dnn",
-                    "is the labels of a DNN, 100 octets at most",
+                    "the labels of a DNN, at most 100 octets",
                 )));
             }
             if !tai_list_value_is_well_formed(&entry.tai_list) {
-                let rule = "is the value of a 5GS tracking area identity list";
+                let rule = "the value of a 5GS tracking area identity list";
                 return Err(at(ValueError::combination("tai-list", rule)));
             }
             sized("tai-list", "octets", entry.tai_list.len(), 1, 255).map_err(at)?;
@@ -9240,13 +9254,13 @@ fn build_cag_information_list(
         let mut body = Vec::new();
         body.extend_from_slice(&entry.plmn.to_nas_octets());
         if !is_extended && (entry.caili || entry.lci || !entry.cag_ids_with_info.is_empty()) {
-            let rule = "has no CAILI, no LCI and no CAG-ID with additional information: the \
-                        extended CAG information list has them";
+            let rule = "no CAILI, no LCI and no CAG-ID with additional information: they belong \
+                        in an extended CAG information list";
             return Err(at(ValueError::combination("cag-information", rule)));
         }
         if entry.caili == entry.cag_ids_with_info.is_empty() || entry.caili && !entry.lci {
-            let rule = "is set with the LCI when there are CAG-IDs with additional \
-                        information, and only then";
+            let rule = "CAILI and LCI set if there are CAG-IDs with additional information, and \
+                        CAILI clear if there are none";
             return Err(at(ValueError::combination("caili", rule)));
         }
         let mut flags = u8::from(entry.cag_only);
@@ -9271,7 +9285,7 @@ fn build_cag_information_list(
             for info in &entry.cag_ids_with_info {
                 within("svii", info.svii_bits, 0, 0).map_err(at)?;
                 if info.tvii == info.time_periods.is_empty() {
-                    let rule = "is set when there are time periods, and only then";
+                    let rule = "true if there are time periods, and false if there are none";
                     return Err(at(ValueError::combination("tvii", rule)));
                 }
                 let mut item = Vec::new();
@@ -9333,8 +9347,7 @@ impl CagInformationList<'_> {
     }
 
     /// The sender rule that [`Self::is_well_formed`] checks, as `validate()` says it.
-    pub(crate) const SENDER_RULE: &'static str =
-        "every entry boundary, PLMN, flag, and CAG-ID is canonical";
+    pub(crate) const SENDER_RULE: &'static str = "canonical lengths, PLMNs, flags and CAG-IDs";
     /// Returns whether a sender may send this value: complete entries with
     /// valid PLMNs, flags and CAG-IDs.
     pub fn is_well_formed(&self) -> bool {
@@ -9355,7 +9368,7 @@ impl ExtendedCagInformationList<'_> {
 
     /// The sender rule that [`Self::is_well_formed`] checks, as `validate()` says it.
     pub(crate) const SENDER_RULE: &'static str =
-        "every entry boundary, flag, optional list, and validity field is canonical";
+        "canonical lengths, flags, optional lists and validity fields";
     /// Returns whether a sender may send this value: complete entries with
     /// valid flags, lists and times.
     pub fn is_well_formed(&self) -> bool {
@@ -9546,7 +9559,7 @@ impl CipheringKeyData<'_> {
             sized("eutra-pos-sib-types", "octets", eutra, 0, 6).map_err(at)?;
             sized("nr-pos-sib-types", "octets", nr, 0, 7).map_err(at)?;
             if eutra == 0 && nr == 0 {
-                let rule = "or `nr-pos-sib-types` has an octet";
+                let rule = "at least one octet in it or in `nr-pos-sib-types`";
                 return Err(at(ValueError::combination("eutra-pos-sib-types", rule)));
             }
             if set
@@ -9554,15 +9567,15 @@ impl CipheringKeyData<'_> {
                 .get(5)
                 .is_some_and(|last| last & 0x07 != 0)
             {
-                let rule = "has the three spare bits of its sixth octet zero";
+                let rule = "spare bits of zero in its sixth octet";
                 return Err(at(ValueError::combination("eutra-pos-sib-types", rule)));
             }
             if !valid_ciphering_start_time(set.validity_start_time) {
-                let rule = "is a date and a time in BCD digits";
+                let rule = "a date and a time in BCD digits";
                 return Err(at(ValueError::combination("validity-start-time", rule)));
             }
             if !tai_is_valid {
-                let rule = "is the value of a 5GS tracking area identity list as a sender codes it";
+                let rule = "the value of a 5GS tracking area identity list as a sender codes it";
                 return Err(at(ValueError::combination("tai-list", rule)));
             }
             sized("tai-list", "octets", set.tai_list.len(), 0, 255).map_err(at)?;
@@ -10105,8 +10118,8 @@ impl ServiceAreaList<'_> {
                     || !matches!(entry, ServiceAreaListEntry::PlmnOnly { .. }))
         });
         if !one_type {
-            let rule = "has partial lists of one type, allowed or non-allowed, and all the \
-                        tracking areas of a PLMN only in an allowed list";
+            let rule = "partial lists that are all allowed or all non-allowed, and a whole PLMN \
+                        only in an allowed list";
             return Err(ValueError::combination("allowed", rule));
         }
         // The first octet of a partial list of `count` elements.
@@ -10284,7 +10297,7 @@ impl Truncated5gSTmsiConfiguration<'_> {
         within("set-id-length", set_id_length, 1, 10)?;
         within("pointer-length", pointer_length, 1, 6)?;
         if set_id_length + pointer_length < 8 {
-            let rule = "and `pointer-length` make 8 bits or more";
+            let rule = "at least 8 bits together with `pointer-length`";
             return Err(ValueError::combination("set-id-length", rule));
         }
         Ok(Self::new([(set_id_length << 4) | pointer_length]))
@@ -10517,7 +10530,7 @@ impl PeipsAssistanceInformationEntry {
                 Ok(0x20 | within("ue-paging-probability-information", value, 0, 20)?)
             }
             Self::Reserved { .. } => {
-                let rule = "is a paging subgroup ID or a UE paging probability information";
+                let rule = "a paging subgroup ID or a UE paging probability information";
                 Err(ValueError::combination("type", rule))
             }
         }
@@ -10950,7 +10963,7 @@ impl UeParametersUpdateTransparentContainer<'_> {
                                     .try_parse_all()
                                     .is_none_or(|entries| entries.len() > 16)
                             {
-                                let rule = "is 16 S-NSSAIs at most, in 144 octets at most";
+                                let rule = "at most 16 S-NSSAIs in at most 144 octets";
                                 return Err(ValueError::combination(
                                     "default-configured-nssai",
                                     rule,
@@ -10983,7 +10996,7 @@ impl UeParametersUpdateTransparentContainer<'_> {
                             routing_indicator,
                         ) => {
                             if !valid_routing_indicator(routing_indicator) {
-                                let rule = "is one to four decimal digits, and 1111 in the digits \
+                                let rule = "one to four decimal digits, and 1111 in the digits \
                                             after them";
                                 return Err(ValueError::combination("routing-indicator", rule));
                             }
@@ -10997,7 +11010,7 @@ impl UeParametersUpdateTransparentContainer<'_> {
                         ) => {
                             if protected_header.data_type != UeParametersUpdateDataType::UpdateList
                             {
-                                let rule = "is that of an update list";
+                                let rule = "the header of an update list";
                                 return Err(ValueError::combination(
                                     "ue-parameters-update-header",
                                     rule,
@@ -11017,7 +11030,7 @@ impl UeParametersUpdateTransparentContainer<'_> {
                             )
                         }
                         UeParametersUpdateDataSet::Unknown { .. } => {
-                            let rule = "are of the types that TS 24.501 Table 9.11.3.53A.2 names";
+                            let rule = "types of TS 24.501 Table 9.11.3.53A.2";
                             return Err(ValueError::combination("data-sets", rule));
                         }
                     };
@@ -11497,7 +11510,7 @@ impl N3QaiParameter {
                 return Err(ValueError::value(
                     "identifier",
                     identifier,
-                    "a parameter that is defined, 1 to 15",
+                    "a defined parameter from 1 to 15",
                 ));
             }
         };
@@ -11638,7 +11651,7 @@ impl N3Qai<'_> {
                     return Err(at(ValueError::repeated("parameter-identifier", identifier)));
                 }
                 if !parameter.sender_is_valid() {
-                    let rule = "have the contents that `N3QaiParameter::from_value` builds";
+                    let rule = "contents that `N3QaiParameter::from_value` builds";
                     return Err(at(ValueError::combination("parameters", rule)));
                 }
                 seen.push(identifier);
@@ -11867,7 +11880,7 @@ impl Non3GppDeviceInformation<'_> {
                 | PduSessionTypeValue::Ipv4v6
                 | PduSessionTypeValue::Ethernet
         ) {
-            let rule = "is IPv4, IPv6, IPv4v6 or Ethernet";
+            let rule = "IPv4, IPv6, IPv4v6 or Ethernet";
             return Err(ValueError::combination("pdu-session-type", rule));
         }
         let mut value = vec![u8::from(session_type) & 0x07];
@@ -11883,7 +11896,7 @@ impl Non3GppDeviceInformation<'_> {
                     session_type,
                     connection_information,
                 );
-                let rule = "is that of the PDU session type, with a VLAN ID of 12 bits";
+                let rule = "the information of the PDU session type, with a VLAN ID of 12 bits";
                 let refused = at(ValueError::combination("connection-information", rule));
                 body.extend_from_slice(&information.ok_or(refused)?);
             }
@@ -11898,17 +11911,21 @@ impl Non3GppDeviceInformation<'_> {
     pub fn validate_strict(&self) -> Result<()> {
         let Some(first) = self.value.first().copied() else {
             return Err(Error::DecodingError(
-                "non-3GPP device information must not be empty".into(),
+                "invalid non-3GPP device information: expected at least 1 octet, found none".into(),
             ));
         };
         if first & !0x07 != 0 {
             return Err(Error::DecodingError(
-                "non-3GPP device information PDU-session-type spare bits shall be zero".into(),
+                "invalid non-3GPP device information: expected spare bits of zero beside the PDU \
+                 session type"
+                    .into(),
             ));
         }
         let session_type = self.pdu_session_type().ok_or_else(|| {
             Error::DecodingError(
-                "non-3GPP device information PDU session type is unsupported".into(),
+                "invalid non-3GPP device information: expected the PDU session type IPv4, IPv6, \
+                 IPv4v6 or Ethernet"
+                    .into(),
             )
         })?;
 
@@ -11922,14 +11939,17 @@ impl Non3GppDeviceInformation<'_> {
             pos += 1;
             if entry_len == 0 || pos + entry_len > data.len() {
                 return Err(Error::DecodingError(
-                    "non-3GPP device information entry length is invalid".into(),
+                    "invalid non-3GPP device information: expected an entry of its stated length"
+                        .into(),
                 ));
             }
             let entry_end = pos + entry_len;
             let header = data[pos];
             if header & 0xC0 != 0 {
                 return Err(Error::DecodingError(
-                    "non-3GPP device information per-device header spare bits shall be zero".into(),
+                    "invalid non-3GPP device information: expected spare bits of zero in the \
+                     header of an entry"
+                        .into(),
                 ));
             }
             let identifier_len = (header & 0x3F) as usize;
@@ -11945,14 +11965,17 @@ impl Non3GppDeviceInformation<'_> {
                     connection_data,
                 ) {
                     return Err(Error::DecodingError(
-                        "non-3GPP device information connection flag spare bits shall be zero"
+                        "invalid non-3GPP device information: expected spare bits of zero in the \
+                         connection flags"
                             .into(),
                     ));
                 }
                 parse_non_3gpp_device_connection_information(session_type, connection_data)
                     .ok_or_else(|| {
                         Error::DecodingError(
-                            "non-3GPP device information connection data is invalid".into(),
+                            "invalid non-3GPP device information: expected connection \
+                             information of the PDU session type"
+                                .into(),
                         )
                     })?;
             }
@@ -12669,7 +12692,8 @@ impl RemoteUeContextList<'_> {
                 )
             );
             if context.hplmn_id.is_some() != hplmn_expected {
-                let rule = "is written for a PRUK ID of the 64-bit string format, and only for one";
+                let rule = "an HPLMN ID for a PRUK ID in the 64-bit string format, and none for \
+                            another identity";
                 return Err(at(ValueError::combination("hplmn-id", rule)));
             }
             let mut body = Vec::new();
@@ -12797,7 +12821,7 @@ impl Non3GppDelayBudget<'_> {
             if !entry.packet_filters.is_empty() {
                 let filters = encode_qos_match_packet_filters(&entry.packet_filters);
                 let rule =
-                    "have a direction and components, of the widths of TS 24.501 Table 9.11.4.13.1";
+                    "a direction and components with the widths of TS 24.501 Table 9.11.4.13.1";
                 let refused = at(ValueError::combination("packet-filters", rule));
                 value.extend_from_slice(&filters.ok_or(refused)?);
             }
@@ -13343,7 +13367,7 @@ impl ProtocolDescription<'_> {
                         transport_protocol,
                         ProtocolDescriptionTransportProtocol::Unknown(_)
                     ) {
-                        let rule = "is a transport protocol that the specification names";
+                        let rule = "a defined transport protocol";
                         return Err(at(ValueError::combination("transport-protocol", rule)));
                     }
                     body.push(*qri);
@@ -13361,8 +13385,7 @@ impl ProtocolDescription<'_> {
                             ProtocolDescriptionRtpHeaderExtensionType::Unknown(_)
                         ) || *extension_id == 0
                         {
-                            let rule = "is of a type that the specification names, with an \
-                                        identifier above 0";
+                            let rule = "a defined type, and an identifier above 0";
                             return Err(at(ValueError::combination("rtp-header-extension", rule)));
                         }
                         body.push(extension_type.as_u8());
@@ -13379,8 +13402,7 @@ impl ProtocolDescription<'_> {
                                 .iter()
                                 .any(|payload_type| *payload_type > 127)
                             {
-                                let rule = "has a format that the specification names, and \
-                                            payload types of 127 at most";
+                                let rule = "a defined format, and payload types of at most 127";
                                 return Err(at(ValueError::combination(
                                     "rtp-payload-information",
                                     rule,
@@ -13537,7 +13559,7 @@ impl CiotSmallDataContainer<'_> {
     pub fn from_parsed(
         contents: &CiotSmallDataContainerContents,
     ) -> core::result::Result<Self, ValueError> {
-        let reserved = "is a defined value";
+        let reserved = "a defined value";
         let mut value = Vec::new();
         match contents {
             CiotSmallDataContainerContents::ControlPlaneUserData {
@@ -13587,7 +13609,7 @@ impl CiotSmallDataContainer<'_> {
                 data_type_raw: _,
                 contents: _,
             } => {
-                let rule = "is control plane user data, an SMS or a location services message";
+                let rule = "control plane user data, an SMS or a location services message";
                 return Err(ValueError::combination("data-type", rule));
             }
         }
@@ -13599,13 +13621,15 @@ impl CiotSmallDataContainer<'_> {
     pub fn validate_strict(&self) -> Result<()> {
         if self.value.is_empty() || self.value.len() > 255 {
             return Err(Error::DecodingError(
-                "CIoT small data container length is invalid".into(),
+                "invalid CIoT small data container: expected 1 to 255 octets".into(),
             ));
         }
         let first = self.value[0];
         let data_type =
             CiotSmallDataContainerType::named((first >> 5) & 0x07).ok_or_else(|| {
-                Error::DecodingError("CIoT small data container type is reserved".into())
+                Error::DecodingError(
+                    "invalid CIoT small data container: expected a defined data type".into(),
+                )
             })?;
         let dde = CiotSmallDataDownlinkDataExpected::from_value((first >> 3) & 0x03).effective();
         match data_type {
@@ -13614,26 +13638,30 @@ impl CiotSmallDataContainer<'_> {
             CiotSmallDataContainerType::ControlPlaneUserData => {
                 if matches!(dde, CiotSmallDataDownlinkDataExpected::Reserved) {
                     return Err(Error::DecodingError(
-                        "CIoT small data container DDE value is reserved".into(),
+                        "invalid CIoT small data container: expected a defined DDX value".into(),
                     ));
                 }
             }
             CiotSmallDataContainerType::Sms => {
                 if first & 0x1F != 0 {
                     return Err(Error::DecodingError(
-                        "CIoT SMS container spare bits shall be zero".into(),
+                        "invalid CIoT small data container: expected spare bits of zero before \
+                         an SMS"
+                            .into(),
                     ));
                 }
             }
             CiotSmallDataContainerType::LocationServicesMessageContainer => {
                 if matches!(dde, CiotSmallDataDownlinkDataExpected::Reserved) {
                     return Err(Error::DecodingError(
-                        "CIoT small data container DDE value is reserved".into(),
+                        "invalid CIoT small data container: expected a defined DDX value".into(),
                     ));
                 }
                 if first & 0x07 != 0 {
                     return Err(Error::DecodingError(
-                        "CIoT LCS container spare bits shall be zero".into(),
+                        "invalid CIoT small data container: expected spare bits of zero before a \
+                         location services message"
+                            .into(),
                     ));
                 }
                 let add_info_len =
@@ -13644,7 +13672,9 @@ impl CiotSmallDataContainer<'_> {
             }
         }
         self.parse().ok_or_else(|| {
-            Error::DecodingError("CIoT small data container could not be parsed".into())
+            Error::DecodingError(
+                "invalid CIoT small data container: expected complete contents".into(),
+            )
         })?;
         Ok(())
     }
@@ -13971,7 +14001,7 @@ impl Type6IeContainer<'_> {
                 }
             };
             if !valid {
-                let rule = "is a value of its type within its length, as a sender codes it";
+                let rule = "a value of its type and length, as a sender codes it";
                 return Err(at(ValueError::combination("ie", rule)));
             }
             let iei = entry_iei(entry);
@@ -14189,7 +14219,7 @@ impl SNssaiLocationValidityInformation<'_> {
             body.extend_from_slice(&(entry.nr_cgis.len() as u16).to_be_bytes());
             for nr_cgi in &entry.nr_cgis {
                 if nr_cgi.nr_cell_id[4] & 0x0f != 0 {
-                    let rule = "has 36 bits, and the four bits after them zero";
+                    let rule = "36 bits, and zero in the 4 bits after them";
                     return Err(at(ValueError::combination("nr-cell-id", rule)));
                 }
                 body.extend_from_slice(&nr_cgi.nr_cell_id);
@@ -14396,7 +14426,7 @@ impl SNssaiTimeValidityInformation<'_> {
                 }
                 if time_window.recurrence_end_time.is_some() {
                     if time_window.recurrence_pattern.is_none() {
-                        let rule = "is written with `recurrence-pattern`";
+                        let rule = "`recurrence-pattern` with it";
                         return Err(at(ValueError::combination("recurrence-end-time", rule)));
                     }
                     time_window_len = 25;
@@ -14948,12 +14978,12 @@ impl ExtendedGmmCause<'_> {
     pub fn validate_strict(&self) -> Result<()> {
         if self.value.len() != 1 {
             return Err(Error::DecodingError(
-                "extended 5GMM cause must be exactly one octet".into(),
+                "invalid extended 5GMM cause: expected 1 octet".into(),
             ));
         }
         if !self.spare_bits_are_zero() {
             return Err(Error::DecodingError(
-                "extended 5GMM cause spare bits shall be zero".into(),
+                "invalid extended 5GMM cause: expected spare bits of zero".into(),
             ));
         }
         Ok(())
@@ -15052,7 +15082,7 @@ impl LpWusStatus {
     pub fn validate_strict(&self) -> Result<()> {
         if !self.spare_bits_are_zero() {
             return Err(Error::DecodingError(
-                "LP-WUS status spare bits shall be zero".into(),
+                "invalid LP-WUS status: expected spare bits of zero".into(),
             ));
         }
         Ok(())
@@ -15162,8 +15192,8 @@ fn validate_partial_nssai_tai_list(data: &[u8]) -> core::result::Result<(), Valu
         return Ok(());
     }
 
-    let whole = "is the value of a 5GS tracking area identity list (TS 24.501 §9.11.3.9), with \
-                 no octets after its last partial list";
+    let whole = "the value of a 5GS tracking area identity list (TS 24.501 §9.11.3.9), with no \
+                 octets after its last partial list";
     let tai_list = TrackingAreaIdentityList::new(data);
     let entries = tai_list.entries();
     if entries.is_empty() {
@@ -18110,7 +18140,7 @@ mod tests {
         let error = GprsTimer3::from_unit_value(GprsTimer3Unit::OneHour, 40).unwrap_err();
         assert_eq!(
             error.to_string(),
-            "`timer-value` is 40, and must be 0 to 31"
+            "invalid timer-value: expected 0 to 31, found 40"
         );
     }
 
@@ -18590,7 +18620,7 @@ mod tests {
             RelayKeyResponseParameters::from_parsed(&empty)
                 .unwrap_err()
                 .to_string(),
-            "`cp-pruk-id` has 0 octets, and must have 1 to 65487"
+            "invalid cp-pruk-id: expected 1 to 65487 octets, found 0"
         );
     }
 

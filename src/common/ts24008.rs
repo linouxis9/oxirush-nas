@@ -1110,7 +1110,7 @@ impl NetworkName<'_> {
     ) -> core::result::Result<&mut Self, crate::common::ValueError> {
         crate::common::within("spare-bits", count, 0, 7)?;
         if count != 0 && self.coding_scheme() == Some(NetworkNameCodingScheme::Ucs2) {
-            let rule = "is 0 with the UCS2 coding scheme";
+            let rule = "0 with the UCS2 coding scheme";
             return Err(crate::common::ValueError::combination("spare-bits", rule));
         }
         Ok(self.update_header(0x07, count))
@@ -1126,7 +1126,7 @@ impl NetworkName<'_> {
 
     /// The sender rule that [`Self::is_well_formed`] checks, as `validate()` says it.
     pub(crate) const SENDER_RULE: &'static str =
-        "the extension bit set and a defined coding scheme";
+        "an extension bit of 1 and a defined coding scheme";
     /// Returns whether a sender may send this value: the extension bit set and
     /// a defined coding scheme.
     pub fn is_well_formed(&self) -> bool {

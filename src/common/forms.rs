@@ -48,8 +48,12 @@ pub(crate) mod plmn {
 
     pub(crate) fn read(value: &Value) -> Result<Plmn, String> {
         let text = (value.as_str()).ok_or_else(|| invalid_type(value, "a string"))?;
-        text.parse()
-            .map_err(|_| format!("\"{text}\" is not a PLMN identity like \"208-93\""))
+        text.parse().map_err(|_| {
+            format!(
+                "invalid PLMN identity {text:?}: expected 3 digits, a hyphen and 2 or 3 digits, \
+                 such as 208-93"
+            )
+        })
     }
 
     pub(crate) fn missing() -> Option<Plmn> {
@@ -123,7 +127,7 @@ pub(crate) mod plmn_list {
     }
 
     pub(crate) fn read(value: &Value) -> Result<Vec<Plmn>, String> {
-        let items = (value.as_array()).ok_or_else(|| invalid_type(value, "a sequence"))?;
+        let items = (value.as_array()).ok_or_else(|| invalid_type(value, "a list"))?;
         items.iter().map(super::plmn::read).collect()
     }
 
@@ -171,7 +175,7 @@ pub(crate) mod tai {
         let read = members(value, "TrackingAreaIdentity", &["plmn", "tac"])?;
         let plmn = match read[0] {
             Some(plmn) => super::plmn::read(plmn)?,
-            None => return Err("`plmn` is not written".into()),
+            None => return Err("missing `plmn`".into()),
         };
         let tac: u32 = member(read[1], "tac")?;
         T::of(plmn, tac)
@@ -217,7 +221,7 @@ pub(crate) mod tai_list {
     }
 
     pub(crate) fn read<T: TaiParts>(value: &Value) -> Result<Vec<T>, String> {
-        let items = (value.as_array()).ok_or_else(|| invalid_type(value, "a sequence"))?;
+        let items = (value.as_array()).ok_or_else(|| invalid_type(value, "a list"))?;
         items.iter().map(super::tai::read).collect()
     }
 

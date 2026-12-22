@@ -295,7 +295,7 @@ impl EventNotificationContainer {
             ) && !value.is_empty()
             {
                 return Err(Error::DecodingError(
-                    "SRVCC handover cancelled indicator shall not include a value field".into(),
+                    "expected no value in an SRVCC handover cancelled indicator".into(),
                 ));
             }
             indicators.push(EventNotificationIndicator {
@@ -310,7 +310,7 @@ impl EventNotificationContainer {
     pub fn encode(&self) -> Result<Vec<u8>> {
         let mut out = Vec::with_capacity(1 + self.indicators.len() * 2);
         out.push(self.indicators.len().try_into().map_err(|_| {
-            Error::EncodingError("event notification indicator count exceeds 255".into())
+            Error::EncodingError("expected at most 255 event notification indicators".into())
         })?);
         for indicator in &self.indicators {
             if matches!(
@@ -319,12 +319,14 @@ impl EventNotificationContainer {
             ) && !indicator.value.is_empty()
             {
                 return Err(Error::EncodingError(
-                    "SRVCC handover cancelled indicator shall not include a value field".into(),
+                    "expected no value in an SRVCC handover cancelled indicator".into(),
                 ));
             }
             out.push(indicator.indicator_type.as_u8());
             out.push(indicator.value.len().try_into().map_err(|_| {
-                Error::EncodingError("event notification indicator value exceeds 255 octets".into())
+                Error::EncodingError(
+                    "expected at most 255 octets in an event notification indicator".into(),
+                )
             })?);
             out.extend_from_slice(&indicator.value);
         }
@@ -383,21 +385,23 @@ impl MultiplePayloadContainer {
     pub fn encode(&self) -> Result<Vec<u8>> {
         let mut out = Vec::new();
         out.push(self.entries.len().try_into().map_err(|_| {
-            Error::EncodingError("multiple payload entry count exceeds 255".into())
+            Error::EncodingError("expected at most 255 payload container entries".into())
         })?);
         for entry in &self.entries {
             let mut body = Vec::new();
             let optional_ie_count = u8::try_from(entry.optional_ies.len()).map_err(|_| {
-                Error::EncodingError("multiple payload optional IE count exceeds 15".into())
+                Error::EncodingError(
+                    "expected at most 15 optional IEs in a payload container entry".into(),
+                )
             })?;
             if optional_ie_count > 0x0F {
                 return Err(Error::EncodingError(
-                    "multiple payload optional IE count exceeds 15".into(),
+                    "expected at most 15 optional IEs in a payload container entry".into(),
                 ));
             }
             if entry.payload_container_type.value > 0x0F {
                 return Err(Error::EncodingError(
-                    "multiple payload container type is a half octet of four bits".into(),
+                    "expected a payload container type of at most 0x0f".into(),
                 ));
             }
             body.push((optional_ie_count << 4) | entry.payload_container_type.value);
@@ -406,7 +410,9 @@ impl MultiplePayloadContainer {
                 body.push(optional_ie.iei());
                 body.push(value.len().try_into().map_err(|_| {
                     Error::EncodingError(
-                        "multiple payload optional IE length exceeds 255 octets".into(),
+                        "expected at most 255 octets in an optional IE of a payload container \
+                         entry"
+                            .into(),
                     )
                 })?);
                 body.extend_from_slice(&value);
@@ -415,7 +421,7 @@ impl MultiplePayloadContainer {
             out.extend_from_slice(
                 &(u16::try_from(body.len()).map_err(|_| {
                     Error::EncodingError(
-                        "multiple payload entry length exceeds 65535 octets".into(),
+                        "expected at most 65535 octets in a payload container entry".into(),
                     )
                 })?)
                 .to_be_bytes(),
@@ -539,7 +545,7 @@ mod tests {
         wide.entries[0].payload_container_type = crate::nas_5gs::PayloadContainerType::new(0x11);
         assert_eq!(
             wide.encode().unwrap_err().to_string(),
-            "cannot encode: multiple payload container type is a half octet of four bits"
+            "cannot encode: expected a payload container type of at most 0x0f"
         );
     }
 }

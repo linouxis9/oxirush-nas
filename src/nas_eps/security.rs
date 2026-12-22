@@ -87,14 +87,16 @@ fn received<'i, 'm, M: MakeOctets<'i, 'm>>(
                 let transport = transport.set_data_container(M::octets(plain));
                 Ok(Message::EmmTransport(transport))
             }
-            _ => Err(refuse("invalid EMM TRANSPORT data container")),
+            _ => Err(refuse(
+                "expected the EMM TRANSPORT data container of its direction",
+            )),
         };
     }
     let options = crate::DecodeOptions::STRICT.with_direction(direction);
     let message = Message::decode_by_with::<M>(plain, &mut crate::common::Reading::with(options))
         .map_err(|error| refused(error, plain))?;
     validate_sht_message(sht, &message, direction)
-        .map_err(|_| refuse("EPS security header type does not match message type"))?;
+        .map_err(|_| refuse("expected the security header type of this message"))?;
     Ok(message)
 }
 
@@ -109,7 +111,7 @@ fn cipher_control_plane_container(
     let mut message = Message::decode(payload)?;
     let Message::Emm(_, EmmMessage::ControlPlaneServiceRequest(request)) = &mut message else {
         return Err(Error::DecodingError(
-            "partial EPS ciphering requires CONTROL PLANE SERVICE REQUEST".into(),
+            "expected a CONTROL PLANE SERVICE REQUEST for partial ciphering".into(),
         ));
     };
     match (
@@ -132,7 +134,7 @@ fn cipher_control_plane_container(
         ),
         _ => {
             return Err(Error::DecodingError(
-                "partial EPS ciphering requires exactly one message container".into(),
+                "expected one message container for partial ciphering".into(),
             ));
         }
     }
@@ -149,7 +151,7 @@ fn validate_sht_message(
 ) -> Result<()> {
     if !matches!(message, Message::Emm(..) | Message::Esm(..)) {
         return Err(Error::EncodingError(
-            "EPS security envelope requires a plain EMM or ESM message".into(),
+            "expected a plain EMM or ESM message inside a protected one".into(),
         ));
     }
     // TS 24.301 §8.2 and §8.3 give each message type its direction. The two DETACH REQUEST
@@ -167,7 +169,7 @@ fn validate_sht_message(
     };
     if !defined {
         return Err(Error::EncodingError(format!(
-            "the message type is not defined in the direction {direction:?}"
+            "this message type is not defined in the direction {direction:?}"
         )));
     }
     if let Message::Emm(_, inner) = message {
@@ -177,7 +179,8 @@ fn validate_sht_message(
                     || direction != Direction::Downlink =>
             {
                 return Err(Error::EncodingError(
-                    "SECURITY MODE COMMAND requires downlink integrity protection with new context"
+                    "expected the header type \"integrity protected with new EPS security \
+                     context\" for a SECURITY MODE COMMAND, which the network sends"
                         .into(),
                 ));
             }
@@ -186,7 +189,9 @@ fn validate_sht_message(
                     || direction != Direction::Uplink =>
             {
                 return Err(Error::EncodingError(
-                    "SECURITY MODE COMPLETE requires uplink ciphering with new context".into(),
+                    "expected the header type \"integrity protected and ciphered with new EPS \
+                     security context\" for a SECURITY MODE COMPLETE, which the UE sends"
+                        .into(),
                 ));
             }
             _ => {}
@@ -202,7 +207,9 @@ fn validate_sht_message(
             }
     {
         return Err(Error::EncodingError(
-            "CONTROL PLANE SERVICE REQUEST security header type does not match its container"
+            "expected the header type \"integrity protected and partially ciphered\" for a \
+             CONTROL PLANE SERVICE REQUEST with a container, and \"integrity protected\" for one \
+             without"
                 .into(),
         ));
     }
@@ -233,7 +240,7 @@ fn validate_sht_message(
         Ok(())
     } else {
         Err(Error::EncodingError(
-            "EPS security header type does not match message type".into(),
+            "expected the security header type of this message".into(),
         ))
     }
 }
@@ -311,7 +318,7 @@ impl System for Eps {
 fn check_protected(inner: &Message, sht: SecurityHeaderType, direction: Direction) -> Result<()> {
     if !matches!(inner, Message::Emm(..) | Message::Esm(..)) {
         return Err(Error::EncodingError(
-            "EPS security requires a plain EMM or ESM message".into(),
+            "expected a plain EMM or ESM message inside a protected one".into(),
         ));
     }
     if !matches!(
@@ -323,7 +330,7 @@ fn check_protected(inner: &Message, sht: SecurityHeaderType, direction: Directio
             | SecurityHeaderType::IntegrityProtectedAndPartiallyCipheredNasMessage
     ) {
         return Err(Error::SecurityRefused(format!(
-            "{sht:?} is no header type that protects a message"
+            "expected the security header type of a protected message, found {sht:?}"
         )));
     }
     validate_sht_message(sht, inner, direction)
@@ -582,7 +589,7 @@ impl SecurityContext {
     pub fn protect_service_request(&mut self, ksi: u8) -> Result<ServiceRequest> {
         if ksi >= 7 {
             return Err(Error::EncodingError(
-                "EPS NAS SERVICE REQUEST requires a current security context KSI".into(),
+                "expected a key set identifier from 0 to 6 for a SERVICE REQUEST".into(),
             ));
         }
         let count = self.core.count(Direction::Uplink, ()).to_send()?;
@@ -613,12 +620,12 @@ impl SecurityContext {
     pub fn unprotect_service_request(&mut self, request: &ServiceRequest) -> Result<NasCount> {
         if !(12..=15).contains(&request.security_header_type) {
             return Err(Error::DecodingError(
-                "invalid EPS SERVICE REQUEST security header type".into(),
+                "expected the security header type of a SERVICE REQUEST".into(),
             ));
         }
         if request.ksi_and_sequence_number >> 5 == 7 {
             return Err(Error::DecodingError(
-                "EPS NAS SERVICE REQUEST has no current security context KSI".into(),
+                "expected a key set identifier from 0 to 6 in the SERVICE REQUEST, found 7".into(),
             ));
         }
         let sequence_number = request.ksi_and_sequence_number & 0x1f;
@@ -660,7 +667,9 @@ impl SecurityContext {
             target_cell_id,
             self.core.integrity,
         )
-        .map_err(|_| Error::EncodingError("E-UTRAN Cell Identifier must be 28 bits".into()))?;
+        .map_err(|_| {
+            Error::EncodingError("expected an E-UTRAN cell identifier of 28 bits".into())
+        })?;
         self.core.advance(Direction::Uplink, (), count);
         Ok(mac)
     }
@@ -687,7 +696,7 @@ impl SecurityContext {
     ) -> Result<u16> {
         if count_lsb > 0x1f {
             return Err(Error::DecodingError(
-                "re-establishment NAS COUNT field must be five bits".into(),
+                "expected a NAS COUNT field of 5 bits for the re-establishment".into(),
             ));
         }
         let lowest = self.core.count(Direction::Uplink, ());
@@ -698,7 +707,9 @@ impl SecurityContext {
             target_cell_id,
             self.core.integrity,
         )
-        .map_err(|_| Error::DecodingError("E-UTRAN Cell Identifier must be 28 bits".into()))?;
+        .map_err(|_| {
+            Error::DecodingError("expected an E-UTRAN cell identifier of 28 bits".into())
+        })?;
         let (received, expected) = (ul_nas_mac.to_be_bytes(), mac.ul_nas_mac.to_be_bytes());
         self.core.check(&received, &expected)?;
         self.core.advance(Direction::Uplink, (), count);
@@ -787,7 +798,7 @@ impl SecurityContext {
                 | SecurityHeaderType::IntegrityProtectedAndCipheredWithNewEpsSecurityContext
         ) {
             return Err(Error::SecurityRefused(
-                "opaque EPS protection takes a header type that protects".into(),
+                "expected the security header type of a protected message".into(),
             ));
         }
         let mut out = Vec::with_capacity(PROTECTED_HEADER + inner_bytes.len());
@@ -840,7 +851,7 @@ impl SecurityContext {
             .is_some_and(|data| !valid_emm_data_container(data, direction == Direction::Downlink))
         {
             return Err(Error::EncodingError(
-                "invalid EMM TRANSPORT data container".into(),
+                "expected the EMM TRANSPORT data container of its direction".into(),
             ));
         }
         // The complete data container is ciphered as one unit
@@ -971,7 +982,7 @@ impl SecurityContext {
         };
         if data[0] & 0x0F != EPS_EMM_PROTOCOL_DISCRIMINATOR {
             return Err(Error::DecodingError(
-                "invalid EPS security protocol discriminator".into(),
+                "expected the protocol discriminator 7 of EMM".into(),
             ));
         }
         let sht = SecurityHeaderType::try_from(data[0] >> 4)?;
@@ -985,7 +996,7 @@ impl SecurityContext {
                 | SecurityHeaderType::SecurityHeaderForTheEmmTransportMessage
         ) {
             return Err(Error::DecodingError(
-                "unsupported EPS security header type for unprotection".into(),
+                "expected the security header type of a protected message".into(),
             ));
         }
         // TS 24.301 §4.4.3.3 commits the received NAS COUNT after successful

@@ -57,7 +57,7 @@ impl Encode for SecurityHeader {
                 | SecurityHeaderType::SecurityHeaderForTheServiceRequestMessage
         ) {
             return Err(Error::EncodingError(
-                "invalid EPS security envelope type".into(),
+                "expected a security header type of a protected EPS message".into(),
             ));
         }
         buffer.put_u8(((self.security_header_type as u8) << 4) | EPS_EMM_PROTOCOL_DISCRIMINATOR);
@@ -81,7 +81,7 @@ impl<'a> Decode<'a> for SecurityHeader {
         let first = buffer.get_u8();
         if first & 0x0F != EPS_EMM_PROTOCOL_DISCRIMINATOR {
             return Err(Error::DecodingError(format!(
-                "invalid EPS security header 0x{first:02x}"
+                "expected the security header of a protected EPS message, found 0x{first:02x}"
             )));
         }
         let security_header_type = SecurityHeaderType::try_from(first >> 4)?;
@@ -91,7 +91,7 @@ impl<'a> Decode<'a> for SecurityHeader {
                 | SecurityHeaderType::SecurityHeaderForTheServiceRequestMessage
         ) {
             return Err(Error::DecodingError(
-                "invalid EPS security envelope type".into(),
+                "expected a security header type of a protected EPS message".into(),
             ));
         }
         Ok(Self {
@@ -2033,8 +2033,8 @@ impl EmmHeader {
             || self.security_header_type != SecurityHeaderType::PlainNasMessageNotSecurityProtected
         {
             return Err(Error::EncodingError(
-                "a plain EMM header has the protocol discriminator 7 and the security header \
-                 type of a plain NAS message"
+                "expected the protocol discriminator 7 and the security header type of a plain \
+                 message in an EMM header"
                     .into(),
             ));
         }
@@ -2110,8 +2110,8 @@ impl EsmHeader {
             || self.eps_bearer_identity > 15
         {
             return Err(Error::EncodingError(
-                "an ESM header has the protocol discriminator 2 and an EPS bearer identity of 0 \
-                 to 15"
+                "expected the protocol discriminator 2 and an EPS bearer identity from 0 to 15 \
+                 in an ESM header"
                     .into(),
             ));
         }

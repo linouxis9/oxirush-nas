@@ -22,9 +22,9 @@
 eps	re:^07(4e|44).*21	.*	(Wireshark stops where the crate reads on|an IE after where Wireshark stopped)	wireshark-gap	W9: S&F satellite operation parameters (TS 24.301 §9.9.3.73, IEI 0x21)
 
 # The crate refuses a message, which Wireshark shows without an error
-5gs	*	mandatory IE .* (is syntactically incorrect|has a value that is syntactically incorrect|is shorter than its message allows|is cut short)	crate-refuses	crate-by-clause	TS 24.501 §7.5.1: a syntactically incorrect mandatory IE
-5gs	*	an unknown IE .*"comprehension required", is cut short	crate-refuses	crate-by-clause	TS 24.501 §7.5.1 b): an unknown IE encoded as "comprehension required" (TS 24.007 §11.2.4)
-5gs	*	plain 5GS NAS message cannot carry security header type	crate-refuses	crate-by-clause	TS 24.501 §9.1.1: the message that a security header protects is a plain 5GS NAS message
+5gs	*	mandatory IE .* (has a malformed value|is shorter than its message allows|is cut short)	crate-refuses	crate-by-clause	TS 24.501 §7.5.1: a syntactically incorrect mandatory IE
+5gs	*	the unknown IE .*"comprehension required", is cut short	crate-refuses	crate-by-clause	TS 24.501 §7.5.1 b): an unknown IE encoded as "comprehension required" (TS 24.007 §11.2.4)
+5gs	*	expected the security header type of a plain message	crate-refuses	crate-by-clause	TS 24.501 §9.1.1: the message that a security header protects is a plain 5GS NAS message
 5gs	*	unknown protocol discriminator	crate-refuses	crate-by-clause	TS 24.501 §9.2: the protected message has no extended protocol discriminator of 5GS
 5gs	*	reserved security header type	crate-refuses	crate-by-clause	TS 24.501 §9.3.1: a reserved security header type
 5gs	*	unknown session management message type	crate-refuses	crate-by-clause	TS 24.501 §7.4

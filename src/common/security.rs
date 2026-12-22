@@ -255,7 +255,7 @@ impl<S: System> Core<S> {
         if integrity == Algorithm::Null && ciphering != Algorithm::Null {
             let (integrity, ciphering) = S::NULL_NAMES;
             return Err(Error::SecurityRefused(format!(
-                "{} {integrity}, which does not protect, takes {ciphering} alone",
+                "{} {integrity} does not protect the message: expected {ciphering} with it",
                 S::NAME,
             )));
         }
@@ -377,7 +377,7 @@ impl<S: System> Core<S> {
     pub(crate) fn set_window(&mut self, size: u8) -> Result<(), Error> {
         if size > MAX_REPLAY_WINDOW {
             return Err(Error::SecurityRefused(format!(
-                "a replay window of {size} COUNTs: it holds {MAX_REPLAY_WINDOW} at most"
+                "expected a replay window of at most {MAX_REPLAY_WINDOW} COUNTs, found {size}"
             )));
         }
         self.window = match (size, self.window.take()) {

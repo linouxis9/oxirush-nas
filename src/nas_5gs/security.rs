@@ -130,8 +130,8 @@ const PROTECTED_HEADER: usize = 7;
 fn initial_form(message: &GmmMessage) -> Result<InitialForm> {
     let contained = |with_container: bool, cleartext: GmmMessage| match with_container {
         true => Err(Error::EncodingError(
-            "the NAS message container of an initial NAS message is made by the security \
-             context: the message is given without one"
+            "expected an initial NAS message without a NAS message container: the security \
+             context adds it"
                 .into(),
         )),
         false if cleartext == *message => Ok(InitialForm::Cleartext),
@@ -180,8 +180,8 @@ fn initial_form(message: &GmmMessage) -> Result<InitialForm> {
             }
         }
         other => Err(Error::EncodingError(format!(
-            "{:?} is no initial NAS message: REGISTRATION REQUEST, DEREGISTRATION REQUEST from \
-             the UE, SERVICE REQUEST and CONTROL PLANE SERVICE REQUEST are",
+            "expected a REGISTRATION REQUEST, a DEREGISTRATION REQUEST of the UE, a SERVICE \
+             REQUEST or a CONTROL PLANE SERVICE REQUEST as the initial NAS message, found {:?}",
             other.message_type()
         ))),
     }
@@ -205,7 +205,7 @@ fn contain<'a>(message: &mut GmmMessage<'a>, container: MessageContainer<'a>) {
 fn check_protected(message: &Message, sht: SecurityHeaderType, direction: Direction) -> Result<()> {
     if sht == SecurityHeaderType::PlainFiveGsNasMessageNotSecurityProtected {
         return Err(Error::SecurityRefused(format!(
-            "{sht:?} is no header type that protects a message"
+            "expected the security header type of a protected message, found {sht:?}"
         )));
     }
     validate_security_protected_inner_message(message, sht)?;
@@ -217,7 +217,7 @@ fn validate_message_direction(message: &Message, direction: Direction) -> Result
     match message {
         Message::Gmm(_, inner) if !inner.message_type().is_defined_in(direction) => {
             Err(Error::EncodingError(format!(
-                "{:?} is not defined in the direction {direction:?}",
+                "the message {:?} is not defined in the direction {direction:?}",
                 inner.message_type()
             )))
         }
@@ -768,7 +768,7 @@ impl SecurityContext {
     ) -> Result<Vec<u8>> {
         let Message::Gmm(header, complete) = message else {
             return Err(Error::EncodingError(
-                "an initial NAS message is a plain 5GMM message".into(),
+                "expected a plain 5GMM message as the initial NAS message".into(),
             ));
         };
         // The value is ciphered with the NAS COUNT that the message is then
@@ -875,7 +875,7 @@ impl SecurityContext {
             }
             _ => Err(refused(
                 Error::DecodingError(format!(
-                    "the NAS message container of a {:?} has another message",
+                    "expected a {:?} in its NAS message container, found another message",
                     message.message_type()
                 )),
                 &octets,
@@ -930,7 +930,7 @@ impl SecurityContext {
                 | SecurityHeaderType::IntegrityProtectedAndCipheredWithNewFiveGNasSecurityContext
         ) {
             return Err(Error::SecurityRefused(
-                "opaque 5GS protection takes a header type that protects".into(),
+                "expected the security header type of a protected message".into(),
             ));
         }
         let mut out = Vec::with_capacity(PROTECTED_HEADER + inner_bytes.len());
@@ -1136,7 +1136,7 @@ impl SecurityContext {
         }
         if data[0] != EXTENDED_PROTOCOL_DISCRIMINATOR_5GMM {
             return Err(Error::DecodingError(
-                "invalid 5GS NAS security discriminator".into(),
+                "expected the extended protocol discriminator 0x7e of 5GMM".into(),
             ));
         }
 
@@ -1145,7 +1145,7 @@ impl SecurityContext {
 
         if sht == SecurityHeaderType::PlainFiveGsNasMessageNotSecurityProtected {
             return Err(Error::DecodingError(
-                "not a security-protected message".into(),
+                "expected a protected message, found a plain one".into(),
             ));
         }
 
@@ -1211,7 +1211,8 @@ impl SecurityContext {
         };
         if *first != 0x17 {
             return Err(Error::DecodingError(
-                "EPS PDU is not integrity protected with SHT 0001".into(),
+                "expected an EPS message with the security header type \"integrity protected\""
+                    .into(),
             ));
         }
         let (uplink, three_gpp) = (Direction::Uplink, NasConnection::ThreeGpp);
@@ -1390,7 +1391,8 @@ fn check_eps_mobility_request(eps_plain: &[u8]) -> Result<()> {
         Ok(())
     } else {
         Err(Error::EncodingError(
-            "only a plain EPS ATTACH REQUEST or TRACKING AREA UPDATE REQUEST uses the 5G context"
+            "expected a plain ATTACH REQUEST or TRACKING AREA UPDATE REQUEST for the 5G NAS \
+             security context"
                 .into(),
         ))
     }

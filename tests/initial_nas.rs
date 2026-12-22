@@ -281,18 +281,19 @@ fn what_is_no_initial_message_is_refused() {
     // A REGISTRATION COMPLETE, a 5GSM message, a message that has its container
     assert_eq!(
         refused(&mut ue, &[0x7e, 0x00, 0x43]),
-        "cannot encode: RegistrationComplete is no initial NAS message: REGISTRATION REQUEST, \
-         DEREGISTRATION REQUEST from the UE, SERVICE REQUEST and CONTROL PLANE SERVICE REQUEST are"
+        "cannot encode: expected a REGISTRATION REQUEST, a DEREGISTRATION REQUEST of the UE, a \
+         SERVICE REQUEST or a CONTROL PLANE SERVICE REQUEST as the initial NAS message, found \
+         RegistrationComplete"
     );
     assert_eq!(
         refused(&mut ue, &[0x2e, 0x05, 0x01, 0xd4]),
-        "cannot encode: an initial NAS message is a plain 5GMM message"
+        "cannot encode: expected a plain 5GMM message as the initial NAS message"
     );
     let contained = hex::decode("7e004c010007f400421122334471000d7e004c010007f4004211223344");
     assert_eq!(
         refused(&mut ue, &contained.unwrap()),
-        "cannot encode: the NAS message container of an initial NAS message is made by the \
-         security context: the message is given without one"
+        "cannot encode: expected an initial NAS message without a NAS message container: the \
+         security context adds it"
     );
     assert_eq!(
         ue.nas_count(Direction::Uplink, NasConnection::ThreeGpp),
@@ -335,8 +336,8 @@ fn what_is_no_initial_message_is_refused() {
         .unwrap_err();
     assert_eq!(
         error.to_string(),
-        "the message is authentic and is refused: cannot decode: the NAS message container of a \
-         ServiceRequest has another message"
+        "the message is authentic, but it is refused: cannot decode: expected a ServiceRequest \
+         in its NAS message container, found another message"
     );
     // Its COUNT is used, and the cleartext IEs are read without the context
     assert_eq!(

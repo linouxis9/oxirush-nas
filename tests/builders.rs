@@ -106,28 +106,28 @@ fn lists_refuse_counts_that_are_out_of_range() {
     let refused = |list: Result<TaiList, ValueError>| list.unwrap_err().to_string();
     assert_eq!(
         refused(TaiList::from_tais(&[tai; 17])),
-        "`tais` has 17 entries, and must have 1 to 16"
+        "invalid tais: expected 1 to 16 entries, found 17"
     );
     assert_eq!(
         refused(TaiList::from_plmn_tacs(&plmn, &[1; 17])),
-        "`tacs` has 17 entries, and must have 1 to 16"
+        "invalid tacs: expected 1 to 16 entries, found 17"
     );
     assert_eq!(
         refused(TaiList::from_consecutive_tacs(&plmn, 1, 17)),
-        "`count` is 17, and must be 1 to 16"
+        "invalid count: expected 1 to 16, found 17"
     );
     let partial = TaiListEntry::DifferentPlmns(vec![tai; 17]);
     let one = TaiListEntry::DifferentPlmns(vec![tai]);
     assert_eq!(
         refused(TaiList::from_entries(&[one, partial])),
-        "entry 1: `tais` has 17 entries, and must have 1 to 16"
+        "invalid tais: expected 1 to 16 entries, found 17 in entry 1"
     );
     assert!(ServiceAreaList::from_entries(&[]).is_err());
     let refused = |list: Result<ServiceAreaList, ValueError>| list.unwrap_err().to_string();
     let allowed = ServiceAreaListAllowedType::Allowed;
     assert_eq!(
         refused(ServiceAreaList::from_different_plmns(allowed, &[tai; 17])),
-        "`tais` has 17 entries, and must have 1 to 16"
+        "invalid tais: expected 1 to 16 entries, found 17"
     );
     let allowed = ServiceAreaListAllowedType::Allowed;
     assert!(ServiceAreaList::from_plmn_tacs(allowed, &plmn, &[1; 16]).is_ok());
@@ -152,7 +152,7 @@ fn values_refuse_what_their_field_cannot_hold() {
         ControlPlaneOnlyIndication::from_cpoi(false)
             .unwrap_err()
             .to_string(),
-        "`cpoi` is true in an IE that is sent: a message without the IE says false"
+        "invalid cpoi: expected true: leave the IE out for false"
     );
     // 17 to 1024 packet filters.
     assert!(MaximumNumberOfSupportedPacketFilters::from_max_filters(17).is_ok());
@@ -209,12 +209,12 @@ fn nothing_keeps_the_low_bits_of_what_it_is_given() {
     // The GPRS timers: 40 hours were 8 hours
     let hours = GprsTimer3::from_unit_value(GprsTimer3Unit::OneHour, 31).unwrap();
     assert_eq!(hours.to_seconds(), Some(31 * 3600));
-    let refused = "`timer-value` is 40, and must be 0 to 31";
+    let refused = "invalid timer-value: expected 0 to 31, found 40";
     assert_eq!(
         text(GprsTimer3::from_unit_value(GprsTimer3Unit::OneHour, 40)),
         refused
     );
-    let refused = "`timer-value` is 200, and must be 0 to 31";
+    let refused = "invalid timer-value: expected 0 to 31, found 200";
     assert_eq!(
         text(GprsTimer2::from_unit_value(GprsTimerUnit::OneMinute, 200)),
         refused
@@ -224,14 +224,14 @@ fn nothing_keeps_the_low_bits_of_what_it_is_given() {
         refused
     );
     let extended = nas_eps::T3412ExtendedValue::from_unit_value;
-    let refused = "`timer-value` is 33, and must be 0 to 31";
+    let refused = "invalid timer-value: expected 0 to 31, found 33";
     assert_eq!(text(extended(GprsTimer3Unit::TenHours, 33)), refused);
     // A constructor from a unit and a value is what `timer()` reads
     let deactivated = GprsTimer3::from_unit_value(GprsTimer3Unit::Deactivated, 5).unwrap();
     assert_eq!(deactivated.timer(), Some((GprsTimer3Unit::Deactivated, 5)));
 
     // The key set identifiers
-    let refused = "`ksi` is 12, and must be 0 to 7";
+    let refused = "invalid ksi: expected 0 to 7, found 12";
     let mut identifier = KeySetIdentifier::new(0);
     assert_eq!(text(identifier.set_ksi(12).map(|_| ())), refused);
     assert_eq!(identifier.value, 0);
@@ -287,7 +287,7 @@ fn nothing_keeps_the_low_bits_of_what_it_is_given() {
     assert_eq!(drx.set_edrx_value_raw(31).value, [0x4f]);
     let set = drx.set_paging_time_window(15).unwrap();
     assert_eq!(set.set_edrx_value(15).unwrap().value, [0xff]);
-    let refused = "`assignment-mode` is 16, and must be 0 to 15";
+    let refused = "invalid assignment-mode: expected 0 to 15, found 16";
     assert_eq!(
         text(Nid::new(vec![0; 6]).set_assignment_mode_raw(16).map(|_| ())),
         refused
@@ -295,12 +295,12 @@ fn nothing_keeps_the_low_bits_of_what_it_is_given() {
     let deletion = UeRadioCapabilityIdDeletionIndication::from_deletion_request_raw;
     assert_eq!(
         text(deletion(8)),
-        "`deletion-request` is 8, and must be 0 to 7"
+        "invalid deletion-request: expected 0 to 7, found 8"
     );
     assert_eq!(deletion(1).unwrap().value, 1);
 
     // The lists of PDU sessions: 16 and 200 were left out, and 0 is spare
-    let refused = "entry 1: `pdu-session-identity` is 16, and must be 1 to 15";
+    let refused = "invalid pdu-session-identity: expected 1 to 15, found 16 in entry 1";
     assert_eq!(
         text(PduSessionStatus::from_sessions(&[5, 16, 200])),
         refused
@@ -314,7 +314,7 @@ fn nothing_keeps_the_low_bits_of_what_it_is_given() {
         text(PduSessionReactivationResult::from_failed_sessions(&[5, 16])),
         refused
     );
-    let refused = "entry 0: `pdu-session-identity` is 0, and must be 1 to 15";
+    let refused = "invalid pdu-session-identity: expected 1 to 15, found 0 in entry 0";
     assert_eq!(text(PduSessionStatus::from_sessions(&[0])), refused);
     assert_eq!(
         PduSessionStatus::from_sessions(&[5, 15]).unwrap().value,
@@ -324,14 +324,15 @@ fn nothing_keeps_the_low_bits_of_what_it_is_given() {
     let restriction = PagingRestriction::from_restriction;
     assert_eq!(
         text(restriction(with_sessions, &[5, 16])),
-        refused.replace("0:", "1:").replace("is 0", "is 16")
+        "invalid pdu-session-identity: expected 1 to 15, found 16 in entry 1"
     );
     assert_eq!(
         restriction(with_sessions, &[5]).unwrap().value,
         [3, 0x20, 0]
     );
     // Sessions with a type that has none were left out
-    let refused = "`unrestricted-psis` are written with a restriction type that has their bitmap";
+    let refused = "invalid unrestricted-psis: expected no identities for a restriction type \
+                   without a bitmap";
     assert_eq!(
         text(restriction(PagingRestrictionType::AllRestricted, &[5])),
         refused
@@ -343,32 +344,32 @@ fn nothing_keeps_the_low_bits_of_what_it_is_given() {
     let mut capability = nas_eps::UeNetworkCapability::new(vec![0, 0]);
     assert_eq!(
         text(capability.set_eea(8, true).map(|_| ())),
-        "`eea` is 8, and must be 0 to 7"
+        "invalid eea: expected 0 to 7, found 8"
     );
     // Bit 1 of the octet of the EIAs is EPS-UPIP
     assert_eq!(
         text(capability.set_eia(7, true).map(|_| ())),
-        "`eia` is 7, and must be 0 to 6"
+        "invalid eia: expected 0 to 6, found 7"
     );
     assert_eq!(capability.value, [0, 0]);
     let mut additional = nas_eps::UeAdditionalSecurityCapability::new(vec![0; 4]);
     assert_eq!(
         text(additional.set_ea(16, true).map(|_| ())),
-        "`5g-ea` is 16, and must be 0 to 15"
+        "invalid 5g-ea: expected 0 to 15, found 16"
     );
     assert_eq!(
         text(additional.set_ia(16, true).map(|_| ())),
-        "`5g-ia` is 16, and must be 0 to 15"
+        "invalid 5g-ia: expected 0 to 15, found 16"
     );
     // Bit 8 of the octets of UIA and of GEA is spare, and was cleared
     let replayed = nas_eps::UeSecurityCapability::from_algorithms;
     assert_eq!(
         text(replayed(0xe0, 0xe0, Some((0xc0, 0xc0)), None)),
-        "`uia` is 192, and must be 0 to 127"
+        "invalid uia: expected 0 to 127, found 192"
     );
     assert_eq!(
         text(replayed(0xe0, 0xe0, None, Some(0x80))),
-        "`gea` is 128, and must be 0 to 127"
+        "invalid gea: expected 0 to 127, found 128"
     );
     assert_eq!(
         replayed(0xe0, 0xe0, Some((0xc0, 0x40)), None)
@@ -378,8 +379,7 @@ fn nothing_keeps_the_low_bits_of_what_it_is_given() {
     );
 
     // A value that was written as another, or not at all
-    let refused = "`type-of-identity` is a type of identity that is asked for, and `no-identity` \
-                   is none";
+    let refused = "invalid type-of-identity: expected a type other than `no-identity`";
     assert_eq!(
         text(IdentityType::from_identity_type(
             MobileIdentityType5gs::NoIdentity
@@ -397,12 +397,12 @@ fn nothing_keeps_the_low_bits_of_what_it_is_given() {
     );
     assert_eq!(asked.identity_type(), Some(MobileIdentityType5gs::Imei));
     let mut imei = MobileIdentity::from_imei("356092040793011").unwrap();
-    let refused = "`mauri` is a bit of a MAC address, and the identity is of another type";
+    let refused = "invalid mauri: expected a MAC address: no other identity has this bit";
     assert_eq!(text(imei.set_mauri(true).map(|_| ())), refused);
     let mut mac = MobileIdentity::from_mac_address([1, 2, 3, 4, 5, 6]);
     assert_eq!(mac.set_mauri(true).unwrap().mauri(), Some(true));
     let identity = ProseRelayTransactionIdentity::from_identity;
-    let refused = "`assigned` is 0, and must be 1 to 254";
+    let refused = "invalid assigned: expected 1 to 254, found 0";
     assert_eq!(
         text(identity(ProseRelayTransactionIdentityValue::Assigned(0))),
         refused
@@ -414,7 +414,7 @@ fn nothing_keeps_the_low_bits_of_what_it_is_given() {
         254
     );
     let parameters = RelayKeyRequestParametersValue::new(0x0100_0000, [0; 16], false, vec![1]);
-    let refused = "`relay-service-code` is 16777216, and must be 0 to 16777215";
+    let refused = "invalid relay-service-code: expected 0 to 16777215, found 16777216";
     assert_eq!(
         text(RelayKeyRequestParameters::from_parsed(&parameters)),
         refused
@@ -422,11 +422,11 @@ fn nothing_keeps_the_low_bits_of_what_it_is_given() {
     let name = NetworkName::from_name("net", false);
     assert_eq!(
         text(name.clone().set_spare_bits(8).map(|_| ())),
-        "`spare-bits` is 8, and must be 0 to 7"
+        "invalid spare-bits: expected 0 to 7, found 8"
     );
     let mut ucs2 = name;
     ucs2.set_coding_scheme(NetworkNameCodingScheme::Ucs2);
-    let refused = "`spare-bits` is 0 with the UCS2 coding scheme";
+    let refused = "invalid spare-bits: expected 0 with the UCS2 coding scheme";
     assert_eq!(text(ucs2.set_spare_bits(3).map(|_| ())), refused);
 }
 
@@ -455,7 +455,7 @@ fn a_refusal_says_the_member_what_it_was_given_and_the_limit() {
         (error.member, error.entry, error.fault),
         ("mcc", None, fault)
     );
-    assert_eq!(error.to_string(), "`mcc` has 2 digits, and must have 3");
+    assert_eq!(error.to_string(), "invalid mcc: expected 3 digits, found 2");
     let error = identities("208", "35609204079301x").unwrap_err();
     let fault = ValueFault::Character {
         given: 'x',
@@ -464,7 +464,7 @@ fn a_refusal_says_the_member_what_it_was_given_and_the_limit() {
     assert_eq!((error.member, error.fault), ("imei", fault));
     assert_eq!(
         error.to_string(),
-        "`imei` has the character `x`, and must have decimal digits"
+        "invalid imei: expected decimal digits, found 'x'"
     );
 
     // A number outside its range, in a constructor and in a setter
@@ -477,12 +477,15 @@ fn a_refusal_says_the_member_what_it_was_given_and_the_limit() {
     assert_eq!((error.member, error.fault), ("time-zone", fault));
     assert_eq!(
         error.to_string(),
-        "`time-zone` is 80, and must be -79 to 79"
+        "invalid time-zone: expected -79 to 79, found 80"
     );
     let mut identifier = nas_eps::KeySetIdentifier::new(0);
     let error =
         (identifier.set_key_set_identifier(nas_eps::KeySetIdentifierValue::Mapped(7))).unwrap_err();
-    assert_eq!(error.to_string(), "`mapped` is 7, and must be 0 to 6");
+    assert_eq!(
+        error.to_string(),
+        "invalid mapped: expected 0 to 6, found 7"
+    );
     assert_eq!(identifier.value, 0);
 
     // Entries outside their number, and the entry that a member is in
@@ -496,7 +499,7 @@ fn a_refusal_says_the_member_what_it_was_given_and_the_limit() {
     assert_eq!((error.member, error.fault), ("plmns", fault));
     assert_eq!(
         error.to_string(),
-        "`plmns` has 16 entries, and must have 1 to 15"
+        "invalid plmns: expected 1 to 15 entries, found 16"
     );
     let error = nas_eps::EpsBearerContextStatus::from_bearers(&[5, 16]).unwrap_err();
     assert_eq!(
@@ -505,7 +508,7 @@ fn a_refusal_says_the_member_what_it_was_given_and_the_limit() {
     );
     assert_eq!(
         error.to_string(),
-        "entry 1: `eps-bearer-identity` is 16, and must be 1 to 15"
+        "invalid eps-bearer-identity: expected 1 to 15, found 16 in entry 1"
     );
 
     // A value that is there twice
@@ -517,7 +520,7 @@ fn a_refusal_says_the_member_what_it_was_given_and_the_limit() {
     assert_eq!(error.fault, ValueFault::Repeated { given: 5 });
     assert_eq!(
         error.to_string(),
-        "entry 1: `pdu-session-identity` has 5 twice"
+        "invalid pdu-session-identity: expected each value once, found 5 twice in entry 1"
     );
 
     // Members that do not go together
@@ -525,12 +528,12 @@ fn a_refusal_says_the_member_what_it_was_given_and_the_limit() {
     contents.mapped_sd = Some([0, 0, 1]);
     let error = contents.to_snssai().unwrap_err();
     let fault = ValueFault::Combination {
-        rule: "is written with `mapped-sst`",
+        rule: "`mapped-sst` with it",
     };
     assert_eq!((error.member, error.fault), ("mapped-sd", fault));
     assert_eq!(
         error.to_string(),
-        "`mapped-sd` is written with `mapped-sst`"
+        "invalid mapped-sd: expected `mapped-sst` with it"
     );
     let error = (nas_eps::PagingRestriction::from_restriction(
         nas_eps::PagingRestrictionType::AllRestricted,
@@ -539,7 +542,8 @@ fn a_refusal_says_the_member_what_it_was_given_and_the_limit() {
     .unwrap_err();
     assert_eq!(
         error.to_string(),
-        "`unrestricted-ebis` are written with a restriction type that has their bitmap"
+        "invalid unrestricted-ebis: expected no identities for a restriction type without a \
+         bitmap"
     );
 
     // A number that the member cannot be

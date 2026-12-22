@@ -83,7 +83,7 @@ pub(crate) use unknown_ie::{
 };
 pub use unknown_ie::{UnknownIe, UnknownIes, UnknownIesIter};
 pub(crate) use validate::{
-    Bounded, IeRules, ReceiverSyntaxCheck, ie_rules, joined, with_optional_ie_checks,
+    Bounded, IeRules, ReceiverSyntaxCheck, ie_rules, joined, octet_range, with_optional_ie_checks,
 };
 pub use validate::{Severity, Validate, ValidationError};
 pub use value::{ValueError, ValueFault};

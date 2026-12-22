@@ -202,13 +202,11 @@ impl fmt::Debug for Error {
 impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::BufferTooShort => f.write_str("the octets end before the value does"),
+            Self::BufferTooShort => f.write_str("the octets end inside the value"),
             Self::UnknownMessageType(kind) => write!(f, "unknown message type {kind:#04x}"),
             Self::EncodingError(why) => write!(f, "cannot encode: {why}"),
             Self::DecodingError(why) => write!(f, "cannot decode: {why}"),
-            Self::MessageTooShort => {
-                f.write_str("the message is too short: it ends inside its header")
-            }
+            Self::MessageTooShort => f.write_str("the octets end inside the header of the message"),
             Self::UnknownProtocolDiscriminator(octet) => {
                 f.write_str(&unknown_protocol_discriminator(*octet))
             }
@@ -242,15 +240,15 @@ impl fmt::Display for Error {
             }
             Self::UnknownIeCutShort { iei, octets } => write!(
                 f,
-                "an unknown IE {iei:#04x}, which is encoded as \"comprehension required\", is \
-                 cut short: the message ends {octets} octet{} after its start",
+                "the unknown IE {iei:#04x}, encoded as \"comprehension required\", is cut \
+                 short: the message ends {octets} octet{} after its start",
                 if *octets == 1 { "" } else { "s" }
             ),
             Self::NasCountExhausted => {
-                f.write_str("every NAS COUNT of the direction was used with these keys")
+                f.write_str("no NAS COUNT is left for these keys in this direction")
             }
             Self::AuthenticMessageRefused { error, .. } => {
-                write!(f, "the message is authentic and is refused: {error}")
+                write!(f, "the message is authentic, but it is refused: {error}")
             }
             Self::SecurityRefused(why) => f.write_str(why),
             Self::IntegrityCheckFailed => {
@@ -284,7 +282,8 @@ impl core::error::Error for Error {
 /// assert_eq!(reject(600).unwrap(), [0x7e, 0x00, 0x44, 0x16, 0x5f, 0x01, 0x2a]);
 /// assert_eq!(
 ///     reject(601).unwrap_err().to_string(),
-///     "cannot encode: `seconds` is 601, and must be up to 31 times 2 seconds, 1 minute or 6 minutes"
+///     "cannot encode: invalid seconds: expected up to 31 times 2 seconds, 1 minute or 6 minutes, \
+///      found 601"
 /// );
 /// ```
 impl From<crate::common::ValueError> for Error {
@@ -352,7 +351,7 @@ impl fmt::Display for IeFault {
             Self::Missing => "is missing: the message ends before it",
             Self::Truncated => "is cut short: the message ends inside it",
             Self::TooShort => "is shorter than its message allows",
-            Self::Syntax => "has a value that is syntactically incorrect",
+            Self::Syntax => "has a malformed value",
         })
     }
 }
@@ -360,23 +359,17 @@ impl fmt::Display for IeFault {
 /// The text of [`Error::UnknownProtocolDiscriminator`]. It names the other
 /// decoder for an octet that starts a message of the other system.
 fn unknown_protocol_discriminator(octet: u8) -> String {
-    let other = match (octet, octet & 0x0f) {
-        (0x7e, _) => " of a 5GMM message: decode it with `nas_5gs`",
-        (0x2e, _) => " of a 5GSM message: decode it with `nas_5gs`",
-        (_, 7) => {
-            ", which has the protocol discriminator of an EMM message: decode it with `nas_eps`"
-        }
-        (_, 2) => {
-            ", which has the protocol discriminator of an ESM message: decode it with `nas_eps`"
-        }
-        _ => "",
+    let (message, module) = match (octet, octet & 0x0f) {
+        (0x7e, _) => ("a 5GMM", "nas_5gs"),
+        (0x2e, _) => ("a 5GSM", "nas_5gs"),
+        (_, 7) => ("an EMM", "nas_eps"),
+        (_, 2) => ("an ESM", "nas_eps"),
+        _ => return format!("unknown protocol discriminator {octet:#04x}"),
     };
-    match octet {
-        0x7e | 0x2e => format!(
-            "unknown protocol discriminator: the first octet is {octet:#04x}, the extended protocol discriminator{other}"
-        ),
-        _ => format!("unknown protocol discriminator: the first octet is {octet:#04x}{other}"),
-    }
+    format!(
+        "unknown protocol discriminator {octet:#04x}, which starts {message} message: decode it \
+         with `{module}`"
+    )
 }
 
 /// A [`Result`](core::result::Result) with the [`Error`] of this crate.

@@ -189,7 +189,7 @@ macro_rules! nas_ie_v_fixed {
             fn encode_into(&self, buffer: &mut Vec<u8>) -> Result<()> {
                 if self.value.len() != $len {
                     return Err(Error::EncodingError(format!(
-                        "{} has {} octets, and {} are written",
+                        "invalid {}: expected {} octets, found {}",
                         stringify!($name), $len, self.value.len()
                     )));
                 }
@@ -222,7 +222,7 @@ macro_rules! nas_ie_lv {
             fn encode_into(&self, buffer: &mut Vec<u8>) -> Result<()> {
                 let Ok(length) = u8::try_from(self.value.len()) else {
                     return Err(Error::EncodingError(format!(
-                        "{} has a length indicator of one octet, and {} octets are written",
+                        "invalid {}: expected at most 255 octets, found {}",
                         stringify!($name), self.value.len()
                     )));
                 };
@@ -266,7 +266,7 @@ macro_rules! nas_ie_lve {
             fn encode_into(&self, buffer: &mut Vec<u8>) -> Result<()> {
                 let Ok(length) = u16::try_from(self.value.len()) else {
                     return Err(Error::EncodingError(format!(
-                        "{} has a length indicator of two octets, and {} octets are written",
+                        "invalid {}: expected at most 65535 octets, found {}",
                         stringify!($name), self.value.len()
                     )));
                 };

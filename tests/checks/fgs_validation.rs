@@ -191,7 +191,7 @@ fn a_length_that_an_ie_breaks_is_said_by_its_clause_alone() {
     let command = GmmMessage::SecurityModeCommand(Box::new(command));
     assert_eq!(
         of(&command.validate(), "additional_5g_security_information"),
-        ["IE breaks a sender rule: a value of 1 to 1 octets"]
+        ["expected 1 octet"]
     );
 
     // Additional information, one octet or more (§9.11.2.1).
@@ -201,7 +201,7 @@ fn a_length_that_an_ie_breaks_is_said_by_its_clause_alone() {
     let transport = GmmMessage::DlNasTransport(Box::new(transport));
     assert_eq!(
         of(&transport.validate(), "additional_information"),
-        ["IE breaks a sender rule: a value of at least 1 octets"]
+        ["expected at least 1 octet"]
     );
 
     // RAND has no rule of its own: the table's length says it.
@@ -212,7 +212,7 @@ fn a_length_that_an_ie_breaks_is_said_by_its_clause_alone() {
     assert!(says(
         &request.validate(),
         "authentication_parameter_rand",
-        "message-table length is outside 17..=17"
+        "expected 17 octets in the message"
     ));
 
     // No finding prints the largest number of the machine for "no limit".
@@ -432,7 +432,7 @@ fn a_service_level_aa_container_of_an_authentication_message_has_three_octets_at
     // §8.3.17 and §8.3.18, SERVICE-LEVEL AUTHENTICATION COMMAND and COMPLETE: the
     // service-level-AA container is a type 6 IE of 5 octets at least
     let field = "service_level_aa_container";
-    let short = "Mandatory container must contain at least 3 octets";
+    let short = "expected at least 3 octets";
     let container = ServiceLevelAaContainer::new(vec![0x10, 0x02, 0x00, 0x01]);
     let command = ServiceLevelAuthenticationCommand::new(container.clone()).validate();
     assert!(!says(&command, field, short), "{command:?}");

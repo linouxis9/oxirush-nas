@@ -221,7 +221,7 @@ impl EsmMessageContainer<'_> {
             Ok(message)
         } else {
             Err(crate::common::Error::DecodingError(
-                "EPS message container does not contain an ESM PDU".into(),
+                "expected an ESM message in the container".into(),
             ))
         }
     }
@@ -231,7 +231,7 @@ impl EsmMessageContainer<'_> {
         use crate::nas_eps::Message;
         if !matches!(message, Message::Esm(..)) {
             return Err(crate::common::Error::EncodingError(
-                "EPS message container requires a plain ESM PDU".into(),
+                "expected a plain ESM message for the container".into(),
             ));
         }
         Ok(Self::new(message.encode()?))
@@ -321,7 +321,9 @@ impl DrxParameter<'_> {
     }
 
     /// The sender rule that [`Self::is_well_formed`] checks, as `validate()` says it.
-    pub(crate) const SENDER_RULE: &'static str = "two octets: a split PG cycle code of at most 98, and an S1 mode DRX value of 0 or 6 to 9 (TS 24.008 §10.5.5.6)";
+    pub(crate) const SENDER_RULE: &'static str = "two octets: a split PG cycle code of at most \
+                                                  98, and an S1 mode DRX value of 0 or 6 to 9 \
+                                                  (TS 24.008 §10.5.5.6)";
     /// Checks the paging cycle and S1-mode DRX value (TS 24.008 §10.5.5.6).
     pub fn is_well_formed(&self) -> bool {
         matches!(self.value.as_slice(), [cycle, value]
@@ -1037,13 +1039,13 @@ impl RemoteUeUserIdentity {
     ) -> core::result::Result<Self, ValueError> {
         let max_digits = match identity_type {
             RemoteUeIdentityType::EncryptedImsi => {
-                let rule = "is an identity of digits: the encrypted IMSI is octets";
+                let rule = "an identity of digits: the encrypted IMSI is octets";
                 return Err(ValueError::combination("identity-type", rule));
             }
             RemoteUeIdentityType::Imei => {
                 sized("digits", "digits", digits.len(), 15, 15)?;
                 if !digits.ends_with('0') {
-                    let rule = "of an IMEI end with the spare digit 0";
+                    let rule = "the spare digit 0 at the end of an IMEI";
                     return Err(ValueError::combination("digits", rule));
                 }
                 15
@@ -1051,7 +1053,7 @@ impl RemoteUeUserIdentity {
             RemoteUeIdentityType::Imeisv => {
                 sized("digits", "digits", digits.len(), 16, 16)?;
                 if digits.ends_with("99") {
-                    let rule = "of an IMEISV do not end with the software version 99";
+                    let rule = "an IMEISV with a software version other than 99";
                     return Err(ValueError::combination("digits", rule));
                 }
                 16
@@ -1294,7 +1296,7 @@ impl RemoteUeContextList<'_> {
         for (entry, context) in contexts.iter().enumerate() {
             let entry = |error: ValueError| error.at(entry);
             if !context.is_well_formed() {
-                let rule = "has identities and an address that a sender may code";
+                let rule = "identities and an address that a sender may code";
                 return Err(entry(ValueError::combination("remote-ue-context", rule)));
             }
             let octets = context.to_bytes().map_err(entry)?;
@@ -1307,7 +1309,9 @@ impl RemoteUeContextList<'_> {
     }
 
     /// The sender rule that [`Self::is_well_formed`] checks, as `validate()` says it.
-    pub(crate) const SENDER_RULE: &'static str = "at least one context (the §9.9.4.20 minimum of 5 octets), the declared contexts fill the value exactly, and each re-encodes to the same octets";
+    pub(crate) const SENDER_RULE: &'static str = "at least one context, contexts that fill the \
+                                                  value exactly, and values that encode to the \
+                                                  same octets (TS 24.301 §9.9.4.20)";
     /// Returns whether a sender may send this value: at least one context, and
     /// nothing after the last (§9.9.4.20).
     pub fn is_well_formed(&self) -> bool {
@@ -2174,10 +2178,7 @@ impl ApnAmbr {
         within("downlink", self.downlink, 1, u8::MAX)?;
         within("uplink", self.uplink, 1, u8::MAX)?;
         if self.extension2.is_some() && self.extension.is_none() {
-            return Err(ValueError::combination(
-                "extension2",
-                "is written with `extension`",
-            ));
+            return Err(ValueError::combination("extension2", "`extension` with it"));
         }
         let mut value = vec![self.downlink, self.uplink];
         if let Some(extension) = self.extension {
@@ -2503,16 +2504,10 @@ impl EpsQos {
     /// Encodes the coded octets.
     pub fn to_bytes(self) -> core::result::Result<Vec<u8>, ValueError> {
         if self.extension.is_some() && self.bit_rates.is_none() {
-            return Err(ValueError::combination(
-                "extension",
-                "is written with `bit-rates`",
-            ));
+            return Err(ValueError::combination("extension", "`bit-rates` with it"));
         }
         if self.extension2.is_some() && self.extension.is_none() {
-            return Err(ValueError::combination(
-                "extension2",
-                "is written with `extension`",
-            ));
+            return Err(ValueError::combination("extension2", "`extension` with it"));
         }
         let mut value = vec![self.qci];
         for group in [self.bit_rates, self.extension, self.extension2]
@@ -3449,11 +3444,11 @@ impl crate::common::readable::Readable for TftPacketFilter {
         let direction = match read[1] {
             Some(written) if written.is_number() => <u8 as Readable>::read(written)?,
             Some(written) => u8::from(<TftPacketFilterDirection as Readable>::read(written)?),
-            None => return Err("`direction` is not written".into()),
+            None => return Err("missing `direction`".into()),
         };
         let contents = match (read[3], read[4]) {
             (Some(_), Some(_)) => {
-                return Err("a packet filter has its `components` or its `contents`".into());
+                return Err("expected `components` or `contents`, found both".into());
             }
             (Some(components), None) => {
                 let components = <Vec<TftPacketFilterComponent> as Readable>::read(components)?;
@@ -3531,7 +3526,7 @@ impl TftPacketFilter {
         }
         sized("components", "octets", contents.len(), 0, 255)?;
         if !valid_tft_filter_contents(&contents) {
-            let rule = "are those that Table 10.5.162 of TS 24.008 lets a filter have together";
+            let rule = "components that a filter may have together (TS 24.008 Table 10.5.162)";
             return Err(ValueError::combination("components", rule));
         }
         Ok(Self {
@@ -3812,10 +3807,13 @@ impl Tft {
             TftOperation::Ignore | TftOperation::Delete
                 if count != 0 || !self.parameters.is_empty() =>
             {
-                Some("has no packet filter and no parameter when it ignores or deletes the TFT")
+                Some(
+                    "no packet filters and no parameters with an operation that ignores or \
+                     deletes the TFT",
+                )
             }
             TftOperation::NoOperation if count != 0 || self.parameters.is_empty() => {
-                Some("has parameters and no packet filter when it is no operation")
+                Some("parameters and no packet filters with \"no TFT operation\"")
             }
             TftOperation::Create
             | TftOperation::AddFilters
@@ -3823,7 +3821,9 @@ impl Tft {
             | TftOperation::DeleteFilters
                 if count == 0 =>
             {
-                Some("has a packet filter when it creates the TFT or changes its filters")
+                Some(
+                    "a packet filter with an operation that creates the TFT or changes its filters",
+                )
             }
             _ => None,
         };
@@ -3861,17 +3861,17 @@ impl Tft {
                     || filter.direction != 0
                     || !filter.contents.is_empty()
                 {
-                    let rule = "is its identifier alone when filters are deleted";
+                    let rule = "an identifier alone in an operation that deletes filters";
                     return Err(entry(ValueError::combination("packet-filter", rule)));
                 }
                 value.push(filter.identifier);
             } else {
                 within("direction", filter.direction, 0, 3).map_err(entry)?;
                 if !canonical_tft_filter_contents(&filter.contents) {
-                    let rule = "are components that Table 10.5.162 of TS 24.008 lets a filter have";
+                    let rule = "components that a filter may have (TS 24.008 Table 10.5.162)";
                     return Err(entry(ValueError::combination("contents", rule)));
                 }
-                let rule = "is written in a filter that is not deleted";
+                let rule = "a precedence, except in an operation that deletes filters";
                 let precedence = filter
                     .precedence
                     .ok_or(ValueError::combination("precedence", rule));
@@ -3884,8 +3884,9 @@ impl Tft {
             }
         }
         if tft_parameters_error(&self.parameters).is_some() {
-            let rule = "are those of TS 24.008 Table 10.5.162: an authorization token before its \
-                        flow identifiers of four octets, and filter identifiers of four bits";
+            let rule = "parameters of TS 24.008 Table 10.5.162: an authorization token before \
+                        its flow identifiers of four octets, and packet filter identifiers of \
+                        four bits";
             return Err(ValueError::combination("parameters", rule));
         }
         for (entry, parameter) in self.parameters.iter().enumerate() {
@@ -3918,7 +3919,10 @@ impl TrafficFlowTemplate<'_> {
     }
 
     /// The sender rule that [`Self::is_well_formed`] checks, as `validate()` says it.
-    pub(crate) const SENDER_RULE: &'static str = "the value re-encodes unchanged and does not use the operation \"ignore this IE\", which only a UE uses, in a traffic flow aggregate (TS 24.008 §10.5.6.12)";
+    pub(crate) const SENDER_RULE: &'static str = "a value that encodes to the same octets, and \
+                                                  in a traffic flow aggregate another operation \
+                                                  than \"ignore this IE\", which only a UE uses \
+                                                  (TS 24.008 §10.5.6.12)";
     /// Returns whether a sender may send this value. The operation "Ignore this
     /// IE" is only for a traffic flow aggregate (TS 24.008 §10.5.6.12).
     pub fn is_well_formed(&self) -> bool {
@@ -3953,7 +3957,7 @@ impl TrafficFlowAggregateDescription<'_> {
 
     /// The sender rule that [`Self::is_well_formed`] checks, as `validate()` says it.
     pub(crate) const SENDER_RULE: &'static str =
-        "the value re-encodes unchanged, and new filters use identifier 0 (§9.9.4.15)";
+        "a value that encodes to the same octets, and the identifier 0 in new filters (§9.9.4.15)";
     /// Returns whether a sender may send this value. New filters have the
     /// identifier 0 (§9.9.4.15).
     pub fn is_well_formed(&self) -> bool {
@@ -4559,7 +4563,7 @@ impl Cli<'_> {
         ) {
             let wrong = number.digits.chars().find(|digit| !digit.is_ascii_digit());
             if let Some(wrong) = wrong {
-                let digits = "decimal digits in an international or a national number";
+                let digits = "decimal digits in an international or national number";
                 return Err(ValueError::character("digits", wrong, digits));
             }
         }
@@ -5111,7 +5115,9 @@ impl ReplayedNasMessageContainer<'_> {
             Ok(message)
         } else {
             Err(Error::DecodingError(
-                "replayed NAS message container requires a plain ATTACH or TAU REQUEST".into(),
+                "expected a plain ATTACH REQUEST or TRACKING AREA UPDATE REQUEST in the replayed \
+                 NAS message container"
+                    .into(),
             ))
         }
     }
@@ -5128,7 +5134,9 @@ impl ReplayedNasMessageContainer<'_> {
             )
         ) {
             return Err(Error::EncodingError(
-                "replayed NAS message container requires a plain ATTACH or TAU REQUEST".into(),
+                "expected a plain ATTACH REQUEST or TRACKING AREA UPDATE REQUEST in the replayed \
+                 NAS message container"
+                    .into(),
             ));
         }
         Ok(Self::new(message.encode()?))
