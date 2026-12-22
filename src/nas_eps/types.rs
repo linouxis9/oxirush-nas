@@ -138,8 +138,12 @@ nas_ie_lv!(
     DcnId
 );
 nas_ie_v!(
-    /// Detach type (TS 24.301 §9.9.3.7). V format.
-    DetachType
+    /// Detach type from the network (TS 24.301 §9.9.3.7). V format.
+    NetworkDetachType
+);
+nas_ie_v!(
+    /// Detach type from the UE (TS 24.301 §9.9.3.7). Half octet.
+    UeDetachType
 );
 nas_ie_v!(
     /// Device properties (TS 24.301 §9.9.2.0A). Half octet.

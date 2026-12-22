@@ -883,7 +883,7 @@ fn a_detach_type_is_one_of_table_9_9_3_7_1_in_each_direction() {
         NetworkDetachKind::from_value(0).effective(),
         NetworkDetachKind::ReattachNotRequired
     );
-    let switch_off = DetachType::from_ue_detach_kind(UeDetachKind::ImsiDetach, true);
+    let switch_off = UeDetachType::from_ue_detach_kind(UeDetachKind::ImsiDetach, true);
     assert_eq!(switch_off.value, 0x0a);
     assert!(switch_off.switch_off());
 }

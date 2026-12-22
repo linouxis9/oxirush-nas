@@ -1845,21 +1845,30 @@ crate::common::enums::values_readable!(NetworkDetachKind);
 
 oxirush_utils::bits! {
     over [crate::common::field_table::Row, field_row]
-    impl DetachType (value) "9.9.3.7" octets 1 {
+    impl UeDetachType (value) "9.9.3.7" octets 1 {
         ue_detach_kind "Type of detach": 0 1 3 as UeDetachKind,
-        network_detach_kind "Type of detach": 0 1 3 as NetworkDetachKind,
         switch_off "Switch off": 0 4 1,
     }
 }
-crate::common::field_table::table_ie!(DetachType, octet, 1..=1, receives 1);
+crate::common::field_table::table_ie!(UeDetachType, octet, 1..=1, receives 1);
 
-impl DetachType {
-    /// Build a UE-originating detach type.
+impl UeDetachType {
+    /// Build from the kind of the detach, and whether the UE is switched off.
     pub fn from_ue_detach_kind(value: UeDetachKind, switch_off: bool) -> Self {
         Self::new(u8::from(value) | ((switch_off as u8) << 3))
     }
+}
 
-    /// Build a network-originating detach type; bit 4 is spare.
+oxirush_utils::bits! {
+    over [crate::common::field_table::Row, field_row]
+    impl NetworkDetachType (value) "9.9.3.7" octets 1 {
+        network_detach_kind "Type of detach": 0 1 3 as NetworkDetachKind,
+    }
+}
+crate::common::field_table::table_ie!(NetworkDetachType, octet, 1..=1, receives 1);
+
+impl NetworkDetachType {
+    /// Build from the kind of the detach.
     pub fn from_network_detach_kind(value: NetworkDetachKind) -> Self {
         Self::new(u8::from(value))
     }
@@ -6319,19 +6328,21 @@ mod tests {
 
         // Table 9.9.3.7.1: fallbacks differ by direction, and bit 4 is
         // spare from the network.
-        let detach = DetachType::new(0x0d);
+        let detach = UeDetachType::new(0x0d);
         assert_eq!(
             detach.ue_detach_kind().effective(),
             UeDetachKind::CombinedEpsImsiDetach
         );
+        assert!(detach.switch_off());
+        assert_eq!(UeDetachKind::named(detach.value & 0x07), None);
         assert_eq!(
-            detach.network_detach_kind().effective(),
+            NetworkDetachType::new(0x0d)
+                .network_detach_kind()
+                .effective(),
             NetworkDetachKind::ReattachNotRequired
         );
-        assert_eq!(UeDetachKind::named(detach.value & 0x07), None);
-        assert!(detach.switch_off());
-        let network = DetachType::from_network_detach_kind(NetworkDetachKind::ImsiDetach);
-        assert_eq!((network.value, network.ue_detach_kind_raw()), (3, 3));
+        let network = NetworkDetachType::from_network_detach_kind(NetworkDetachKind::ImsiDetach);
+        assert_eq!(network.value, 3);
     }
 
     #[test]
@@ -7433,7 +7444,7 @@ mod tests {
         assert!(
             KeySetIdentifier::from_key_set_identifier(KeySetIdentifierValue::Native(7)).is_err()
         );
-        assert!(DetachType::from_ue_detach_kind(UeDetachKind::EpsDetach, true).switch_off());
+        assert!(UeDetachType::from_ue_detach_kind(UeDetachKind::EpsDetach, true).switch_off());
     }
 
     #[test]

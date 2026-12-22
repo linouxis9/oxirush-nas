@@ -305,9 +305,9 @@ fn an_auts_goes_with_the_synch_failure_alone() {
 #[test]
 fn a_detach_type_from_the_network_has_bit_4_spare() {
     // §9.9.3.7: bit 4 is the switch off of the UE alone
-    let detach = DetachRequestUeTerminated::new(DetachType::new(0x09));
+    let detach = DetachRequestUeTerminated::new(NetworkDetachType::new(0x09));
     assert!(names(&detach.validate(), "detach_type"));
-    let detach = DetachRequestUeTerminated::new(DetachType::new(0x01));
+    let detach = DetachRequestUeTerminated::new(NetworkDetachType::new(0x01));
     assert!(detach.validate().is_empty());
 }
 
@@ -775,7 +775,7 @@ fn the_eps_bearer_identity_and_the_pti_of_an_esm_message_match_its_procedure() {
 fn a_message_that_does_not_encode_is_a_finding() {
     // A half octet of five bits
     let detach = DetachRequestUeOriginating::new(
-        DetachType::new(0x11),
+        UeDetachType::new(0x11),
         KeySetIdentifier::new(0),
         EpsMobileIdentity::from_imsi("001010123456789").unwrap(),
     );

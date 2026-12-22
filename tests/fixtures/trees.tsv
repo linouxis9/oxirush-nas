@@ -118,9 +118,9 @@ nas-eps/AuthenticationRequest	{"message-type":"authentication-request","nas-key-
 nas-eps/AuthenticationResponse	{"message-type":"authentication-response","authentication-response-parameter":{"octets":"3333333333333333"}}	0753083333333333333333	true
 nas-eps/CsServiceNotification	{"message-type":"cs-service-notification","paging-identity":"tmsi"}	076401	true
 nas-eps/DetachAccept	{"message-type":"detach-accept"}	0746	true
-nas-eps/DetachRequestUeOriginating	{"message-type":"detach-request","detach-type":{"ue-detach-kind":"eps-detach","network-detach-kind":"reattach-required","switch-off":false},"nas-key-set-identifier":{"native":1},"eps-mobile-identity":{"imsi":"208930123456789"}}	074511082980391032547698	true
-nas-eps/DetachRequestUeTerminated	{"message-type":"detach-request","detach-type":{"ue-detach-kind":"eps-detach","network-detach-kind":"reattach-required","switch-off":false}}	074501	true
-nas-eps/DetachRequestUeTerminated-optional	{"message-type":"detach-request","detach-type":{"ue-detach-kind":"eps-detach","network-detach-kind":"reattach-required","switch-off":false},"emm-cause":"illegal-ue"}	0745015303	true
+nas-eps/DetachRequestUeOriginating	{"message-type":"detach-request","detach-type":{"ue-detach-kind":"eps-detach","switch-off":false},"nas-key-set-identifier":{"native":1},"eps-mobile-identity":{"imsi":"208930123456789"}}	074511082980391032547698	true
+nas-eps/DetachRequestUeTerminated	{"message-type":"detach-request","detach-type":{"network-detach-kind":"reattach-required"}}	074501	true
+nas-eps/DetachRequestUeTerminated-optional	{"message-type":"detach-request","detach-type":{"network-detach-kind":"reattach-required"},"emm-cause":"illegal-ue"}	0745015303	true
 nas-eps/DownlinkNasTransport	{"message-type":"downlink-nas-transport","nas-message-container":{"octets":"0904"}}	0762020904	true
 nas-eps/EmmInformation	{"message-type":"emm-information"}	0761	true
 nas-eps/EmmStatus	{"message-type":"emm-status","emm-cause":"illegal-ue"}	076003	true

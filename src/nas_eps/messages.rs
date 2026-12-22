@@ -346,7 +346,7 @@ nas_message! {
     /// Detach Request (UE originating) (TS 24.301 §8.2.11.1).
     pub struct DetachRequestUeOriginating {
         mandatory {
-            detach_type: DetachType [low_half_first],
+            detach_type: UeDetachType [low_half_first],
             nas_key_set_identifier: KeySetIdentifier [high_half_last],
             eps_mobile_identity: EpsMobileIdentity<'a> {wire_len 5, 12},
         }
@@ -359,7 +359,7 @@ nas_message! {
     /// Detach Request (UE terminated) (TS 24.301 §8.2.11.2).
     pub struct DetachRequestUeTerminated {
         mandatory {
-            detach_type: DetachType {wire_len 1, 1},
+            detach_type: NetworkDetachType {wire_len 1, 1},
         }
         optional {
             0x53 => emm_cause: EmmCause {wire_len 2, 2},
@@ -1523,7 +1523,7 @@ mod table_round_trip_tests {
         }
         {
             let pdu = Message::new_emm(DetachRequestUeOriginating::new(
-                DetachType::new(0),
+                UeDetachType::new(0),
                 KeySetIdentifier::new(0),
                 EpsMobileIdentity::from_imsi("001010123456789").unwrap(),
             ));
@@ -1536,7 +1536,7 @@ mod table_round_trip_tests {
             );
         }
         {
-            let pdu = Message::new_emm(DetachRequestUeTerminated::new(DetachType::new(0)));
+            let pdu = Message::new_emm(DetachRequestUeTerminated::new(NetworkDetachType::new(0)));
             let bytes = pdu.encode().unwrap();
             let decoded = Message::decode(&bytes).unwrap();
             assert_eq!(
@@ -4734,7 +4734,7 @@ mod tests {
     #[test]
     fn detach_request_forms_dispatch_by_mobile_identity_length() {
         let from_ue = Message::new_emm(DetachRequestUeOriginating::new(
-            DetachType::new(1),
+            UeDetachType::new(1),
             KeySetIdentifier::new(1),
             EpsMobileIdentity::from_imsi("001010123456789").unwrap(),
         ))

@@ -13,9 +13,9 @@ AuthenticationRequest	EMM AuthenticationRequest (nas-key-set-identifier-asme: 1,
 AuthenticationResponse	EMM AuthenticationResponse (authentication-response-parameter: hidden (8 octets))
 CsServiceNotification	EMM CsServiceNotification (paging-identity: tmsi)
 DetachAccept	EMM DetachAccept
-DetachRequestUeOriginating	EMM DetachRequestUeOriginating (detach-type: {ue-detach-kind: eps-detach, network-detach-kind: reattach-required, switch-off: false}, nas-key-set-identifier: 1, eps-mobile-identity: imsi-208930123456789)
-DetachRequestUeTerminated	EMM DetachRequestUeTerminated (detach-type: {ue-detach-kind: eps-detach, network-detach-kind: reattach-required, switch-off: false})
-DetachRequestUeTerminated-optional	EMM DetachRequestUeTerminated (detach-type: {ue-detach-kind: eps-detach, network-detach-kind: reattach-required, switch-off: false}, emm-cause: #3 (Illegal UE))
+DetachRequestUeOriginating	EMM DetachRequestUeOriginating (detach-type: {ue-detach-kind: eps-detach, switch-off: false}, nas-key-set-identifier: 1, eps-mobile-identity: imsi-208930123456789)
+DetachRequestUeTerminated	EMM DetachRequestUeTerminated (detach-type: {network-detach-kind: reattach-required})
+DetachRequestUeTerminated-optional	EMM DetachRequestUeTerminated (detach-type: {network-detach-kind: reattach-required}, emm-cause: #3 (Illegal UE))
 DownlinkNasTransport	EMM DownlinkNasTransport (nas-message-container: {octets: 0904})
 EmmInformation	EMM EmmInformation
 EmmStatus	EMM EmmStatus (emm-cause: #3 (Illegal UE))

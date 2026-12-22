@@ -300,7 +300,8 @@ fn each_value_that_a_table_shows_writes_its_ie_back() {
     writes_back(nas_5gs::ControlPlaneServiceType::new);
     writes_back(crate::nas_eps::EpsUpdateType::new);
     writes_back(crate::nas_eps::ControlPlaneServiceType::new);
-    writes_back(crate::nas_eps::DetachType::new);
+    writes_back(crate::nas_eps::UeDetachType::new);
+    writes_back(crate::nas_eps::NetworkDetachType::new);
     writes_back(crate::nas_eps::AdditionalUpdateType::new);
     writes_back(|octet| crate::nas_eps::VoiceDomainPreferenceAndUeUsageSetting::new(octets(octet)));
     writes_back(|octet| crate::nas_eps::T3412ExtendedValue::new(octets(octet)));

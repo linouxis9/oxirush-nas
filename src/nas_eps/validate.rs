@@ -152,7 +152,6 @@ crate::common::ie_rules! {
     ControlPlaneServiceType: sender(0 | 1 | 8 | 9);
     CsfbResponse: sender(0 | 1);
     DcnId<'_>;
-    DetachType: sender(1..=3 | 9..=11);
     DeviceProperties: sender(0 | 1);
     DrxParameter<'_>: sender;
     EmmCause: display;
@@ -192,6 +191,7 @@ crate::common::ie_rules! {
     N1UeNetworkCapability<'_>: sender;
     NbifomContainer<'_>;
     NbS1DrxParameter<'_>: sender;
+    NetworkDetachType: sender(1..=3);
     NetworkPolicy: sender(0 | 1);
     NetworkResourceIdentifierContainer<'_>: sender;
     Nonce<'_>;
@@ -225,6 +225,7 @@ crate::common::ie_rules! {
     TransactionIdentifier<'_>: sender;
     UeAdditionalSecurityCapability<'_>: sender;
     UeCoarseLocationInformation<'_>;
+    UeDetachType: sender(1..=3 | 9..=11);
     UeInformationRequest: sender(0 | 1);
     UeNetworkCapability<'_>: sender, receiver, display;
     UeRadioCapabilityIdAvailability<'_>: sender_own;
@@ -433,19 +434,6 @@ impl Validate for AuthenticationRequest<'_> {
             "nas_key_set_identifier_asme",
             self.nas_key_set_identifier_asme.value <= 6,
             "a key set identifier of 0 to 6",
-        );
-        errors
-    }
-}
-
-impl Validate for DetachRequestUeTerminated<'_> {
-    fn validate(&self) -> Vec<ValidationError> {
-        let mut errors = self.sender_check_findings();
-        check_eps_ie_valid(
-            &mut errors,
-            "detach_type",
-            self.detach_type.value & 0x08 == 0,
-            "a detach type with bit 4 clear",
         );
         errors
     }
@@ -1088,6 +1076,7 @@ validate_from_table!(
     CsServiceNotification<'_>,
     DetachAccept<'_>,
     DetachRequestUeOriginating<'_>,
+    DetachRequestUeTerminated<'_>,
     DownlinkGenericNasTransport<'_>,
     DownlinkNasTransport<'_>,
     EmmInformation<'_>,

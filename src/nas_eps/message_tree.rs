@@ -1059,14 +1059,26 @@ fn sendable(message: Message) -> Result<Message> {
 impl EmmMessageType {
     /// The rows of the table of the message of this type, mandatory IEs
     /// first: none for a type that the crate has no message of. A DETACH
-    /// REQUEST has the IEs of the UE's and of the network's.
+    /// REQUEST has the IEs of the UE's and of the network's, and its detach
+    /// type takes the value of either.
     pub fn ies(self) -> Vec<crate::IeRow> {
         use crate::nas_eps::EmmMessage;
         match self {
-            Self::DetachRequest => message_tree::ies(
-                &["DetachRequestUeOriginating", "DetachRequestUeTerminated"],
-                EmmMessage::ies_named,
-            ),
+            Self::DetachRequest => {
+                use crate::nas_eps::{NetworkDetachType, UeDetachType};
+                use message_tree::Decoded;
+                use oxirush_utils::tree::Takes;
+                const TAKES: &Takes =
+                    &Takes::OneOf(&[UeDetachType::VALUE_TAKES, NetworkDetachType::VALUE_TAKES]);
+                let mut rows = message_tree::ies(
+                    &["DetachRequestUeOriginating", "DetachRequestUeTerminated"],
+                    EmmMessage::ies_named,
+                );
+                for row in rows.iter_mut().filter(|row| row.name == "detach-type") {
+                    row.takes = TAKES;
+                }
+                rows
+            }
             _ => message_tree::ies(&[&format!("{self:?}")], EmmMessage::ies_named),
         }
     }
@@ -1709,7 +1721,8 @@ mod tests {
             sweep(IdentityType2::new(half));
             sweep(RequestType::new(half));
             sweep(PdnType::new(half));
-            sweep(DetachType::new(half));
+            sweep(UeDetachType::new(half));
+            sweep(NetworkDetachType::new(half));
             sweep(KeySetIdentifier::new(half));
             sweep(SecurityAlgorithms::new(value));
             sweep(T3412Value::new(value));

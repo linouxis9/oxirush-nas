@@ -203,6 +203,10 @@ All notable changes to `oxirush-nas` are recorded here.
   `Verified<Vec<u8>, ()>`. Its `plain` was a copy of them: write `message` in its place.
   `Verified<M, P = Vec<u8>>` has a second parameter, the type of `plain`, and
   `Verified<OwnedMessage>` is what it was.
+- Breaking: the EPS `DetachType` is two types, since its bits do not mean the same from the
+  UE and from the network: `UeDetachType` of `DetachRequestUeOriginating`, and
+  `NetworkDetachType` of `DetachRequestUeTerminated`. The tree of each has only its own
+  members, where it had `ue-detach-kind` and `network-detach-kind` for the same bits.
 - The text of a message ends with the IEs that a receiver ignores, by their IEI:
   `ignored: [0x5f repeated, 0x04 unknown]`. A list of more than four has the first three and
   the number of the others.
@@ -256,6 +260,7 @@ All notable changes to `oxirush-nas` are recorded here.
 | `context.unprotect(&octets, direction)?.message`, a `Message` | an `OwnedMessage` |
 | a part of a received message, kept: `request.dnn.clone()` | `request.dnn.clone().map(Dnn::into_owned)`: the clone copies no octets |
 | `context.unprotect_raw(&octets, direction)?.plain` | `context.unprotect_raw(&octets, direction)?.message` |
+| `DetachType::from_ue_detach_kind(kind, switch_off)`, `DetachType::from_network_detach_kind(kind)` | `UeDetachType::from_ue_detach_kind(kind, switch_off)`, `NetworkDetachType::from_network_detach_kind(kind)` |
 
 ## 0.8.0 - 2026-11-16
 
