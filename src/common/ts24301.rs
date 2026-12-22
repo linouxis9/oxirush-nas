@@ -237,12 +237,12 @@ macro_rules! nas_security_algorithms_ie {
                     .map_err(|_| self.integrity_raw())
             }
 
-            /// Returns the ciphering algorithm identifier as a number.
+            /// Returns the code of the ciphering algorithm.
             pub fn ciphering_raw(&self) -> u8 {
                 (self.value >> 4) & $field
             }
 
-            /// Returns the integrity algorithm identifier as a number.
+            /// Returns the code of the integrity algorithm.
             pub fn integrity_raw(&self) -> u8 {
                 self.value & $field
             }
@@ -943,9 +943,9 @@ impl ServingPlmnRateControl<'_> {
 oxirush_utils::named_values! {
     /// Downlink data expected (TS 24.301 §9.9.4.25, TS 24.501 §9.11.3.46A).
     pub enum DownlinkDataExpected "TS 24.301 §9.9.4.25" bits 2 {
-        0 NoInfo "no info" tree "no-info",
+        0 NoInfo "no information" tree "no-info",
         1 NoFurtherData "no further data" tree "no-further-data",
-        2 SingleDlThenNone "single dl then none" tree "single-dl-then-none",
+        2 SingleDlThenNone "single downlink, then none" tree "single-dl-then-none",
     }
 }
 crate::common::enums::values_readable!(DownlinkDataExpected);
@@ -1046,13 +1046,13 @@ oxirush_utils::named_values! {
     /// Table 9.9.4.22.1). Codes 0x09 to 0xFF are spare.
     pub enum IpHdrCompAdditionalSetupType "TS 24.301 Table 9.9.4.22.1" bits 8 {
         0x00 NoCompression "no compression" tree "no-compression",
-        0x01 RohcUdpIp "rohc udp ip" tree "rohc-udp-ip",
-        0x02 RohcEspIp "rohc esp ip" tree "rohc-esp-ip",
-        0x03 RohcIp "rohc ip" tree "rohc-ip",
-        0x04 RohcTcpIp "rohc tcp ip" tree "rohc-tcp-ip",
-        0x05 RohcV2UdpIp "rohc v2 udp ip" tree "rohc-v2-udp-ip",
-        0x06 RohcV2EspIp "rohc v2 esp ip" tree "rohc-v2-esp-ip",
-        0x07 RohcV2Ip "rohc v2 ip" tree "rohc-v2-ip",
+        0x01 RohcUdpIp "ROHC UDP/IP" tree "rohc-udp-ip",
+        0x02 RohcEspIp "ROHC ESP/IP" tree "rohc-esp-ip",
+        0x03 RohcIp "ROHC IP" tree "rohc-ip",
+        0x04 RohcTcpIp "ROHC TCP/IP" tree "rohc-tcp-ip",
+        0x05 RohcV2UdpIp "ROHCv2 UDP/IP" tree "rohc-v2-udp-ip",
+        0x06 RohcV2EspIp "ROHCv2 ESP/IP" tree "rohc-v2-esp-ip",
+        0x07 RohcV2Ip "ROHCv2 IP" tree "rohc-v2-ip",
         0x08 OtherProfile "Other" tree "other",
     }
 }
@@ -1267,27 +1267,27 @@ oxirush_utils::named_values! {
     /// The UE paging probability of the WUS assistance information (TS 24.301
     /// table 9.9.3.62.1). `P00` is 0 %, and each step adds up to 5 %.
     pub enum UePagingProbability "TS 24.301 Table 9.9.3.62.1" bits 5 others as 20 {
-        0 P00 "p00" tree "p00",
-        1 P05 "p05" tree "p05",
-        2 P10 "p10" tree "p10",
-        3 P15 "p15" tree "p15",
-        4 P20 "p20" tree "p20",
-        5 P25 "p25" tree "p25",
-        6 P30 "p30" tree "p30",
-        7 P35 "p35" tree "p35",
-        8 P40 "p40" tree "p40",
-        9 P45 "p45" tree "p45",
-        10 P50 "p50" tree "p50",
-        11 P55 "p55" tree "p55",
-        12 P60 "p60" tree "p60",
-        13 P65 "p65" tree "p65",
-        14 P70 "p70" tree "p70",
-        15 P75 "p75" tree "p75",
-        16 P80 "p80" tree "p80",
-        17 P85 "p85" tree "p85",
-        18 P90 "p90" tree "p90",
-        19 P95 "p95" tree "p95",
-        20 P100 "p100" tree "p100",
+        0 P00 "0 %" tree "p00",
+        1 P05 "5 %" tree "p05",
+        2 P10 "10 %" tree "p10",
+        3 P15 "15 %" tree "p15",
+        4 P20 "20 %" tree "p20",
+        5 P25 "25 %" tree "p25",
+        6 P30 "30 %" tree "p30",
+        7 P35 "35 %" tree "p35",
+        8 P40 "40 %" tree "p40",
+        9 P45 "45 %" tree "p45",
+        10 P50 "50 %" tree "p50",
+        11 P55 "55 %" tree "p55",
+        12 P60 "60 %" tree "p60",
+        13 P65 "65 %" tree "p65",
+        14 P70 "70 %" tree "p70",
+        15 P75 "75 %" tree "p75",
+        16 P80 "80 %" tree "p80",
+        17 P85 "85 %" tree "p85",
+        18 P90 "90 %" tree "p90",
+        19 P95 "95 %" tree "p95",
+        20 P100 "100 %" tree "p100",
     }
 }
 crate::common::enums::values_readable!(UePagingProbability);
@@ -1336,7 +1336,7 @@ impl WusAssistanceInformation<'_> {
 oxirush_utils::named_values! {
     /// MUSIM request type (TS 24.301 Table 9.9.3.65.1).
     pub enum UeRequestTypeValue "TS 24.301 Table 9.9.3.65.1" bits 4 {
-        1 NasSignallingConnectionRelease "nas signalling connection release" tree "nas-signalling-connection-release",
+        1 NasSignallingConnectionRelease "NAS signalling connection release" tree "nas-signalling-connection-release",
         2 RejectionOfPaging "rejection of paging" tree "rejection-of-paging",
     }
 }
@@ -1586,9 +1586,9 @@ oxirush_utils::named_values! {
     /// The type of a partial list of a tracking area identity list (TS 24.301
     /// Table 9.9.3.33.1, TS 24.501 Table 9.11.3.9.1).
     pub enum TaiListType "TS 24.301 Table 9.9.3.33.1" bits 2 {
-        0x00 OnePlmnNonConsecutive "one plmn non consecutive" tree "one-plmn-non-consecutive",
-        0x01 OnePlmnConsecutive "one plmn consecutive" tree "one-plmn-consecutive",
-        0x02 DifferentPlmns "different plmns" tree "different-plmns",
+        0x00 OnePlmnNonConsecutive "one PLMN non-consecutive" tree "one-plmn-non-consecutive",
+        0x01 OnePlmnConsecutive "one PLMN consecutive" tree "one-plmn-consecutive",
+        0x02 DifferentPlmns "different PLMNs" tree "different-plmns",
     }
 }
 crate::common::enums::values_readable!(TaiListType);
@@ -1875,7 +1875,8 @@ macro_rules! tai_list_ie {
                 total > 0
             }
 
-            /// Creates 1 to sixteen tracking areas from partial lists.
+            /// Creates the IE from partial lists with 1 to 16 tracking areas in
+            /// all.
             pub fn from_entries(
                 entries: &[TaiListEntry],
             ) -> core::result::Result<Self, crate::common::ValueError> {

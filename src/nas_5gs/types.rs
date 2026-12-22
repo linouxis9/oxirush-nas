@@ -69,11 +69,11 @@ pub const EXTENDED_PROTOCOL_DISCRIMINATOR_5GMM: u8 = 0x7e;
 // ── V format (value only) ────────────────────────────────────────────────────
 
 nas_ie_v!(
-    /// De-Registration Type (TS 24.501 §9.11.3.20). V format (1 byte).
+    /// De-Registration Type (TS 24.501 §9.11.3.20). V format (1 octet).
     DeRegistrationType
 );
 nas_ie_v!(
-    /// 5GMM Cause (TS 24.501 §9.11.3.2). V format (1 byte).
+    /// 5GMM Cause (TS 24.501 §9.11.3.2). V format (1 octet).
     ///
     /// ```
     /// use oxirush_nas::nas_5gs::{GmmCauseValue, GmmCause};
@@ -90,11 +90,11 @@ nas_ie_v!(
     GmmCause
 );
 nas_ie_v!(
-    /// Control Plane Service Type (TS 24.501 §9.11.3.18D). V format (1 byte).
+    /// Control Plane Service Type (TS 24.501 §9.11.3.18D). V format (1 octet).
     ControlPlaneServiceType
 );
 nas_ie_v!(
-    /// 5GS identity type (TS 24.501 §9.11.3.3). V format (1 byte).
+    /// 5GS identity type (TS 24.501 §9.11.3.3). V format (1 octet).
     ///
     /// `identity_type()` returns its value.
     IdentityType
@@ -116,7 +116,7 @@ nas_ie_lv!(
     T3512Value
 );
 nas_ie_v!(
-    /// NAS Key Set Identifier (TS 24.501 §9.11.3.32). V format (1 byte).
+    /// NAS Key Set Identifier (TS 24.501 §9.11.3.32). V format (1 octet).
     ///
     /// ```
     /// use oxirush_nas::nas_5gs::{KeySetIdentifierValue, KeySetIdentifier};
@@ -137,7 +137,7 @@ nas_ie_v!(
     PayloadContainerType
 );
 nas_ie_v!(
-    /// NAS Security Algorithms (TS 24.501 §9.11.3.34). V format (1 byte).
+    /// NAS Security Algorithms (TS 24.501 §9.11.3.34). V format (1 octet).
     ///
     /// ```
     /// use oxirush_nas::identity::Algorithm;
@@ -152,12 +152,12 @@ nas_ie_v!(
     SecurityAlgorithms
 );
 nas_ie_v_u16!(
-    /// Integrity Protection Maximum Data Rate (TS 24.501 §9.11.4.7). V format (2 bytes).
+    /// Integrity Protection Maximum Data Rate (TS 24.501 §9.11.4.7). V format (2 octets).
     IntegrityProtectionMaximumDataRate
 );
 nas_ie_v_fixed!(
     /// Maximum number of supported packet filters (TS 24.501 §9.11.4.9). V
-    /// format (2 bytes).
+    /// format (2 octets).
     MaximumNumberOfSupportedPacketFilters, 2
 );
 
@@ -299,22 +299,22 @@ nas_ie_v!(
 // ── V format (one octet) ─────────────────────────────────────────────────────
 
 nas_ie_v!(
-    /// EPS NAS Security Algorithms (TS 24.501 §9.11.3.25). V format (1 byte).
+    /// EPS NAS Security Algorithms (TS 24.501 §9.11.3.25). V format (1 octet).
     EpsNasSecurityAlgorithms
 );
 nas_ie_v!(
-    /// N1 mode to S1 mode NAS transparent container (TS 24.501 §9.11.2.7). V format (1 byte).
+    /// N1 mode to S1 mode NAS transparent container (TS 24.501 §9.11.2.7). V format (1 octet).
     N1ModeToS1ModeNasTransparentContainer
 );
 nas_ie_v!(
-    /// PDU Session Identity 2 (TS 24.501 §9.11.3.41). V format (1 byte).
+    /// PDU Session Identity 2 (TS 24.501 §9.11.3.41). V format (1 octet).
     PduSessionIdentity2
 );
 
 // ── V format (fixed length) ──────────────────────────────────────────────────
 
 nas_ie_v_fixed!(
-    /// 5GS Tracking Area Identity (TS 24.501 §9.11.3.8). V format (6 bytes: PLMN + TAC).
+    /// 5GS Tracking Area Identity (TS 24.501 §9.11.3.8). V format (6 octets: PLMN + TAC).
     TrackingAreaIdentity, 6
 );
 
@@ -778,7 +778,7 @@ nas_ie_v!(
     ProseRelayTransactionIdentity
 );
 nas_ie_v!(
-    /// 5GSM cause (TS 24.501 §9.11.4.2). V format (1 byte).
+    /// 5GSM cause (TS 24.501 §9.11.4.2). V format (1 octet).
     ///
     /// `cause()` returns its value.
     GsmCause

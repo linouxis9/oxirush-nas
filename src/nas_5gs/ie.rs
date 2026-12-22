@@ -137,7 +137,7 @@ impl MobileIdentity<'_> {
         Some(imeisv)
     }
 
-    /// Parses as MAC address (type=6). Returns the 6-byte MAC.
+    /// Returns the MAC address, or `None` for another type of identity.
     pub fn as_mac_address(&self) -> Option<[u8; 6]> {
         if self.value.len() < 7 || (self.value[0] & 0x07) != 0x06 {
             return None;
@@ -147,8 +147,8 @@ impl MobileIdentity<'_> {
         Some(mac)
     }
 
-    /// Returns the MAC address usability as an equipment identifier (MAURI
-    /// bit).
+    /// Returns the MAURI flag of a MAC address: the address cannot be used to
+    /// identify the equipment. It returns `None` for another type of identity.
     pub fn mauri(&self) -> Option<bool> {
         if self.value.is_empty() || (self.value[0] & 0x07) != 0x06 {
             return None;
@@ -167,13 +167,12 @@ impl MobileIdentity<'_> {
         Ok(self)
     }
 
-    /// Creates a MAC address mobile identity (type=6). TS 24.501 §9.11.3.4.
+    /// Creates a MAC address, without the MAURI flag (§9.11.3.4).
     pub fn from_mac_address(mac: [u8; 6]) -> Self {
         Self::from_mac_address_with_mauri(mac, false)
     }
 
-    /// Creates a MAC address mobile identity (type=6) with an explicit MAURI
-    /// bit.
+    /// Creates a MAC address with its MAURI flag.
     pub fn from_mac_address_with_mauri(mac: [u8; 6], mauri: bool) -> Self {
         let mut value = Vec::with_capacity(7);
         // TS 24.501 §9.11.3.4: spare bits 8-5 = 0000, bit 4 = MAURI, type = 110.
@@ -182,7 +181,7 @@ impl MobileIdentity<'_> {
         Self::new(value)
     }
 
-    /// Parses as EUI-64 (type=7). Returns the 8-byte identifier.
+    /// Returns the EUI-64, or `None` for another type of identity.
     pub fn as_eui64(&self) -> Option<[u8; 8]> {
         if self.value.len() < 9 || (self.value[0] & 0x07) != 0x07 {
             return None;
@@ -192,7 +191,7 @@ impl MobileIdentity<'_> {
         Some(id)
     }
 
-    /// Creates an EUI-64 mobile identity (type=7). TS 24.501 §9.11.3.4.
+    /// Creates an EUI-64 (§9.11.3.4).
     pub fn from_eui64(id: [u8; 8]) -> Self {
         let mut value = Vec::with_capacity(9);
         // TS 24.501 §9.11.3.4: spare bits 8-4 = 00000, type = 111 (EUI-64).
@@ -220,7 +219,7 @@ impl MobileIdentity<'_> {
         }
     }
 
-    /// Extracts the PLMN from an IMSI-form SUCI or a GUTI identity.
+    /// Returns the PLMN of a 5G-GUTI, or of a SUCI whose SUPI is an IMSI.
     pub fn plmn(&self) -> Option<Plmn> {
         match self.identity_type()? {
             MobileIdentityType5gs::Suci => match self.as_suci()? {
@@ -424,7 +423,7 @@ impl N1ModeToS1ModeNasTransparentContainer {
         self.value
     }
 
-    /// Sets the sequence number carried by this IE.
+    /// Sets the sequence number.
     pub fn set_sequence_number(&mut self, sequence_number: u8) -> &mut Self {
         self.value = sequence_number;
         self
@@ -441,7 +440,7 @@ impl N1ModeToS1ModeNasTransparentContainer {
 // ---------------------------------------------------------------------------
 
 oxirush_utils::named_values! {
-    /// 5GS registration type values (TS 24.501 §9.11.3.7, bits 1 to 3).
+    /// The type of a registration (§9.11.3.7).
     pub enum RegistrationTypeValue "TS 24.501 Table 9.11.3.7.1" bits 3 others as 1 {
         1 InitialRegistration "initial registration" tree "initial-registration",
         2 MobilityRegistrationUpdating "mobility registration updating" tree "mobility-registration-updating",
@@ -455,7 +454,7 @@ oxirush_utils::named_values! {
 crate::common::enums::values_readable!(RegistrationTypeValue);
 
 impl Default for RegistrationType {
-    /// Initial registration, without a follow-on request.
+    /// An initial registration, without a follow-on request.
     fn default() -> Self {
         Self::new(RegistrationTypeValue::InitialRegistration.value())
     }
@@ -486,7 +485,7 @@ crate::common::field_table::table_ie!(RegistrationType, octet, 1..=1, receives 1
 pub use crate::common::ts24301::NAS_KSI_NO_KEY_AVAILABLE;
 
 impl Default for KeySetIdentifier {
-    /// Default: ngKSI = 7 (no key available), native context.
+    /// No key is available, and the security context is native.
     fn default() -> Self {
         Self::new(NAS_KSI_NO_KEY_AVAILABLE)
     }
@@ -509,7 +508,8 @@ impl IdentityType {
         }
     }
 
-    /// Strict identity type without the §9.11.3.3 fallback for unused value 0.
+    /// Returns the type of the requested identity, or `None` for an unused
+    /// value. [`Self::identity_type`] reads such a value as a UE does.
     pub fn identity_type_strict(&self) -> Option<MobileIdentityType5gs> {
         match self.value & 0x07 {
             0x00 => None,
@@ -553,7 +553,7 @@ impl IdentityType {
 // ---------------------------------------------------------------------------
 
 oxirush_utils::named_values! {
-    /// 5GMM cause values (TS 24.501 table 9.11.3.2.1).
+    /// The causes of the 5GMM messages (table 9.11.3.2.1).
     ///
     /// ```
     /// use oxirush_nas::nas_5gs::GmmCauseValue;
@@ -626,13 +626,14 @@ oxirush_utils::bits! {
 crate::common::field_table::table_ie!(GmmCause, octet, 1..=1, receives 1, code);
 
 impl GmmCause {
-    /// Returns the cause with the receiver rule of TS 24.501 Table 9.11.3.2.1
-    /// applied.
+    /// Returns the cause that a receiver reads: it treats an unknown code as
+    /// #111 (table 9.11.3.2.1).
     pub fn cause_received(&self) -> GmmCauseValue {
         GmmCauseValue::from_value(self.value).effective()
     }
 
-    /// Returns the human-readable description (returns hex for unknown values).
+    /// Returns the name of the cause, or its code in hexadecimal if the code
+    /// has no name.
     pub fn description(&self) -> String {
         match self.cause().name() {
             Some(name) => name.to_string(),
@@ -640,7 +641,7 @@ impl GmmCause {
         }
     }
 
-    /// Creates the IE from cause.
+    /// Creates the IE from a cause.
     pub fn from_cause(cause: GmmCauseValue) -> Self {
         Self::new(u8::from(cause))
     }
@@ -651,7 +652,7 @@ impl GmmCause {
 // ---------------------------------------------------------------------------
 
 oxirush_utils::named_values! {
-    /// 5GSM cause values (TS 24.501 table 9.11.4.2.1).
+    /// The causes of the 5GSM messages (table 9.11.4.2.1).
     pub enum GsmCauseValue "TS 24.501 Table 9.11.4.2.1" bits 8 {
         0x08 OperatorDeterminedBarring "Operator determined barring" tree "operator-determined-barring",
         0x1A InsufficientResources "Insufficient resources" tree "insufficient-resources",
@@ -704,14 +705,14 @@ oxirush_utils::named_values! {
 crate::common::enums::values_readable!(GsmCauseValue);
 
 impl GsmCauseValue {
-    /// Returns the TS 24.501 §9.11.4.2 receive-side interpretation for values
-    /// received by the UE.
+    /// Returns the cause that a UE reads: it treats an unknown code as #31
+    /// (§9.11.4.2).
     pub fn from_u8_for_ue(v: u8) -> Self {
         Self::named(v).unwrap_or(Self::RequestRejectedUnspecified)
     }
 
-    /// Returns the TS 24.501 §9.11.4.2 receive-side interpretation for values
-    /// received by the network.
+    /// Returns the cause that the network reads: it treats an unknown code as
+    /// #111 (§9.11.4.2).
     pub fn from_u8_for_network(v: u8) -> Self {
         Self::named(v).unwrap_or(Self::ProtocolErrorUnspecified)
     }
@@ -726,17 +727,17 @@ oxirush_utils::bits! {
 crate::common::field_table::table_ie!(GsmCause, octet, 1..=1, receives 1, code);
 
 impl GsmCause {
-    /// Returns the cause as received by the UE (TS 24.501 §9.11.4.2).
+    /// Returns the cause that a UE reads (§9.11.4.2).
     pub fn cause_for_ue(&self) -> GsmCauseValue {
         GsmCauseValue::from_u8_for_ue(self.value)
     }
 
-    /// Returns the cause as received by the network (TS 24.501 §9.11.4.2).
+    /// Returns the cause that the network reads (§9.11.4.2).
     pub fn cause_for_network(&self) -> GsmCauseValue {
         GsmCauseValue::from_u8_for_network(self.value)
     }
 
-    /// Returns the human-readable description.
+    /// Returns the name of the cause.
     pub fn description(&self) -> String {
         match self.cause().name() {
             Some(name) => name.to_string(),
@@ -744,7 +745,7 @@ impl GsmCause {
         }
     }
 
-    /// Creates the IE from cause.
+    /// Creates the IE from a cause.
     pub fn from_cause(cause: GsmCauseValue) -> Self {
         Self::new(u8::from(cause))
     }
@@ -767,12 +768,12 @@ impl T3512Value<'_> {
         ))
     }
 
-    /// Returns the timer unit.
+    /// Returns the unit.
     pub fn unit(&self) -> Option<GprsTimer3Unit> {
         self.timer().map(|(unit, _)| unit)
     }
 
-    /// Returns the timer value in bits 5-1.
+    /// Returns the number of units, 0 to 31.
     pub fn timer_value(&self) -> Option<u8> {
         self.value.first().map(|octet| octet & 0x1f)
     }
@@ -875,20 +876,20 @@ impl T3512Value<'_> {
 // ---------------------------------------------------------------------------
 
 oxirush_utils::named_values! {
-    /// Payload container type values.
+    /// What a payload container carries.
     pub enum PayloadContainerKind "TS 24.501 Table 9.11.3.40.1" bits 4 {
-        0x01 N1SmInformation "n1 sm information" tree "n1-sm-information",
-        0x02 Sms "sms" tree "sms",
-        0x03 LtePp "lte pp" tree "lte-pp",
-        0x04 SorTransparentContainer "sor transparent container" tree "sor-transparent-container",
-        0x05 UePolicy "ue policy" tree "ue-policy",
-        0x06 UeParametersUpdate "ue parameters update" tree "ue-parameters-update",
+        0x01 N1SmInformation "N1 SM information" tree "n1-sm-information",
+        0x02 Sms "SMS" tree "sms",
+        0x03 LtePp "LTE positioning protocol" tree "lte-pp",
+        0x04 SorTransparentContainer "SOR transparent container" tree "sor-transparent-container",
+        0x05 UePolicy "UE policy" tree "ue-policy",
+        0x06 UeParametersUpdate "UE parameters update" tree "ue-parameters-update",
         0x07 LocationServices "location services" tree "location-services",
-        0x08 CIoT "ciot" tree "ciot",
-        0x09 ServiceLevelAaContainer "service level aa container" tree "service-level-aa-container",
+        0x08 CIoT "CIoT user data" tree "ciot",
+        0x09 ServiceLevelAaContainer "service-level-AA container" tree "service-level-aa-container",
         0x0A EventNotification "event notification" tree "event-notification",
-        0x0B UppCmiContainer "upp cmi container" tree "upp-cmi-container",
-        0x0C SlppMessageContainer "slpp message container" tree "slpp-message-container",
+        0x0B UppCmiContainer "UPP-CMI container" tree "upp-cmi-container",
+        0x0C SlppMessageContainer "SLPP message container" tree "slpp-message-container",
         0x0F MultiplePayloads "multiple payloads" tree "multiple-payloads",
     }
 }
@@ -903,12 +904,13 @@ oxirush_utils::bits! {
 crate::common::field_table::table_ie!(PayloadContainerType, octet, 1..=1, receives 1, code);
 
 impl PayloadContainerType {
-    /// Returns whether this is N1 SM information (most common case).
+    /// Returns whether the container carries N1 SM information, that is a 5GSM
+    /// message.
     pub fn is_n1_sm(&self) -> bool {
         (self.value & 0x0F) == 0x01
     }
 
-    /// Creates the IE from a payload container kind.
+    /// Creates the IE from the kind of the payload.
     pub fn from_kind(kind: PayloadContainerKind) -> Self {
         Self::new(u8::from(kind))
     }
@@ -916,7 +918,7 @@ impl PayloadContainerType {
     /// The sender rule that [`Self::is_well_formed`] checks, as `validate()` says it.
     pub(crate) const SENDER_RULE: &'static str =
         "a defined payload container type, bits 8 to 5 clear";
-    /// Returns whether this value is valid for transmission.
+    /// Returns whether a sender may send this value.
     pub fn is_well_formed(&self) -> bool {
         self.value & 0xF0 == 0 && self.kind().name().is_some()
     }
@@ -927,11 +929,11 @@ impl PayloadContainerType {
 // ---------------------------------------------------------------------------
 
 oxirush_utils::named_values! {
-    /// PDU session type (TS 24.501 §9.11.4.11).
+    /// The type of a PDU session (§9.11.4.11).
     pub enum PduSessionTypeValue "TS 24.501 §9.11.4.11" bits 3 read [0x00 ..= 0x00 as 0x03, 0x06 ..= 0x06 as 0x03] {
-        0x01 Ipv4 "ipv4" tree "ipv4",
-        0x02 Ipv6 "ipv6" tree "ipv6",
-        0x03 Ipv4v6 "ipv4v6" tree "ipv4v6",
+        0x01 Ipv4 "IPv4" tree "ipv4",
+        0x02 Ipv6 "IPv6" tree "ipv6",
+        0x03 Ipv4v6 "IPv4v6" tree "ipv4v6",
         0x04 Unstructured "unstructured" tree "unstructured",
         0x05 Ethernet "ethernet" tree "ethernet",
     }
@@ -962,15 +964,15 @@ oxirush_utils::bits! {
 crate::common::field_table::table_ie!(PduSessionType, octet, 1..=1, receives 1, code);
 
 impl PduSessionType {
-    /// Creates the IE from a session type.
+    /// Creates the IE from the type of a PDU session.
     pub fn from_session_type(st: PduSessionTypeValue) -> Self {
         Self::new(u8::from(st))
     }
 
     /// The sender rule that [`Self::is_well_formed`] checks, as `validate()` says it.
     pub(crate) const SENDER_RULE: &'static str = "a defined PDU session type, bit 4 clear";
-    /// Returns whether this value uses a defined sender code with spare bits
-    /// cleared.
+    /// Returns whether a sender may send this value: a defined type, and zero
+    /// spare bits.
     pub fn is_well_formed(&self) -> bool {
         self.value & !0x07 == 0 && PduSessionTypeValue::named(self.value & 0x07).is_some()
     }
@@ -981,10 +983,10 @@ impl PduSessionType {
 // ---------------------------------------------------------------------------
 
 oxirush_utils::named_values! {
-    /// Access type (TS 24.501 §9.11.2.1A).
+    /// The access that a message is about (§9.11.2.1A).
     pub enum AccessTypeValue "TS 24.501 §9.11.2.1A" bits 2 {
-        0x01 ThreeGppAccess "3gpp access" tree "3gpp-access",
-        0x02 Non3GppAccess "non 3gpp access" tree "non-3gpp-access",
+        0x01 ThreeGppAccess "3GPP access" tree "3gpp-access",
+        0x02 Non3GppAccess "non-3GPP access" tree "non-3gpp-access",
     }
 }
 crate::common::enums::values_readable!(AccessTypeValue);
@@ -998,7 +1000,7 @@ oxirush_utils::bits! {
 crate::common::field_table::table_ie!(AccessType, octet, 1..=1, receives 1, code);
 
 impl AccessType {
-    /// Creates the IE from a access type.
+    /// Creates the IE from an access type.
     pub fn from_access_type(at: AccessTypeValue) -> Self {
         Self::new(u8::from(at))
     }
@@ -1006,7 +1008,7 @@ impl AccessType {
     /// The sender rule that [`Self::is_well_formed`] checks, as `validate()` says it.
     pub(crate) const SENDER_RULE: &'static str =
         "3GPP access or non-3GPP access, bits 4 and 3 clear";
-    /// Returns whether the value nibble is valid for transmission.
+    /// Returns whether a sender may send this value.
     pub fn is_well_formed(&self) -> bool {
         self.value & !0x03 == 0 && self.access_type().name().is_some()
     }
@@ -1017,14 +1019,14 @@ impl AccessType {
 // ---------------------------------------------------------------------------
 
 oxirush_utils::named_values! {
-    /// Request type (TS 24.501 §9.11.3.47).
+    /// Why the UE asks for a PDU session (§9.11.3.47).
     pub enum RequestTypeValue "TS 24.501 §9.11.3.47" bits 3 read [0x00 ..= 0x00 as 0x01] {
         0x01 InitialRequest "initial request" tree "initial-request",
-        0x02 ExistingPduSession "existing pdu session" tree "existing-pdu-session",
+        0x02 ExistingPduSession "existing PDU session" tree "existing-pdu-session",
         0x03 InitialEmergencyRequest "initial emergency request" tree "initial-emergency-request",
-        0x04 ExistingEmergencyPduSession "existing emergency pdu session" tree "existing-emergency-pdu-session",
+        0x04 ExistingEmergencyPduSession "existing emergency PDU session" tree "existing-emergency-pdu-session",
         0x05 ModificationRequest "modification request" tree "modification-request",
-        0x06 MaPduRequest "ma pdu request" tree "ma-pdu-request",
+        0x06 MaPduRequest "MA PDU request" tree "ma-pdu-request",
     }
 }
 crate::common::enums::values_readable!(RequestTypeValue);
@@ -1034,11 +1036,12 @@ crate::common::enums::values_readable!(RequestTypeValue);
 // ---------------------------------------------------------------------------
 
 oxirush_utils::named_values! {
-    /// SSC mode (TS 24.501 §9.11.4.16).
+    /// The session and service continuity (SSC) mode of a PDU session
+    /// (§9.11.4.16).
     pub enum SscModeValue "TS 24.501 §9.11.4.16" bits 3 read [0x04 ..= 0x04 as 0x01, 0x05 ..= 0x05 as 0x02, 0x06 ..= 0x06 as 0x03] {
-        0x01 Ssc1 "ssc1" tree "ssc1",
-        0x02 Ssc2 "ssc2" tree "ssc2",
-        0x03 Ssc3 "ssc3" tree "ssc3",
+        0x01 Ssc1 "SSC mode 1" tree "ssc1",
+        0x02 Ssc2 "SSC mode 2" tree "ssc2",
+        0x03 Ssc3 "SSC mode 3" tree "ssc3",
     }
 }
 crate::common::enums::values_readable!(SscModeValue);
@@ -1048,12 +1051,13 @@ crate::common::enums::values_readable!(SscModeValue);
 // ---------------------------------------------------------------------------
 
 oxirush_utils::named_values! {
-    /// NSSAI inclusion mode (TS 24.501 §9.11.3.37A).
+    /// The NSSAI inclusion mode (§9.11.3.37A): in which access stratum messages
+    /// the UE sends its NSSAI.
     pub enum NssaiInclusionModeValue "TS 24.501 §9.11.3.37A" bits 2 others as 0x03 {
-        0x00 A "a" tree "a",
-        0x01 B "b" tree "b",
-        0x02 C "c" tree "c",
-        0x03 D "d" tree "d",
+        0x00 A "mode A" tree "a",
+        0x01 B "mode B" tree "b",
+        0x02 C "mode C" tree "c",
+        0x03 D "mode D" tree "d",
     }
 }
 crate::common::enums::values_readable!(NssaiInclusionModeValue);
@@ -1063,11 +1067,11 @@ crate::common::enums::values_readable!(NssaiInclusionModeValue);
 // ---------------------------------------------------------------------------
 
 oxirush_utils::named_values! {
-    /// Registration result value (TS 24.501 §9.11.3.6).
+    /// The access that a UE is registered for (§9.11.3.6).
     pub enum RegistrationResultValue "TS 24.501 §9.11.3.6" bits 3 read [0x00 ..= 0x00 as 0x01, 0x04 ..= 0x06 as 0x01] {
-        0x01 ThreeGppAccess "3gpp access" tree "3gpp-access",
-        0x02 Non3GppAccess "non 3gpp access" tree "non-3gpp-access",
-        0x03 ThreeGppAccessAndNon3GppAccess "3gpp access and non 3gpp access" tree "3gpp-access-and-non-3gpp-access",
+        0x01 ThreeGppAccess "3GPP access" tree "3gpp-access",
+        0x02 Non3GppAccess "non-3GPP access" tree "non-3gpp-access",
+        0x03 ThreeGppAccessAndNon3GppAccess "3GPP access and non-3GPP access" tree "3gpp-access-and-non-3gpp-access",
     }
 }
 crate::common::enums::values_readable!(RegistrationResultValue);
@@ -1083,7 +1087,7 @@ crate::common::enums::values_readable!(RegistrationResultValue);
 oxirush_utils::named_values! {
     /// The maximum data rate for integrity protection (§9.11.4.7).
     pub enum MaxDataRate "TS 24.501 §9.11.4.7" bits 8 others as 0x00 {
-        0x00 Kbps64 "kbps64" tree "kbps64",
+        0x00 Kbps64 "64 kbps" tree "kbps64",
         0x01 Null "null" tree "null",
         0xFF FullRate "full rate" tree "full-rate",
     }
@@ -1097,18 +1101,19 @@ crate::common::enums::values_readable!(MaxDataRate);
 // ---------------------------------------------------------------------------
 
 impl UeSecurityCapability<'_> {
-    /// Returns the 5GS encryption algorithms byte (EA0-EA7). Byte 0 of value.
+    /// Returns the octet of the 5GS ciphering algorithms: bit 8 is 5G-EA0, bit
+    /// 1 is 5G-EA7.
     pub fn ea_byte(&self) -> u8 {
         self.value.first().copied().unwrap_or(0)
     }
 
-    /// Returns the 5GS integrity algorithms byte (IA0-IA7). Byte 1 of value.
+    /// Returns the octet of the 5GS integrity algorithms: bit 8 is 5G-IA0, bit
+    /// 1 is 5G-IA7.
     pub fn ia_byte(&self) -> u8 {
         self.value.get(1).copied().unwrap_or(0)
     }
 
-    /// Returns whether a specific 5GS encryption algorithm is supported (0=EA0,
-    /// 1=EA1, etc).
+    /// Returns whether the UE has the ciphering algorithm 5G-EA`algo`, 0 to 7.
     pub fn supports_ea(&self, algo: u8) -> bool {
         if algo > 7 {
             return false;
@@ -1116,7 +1121,7 @@ impl UeSecurityCapability<'_> {
         (self.ea_byte() >> (7 - algo)) & 1 != 0
     }
 
-    /// Returns whether a specific 5GS integrity algorithm is supported.
+    /// Returns whether the UE has the integrity algorithm 5G-IA`algo`, 0 to 7.
     pub fn supports_ia(&self, algo: u8) -> bool {
         if algo > 7 {
             return false;
@@ -1130,13 +1135,14 @@ impl UeSecurityCapability<'_> {
         self.value.get(2).copied().unwrap_or(0)
     }
 
-    /// Returns the EPS integrity algorithms byte (EIA0-EIA7). Byte 3 of value.
+    /// Returns the octet of the EPS integrity algorithms EIA0 to EIA7, or zero
+    /// if the IE does not have it.
     pub fn eia_byte(&self) -> u8 {
         self.value.get(3).copied().unwrap_or(0)
     }
 
-    /// Returns whether a specific EPS encryption algorithm is supported
-    /// (0=EEA0..7=EEA7).
+    /// Returns whether the UE has the EPS ciphering algorithm EEA`algo`, 0 to
+    /// 7.
     pub fn supports_eea(&self, algo: u8) -> bool {
         if algo > 7 {
             return false;
@@ -1144,7 +1150,8 @@ impl UeSecurityCapability<'_> {
         (self.eea_byte() >> (7 - algo)) & 1 != 0
     }
 
-    /// Returns whether a specific EPS integrity algorithm is supported.
+    /// Returns whether the UE has the EPS integrity algorithm EIA`algo`, 0 to
+    /// 7.
     pub fn supports_eia(&self, algo: u8) -> bool {
         if algo > 7 {
             return false;
@@ -1152,12 +1159,12 @@ impl UeSecurityCapability<'_> {
         (self.eia_byte() >> (7 - algo)) & 1 != 0
     }
 
-    /// Returns whether the IE includes EPS algorithm bytes (4-byte form).
+    /// Returns whether the IE has the two octets of the EPS algorithms.
     pub fn has_eps_algorithms(&self) -> bool {
         self.value.len() >= 4
     }
 
-    /// Creates the IE from EA and IA bytes (2-byte 5G-only form).
+    /// Creates the IE from the octets of the 5GS algorithms only.
     pub fn from_capabilities(ea: u8, ia: u8) -> Self {
         Self::new([ea, ia])
     }
@@ -1173,7 +1180,7 @@ impl UeSecurityCapability<'_> {
 // ---------------------------------------------------------------------------
 
 impl PduSessionStatus<'_> {
-    /// Returns whether a given PDU session identity (`1..=15`) is active.
+    /// Returns whether the PDU session `session_id`, 1 to 15, is active.
     pub fn is_active(&self, session_id: u8) -> bool {
         if !(1..=15).contains(&session_id) {
             return false;
@@ -1186,7 +1193,7 @@ impl PduSessionStatus<'_> {
             .unwrap_or(false)
     }
 
-    /// Returns the list all active PDU session identities (`1..=15`).
+    /// Returns the identities of the active PDU sessions.
     pub fn active_sessions(&self) -> Vec<u8> {
         (1..=15).filter(|&id| self.is_active(id)).collect()
     }
@@ -1215,17 +1222,17 @@ fn psi_bitmap(sessions: &[u8]) -> core::result::Result<[u8; 2], ValueError> {
 // S-NSSAI (§9.11.2.8)
 // ---------------------------------------------------------------------------
 
-/// Parsed S-NSSAI contents.
+/// What an [`SNssai`] contains.
 #[non_exhaustive]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SNssaiContents {
-    /// Slice/Service Type (mandatory, 1 byte).
+    /// The slice/service type (SST).
     pub sst: u8,
-    /// Slice Differentiator (optional, 3 bytes).
+    /// The slice differentiator (SD).
     pub sd: Option<[u8; 3]>,
-    /// Mapped HPLMN SST (optional, 1 byte).
+    /// The SST of the S-NSSAI of the HPLMN that this one is mapped to.
     pub mapped_sst: Option<u8>,
-    /// Mapped HPLMN SD (optional, 3 bytes).
+    /// The SD of the S-NSSAI of the HPLMN that this one is mapped to.
     pub mapped_sd: Option<[u8; 3]>,
 }
 
@@ -1279,7 +1286,8 @@ impl SNssaiContents {
 }
 
 impl SNssai<'_> {
-    /// Parses the S-NSSAI value bytes into structured fields.
+    /// Returns the parts of the S-NSSAI, or `None` if the IE does not have 1,
+    /// 2, 4, 5 or 8 octets.
     pub fn parse(&self) -> Option<SNssaiContents> {
         if self.value.is_empty() {
             return None;
@@ -1321,8 +1329,8 @@ impl SNssai<'_> {
         })
     }
 
-    /// Creates the IE from S-NSSAI value bytes after validating the permitted
-    /// lengths.
+    /// Creates the IE from its octets. It returns an error if they are not 1,
+    /// 2, 4, 5 or 8 (§9.11.2.8).
     pub fn from_value(value: Vec<u8>) -> core::result::Result<Self, ValueError> {
         let snssai = Self::new(value);
         match snssai.parse() {
@@ -1331,14 +1339,14 @@ impl SNssai<'_> {
         }
     }
 
-    /// Creates the IE from parsed S-NSSAI contents.
+    /// Creates the IE from the parts of an S-NSSAI.
     pub fn from_contents(contents: SNssaiContents) -> core::result::Result<Self, ValueError> {
         contents.to_snssai()
     }
 
     /// The sender rule that [`Self::is_well_formed`] checks, as `validate()` says it.
     pub(crate) const SENDER_RULE: &'static str = "an SST alone, with an SD, with a mapped SST, or with a mapped SST and SD: 1, 2, 4, 5 or 8 octets";
-    /// Returns whether this S-NSSAI uses one of the sender-permitted layouts.
+    /// Returns whether a sender may send this value: 1, 2, 4, 5 or 8 octets.
     pub fn is_well_formed(&self) -> bool {
         self.parse().is_some()
     }
@@ -1379,11 +1387,11 @@ impl Default for DeRegistrationType {
 }
 
 oxirush_utils::named_values! {
-    /// De-registration type access type values (TS 24.501 §9.11.3.20, bits 1-2).
+    /// The access that a deregistration is for (§9.11.3.20).
     pub enum DeregistrationAccessType "TS 24.501 §9.11.3.20" bits 2 {
-        0x01 ThreeGppAccess "3gpp access" tree "3gpp-access",
-        0x02 Non3GppAccess "non 3gpp access" tree "non-3gpp-access",
-        0x03 ThreeGppAccessAndNon3GppAccess "3gpp access and non 3gpp access" tree "3gpp-access-and-non-3gpp-access",
+        0x01 ThreeGppAccess "3GPP access" tree "3gpp-access",
+        0x02 Non3GppAccess "non-3GPP access" tree "non-3gpp-access",
+        0x03 ThreeGppAccessAndNon3GppAccess "3GPP access and non-3GPP access" tree "3gpp-access-and-non-3gpp-access",
     }
 }
 crate::common::enums::values_readable!(DeregistrationAccessType);
@@ -1422,7 +1430,7 @@ impl RegistrationResult<'_> {
 }
 
 impl Default for RegistrationResult<'_> {
-    /// Default: 3GPP access registration result, no flags set.
+    /// A registration for 3GPP access, with no flag set.
     fn default() -> Self {
         Self::new([u8::from(RegistrationResultValue::ThreeGppAccess)])
     }
@@ -1433,7 +1441,7 @@ impl Default for RegistrationResult<'_> {
 // ---------------------------------------------------------------------------
 
 oxirush_utils::named_values! {
-    /// Service type values (TS 24.501 §9.11.3.50).
+    /// The type of a service request (§9.11.3.50).
     pub enum ServiceTypeValue "TS 24.501 §9.11.3.50" bits 4 read [0x07 ..= 0x07 as 0x00, 0x08 ..= 0x08 as 0x00, 0x09 ..= 0x0B as 0x01] {
         0x00 Signalling "signalling" tree "signalling",
         0x01 Data "data" tree "data",
@@ -1601,8 +1609,7 @@ impl<'a> PayloadContainer<'a> {
 // ---------------------------------------------------------------------------
 
 impl Nssai<'_> {
-    /// Parses all S-NSSAI entries, returning `None` for malformed framing or
-    /// values.
+    /// Returns the S-NSSAIs, or `None` if one of them is malformed.
     pub fn try_parse_all(&self) -> Option<Vec<SNssaiContents>> {
         if self.value.is_empty() {
             return None;
@@ -1623,9 +1630,9 @@ impl Nssai<'_> {
         (!entries.is_empty()).then_some(entries)
     }
 
-    /// Read entries up to the field's receive limit (TS 24.501 §9.11.3.37).
-    /// The context-free compatibility getter also tolerates an allowed
-    /// NSSAI's malformed tail after 8 entries.
+    /// Reads entries up to the number that a receiver stores (§9.11.3.37). An
+    /// allowed NSSAI can have malformed octets after 8 entries: the function
+    /// does not know which IE this is, so it accepts them in every one.
     fn receiver_entries(
         &self,
         limit: usize,
@@ -1717,8 +1724,8 @@ impl Nssai<'_> {
     /// The sender rule that [`Self::is_well_formed`] checks, as `validate()` says it.
     pub(crate) const SENDER_RULE: &'static str =
         "complete S-NSSAIs, each of a length that an S-NSSAI has";
-    /// Returns whether the complete NSSAI value has valid entry framing and
-    /// contents.
+    /// Returns whether a sender may send this value: every S-NSSAI is well
+    /// formed.
     pub fn is_well_formed(&self) -> bool {
         self.receiver_scan(usize::MAX, false, |_| {})
     }
@@ -1738,7 +1745,7 @@ pub(crate) fn tai_of(plmn: Plmn, tac: [u8; 3]) -> Option<Tai5gs> {
     Tai5gs::new(plmn, u32::from_be_bytes([0, tac[0], tac[1], tac[2]])).ok()
 }
 
-/// Receiver interpretation of a 5GS tracking area identity.
+/// What a 5GS tracking area identity contains, as a receiver reads it.
 #[non_exhaustive]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ReceivedTrackingAreaIdentity {
@@ -1746,9 +1753,9 @@ pub enum ReceivedTrackingAreaIdentity {
     Assigned(Tai5gs),
     /// A deleted TAI, with its PLMN octets as received.
     Deleted {
-        /// Raw TBCD or abnormal hexadecimal PLMN octets.
+        /// The octets of a PLMN identity that is deleted.
         raw_plmn: [u8; 3],
-        /// The received TAC.
+        /// The TAC.
         tac: u32,
     },
 }
@@ -1787,7 +1794,7 @@ impl TrackingAreaIdentity<'_> {
         })
     }
 
-    /// Returns whether the received value denotes a deleted TAI.
+    /// Returns whether the TAI is deleted.
     pub fn is_deleted(&self) -> bool {
         matches!(
             self.receiver_value(),
@@ -1795,7 +1802,8 @@ impl TrackingAreaIdentity<'_> {
         )
     }
 
-    /// Creates an assigned TAI after checking the PLMN and deletion TAC values.
+    /// Creates a TAI from a PLMN and a TAC of 24 bits. 000000 and FFFFFE are
+    /// errors: they mean a deleted TAI.
     pub fn from_plmn_tac(plmn: &Plmn, tac: u32) -> core::result::Result<Self, ValueError> {
         if matches!(tac, 0x00ff_fffe | 0 | 0x0100_0000..) {
             let assigned = "a TAC of 24 bits other than 0 and 0xfffffe, which mark a deleted TAI";
@@ -1806,7 +1814,7 @@ impl TrackingAreaIdentity<'_> {
         Ok(Self::new(value))
     }
 
-    /// Creates the canonical deleted-TAI encoding while retaining the PLMN.
+    /// Creates a deleted TAI of a PLMN.
     pub fn from_deleted(plmn: &Plmn) -> Self {
         let mut value = plmn.to_nas_octets().to_vec();
         value.extend_from_slice(&[0xff, 0xff, 0xfe]);
@@ -1827,7 +1835,7 @@ crate::common::ts24301::tai_list_ie!(TrackingAreaIdentityList, Tai5gs, u32, 3);
 // ---------------------------------------------------------------------------
 
 impl AllowedPduSessionStatus<'_> {
-    /// Returns whether a given PDU session identity (`1..=15`) is allowed.
+    /// Returns whether the PDU session `session_id`, 1 to 15, is allowed.
     pub fn is_allowed(&self, session_id: u8) -> bool {
         if !(1..=15).contains(&session_id) {
             return false;
@@ -1840,7 +1848,7 @@ impl AllowedPduSessionStatus<'_> {
             .unwrap_or(false)
     }
 
-    /// Returns the list all allowed PDU session identities (`1..=15`).
+    /// Returns the identities of the allowed PDU sessions.
     pub fn allowed_sessions(&self) -> Vec<u8> {
         (1..=15).filter(|&id| self.is_allowed(id)).collect()
     }
@@ -1855,12 +1863,12 @@ impl AllowedPduSessionStatus<'_> {
 // Session-AMBR (§9.11.4.14) — DL/UL aggregate maximum bit rate
 // ---------------------------------------------------------------------------
 
-/// Parsed Session-AMBR with resolved bit rates.
+/// A session-AMBR in kbps.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SessionAmbrValue {
-    /// Downlink rate in kbps.
+    /// The rate of the downlink in kbps.
     pub dl_kbps: u64,
-    /// Uplink rate in kbps.
+    /// The rate of the uplink in kbps.
     pub ul_kbps: u64,
 }
 
@@ -1870,40 +1878,40 @@ crate::common::readable::readable!(struct SessionAmbrValue { dl_kbps, ul_kbps })
 crate::common::readable::serde_by_readable!(SessionAmbrValue);
 
 oxirush_utils::named_values! {
-    /// Session-AMBR unit values.
+    /// The unit of a session-AMBR.
     pub enum SessionAmbrUnit "TS 24.501 Table 9.11.4.14.1" bits 8 read [0x1A ..= 0xFF as 0x19] {
         0x00 NotUsed "not used" tree "not-used",
-        0x01 Kbps1 "kbps1" tree "kbps1",
-        0x02 Kbps4 "kbps4" tree "kbps4",
-        0x03 Kbps16 "kbps16" tree "kbps16",
-        0x04 Kbps64 "kbps64" tree "kbps64",
-        0x05 Kbps256 "kbps256" tree "kbps256",
-        0x06 Mbps1 "mbps1" tree "mbps1",
-        0x07 Mbps4 "mbps4" tree "mbps4",
-        0x08 Mbps16 "mbps16" tree "mbps16",
-        0x09 Mbps64 "mbps64" tree "mbps64",
-        0x0A Mbps256 "mbps256" tree "mbps256",
-        0x0B Gbps1 "gbps1" tree "gbps1",
-        0x0C Gbps4 "gbps4" tree "gbps4",
-        0x0D Gbps16 "gbps16" tree "gbps16",
-        0x0E Gbps64 "gbps64" tree "gbps64",
-        0x0F Gbps256 "gbps256" tree "gbps256",
-        0x10 Tbps1 "tbps1" tree "tbps1",
-        0x11 Tbps4 "tbps4" tree "tbps4",
-        0x12 Tbps16 "tbps16" tree "tbps16",
-        0x13 Tbps64 "tbps64" tree "tbps64",
-        0x14 Tbps256 "tbps256" tree "tbps256",
-        0x15 Pbps1 "pbps1" tree "pbps1",
-        0x16 Pbps4 "pbps4" tree "pbps4",
-        0x17 Pbps16 "pbps16" tree "pbps16",
-        0x18 Pbps64 "pbps64" tree "pbps64",
-        0x19 Pbps256 "pbps256" tree "pbps256",
+        0x01 Kbps1 "1 kbps" tree "kbps1",
+        0x02 Kbps4 "4 kbps" tree "kbps4",
+        0x03 Kbps16 "16 kbps" tree "kbps16",
+        0x04 Kbps64 "64 kbps" tree "kbps64",
+        0x05 Kbps256 "256 kbps" tree "kbps256",
+        0x06 Mbps1 "1 Mbps" tree "mbps1",
+        0x07 Mbps4 "4 Mbps" tree "mbps4",
+        0x08 Mbps16 "16 Mbps" tree "mbps16",
+        0x09 Mbps64 "64 Mbps" tree "mbps64",
+        0x0A Mbps256 "256 Mbps" tree "mbps256",
+        0x0B Gbps1 "1 Gbps" tree "gbps1",
+        0x0C Gbps4 "4 Gbps" tree "gbps4",
+        0x0D Gbps16 "16 Gbps" tree "gbps16",
+        0x0E Gbps64 "64 Gbps" tree "gbps64",
+        0x0F Gbps256 "256 Gbps" tree "gbps256",
+        0x10 Tbps1 "1 Tbps" tree "tbps1",
+        0x11 Tbps4 "4 Tbps" tree "tbps4",
+        0x12 Tbps16 "16 Tbps" tree "tbps16",
+        0x13 Tbps64 "64 Tbps" tree "tbps64",
+        0x14 Tbps256 "256 Tbps" tree "tbps256",
+        0x15 Pbps1 "1 Pbps" tree "pbps1",
+        0x16 Pbps4 "4 Pbps" tree "pbps4",
+        0x17 Pbps16 "16 Pbps" tree "pbps16",
+        0x18 Pbps64 "64 Pbps" tree "pbps64",
+        0x19 Pbps256 "256 Pbps" tree "pbps256",
     }
 }
 crate::common::enums::values_readable!(SessionAmbrUnit);
 
 impl SessionAmbrUnit {
-    /// Returns kbps multiplier.
+    /// Returns the unit in kbps, or `None` for a code without a rate.
     pub fn kbps_multiplier(self) -> Option<u64> {
         ambr_unit_to_kbps(u8::from(self))
     }
@@ -1927,7 +1935,7 @@ impl SessionAmbr<'_> {
         SessionAmbrUnit::from_value(self.downlink_unit_raw())
     }
 
-    /// Returns the downlink raw 16-bit value field.
+    /// Returns the number of units of the downlink.
     pub fn downlink_value(&self) -> u16 {
         if self.value.len() < 3 {
             return 0;
@@ -1935,8 +1943,8 @@ impl SessionAmbr<'_> {
         u16::from_be_bytes([self.value[1], self.value[2]])
     }
 
-    /// Returns the downlink rate resolved to kbps using the on-wire unit
-    /// semantics.
+    /// Returns the rate of the downlink in kbps, or `None` for a unit without a
+    /// rate.
     pub fn downlink_kbps(&self) -> Option<u64> {
         if self.value.len() < 6 {
             return None;
@@ -1955,7 +1963,7 @@ impl SessionAmbr<'_> {
         SessionAmbrUnit::from_value(self.uplink_unit_raw())
     }
 
-    /// Returns the uplink raw 16-bit value field.
+    /// Returns the number of units of the uplink.
     pub fn uplink_value(&self) -> u16 {
         if self.value.len() < 6 {
             return 0;
@@ -1963,8 +1971,8 @@ impl SessionAmbr<'_> {
         u16::from_be_bytes([self.value[4], self.value[5]])
     }
 
-    /// Returns the uplink rate resolved to kbps using the on-wire unit
-    /// semantics.
+    /// Returns the rate of the uplink in kbps, or `None` for a unit without a
+    /// rate.
     pub fn uplink_kbps(&self) -> Option<u64> {
         if self.value.len() < 6 {
             return None;
@@ -1972,21 +1980,21 @@ impl SessionAmbr<'_> {
         (self.uplink_value() as u64).checked_mul(ambr_unit_to_kbps(self.uplink_unit_raw())?)
     }
 
-    /// Replaces the downlink unit and value fields.
+    /// Sets the unit and the number of units of the downlink.
     pub fn set_downlink(&mut self, unit: u8, value: u16) {
         self.ensure_len();
         self.value[0] = unit;
         self.value[1..3].copy_from_slice(&value.to_be_bytes());
     }
 
-    /// Replaces the uplink unit and value fields.
+    /// Sets the unit and the number of units of the uplink.
     pub fn set_uplink(&mut self, unit: u8, value: u16) {
         self.ensure_len();
         self.value[3] = unit;
         self.value[4..6].copy_from_slice(&value.to_be_bytes());
     }
 
-    /// Creates the IE from raw DL and UL fields.
+    /// Creates the IE from the codes of the units and the numbers of units.
     pub fn from_raw_fields(dl_unit: u8, dl_value: u16, ul_unit: u8, ul_value: u16) -> Self {
         Self::new([
             dl_unit,
@@ -2009,7 +2017,8 @@ impl SessionAmbr<'_> {
         })
     }
 
-    /// Creates an exactly representable DL and UL rate in kbps.
+    /// Creates the IE from two rates in kbps. It returns an error for a rate
+    /// that no unit gives exactly.
     pub fn from_kbps(dl_kbps: u64, ul_kbps: u64) -> core::result::Result<Self, ValueError> {
         let exact = "up to 65535 times a unit of the session AMBR, 1 kbps to 256 Pbps";
         let coded =
@@ -2030,7 +2039,7 @@ impl SessionAmbr<'_> {
     }
 }
 
-/// Convert AMBR unit code to kbps multiplier (table 9.11.4.14.1).
+/// Returns the kbps of a unit (table 9.11.4.14.1).
 fn ambr_unit_to_kbps(unit: u8) -> Option<u64> {
     match unit {
         0x00 => Some(1),
@@ -2043,8 +2052,7 @@ fn ambr_unit_to_kbps(unit: u8) -> Option<u64> {
     }
 }
 
-/// Pick the largest AMBR unit whose multiplier fits the given kbps value,
-/// returning `(unit_code, value)` where `value * multiplier == kbps`.
+/// Returns the largest unit that gives `kbps` exactly, and the number of units.
 fn kbps_to_ambr_unit(kbps: u64) -> Option<(u8, u16)> {
     // Walk the table from largest to smallest unit.
     const UNITS: [(u8, u64); 25] = [
@@ -2096,33 +2104,33 @@ crate::common::ts24301::nas_security_algorithms_ie!(EpsNasSecurityAlgorithms, 0x
 // ---------------------------------------------------------------------------
 
 oxirush_utils::named_values! {
-    /// Emergency service support values.
+    /// Whether the network supports emergency services.
     pub enum EmergencyServiceSupport "TS 24.501 Table 9.11.3.5.1" bits 2 {
         0x00 NotSupported "not supported" tree "not-supported",
-        0x01 NrOnly "nr only" tree "nr-only",
-        0x02 EutraOnly "eutra only" tree "eutra-only",
-        0x03 NrAndEutra "nr and eutra" tree "nr-and-eutra",
+        0x01 NrOnly "NR only" tree "nr-only",
+        0x02 EutraOnly "E-UTRA only" tree "eutra-only",
+        0x03 NrAndEutra "NR and E-UTRA" tree "nr-and-eutra",
     }
 }
 crate::common::enums::values_readable!(EmergencyServiceSupport);
 
 oxirush_utils::named_values! {
-    /// Emergency fallback support values.
+    /// Whether the network supports the emergency services fallback.
     pub enum EmergencyFallbackSupport "TS 24.501 Table 9.11.3.5.1" bits 2 {
         0x00 NotSupported "not supported" tree "not-supported",
-        0x01 NrOnly "nr only" tree "nr-only",
-        0x02 EutraOnly "eutra only" tree "eutra-only",
-        0x03 NrAndEutra "nr and eutra" tree "nr-and-eutra",
+        0x01 NrOnly "NR only" tree "nr-only",
+        0x02 EutraOnly "E-UTRA only" tree "eutra-only",
+        0x03 NrAndEutra "NR and E-UTRA" tree "nr-and-eutra",
     }
 }
 crate::common::enums::values_readable!(EmergencyFallbackSupport);
 
 oxirush_utils::named_values! {
-    /// Restriction on enhanced coverage support value carried in octet 4 of the IE.
+    /// How the network restricts the use of enhanced coverage.
     pub enum RestrictionOnEnhancedCoverage "TS 24.501 Table 9.11.3.5.1" bits 2 {
         0x00 NotRestricted "not restricted" tree "not-restricted",
         0x01 Restricted "restricted" tree "restricted",
-        0x02 CeModeBRestricted "ce mode b restricted" tree "ce-mode-b-restricted",
+        0x02 CeModeBRestricted "CE mode B restricted" tree "ce-mode-b-restricted",
         0x03 Reserved "reserved" tree "reserved",
     }
 }
@@ -2163,12 +2171,12 @@ oxirush_utils::bits! {
 crate::common::field_table::table_ie!(NetworkFeatureSupport, octets, 1..=4, receives 0, trailing);
 
 impl NetworkFeatureSupport<'_> {
-    /// Returns access identity 1 valid.
+    /// Returns whether access identity 1 is valid (MPSI).
     pub fn access_identity_1_valid(&self) -> bool {
         self.mpsi()
     }
 
-    /// Returns access identity 2 valid.
+    /// Returns whether access identity 2 is valid (MCSI).
     pub fn access_identity_2_valid(&self) -> bool {
         self.mcsi()
     }
@@ -2228,8 +2236,7 @@ impl NetworkFeatureSupport<'_> {
 impl NetworkFeatureSupport<'_> {
     /// The sender rule that [`Self::is_well_formed`] checks, as `validate()` says it.
     pub(crate) const SENDER_RULE: &'static str = "one to four value octets";
-    /// Returns whether this IE has the sender-permitted one-to-four value
-    /// octets.
+    /// Returns whether a sender may send this value: 1 to 4 octets.
     pub fn is_well_formed(&self) -> bool {
         (1..=4).contains(&self.value.len())
     }
@@ -2254,7 +2261,7 @@ oxirush_utils::bits! {
 crate::common::field_table::table_ie!(AdditionalConfigurationIndication, octet, 1..=1, receives 1);
 
 impl AdditionalConfigurationIndication {
-    /// Creates the IE from SCMR flag.
+    /// Creates the IE from its flag.
     pub fn from_scmr(scmr: bool) -> Self {
         Self::new(if scmr { 0x01 } else { 0x00 })
     }
@@ -2271,7 +2278,7 @@ oxirush_utils::bits! {
 crate::common::field_table::table_ie!(AllowedSscMode, octet, 1..=1, receives 1);
 
 impl AllowedSscMode {
-    /// Creates the IE from SSC mode flags.
+    /// Creates the IE from the SSC modes that are allowed.
     pub fn from_modes(ssc1: bool, ssc2: bool, ssc3: bool) -> Self {
         let mut v: u8 = 0;
         if ssc1 {
@@ -2296,7 +2303,7 @@ oxirush_utils::bits! {
 crate::common::field_table::table_ie!(AlwaysOnPduSessionIndication, octet, 1..=1, receives 1);
 
 impl AlwaysOnPduSessionIndication {
-    /// Creates a value from apsi.
+    /// Creates the IE from the flag APSI: the PDU session is an always-on one.
     pub fn from_apsi(apsi: bool) -> Self {
         Self::new(if apsi { 0x01 } else { 0x00 })
     }
@@ -2311,7 +2318,8 @@ oxirush_utils::bits! {
 crate::common::field_table::table_ie!(AlwaysOnPduSessionRequested, octet, 1..=1, receives 1);
 
 impl AlwaysOnPduSessionRequested {
-    /// Creates a value from apsr.
+    /// Creates the IE from the flag APSR: the UE asks for an always-on PDU
+    /// session.
     pub fn from_apsr(apsr: bool) -> Self {
         Self::new(if apsr { 0x01 } else { 0x00 })
     }
@@ -2327,7 +2335,8 @@ oxirush_utils::bits! {
 crate::common::field_table::table_ie!(ConfigurationUpdateIndication, octet, 1..=1, receives 1);
 
 impl ConfigurationUpdateIndication {
-    /// Creates a value from flags.
+    /// Creates the IE from the flags ACK (the UE acknowledges the command) and
+    /// RED (the UE registers again).
     pub fn from_flags(ack: bool, red: bool) -> Self {
         let mut v: u8 = 0;
         if ack {
@@ -2341,7 +2350,7 @@ impl ConfigurationUpdateIndication {
 }
 
 oxirush_utils::named_values! {
-    /// Control plane service type (TS 24.501 §9.11.3.18D).
+    /// What the UE asks for with a CONTROL PLANE SERVICE REQUEST (§9.11.3.18D).
     pub enum ControlPlaneServiceTypeValue "TS 24.501 §9.11.3.18D" bits 3 others as 0x00 {
         0x00 MobileOriginatingRequest "mobile originating request" tree "mobile-originating-request",
         0x01 MobileTerminatingRequest "mobile terminating request" tree "mobile-terminating-request",
@@ -2352,7 +2361,7 @@ oxirush_utils::named_values! {
 crate::common::enums::values_readable!(ControlPlaneServiceTypeValue);
 
 impl Default for ControlPlaneServiceType {
-    /// Mobile originating request.
+    /// A request of the UE, not an answer to paging.
     fn default() -> Self {
         Self::new(u8::from(
             ControlPlaneServiceTypeValue::MobileOriginatingRequest,
@@ -2393,7 +2402,8 @@ pub use crate::common::ts24301::{IpHdrCompAdditionalSetupType, IpHdrCompProfiles
 crate::common::ts24301::header_compression_configuration_ie!(IpHeaderCompressionConfiguration);
 
 oxirush_utils::named_values! {
-    /// MA PDU session information value (TS 24.501 §9.11.3.31A).
+    /// Whether the network can make a multi-access (MA) PDU session of the
+    /// request (§9.11.3.31A).
     pub enum MaPduSessionInfoValue "TS 24.501 §9.11.3.31A" bits 4 {
         0x00 NoAdditionalInformation "no additional information" tree "no-additional-information",
         0x01 NetworkUpgradeAllowed "network upgrade allowed" tree "network-upgrade-allowed",
@@ -2410,7 +2420,7 @@ oxirush_utils::bits! {
 crate::common::field_table::table_ie!(MaPduSessionInformation, octet, 1..=1, receives 1, code);
 
 impl MaPduSessionInformation {
-    /// Creates a value from info.
+    /// Creates the IE from the MA PDU session information.
     pub fn from_info(info: MaPduSessionInfoValue) -> Self {
         Self::new(u8::from(info))
     }
@@ -2426,7 +2436,8 @@ oxirush_utils::bits! {
 crate::common::field_table::table_ie!(MicoIndication, octet, 1..=1, receives 1);
 
 impl MicoIndication {
-    /// Creates a value from flags.
+    /// Creates the IE from the flags RAAI (all PLMN registration area) and
+    /// SPRTI (strictly periodic registration timer).
     pub fn from_flags(raai: bool, sprti: bool) -> Self {
         let mut v: u8 = 0;
         if raai {
@@ -2448,7 +2459,8 @@ oxirush_utils::bits! {
 crate::common::field_table::table_ie!(N5gcIndication, octet, 1..=1, receives 1);
 
 impl N5gcIndication {
-    /// Creates a value from n 5 gc.
+    /// Creates the IE from the flag N5GCREG: the registration is for an N5GC
+    /// device.
     pub fn from_n5gc(n5gc: bool) -> Self {
         Self::new(if n5gc { 0x01 } else { 0x00 })
     }
@@ -2464,7 +2476,8 @@ oxirush_utils::bits! {
 crate::common::field_table::table_ie!(NetworkSlicingIndication, octet, 1..=1, receives 1);
 
 impl NetworkSlicingIndication {
-    /// Creates a value from flags.
+    /// Creates the IE from the flags NSSCI (the subscription to network slicing
+    /// changed) and DCNI (the UE used the default configured NSSAI).
     pub fn from_flags(nssci: bool, dcni: bool) -> Self {
         let mut v: u8 = 0;
         if nssci {
@@ -2486,7 +2499,7 @@ oxirush_utils::bits! {
 crate::common::field_table::table_ie!(NssaiInclusionMode, octet, 1..=1, receives 1, code);
 
 impl NssaiInclusionMode {
-    /// Creates a value from mode.
+    /// Creates the IE from an NSSAI inclusion mode.
     pub fn from_mode(mode: NssaiInclusionModeValue) -> Self {
         Self::new(u8::from(mode))
     }
@@ -2502,17 +2515,18 @@ oxirush_utils::bits! {
 crate::common::field_table::table_ie!(PriorityIndicator, octet, 1..=1, receives 1);
 
 impl PriorityIndicator {
-    /// Returns access identity 1 valid.
+    /// Returns whether access identity 1 is valid (MPSI).
     pub fn access_identity_1_valid(&self) -> bool {
         self.mpsi()
     }
 
-    /// Returns access identity 2 valid.
+    /// Returns whether access identity 2 is valid (MCSI).
     pub fn access_identity_2_valid(&self) -> bool {
         self.mcsi()
     }
 
-    /// Creates the IE from flags. Both bits live in the same nibble.
+    /// Creates the IE from the flags MPSI (access identity 1 is valid) and MCSI
+    /// (access identity 2 is valid).
     pub fn from_flags(mpsi: bool, mcsi: bool) -> Self {
         Self::new((mpsi as u8) | ((mcsi as u8) << 1))
     }
@@ -2527,17 +2541,18 @@ oxirush_utils::bits! {
 crate::common::field_table::table_ie!(RequestType, octet, 1..=1, receives 1, code);
 
 impl RequestType {
-    /// Returns whether this is an initial request (value = 1).
+    /// Returns whether this is an initial request.
     pub fn is_initial(&self) -> bool {
         self.request_type().effective() == RequestTypeValue::InitialRequest
     }
 
-    /// Returns whether this is an existing PDU session (value = 2).
+    /// Returns whether this is a request for an existing PDU session.
     pub fn is_existing(&self) -> bool {
         self.request_type().effective() == RequestTypeValue::ExistingPduSession
     }
 
-    /// Returns whether this is an emergency request (value = 3 or 4).
+    /// Returns whether this is an emergency request, initial or for an existing
+    /// PDU session.
     pub fn is_emergency(&self) -> bool {
         matches!(
             self.request_type().effective(),
@@ -2546,15 +2561,15 @@ impl RequestType {
         )
     }
 
-    /// Creates a value from request type.
+    /// Creates the IE from the type of the request.
     pub fn from_request_type(rt: RequestTypeValue) -> Self {
         Self::new(u8::from(rt))
     }
 
     /// The sender rule that [`Self::is_well_formed`] checks, as `validate()` says it.
     pub(crate) const SENDER_RULE: &'static str = "a defined request type, bit 4 clear";
-    /// Returns whether this is a defined sender code with the spare bit
-    /// cleared.
+    /// Returns whether a sender may send this value: a defined type, and a zero
+    /// spare bit.
     pub fn is_well_formed(&self) -> bool {
         self.value & !0x07 == 0 && RequestTypeValue::named(self.value & 0x07).is_some()
     }
@@ -2569,7 +2584,7 @@ oxirush_utils::bits! {
 crate::common::field_table::table_ie!(SmsIndication, octet, 1..=1, receives 1);
 
 impl SmsIndication {
-    /// Creates a value from sai.
+    /// Creates the IE from the flag SAI: SMS over NAS is available.
     pub fn from_sai(sai: bool) -> Self {
         Self::new(if sai { 0x01 } else { 0x00 })
     }
@@ -2584,7 +2599,7 @@ oxirush_utils::bits! {
 crate::common::field_table::table_ie!(SscMode, octet, 1..=1, receives 1, code);
 
 impl SscMode {
-    /// Creates a value from mode.
+    /// Creates the IE from an SSC mode.
     pub fn from_mode(mode: SscModeValue) -> Self {
         Self::new(u8::from(mode))
     }
@@ -2603,12 +2618,12 @@ impl SscMode {
 // ---------------------------------------------------------------------------
 
 impl PduSessionIdentity2 {
-    /// Returns the PDU session ID value.
+    /// Returns the PDU session identity.
     pub fn pdu_session_id(&self) -> u8 {
         self.value
     }
 
-    /// Creates a value from PDU session identifier.
+    /// Creates the IE from a PDU session identity.
     pub fn from_pdu_session_id(id: u8) -> Self {
         Self::new(id)
     }
@@ -2654,15 +2669,15 @@ impl IntegrityProtectionMaximumDataRate {
 
     /// The sender rule that [`Self::is_well_formed`] checks, as `validate()` says it.
     pub(crate) const SENDER_RULE: &'static str = "a defined rate for uplink and for downlink";
-    /// Returns whether both direction octets use sender-defined rate codes.
+    /// Returns whether a sender may send this value: two defined rates.
     pub fn is_well_formed(&self) -> bool {
         MaxDataRate::named(self.ul_raw()).is_some() && MaxDataRate::named(self.dl_raw()).is_some()
     }
 }
 
 impl MaximumNumberOfSupportedPacketFilters<'_> {
-    /// Returns the maximum number of supported packet filters (11 bits from
-    /// bytes 0-1).
+    /// Returns the number of packet filters that the UE supports, or 0 if the
+    /// IE does not have two octets.
     pub fn max_filters(&self) -> u16 {
         if self.value.len() < 2 {
             return 0;
@@ -2678,12 +2693,12 @@ impl MaximumNumberOfSupportedPacketFilters<'_> {
         Ok(Self::new([b0, b1]))
     }
 
-    /// Returns whether spare bits 1-5 of octet 4 are zero.
+    /// Returns whether the spare bits of the second octet are zero.
     pub fn spare_bits_are_zero(&self) -> bool {
         self.value.get(1).copied().unwrap_or(0) & 0x1F == 0
     }
 
-    /// Strict fixed-length/spare-bit validation for TS 24.501 §9.11.4.9.
+    /// Returns an error if a sender may not send this value (§9.11.4.9).
     pub fn validate_strict(&self) -> Result<()> {
         if self.value.len() != 2 {
             return Err(Error::DecodingError(format!(
@@ -2709,7 +2724,7 @@ impl MaximumNumberOfSupportedPacketFilters<'_> {
     /// The sender rule that [`Self::is_well_formed`] checks, as `validate()` says it.
     pub(crate) const SENDER_RULE: &'static str =
         "two octets: 17 to 1024 packet filters, the spare bits clear (TS 24.501 §9.11.4.9)";
-    /// Returns whether the sender encoding meets TS 24.501 §9.11.4.9.
+    /// Returns whether a sender may send this value (§9.11.4.9).
     pub fn is_well_formed(&self) -> bool {
         self.validate_strict().is_ok()
     }
@@ -2720,7 +2735,7 @@ impl MaximumNumberOfSupportedPacketFilters<'_> {
 // ---------------------------------------------------------------------------
 
 impl Abba<'_> {
-    /// Returns the raw ABBA value bytes.
+    /// Returns the octets of the ABBA.
     pub fn abba(&self) -> &[u8] {
         &self.value
     }
@@ -2740,7 +2755,8 @@ oxirush_utils::bits! {
 crate::common::field_table::table_ie!(Additional5gSecurityInformation, octets, 1..=1, receives 1);
 
 impl Additional5gSecurityInformation<'_> {
-    /// Creates a value from flags.
+    /// Creates the IE from the flags RINMR (the UE sends its initial NAS
+    /// message again) and HDP (the K_AMF is derived again).
     pub fn from_flags(rinmr: bool, hdp: bool) -> Self {
         let mut v: u8 = 0;
         if rinmr {
@@ -2759,29 +2775,29 @@ impl IntraN1ModeNasTransparentContainer<'_> {
         &mut self.value
     }
 
-    /// Returns the message authentication code (octet 3-6 of table 9.11.2.6.1).
+    /// Returns the message authentication code.
     pub fn message_authentication_code(&self) -> Option<u32> {
         Some(u32::from_be_bytes(copy_array::<4>(self.value.get(0..4)?)?))
     }
 
-    /// Returns the security algorithms (octet 7).
+    /// Returns the octet of the security algorithms.
     pub fn security_algorithms(&self) -> Option<SecurityAlgorithms> {
         self.value.get(4).copied().map(SecurityAlgorithms::new)
     }
 
-    /// Returns the K_AMF change flag (octet 8, bit 5).
+    /// Returns whether a new K_AMF is derived.
     pub fn k_amf_change_flag(&self) -> Option<bool> {
         self.value.get(5).map(|octet| octet & 0x10 != 0)
     }
 
-    /// Returns the NAS key set identifier and TSC flag (octet 8, bits 1-4).
+    /// Returns the NAS key set identifier, with its TSC flag in bit 4.
     pub fn key_set_identifier(&self) -> Option<KeySetIdentifier> {
         self.value
             .get(5)
             .map(|octet| KeySetIdentifier::new(octet & 0x0F))
     }
 
-    /// Returns the sequence number (octet 9).
+    /// Returns the sequence number.
     pub fn sequence_number(&self) -> Option<u8> {
         self.value.get(6).copied()
     }
@@ -2792,13 +2808,13 @@ impl IntraN1ModeNasTransparentContainer<'_> {
         self
     }
 
-    /// Sets the security algorithms octet.
+    /// Sets the octet of the security algorithms.
     pub fn set_security_algorithms(&mut self, algorithms: SecurityAlgorithms) -> &mut Self {
         self.ensure_value_len()[4] = algorithms.value;
         self
     }
 
-    /// Sets the K_AMF change flag.
+    /// Sets whether a new K_AMF is derived.
     pub fn set_k_amf_change_flag(&mut self, k_amf_change_flag: bool) -> &mut Self {
         let octet = &mut self.ensure_value_len()[5];
         *octet = (*octet & 0x0F) | if k_amf_change_flag { 0x10 } else { 0x00 };
@@ -2818,7 +2834,7 @@ impl IntraN1ModeNasTransparentContainer<'_> {
         self
     }
 
-    /// Creates the IE from fields.
+    /// Creates the IE from its fields.
     pub fn from_fields(
         message_authentication_code: u32,
         security_algorithms: SecurityAlgorithms,
@@ -2842,22 +2858,22 @@ impl S1ModeToN1ModeNasTransparentContainer<'_> {
         &mut self.value
     }
 
-    /// Returns the message authentication code (octet 3-6 of table 9.11.2.9.1).
+    /// Returns the message authentication code.
     pub fn message_authentication_code(&self) -> Option<u32> {
         Some(u32::from_be_bytes(copy_array::<4>(self.value.get(0..4)?)?))
     }
 
-    /// Returns the security algorithms (octet 7).
+    /// Returns the octet of the security algorithms.
     pub fn security_algorithms(&self) -> Option<SecurityAlgorithms> {
         self.value.get(4).copied().map(SecurityAlgorithms::new)
     }
 
-    /// Returns the next hop chaining counter (octet 8, bits 5-7).
+    /// Returns the next hop chaining counter (NCC).
     pub fn ncc(&self) -> Option<u8> {
         self.value.get(5).map(|octet| (octet >> 4) & 0x07)
     }
 
-    /// Returns the NAS key set identifier and TSC flag (octet 8, bits 1-4).
+    /// Returns the NAS key set identifier, with its TSC flag in bit 4.
     pub fn key_set_identifier(&self) -> Option<KeySetIdentifier> {
         self.value
             .get(5)
@@ -2875,7 +2891,7 @@ impl S1ModeToN1ModeNasTransparentContainer<'_> {
         self
     }
 
-    /// Sets the security algorithms octet.
+    /// Sets the octet of the security algorithms.
     pub fn set_security_algorithms(&mut self, algorithms: SecurityAlgorithms) -> &mut Self {
         self.ensure_value_len()[4] = algorithms.value;
         self
@@ -2922,20 +2938,20 @@ impl S1ModeToN1ModeNasTransparentContainer<'_> {
 }
 
 impl TimeDuration<'_> {
-    /// Returns the time duration in seconds (TS 24.501 §9.11.2.19) / TS 24.301
-    /// §9.9.3.68.
+    /// Returns the time in seconds (§9.11.2.19), or `None` if the IE is too
+    /// short.
     pub fn seconds(&self) -> Option<u32> {
         crate::common::ts24301::read_time_duration(&self.value)
     }
 
-    /// Sets the time duration in seconds.
+    /// Sets the time in seconds.
     pub fn set_seconds(&mut self, seconds: u32) -> core::result::Result<&mut Self, ValueError> {
         within("seconds", seconds, 0, 0x00FF_FFFF)?;
         self.value = seconds.to_be_bytes()[1..].to_vec().into();
         Ok(self)
     }
 
-    /// Creates the IE from a time duration in seconds.
+    /// Creates the IE from a time in seconds.
     pub fn from_seconds(seconds: u32) -> core::result::Result<Self, ValueError> {
         within("seconds", seconds, 0, 0x00FF_FFFF)?;
         Ok(Self::new(
@@ -3154,13 +3170,13 @@ impl GmmCapability<'_> {
 }
 
 oxirush_utils::named_values! {
-    /// 5GS DRX cycle length (TS 24.501 §9.11.3.2A).
+    /// The length of the DRX cycle (§9.11.3.2A).
     pub enum DrxValue "TS 24.501 §9.11.3.2A" bits 4 others as 0x00 {
         0x00 NotSpecified "not specified" tree "not-specified",
-        0x01 Cycle32 "cycle32" tree "cycle32",
-        0x02 Cycle64 "cycle64" tree "cycle64",
-        0x03 Cycle128 "cycle128" tree "cycle128",
-        0x04 Cycle256 "cycle256" tree "cycle256",
+        0x01 Cycle32 "T = 32" tree "cycle32",
+        0x02 Cycle64 "T = 64" tree "cycle64",
+        0x03 Cycle128 "T = 128" tree "cycle128",
+        0x04 Cycle256 "T = 256" tree "cycle256",
     }
 }
 crate::common::enums::values_readable!(DrxValue);
@@ -3174,7 +3190,7 @@ oxirush_utils::bits! {
 crate::common::field_table::table_ie!(DrxParameters, octets, 1..=1, receives 1, name);
 
 impl DrxParameters<'_> {
-    /// Creates a value from drx value.
+    /// Creates the IE from the length of the DRX cycle.
     pub fn from_drx_value(drx: DrxValue) -> Self {
         Self::new([u8::from(drx)])
     }
@@ -3220,8 +3236,8 @@ oxirush_utils::bits! {
 crate::common::field_table::table_ie!(GsmCapability, octets, 1..=13, receives 0, trailing);
 
 impl GsmCapability<'_> {
-    /// Creates a single-octet 5GSM capability with the most common Rel-15
-    /// flags.
+    /// Creates a 5GSM capability of one octet from the usual flags of Release
+    /// 15.
     pub fn from_flags(
         tpmic: bool,
         atsss_st: AtsssSteeringFunctionality,
@@ -3246,7 +3262,7 @@ impl GsmCapability<'_> {
         Self::new([b])
     }
 
-    /// Creates the IE from checked capability contents (wire octets 3..15).
+    /// Creates the IE from its octets, 1 to 13.
     pub fn from_octets(octets: Vec<u8>) -> core::result::Result<Self, ValueError> {
         sized("5gsm-capability", "octets", octets.len(), 1, 13)?;
         let defined = "a defined value";
@@ -3285,19 +3301,19 @@ impl Default for GsmCapability<'_> {
 }
 
 oxirush_utils::named_values! {
-    /// ATSSS steering functionality support advertised in the 5GSM capability IE
-    /// (TS 24.501 Table 9.11.4.1.1, ATSSS-ST).
+    /// The steering functionalities and steering modes of ATSSS that a UE
+    /// supports.
     pub enum AtsssSteeringFunctionality "TS 24.501 Table 9.11.4.1.1" bits 8 {
         0x00 NotSupported "not supported" tree "not-supported",
-        0x01 LowLayerAnySteering "low layer any steering" tree "low-layer-any-steering",
-        0x02 MptcpAnyAndLowLayerActiveStandby "mptcp any and low layer active standby" tree "mptcp-any-and-low-layer-active-standby",
-        0x03 MptcpAnyAndLowLayerAny "mptcp any and low layer any" tree "mptcp-any-and-low-layer-any",
+        0x01 LowLayerAnySteering "low-layer any steering" tree "low-layer-any-steering",
+        0x02 MptcpAnyAndLowLayerActiveStandby "MPTCP any and low-layer active standby" tree "mptcp-any-and-low-layer-active-standby",
+        0x03 MptcpAnyAndLowLayerAny "MPTCP any and low-layer any" tree "mptcp-any-and-low-layer-any",
     }
 }
 crate::common::enums::values_readable!(AtsssSteeringFunctionality);
 
 oxirush_utils::named_values! {
-    /// ATSSS low-layer functionality support advertised in the 5GSM capability IE.
+    /// Whether the UE supports the low-layer functionality (ATSSS-LL) of ATSSS.
     pub enum AtsssLowLayerFunctionality "TS 24.501 Table 9.11.4.1.1" bits 8 {
         0x00 NotSupported "not supported" tree "not-supported",
         0x01 ActiveStandbyOnly "active standby only" tree "active-standby-only",
@@ -3372,7 +3388,7 @@ impl MappedNssai<'_> {
         (!entries.is_empty()).then_some(entries)
     }
 
-    /// Parses the mapped S-NSSAIs, returning an empty list for malformed input.
+    /// Returns the mapped S-NSSAIs, or an empty list if one is malformed.
     pub fn parse_all(&self) -> Vec<SNssaiContents> {
         self.try_parse_all().unwrap_or_default()
     }
@@ -3403,7 +3419,7 @@ impl MappedNssai<'_> {
 }
 
 impl PduAddress<'_> {
-    /// Returns the PDU session type (bits 1-3 of first byte).
+    /// Returns the type of the PDU session.
     pub fn session_type(&self) -> Option<PduSessionTypeValue> {
         match self.session_type_raw() {
             0x01 => Some(PduSessionTypeValue::Ipv4),
@@ -3419,12 +3435,12 @@ impl PduAddress<'_> {
         PduAddressTypeValue::named(self.session_type_raw() & 0x07)
     }
 
-    /// Returns the raw session type (bits 1-3 of first byte).
+    /// Returns the code of the type of the PDU session.
     pub fn session_type_raw(&self) -> u8 {
         self.value.first().map(|b| b & 0x07).unwrap_or(0)
     }
 
-    /// Returns the IPv4 address (if type is IPv4 or IPv4v6).
+    /// Returns the IPv4 address, if the type has one.
     pub fn ipv4(&self) -> Option<[u8; 4]> {
         match self.session_type() {
             Some(PduSessionTypeValue::Ipv4) if self.value.len() >= 5 => {
@@ -3440,8 +3456,8 @@ impl PduAddress<'_> {
         }
     }
 
-    /// Returns the IPv6 interface identifier (8 bytes, if type is IPv6 or
-    /// IPv4v6).
+    /// Returns the interface identifier of the IPv6 address, if the type has
+    /// one.
     pub fn ipv6_interface_id(&self) -> Option<[u8; 8]> {
         match self.session_type() {
             Some(PduSessionTypeValue::Ipv6 | PduSessionTypeValue::Ipv4v6) => {
@@ -3463,7 +3479,7 @@ impl PduAddress<'_> {
         }
     }
 
-    /// Returns the optional SMF IPv6 link-local address (16 bytes).
+    /// Returns the IPv6 link-local address of the SMF, if the IE has it.
     pub fn smf_ipv6_link_local_address(&self) -> Option<[u8; 16]> {
         let offset = self.smf_ipv6_link_local_address_offset()?;
         self.value
@@ -3478,7 +3494,7 @@ impl PduAddress<'_> {
         Self::new(v)
     }
 
-    /// Creates an IPv6 PDU address from the interface identifier (8 bytes).
+    /// Creates an IPv6 PDU address from its interface identifier.
     pub fn from_ipv6_iid(iid: [u8; 8]) -> Self {
         let mut v = vec![u8::from(PduSessionTypeValue::Ipv6)];
         v.extend_from_slice(&iid);
@@ -3494,8 +3510,8 @@ impl PduAddress<'_> {
         Self::new(v)
     }
 
-    /// Returns the SMF's IPv6 link-local address indicator (bit 4 of first
-    /// byte) (TS 24.501 §9.11.4.10).
+    /// Returns whether the IE says that it has the IPv6 link-local address of
+    /// the SMF.
     pub fn smf_ipv6_ll_indicator(&self) -> bool {
         self.value
             .first()
@@ -3503,7 +3519,7 @@ impl PduAddress<'_> {
             .unwrap_or(false)
     }
 
-    /// Returns whether spare bits 5-8 of octet 3 are zero.
+    /// Returns whether the spare bits of the first octet are zero.
     pub fn spare_bits_are_zero(&self) -> bool {
         self.value.first().copied().unwrap_or(0) & 0xF0 == 0
     }
@@ -3568,19 +3584,19 @@ impl PduAddress<'_> {
     /// The sender rule that [`Self::is_well_formed`] checks, as `validate()` says it.
     pub(crate) const SENDER_RULE: &'static str =
         "an address of the length of its PDU session type, the spare bits clear";
-    /// Returns whether this is an exact sender encoding for the selected
-    /// address type.
+    /// Returns whether a sender may send this value: the exact length of the
+    /// type of the address, and zero spare bits.
     pub fn is_well_formed(&self) -> bool {
         self.spare_bits_are_zero() && self.required_value_length() == Some(self.value.len())
     }
 }
 
 oxirush_utils::named_values! {
-    /// PDU address type value (TS 24.501 §9.11.4.10).
+    /// The type of a PDU address (§9.11.4.10).
     pub enum PduAddressTypeValue "TS 24.501 §9.11.4.10" bits 3 {
-        0x01 Ipv4 "ipv4" tree "ipv4",
-        0x02 Ipv6 "ipv6" tree "ipv6",
-        0x03 Ipv4v6 "ipv4v6" tree "ipv4v6",
+        0x01 Ipv4 "IPv4" tree "ipv4",
+        0x02 Ipv6 "IPv6" tree "ipv6",
+        0x03 Ipv4v6 "IPv4v6" tree "ipv4v6",
     }
 }
 crate::common::enums::values_readable!(PduAddressTypeValue);
@@ -3600,24 +3616,25 @@ impl PduSessionReactivationResult<'_> {
             .unwrap_or(false)
     }
 
-    /// Returns the sessions whose reactivation was unsuccessful or not
-    /// performed.
+    /// Returns the PDU sessions whose user plane the network could not or did
+    /// not set up again.
     pub fn failed_sessions(&self) -> Vec<u8> {
         (1..=15)
             .filter(|session_id| self.reactivation_failed(*session_id))
             .collect()
     }
 
-    /// Creates the failure bitmap from PDU session identities, each 1 to 15.
+    /// Creates the IE from the PDU sessions whose user plane was not set up
+    /// again, 1 to 15.
     pub fn from_failed_sessions(sessions: &[u8]) -> core::result::Result<Self, ValueError> {
         Ok(Self::new(psi_bitmap(sessions)?))
     }
 }
 
 oxirush_utils::named_values! {
-    /// Rejected S-NSSAI cause (TS 24.501 §9.11.3.46).
+    /// Why the network rejects an S-NSSAI (§9.11.3.46).
     pub enum RejectedNssaiCause "TS 24.501 §9.11.3.46" bits 8 {
-        0 NotAvailableInPlmnOrSnpn "not available in plmn or snpn" tree "not-available-in-plmn-or-snpn",
+        0 NotAvailableInPlmnOrSnpn "not available in PLMN or SNPN" tree "not-available-in-plmn-or-snpn",
         1 NotAvailableInRegistrationArea "not available in registration area" tree "not-available-in-registration-area",
         2 AuthenticationOrAuthorizationFailedOrRevoked "authentication or authorization failed or revoked" tree "authentication-or-authorization-failed-or-revoked",
     }
@@ -3667,8 +3684,8 @@ impl RejectedNssai<'_> {
             .collect()
     }
 
-    /// Parses up to the first eight entries while preserving reserved cause
-    /// values.
+    /// Returns the first 8 rejected S-NSSAIs with the code of their cause,
+    /// reserved codes too.
     pub fn entries_raw(&self) -> Vec<(u8, SNssaiContents)> {
         self.receiver_entries_raw()
             .unwrap_or_default()
@@ -3677,7 +3694,7 @@ impl RejectedNssai<'_> {
             .collect()
     }
 
-    /// Creates the IE from 1 to eight `(cause, S-NSSAI)` pairs.
+    /// Creates the IE from 1 to 8 pairs of a cause and an S-NSSAI.
     pub fn from_entries(
         entries: &[(RejectedNssaiCause, &SNssai)],
     ) -> core::result::Result<Self, ValueError> {
@@ -3721,8 +3738,7 @@ impl RejectedNssai<'_> {
         framed && defined && count <= 8
     }
 
-    /// Returns whether a receiver can parse the framing of the entries it
-    /// stores.
+    /// Returns whether a receiver can read the entries that it stores.
     pub fn receiver_syntax_is_valid(&self) -> bool {
         self.scan_entries(8, |_, _| {})
     }
@@ -3737,15 +3753,14 @@ oxirush_utils::bits! {
 crate::common::field_table::table_ie!(UeUsageSetting, octets, 1..=1, receives 1);
 
 impl UeUsageSetting<'_> {
-    /// Creates a value from data centric.
+    /// Creates the IE from the usage setting: data centric, or voice centric.
     pub fn from_data_centric(data_centric: bool) -> Self {
         Self::new([if data_centric { 0x01 } else { 0x00 }])
     }
 }
 
 impl UplinkDataStatus<'_> {
-    /// Returns whether a given assigned PSI bit (`1..=15`) has pending uplink
-    /// data.
+    /// Returns whether the PDU session `session_id`, 1 to 15, has uplink data.
     pub fn has_data(&self, session_id: u8) -> bool {
         if !(1..=15).contains(&session_id) {
             return false;
@@ -3758,7 +3773,7 @@ impl UplinkDataStatus<'_> {
             .unwrap_or(false)
     }
 
-    /// Returns sessions with data.
+    /// Returns the identities of the PDU sessions with uplink data.
     pub fn sessions_with_data(&self) -> Vec<u8> {
         (1..=15).filter(|&id| self.has_data(id)).collect()
     }
@@ -3791,8 +3806,8 @@ oxirush_utils::bits! {
 crate::common::field_table::table_ie!(ReAttemptIndicator, octets, 1..=1, receives 0, trailing);
 
 impl ReAttemptIndicator<'_> {
-    /// Creates the IE from spec-polarity flags: `eplmnc_not_allowed`,
-    /// `ratc_not_allowed`.
+    /// Creates the IE from the two flags of the table, both of which say what
+    /// is not allowed.
     pub fn from_flags(eplmnc_not_allowed: bool, ratc_not_allowed: bool) -> Self {
         let mut v: u8 = 0;
         if eplmnc_not_allowed {
@@ -3814,31 +3829,31 @@ impl ReAttemptIndicator<'_> {
 }
 
 oxirush_utils::named_values! {
-    /// Redundant sequence number (TS 24.501 §9.11.4.33).
+    /// The redundancy sequence number (RSN) of a PDU session (§9.11.4.33).
     pub enum RsnValue "TS 24.501 §9.11.4.33" bits 8 {
-        0x00 V1 "v1" tree "v1",
-        0x01 V2 "v2" tree "v2",
+        0x00 V1 "V1" tree "v1",
+        0x01 V2 "V2" tree "v2",
     }
 }
 crate::common::enums::values_readable!(RsnValue);
 
 impl Rsn<'_> {
-    /// Returns the RSN value.
+    /// Returns the RSN.
     pub fn rsn(&self) -> Option<RsnValue> {
         self.value.first().and_then(|b| RsnValue::named(*b))
     }
 
-    /// Returns the raw RSN value.
+    /// Returns the code of the RSN.
     pub fn rsn_raw(&self) -> u8 {
         self.value.first().copied().unwrap_or(0)
     }
 
-    /// Creates a value from rsn.
+    /// Creates the IE from an RSN.
     pub fn from_rsn(rsn: RsnValue) -> Self {
         Self::new([u8::from(rsn)])
     }
 
-    /// Creates a value from rsn raw.
+    /// Creates the IE from the code of an RSN.
     pub fn from_rsn_raw(rsn: u8) -> Self {
         Self::new([rsn])
     }
@@ -3859,7 +3874,7 @@ crate::common::ts24301::ue_security_capability_ie!(S1UeSecurityCapability, S1UeN
 // ── EAP / NAS container IEs ─────────────────────────────────────────────────
 
 oxirush_utils::named_values! {
-    /// EAP code per RFC 3748 §4.
+    /// The type of an EAP packet (RFC 3748 §4).
     pub enum EapCode "RFC 3748 §4" bits 8 {
         1 Request "request" tree "request",
         2 Response "response" tree "response",
@@ -3872,8 +3887,8 @@ oxirush_utils::named_values! {
 crate::common::enums::values_readable!(EapCode);
 
 impl EapMessage<'_> {
-    /// Checks the EAP packet size and its internal length (TS 24.501
-    /// §9.11.2.2).
+    /// Returns an error if the EAP packet does not have 4 to 1500 octets, or not
+    /// as many as it says (§9.11.2.2).
     pub fn validate_strict(&self) -> Result<()> {
         if !(4..=1500).contains(&self.value.len())
             || self.eap_length() != Some(self.value.len() as u16)
@@ -3887,17 +3902,17 @@ impl EapMessage<'_> {
         Ok(())
     }
 
-    /// Returns the EAP code (first byte).
+    /// Returns the type of the EAP packet.
     pub fn eap_code(&self) -> Option<EapCode> {
         self.value.first().and_then(|&b| EapCode::named(b))
     }
 
-    /// Returns the EAP identifier.
+    /// Returns the identifier of the EAP packet, which a response repeats.
     pub fn eap_identifier(&self) -> Option<u8> {
         self.value.get(1).copied()
     }
 
-    /// Returns the EAP length field (bytes 2-3, big-endian, per RFC 3748 §4).
+    /// Returns the length that the EAP packet has inside.
     pub fn eap_length(&self) -> Option<u16> {
         if self.value.len() >= 4 {
             Some(u16::from_be_bytes([self.value[2], self.value[3]]))
@@ -4001,7 +4016,7 @@ fn eps_container_message_is_supported(message: &crate::nas_eps::Message) -> bool
 }
 
 oxirush_utils::named_values! {
-    /// QoS rule operation code (TS 24.501 §9.11.4.13).
+    /// What the receiver does with a QoS rule (§9.11.4.13).
     pub enum QosRuleOpCode "TS 24.501 §9.11.4.13" bits 3 others as 7 {
         0 Reserved "reserved" tree "reserved",
         1 Create "create" tree "create",
@@ -4016,7 +4031,7 @@ oxirush_utils::named_values! {
 crate::common::enums::values_readable!(QosRuleOpCode);
 
 oxirush_utils::named_values! {
-    /// Packet filter direction in a QoS rule (TS 24.501 §9.11.4.13).
+    /// The direction of the packets that a filter matches (§9.11.4.13).
     pub enum QosPacketFilterDirection "TS 24.501 §9.11.4.13" bits 2 others as 3 {
         0 Reserved "reserved" tree "reserved",
         1 Downlink "downlink" tree "downlink",
@@ -4026,19 +4041,20 @@ oxirush_utils::named_values! {
 }
 crate::common::enums::values_readable!(QosPacketFilterDirection);
 
-/// One decoded `(S)RTP multiplexed media identification information` entry.
+/// One stream of the component "(S)RTP multiplexed media identification
+/// information".
 #[non_exhaustive]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct QosSrtpMultiplexedMediaIdentificationInformationEntry {
-    /// SSRC field when present.
+    /// The SSRC of the stream.
     pub ssrc: Option<u32>,
-    /// Payload type field when present.
+    /// The RTP payload type.
     pub payload_type: Option<u8>,
-    /// MID identification tag when present.
+    /// The media identification tag (MID).
     pub mid_identification_tag: Option<Vec<u8>>,
-    /// RTP SDES header extension identifier bytes when present.
+    /// The identifiers of the RTP header extensions for SDES items.
     pub rtp_sdes_header_extension_id: Option<Vec<u8>>,
-    /// RTCP packet type when present.
+    /// The RTCP packet type.
     pub rtcp_packet_type: Option<u8>,
 }
 
@@ -4066,149 +4082,151 @@ impl QosSrtpMultiplexedMediaIdentificationInformationEntry {
     }
 }
 
-/// One packet-filter component inside a QoS rule (TS 24.501 §9.11.4.13).
+/// One condition of a packet filter (§9.11.4.13). A packet matches a filter if
+/// it matches all its components.
 #[non_exhaustive]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum QosPacketFilterComponent {
-    /// Match all.
+    /// Matches every packet.
     MatchAll,
-    /// IPv4 remote address.
+    /// The IPv4 address of the other end.
     Ipv4RemoteAddress {
-        /// Address.
+        /// The IPv4 address.
         address: [u8; 4],
-        /// Mask.
+        /// The mask of the address.
         mask: [u8; 4],
     },
-    /// IPv4 local address.
+    /// The IPv4 address of the UE.
     Ipv4LocalAddress {
-        /// Address.
+        /// The IPv4 address.
         address: [u8; 4],
-        /// Mask.
+        /// The mask of the address.
         mask: [u8; 4],
     },
-    /// IPv6 remote address prefix.
+    /// The IPv6 prefix of the other end.
     Ipv6RemoteAddressPrefix {
-        /// Address.
+        /// The IPv6 address.
         address: [u8; 16],
-        /// Prefix length.
+        /// The length of the prefix in bits.
         prefix_length: u8,
     },
-    /// IPv6 local address prefix.
+    /// The IPv6 prefix of the UE.
     Ipv6LocalAddressPrefix {
-        /// Address.
+        /// The IPv6 address.
         address: [u8; 16],
-        /// Prefix length.
+        /// The length of the prefix in bits.
         prefix_length: u8,
     },
-    /// Protocol identifier or next header.
+    /// The protocol of IPv4, or the next header of IPv6.
     ProtocolIdentifierOrNextHeader(u8),
-    /// Single local port.
+    /// The port of the UE.
     SingleLocalPort(u16),
-    /// Local port range.
+    /// The ports of the UE.
     LocalPortRange {
-        /// Low.
+        /// The first port.
         low: u16,
-        /// High.
+        /// The last port.
         high: u16,
     },
-    /// Single remote port.
+    /// The port of the other end.
     SingleRemotePort(u16),
-    /// Remote port range.
+    /// The ports of the other end.
     RemotePortRange {
-        /// Low.
+        /// The first port.
         low: u16,
-        /// High.
+        /// The last port.
         high: u16,
     },
-    /// Security parameter index.
+    /// The security parameter index of IPsec.
     SecurityParameterIndex(u32),
-    /// Type of service or traffic class.
+    /// The type of service of IPv4, or the traffic class of IPv6.
     TypeOfServiceOrTrafficClass {
-        /// Raw information-element contents.
+        /// The value.
         value: u8,
-        /// Mask.
+        /// The mask of the value.
         mask: u8,
     },
-    /// Flow label.
+    /// The flow label of IPv6.
     FlowLabel([u8; 3]),
-    /// Destination MAC address.
+    /// The destination MAC address.
     DestinationMacAddress([u8; 6]),
-    /// Source MAC address.
+    /// The source MAC address.
     SourceMacAddress([u8; 6]),
-    /// C-TAG VID.
+    /// The VLAN identifier of the C-TAG, 0 to 4095.
     CTagVid(u16),
-    /// S-TAG VID.
+    /// The VLAN identifier of the S-TAG, 0 to 4095.
     STagVid(u16),
-    /// C-TAG PCP/DEI.
+    /// The priority (PCP) and the drop eligible indicator (DEI) of the C-TAG.
     CTagPcpDei {
-        /// PCP present.
+        /// Whether the filter compares the PCP.
         pcp_present: bool,
-        /// DEI present.
+        /// Whether the filter compares the DEI.
         dei_present: bool,
-        /// PCP.
+        /// The priority code point, 0 to 7.
         pcp: u8,
-        /// DEI.
+        /// The drop eligible indicator.
         dei: bool,
     },
-    /// S-TAG PCP/DEI.
+    /// The priority (PCP) and the drop eligible indicator (DEI) of the S-TAG.
     STagPcpDei {
-        /// PCP present.
+        /// Whether the filter compares the PCP.
         pcp_present: bool,
-        /// DEI present.
+        /// Whether the filter compares the DEI.
         dei_present: bool,
-        /// PCP.
+        /// The priority code point, 0 to 7.
         pcp: u8,
-        /// DEI.
+        /// The drop eligible indicator.
         dei: bool,
     },
-    /// Extended C-TAG PCP/DEI.
+    /// The PCP and the DEI of the C-TAG, each of which can be left out.
     ExtendedCTagPcpDei {
-        /// PCP present.
+        /// Whether the filter compares the PCP.
         pcp_present: bool,
-        /// DEI present.
+        /// Whether the filter compares the DEI.
         dei_present: bool,
-        /// PCP.
+        /// The priority code point, 0 to 7.
         pcp: u8,
-        /// DEI.
+        /// The drop eligible indicator.
         dei: bool,
     },
-    /// Extended S-TAG PCP/DEI.
+    /// The PCP and the DEI of the S-TAG, each of which can be left out.
     ExtendedSTagPcpDei {
-        /// PCP present.
+        /// Whether the filter compares the PCP.
         pcp_present: bool,
-        /// DEI present.
+        /// Whether the filter compares the DEI.
         dei_present: bool,
-        /// PCP.
+        /// The priority code point, 0 to 7.
         pcp: u8,
-        /// DEI.
+        /// The drop eligible indicator.
         dei: bool,
     },
-    /// Ethertype.
+    /// The Ethertype.
     Ethertype(u16),
-    /// Destination MAC address range.
+    /// A range of destination MAC addresses.
     DestinationMacAddressRange {
-        /// Low.
+        /// The first address.
         low: [u8; 6],
-        /// High.
+        /// The last address.
         high: [u8; 6],
     },
-    /// Source MAC address range.
+    /// A range of source MAC addresses.
     SourceMacAddressRange {
-        /// Low.
+        /// The first address.
         low: [u8; 6],
-        /// High.
+        /// The last address.
         high: [u8; 6],
     },
-    /// SRTP multiplexed media identification information.
+    /// The "(S)RTP multiplexed media identification information": the streams
+    /// that the filter matches.
     SrtpMultiplexedMediaIdentificationInformation {
-        /// Entries.
+        /// The streams.
         entries: Vec<QosSrtpMultiplexedMediaIdentificationInformationEntry>,
     },
-    /// Unknown.
+    /// A component that this version of the crate does not know.
     Unknown {
-        /// Component type.
+        /// The type of the component.
         component_type: u8,
-        /// Encoded contents.
+        /// The octets of the contents.
         contents: Vec<u8>,
     },
 }
@@ -4218,21 +4236,21 @@ crate::common::readable::readable!(enum QosPacketFilterComponent { MatchAll, Ipv
 #[cfg(feature = "tree")]
 crate::common::readable::serde_by_readable!(QosPacketFilterComponent);
 
-/// One packet filter inside a QoS rule (TS 24.501 §9.11.4.13).
+/// A packet filter of a QoS rule (§9.11.4.13).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum QosPacketFilter {
-    /// The identifier of a packet filter to delete.
+    /// A packet filter to delete.
     Delete {
-        /// Packet-filter identifier.
+        /// The identifier of the packet filter, 0 to 15.
         identifier: u8,
     },
-    /// Packet filter with direction, identifier, and decoded component list.
+    /// A packet filter to add, or to put in the place of another one.
     Match {
-        /// Direction.
+        /// The direction of the packets.
         direction: QosPacketFilterDirection,
-        /// Identifier.
+        /// The identifier of the packet filter, 0 to 15.
         identifier: u8,
-        /// Components.
+        /// The components, all of which a packet matches.
         components: Vec<QosPacketFilterComponent>,
     },
 }
@@ -4243,7 +4261,7 @@ crate::common::readable::readable!(enum QosPacketFilter { Delete { identifier },
 crate::common::readable::serde_by_readable!(QosPacketFilter);
 
 impl QosPacketFilter {
-    /// Returns identifier.
+    /// Returns the identifier of the packet filter.
     pub fn identifier(&self) -> u8 {
         match self {
             Self::Delete { identifier } | Self::Match { identifier, .. } => *identifier,
@@ -4491,23 +4509,24 @@ fn qos_rule_is_semantically_valid(rule: &QosRule) -> bool {
     true
 }
 
-/// One QoS rule (TS 24.501 §9.11.4.13).
+/// A QoS rule (§9.11.4.13).
 #[non_exhaustive]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct QosRule {
-    /// QoS rule identifier (octet 4 of the rule).
+    /// The identifier of the rule.
     pub rule_id: u8,
-    /// Rule operation code (3 bits).
+    /// What the receiver does with the rule.
     pub op_code: QosRuleOpCode,
-    /// DQR — default QoS rule indicator (bit 5 of the header octet, mask 0x10).
+    /// Whether this is the default QoS rule (DQR).
     pub dqr: bool,
-    /// Packet filter list. Empty for "delete existing" and "modify without filters".
+    /// The packet filters. An operation that deletes the rule or keeps its
+    /// filters has none.
     pub packet_filters: Vec<QosPacketFilter>,
-    /// QoS rule precedence (octet z+1).
+    /// The precedence of the rule. A lower number is compared first.
     pub precedence: Option<u8>,
-    /// QoS Flow Identifier (lower 6 bits of octet z+2).
+    /// The identifier of the QoS flow (QFI) that the packets take, 0 to 63.
     pub qfi: Option<u8>,
-    /// Raw segregation bit from octet z+2. This bit is only interpreted on uplink.
+    /// The segregation bit. It has a meaning only from the UE.
     pub segregation: Option<bool>,
 }
 
@@ -4549,25 +4568,25 @@ impl QosRule {
         }
     }
 
-    /// This rule, the default QoS rule or not (DQR).
+    /// The rule as the default QoS rule, or as another one.
     pub fn with_default_rule(mut self, dqr: bool) -> Self {
         self.dqr = dqr;
         self
     }
 
-    /// This rule with the packet filters `packet_filters`.
+    /// The rule with the packet filters `packet_filters`.
     pub fn with_packet_filters(mut self, packet_filters: Vec<QosPacketFilter>) -> Self {
         self.packet_filters = packet_filters;
         self
     }
 
-    /// This rule with the precedence `precedence`.
+    /// The rule with the precedence `precedence`.
     pub fn with_precedence(mut self, precedence: u8) -> Self {
         self.precedence = Some(precedence);
         self
     }
 
-    /// This rule with the QoS flow identifier `qfi`.
+    /// The rule with the QoS flow identifier `qfi`.
     pub fn with_qfi(mut self, qfi: u8) -> Self {
         self.qfi = Some(qfi);
         self
@@ -4597,7 +4616,7 @@ pub enum QosError {
 }
 
 impl QosError {
-    /// Returns the 5GSM cause the receiver sends.
+    /// Returns the 5GSM cause that the receiver sends.
     pub fn gsm_cause(self) -> GsmCauseValue {
         match self {
             Self::SyntacticalQosOperation => GsmCauseValue::SyntacticalErrorInTheQosOperation,
@@ -4614,11 +4633,11 @@ impl QosError {
 #[non_exhaustive]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct QosRuleError {
-    /// QoS rule identifier.
+    /// The identifier of the rule.
     pub rule_id: u8,
-    /// DQR bit, when the rule has its header octet.
+    /// Whether this is the default QoS rule, if the octets have that bit.
     pub dqr: Option<bool>,
-    /// Class of the error.
+    /// What is wrong with the rule.
     pub error: QosError,
 }
 
@@ -5455,7 +5474,7 @@ impl QosRules<'_> {
         out
     }
 
-    /// Strict structural and semantic validation for TS 24.501 §9.11.4.13.
+    /// Returns an error if a sender may not send these rules (§9.11.4.13).
     pub fn validate_strict(&self) -> Result<()> {
         let rules = self.rules();
         if !self.value.is_empty() && rules.is_empty() {
@@ -5480,7 +5499,7 @@ impl QosRules<'_> {
 }
 
 oxirush_utils::named_values! {
-    /// QoS flow description operation code (TS 24.501 §9.11.4.12).
+    /// What the receiver does with a QoS flow description (§9.11.4.12).
     pub enum QosFlowOpCode "TS 24.501 §9.11.4.12" bits 3 others as 0 {
         0 Reserved "reserved" tree "reserved",
         1 Create "create" tree "create",
@@ -5491,25 +5510,25 @@ oxirush_utils::named_values! {
 crate::common::enums::values_readable!(QosFlowOpCode);
 
 oxirush_utils::named_values! {
-    /// QoS flow parameter identifier (TS 24.501 §9.11.4.12).
+    /// The parameters of a QoS flow description (§9.11.4.12).
     pub enum QosFlowParamId "TS 24.501 §9.11.4.12" bits 8 {
-        0x01 FiveQi "5qi" tree "5qi",
-        0x02 GfbrUl "gfbr ul" tree "gfbr-ul",
-        0x03 GfbrDl "gfbr dl" tree "gfbr-dl",
-        0x04 MfbrUl "mfbr ul" tree "mfbr-ul",
-        0x05 MfbrDl "mfbr dl" tree "mfbr-dl",
+        0x01 FiveQi "5QI" tree "5qi",
+        0x02 GfbrUl "GFBR UL" tree "gfbr-ul",
+        0x03 GfbrDl "GFBR DL" tree "gfbr-dl",
+        0x04 MfbrUl "MFBR UL" tree "mfbr-ul",
+        0x05 MfbrDl "MFBR DL" tree "mfbr-dl",
         0x06 AveragingWindow "averaging window" tree "averaging-window",
-        0x07 EpsBearerId "eps bearer id" tree "eps-bearer-id",
+        0x07 EpsBearerId "EPS bearer identity" tree "eps-bearer-id",
     }
 }
 crate::common::enums::values_readable!(QosFlowParamId);
 
-/// One AMBR-style bit-rate parameter inside a QoS flow description.
+/// A bit rate of a QoS flow description, in the units of a session-AMBR.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct QosFlowBitRate {
-    /// Unit octet as carried.
+    /// The code of the unit.
     pub unit: u8,
-    /// 16-bit value field.
+    /// The number of units.
     pub value: u16,
 }
 
@@ -5525,12 +5544,13 @@ impl QosFlowBitRate {
         SessionAmbrUnit::from_value(self.unit)
     }
 
-    /// Returns kbps.
+    /// Returns the rate in kbps, or `None` for a unit without a rate.
     pub fn kbps(&self) -> Option<u64> {
         (self.value as u64).checked_mul(ambr_unit_to_kbps(self.unit)?)
     }
 
-    /// Creates an exactly representable value from kbps.
+    /// Creates the rate from kbps. It returns an error for a rate that no unit
+    /// gives exactly.
     pub fn from_kbps(kbps: u64) -> core::result::Result<Self, ValueError> {
         let exact = "up to 65535 times a unit from 1 kbps to 256 Pbps";
         let (unit, value) =
@@ -5539,29 +5559,29 @@ impl QosFlowBitRate {
     }
 }
 
-/// One parameter inside a QoS flow description.
+/// A parameter of a QoS flow description.
 #[non_exhaustive]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum QosFlowParameter {
-    /// 5QI.
+    /// The 5G QoS identifier (5QI).
     FiveQi(u8),
-    /// GFBR uplink.
+    /// The guaranteed flow bit rate (GFBR) of the uplink.
     GfbrUl(QosFlowBitRate),
-    /// GFBR downlink.
+    /// The guaranteed flow bit rate (GFBR) of the downlink.
     GfbrDl(QosFlowBitRate),
-    /// MFBR uplink.
+    /// The maximum flow bit rate (MFBR) of the uplink.
     MfbrUl(QosFlowBitRate),
-    /// MFBR downlink.
+    /// The maximum flow bit rate (MFBR) of the downlink.
     MfbrDl(QosFlowBitRate),
-    /// Averaging window.
+    /// The averaging window in milliseconds.
     AveragingWindow(u16),
-    /// EPS bearer identifier.
+    /// The EPS bearer identity that the flow gets in 4G.
     EpsBearerId(u8),
-    /// Unknown.
+    /// A parameter that this version of the crate does not know.
     Unknown {
-        /// Param identifier.
+        /// The identifier of the parameter.
         param_id: u8,
-        /// Encoded contents.
+        /// The octets of the contents.
         contents: Vec<u8>,
     },
 }
@@ -5572,7 +5592,7 @@ crate::common::readable::readable!(enum QosFlowParameter { FiveQi(u8), GfbrUl(Qo
 crate::common::readable::serde_by_readable!(QosFlowParameter);
 
 impl QosFlowParameter {
-    /// Returns param identifier.
+    /// Returns the identifier of the parameter.
     pub fn param_id(&self) -> u8 {
         match self {
             Self::FiveQi(_) => u8::from(QosFlowParamId::FiveQi),
@@ -5602,18 +5622,18 @@ impl QosFlowParameter {
     }
 }
 
-/// One QoS flow description (TS 24.501 §9.11.4.12).
+/// A QoS flow description (§9.11.4.12).
 #[non_exhaustive]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct QosFlowDescription {
-    /// QoS Flow Identifier (lower 6 bits of octet 4, mask 0x3F).
+    /// The identifier of the QoS flow (QFI), 0 to 63.
     pub qfi: u8,
-    /// Operation code (octet 5 bits 8-6).
+    /// What the receiver does with the description.
     pub op_code: QosFlowOpCode,
     /// The E flag. In a modification, `true` means that these parameters
     /// replace the previous ones, and `false` that they extend them.
     pub e_flag: bool,
-    /// QoS flow parameter list.
+    /// The parameters.
     pub params: Vec<QosFlowParameter>,
 }
 
@@ -5648,12 +5668,12 @@ impl QosFlowDescription {
 #[non_exhaustive]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct QosFlowDescriptionError {
-    /// QoS flow identifier.
+    /// The identifier of the QoS flow.
     pub qfi: u8,
 }
 
 impl QosFlowDescriptionError {
-    /// Returns the 5GSM cause the receiver sends.
+    /// Returns the 5GSM cause that the receiver sends.
     pub fn gsm_cause(self) -> GsmCauseValue {
         GsmCauseValue::SyntacticalErrorInTheQosOperation
     }
@@ -5794,7 +5814,7 @@ impl QosFlowDescriptions<'_> {
         out
     }
 
-    /// Creates the IE from validated QoS flow descriptions.
+    /// Creates the IE from at least one QoS flow description.
     pub fn from_descriptions(
         descs: &[QosFlowDescription],
     ) -> core::result::Result<Self, ValueError> {
@@ -5874,8 +5894,7 @@ impl QosFlowDescriptions<'_> {
         Ok(Self::new(value))
     }
 
-    /// Returns whether any description carries the EPS bearer identity
-    /// parameter.
+    /// Returns whether a description has an EPS bearer identity.
     pub fn contains_eps_bearer_identity(&self) -> bool {
         self.try_descriptions().is_some_and(|descriptions| {
             descriptions.iter().any(|description| {
@@ -5890,7 +5909,7 @@ impl QosFlowDescriptions<'_> {
     /// The sender rule that [`Self::is_well_formed`] checks, as `validate()` says it.
     pub(crate) const SENDER_RULE: &'static str =
         "complete QoS flow descriptions, as `from_descriptions` writes them";
-    /// Strict sender grammar and value validation.
+    /// Returns whether a sender may send this value.
     pub fn is_well_formed(&self) -> bool {
         let Some(descriptions) = self.try_descriptions() else {
             return false;
@@ -5902,38 +5921,38 @@ impl QosFlowDescriptions<'_> {
 // ── Protocol Configuration / Container IEs ──────────────────────────────────
 
 oxirush_utils::named_values! {
-    /// Service-level-AA server address type (TS 24.501 §9.11.2.12).
+    /// The type of the address of a service-level-AA server (§9.11.2.12).
     pub enum ServiceLevelAaServerAddressType "TS 24.501 §9.11.2.12" bits 8 {
-        0x01 Ipv4 "ipv4" tree "ipv4",
-        0x02 Ipv6 "ipv6" tree "ipv6",
-        0x03 Ipv4v6 "ipv4v6" tree "ipv4v6",
-        0x04 Fqdn "fqdn" tree "fqdn",
+        0x01 Ipv4 "IPv4" tree "ipv4",
+        0x02 Ipv6 "IPv6" tree "ipv6",
+        0x03 Ipv4v6 "IPv4v6" tree "ipv4v6",
+        0x04 Fqdn "FQDN" tree "fqdn",
     }
 }
 crate::common::enums::values_readable!(ServiceLevelAaServerAddressType);
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-/// Service level aa server address values.
+/// The address of a service-level-AA server.
 #[non_exhaustive]
 pub enum ServiceLevelAaServerAddress {
-    /// IPv4.
+    /// An IPv4 address.
     Ipv4([u8; 4]),
-    /// IPv6.
+    /// An IPv6 address.
     Ipv6([u8; 16]),
-    /// IPv4v6.
+    /// An IPv4 and an IPv6 address.
     Ipv4v6 {
-        /// IPv4.
+        /// The IPv4 address.
         ipv4: [u8; 4],
-        /// IPv6.
+        /// The IPv6 address.
         ipv6: [u8; 16],
     },
     /// A domain name. The IE encodes it as DNS labels.
     Fqdn(String),
-    /// Unknown.
+    /// An address of a type that this version of the crate does not know.
     Unknown {
-        /// Address type.
+        /// The code of the type.
         address_type: u8,
-        /// Encoded contents.
+        /// The octets of the contents.
         contents: Vec<u8>,
     },
 }
@@ -5944,7 +5963,8 @@ crate::common::readable::readable!(enum ServiceLevelAaServerAddress { Ipv4([u8; 
 crate::common::readable::serde_by_readable!(ServiceLevelAaServerAddress);
 
 oxirush_utils::named_values! {
-    /// Service level aa response c 2 authorization result values.
+    /// The result of the authorization for C2 communication, which controls an
+    /// uncrewed aerial vehicle.
     pub enum ServiceLevelAaResponseC2AuthorizationResult "TS 24.501 Table 9.11.2.14.1" bits 2 others as 3 {
         0 NoInformation "no information" tree "no-information",
         1 Successful "successful" tree "successful",
@@ -5955,7 +5975,7 @@ oxirush_utils::named_values! {
 crate::common::enums::values_readable!(ServiceLevelAaResponseC2AuthorizationResult);
 
 oxirush_utils::named_values! {
-    /// Service level aa response result values.
+    /// The result of the service-level authentication and authorization.
     pub enum ServiceLevelAaResponseResult "TS 24.501 Table 9.11.2.14.1" bits 8 others as 3 {
         0 NoInformation "no information" tree "no-information",
         1 Successful "successful" tree "successful",
@@ -5967,11 +5987,11 @@ crate::common::enums::values_readable!(ServiceLevelAaResponseResult);
 
 #[non_exhaustive]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-/// The contents of the service level aa response.
+/// The response of the service-level authentication and authorization.
 pub struct ServiceLevelAaResponse {
-    /// C2AR.
+    /// The result of the authorization for C2 communication.
     pub c2ar: ServiceLevelAaResponseC2AuthorizationResult,
-    /// SLAR.
+    /// The result of the service-level authentication and authorization.
     pub slar: ServiceLevelAaResponseResult,
 }
 
@@ -5991,10 +6011,10 @@ impl ServiceLevelAaResponse {
 }
 
 oxirush_utils::named_values! {
-    /// Service level aa payload type values.
+    /// What a service-level-AA payload is for.
     pub enum ServiceLevelAaPayloadType "TS 24.501 Table 9.11.2.15.1" bits 8 {
-        0x01 Uuaa "uuaa" tree "uuaa",
-        0x02 C2Authorization "c2 authorization" tree "c2-authorization",
+        0x01 Uuaa "UUAA" tree "uuaa",
+        0x02 C2Authorization "C2 authorization" tree "c2-authorization",
     }
 }
 crate::common::enums::values_readable!(ServiceLevelAaPayloadType);
@@ -6006,25 +6026,25 @@ crate::common::enums::values_readable!(ServiceLevelAaPayloadType);
 #[derive(Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum ServiceLevelAaParameter {
-    /// Device identifier.
+    /// The identifier of the device.
     DeviceId(String),
-    /// Server address.
+    /// The address of the server.
     ServerAddress(ServiceLevelAaServerAddress),
-    /// Response.
+    /// The response.
     Response(ServiceLevelAaResponse),
-    /// Payload type.
+    /// What the payload is for.
     PayloadType(ServiceLevelAaPayloadType),
-    /// Payload.
+    /// The payload.
     Payload(Vec<u8>),
-    /// Pending indication.
+    /// Whether the service-level authentication and authorization is pending.
     PendingIndication(bool),
-    /// Service status indication.
+    /// Whether the service is available.
     ServiceStatusIndication(bool),
-    /// Unknown.
+    /// A parameter that this version of the crate does not know.
     Unknown {
-        /// Parameter type.
+        /// The identifier of the parameter.
         parameter_type: u8,
-        /// Encoded contents.
+        /// The octets of the contents.
         contents: Vec<u8>,
     },
 }
@@ -6060,13 +6080,13 @@ impl core::fmt::Debug for ServiceLevelAaParameter {
 }
 
 impl ServiceLevelAaContainer<'_> {
-    /// Decodes the container into structured parameters.
+    /// Decodes the parameters of the container. It is [`Self::try_parameters`].
     pub fn parameters(&self) -> Result<Vec<ServiceLevelAaParameter>> {
         self.try_parameters()
     }
 
-    /// Decodes the container into structured parameters with strict error
-    /// reporting.
+    /// Decodes the parameters of the container. It returns an error if one of
+    /// them is malformed.
     pub fn try_parameters(&self) -> Result<Vec<ServiceLevelAaParameter>> {
         let data = &self.value;
         let mut out = Vec::new();
@@ -6517,13 +6537,13 @@ impl<'a> SmPduDnRequestContainer<'a> {
     }
 }
 
-/// Direction in which a SOR transparent container is sent.
+/// The direction of a SOR transparent container.
 #[non_exhaustive]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum SorTransparentContainerDirection {
-    /// SOR information sent by the network to the UE.
+    /// From the network: steering of roaming information.
     NetworkToUe,
-    /// SOR acknowledgement sent by the UE to the network.
+    /// From the UE: an acknowledgement.
     UeToNetwork,
 }
 
@@ -6537,13 +6557,13 @@ crate::common::readable::readable!(
 #[cfg(feature = "tree")]
 crate::common::readable::serde_by_readable!(SorTransparentContainerDirection);
 
-/// SOR transparent-container data type.
+/// What a SOR transparent container carries.
 #[non_exhaustive]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum SorDataType {
-    /// Network-provided steering-of-roaming information.
+    /// Steering of roaming information of the network.
     Information,
-    /// UE acknowledgement.
+    /// The acknowledgement of the UE.
     Acknowledgement,
 }
 
@@ -6557,13 +6577,13 @@ crate::common::readable::readable!(
 #[cfg(feature = "tree")]
 crate::common::readable::serde_by_readable!(SorDataType);
 
-/// SOR information-list representation.
+/// The form of the list in the steering of roaming information.
 #[non_exhaustive]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum SorListType {
-    /// TS 31.115 secured packet.
+    /// A secured packet of TS 31.115.
     SecuredPacket,
-    /// PLMN identity and access-technology list.
+    /// A list of PLMN identities with their access technologies.
     PlmnAccessTechnologyList,
 }
 
@@ -6577,36 +6597,38 @@ crate::common::readable::readable!(
 #[cfg(feature = "tree")]
 crate::common::readable::serde_by_readable!(SorListType);
 
-/// Parsed SOR transparent-container contents.
+/// What a [`SorTransparentContainer`] contains.
 #[non_exhaustive]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SorTransparentContainerContents {
-    /// Network-to-UE SOR information.
+    /// Steering of roaming information of the network.
     Information {
-        /// Whether the PLMN/access-technology list is present.
+        /// Whether the information has a list.
         list_indication: bool,
-        /// List representation selected by the header.
+        /// The form of the list.
         list_type: SorListType,
-        /// Whether the UE shall acknowledge the information.
+        /// Whether the UE acknowledges the information.
         acknowledgement_requested: bool,
-        /// Whether the Rel-17 additional-parameter section is present.
+        /// Whether the additional parameters of Release 17 follow.
         additional_parameters: bool,
-        /// SOR-MAC-I-AUSF.
+        /// The message authentication code of the AUSF.
         sor_mac_iausf: [u8; 16],
-        /// CounterSOR.
+        /// The counter that the AUSF computed the code with.
         counter_sor: u16,
-        /// Bytes following CounterSOR, framed according to the header flags.
+        /// The octets after the counter, which the flags above describe.
         body: Vec<u8>,
     },
-    /// UE-to-network SOR acknowledgement.
+    /// The acknowledgement of the UE.
     Acknowledgement {
-        /// ME support of SOR-CMCI.
+        /// Whether the UE supports SOR-CMCI.
         mssi: bool,
-        /// ME support of SOR-SNPN-SI.
+        /// Whether the UE supports the SNPN selection information
+        /// (SOR-SNPN-SI).
         mssnpnsi: bool,
-        /// ME support of SOR-SNPN-SI-LS.
+        /// Whether the UE supports the SNPN selection information for localized
+        /// services (SOR-SNPN-SI-LS).
         msssnpnsils: bool,
-        /// SOR-MAC-IUE.
+        /// The message authentication code of the UE.
         sor_mac_iue: [u8; 16],
     },
 }
@@ -6789,12 +6811,12 @@ fn sor_information_body_is_valid(data: &[u8], header: u8, canonical: bool) -> bo
 }
 
 impl SorTransparentContainer<'_> {
-    /// Returns the raw SOR header octet.
+    /// Returns the first octet, the SOR header.
     pub fn sor_header(&self) -> Option<u8> {
         self.value.first().copied()
     }
 
-    /// Returns the SOR data type.
+    /// Returns what the container carries.
     pub fn data_type(&self) -> Option<SorDataType> {
         self.sor_header().map(|header| {
             if header & 0x01 == 0 {
@@ -6805,18 +6827,18 @@ impl SorTransparentContainer<'_> {
         })
     }
 
-    /// Returns whether the SOR data type is the UE acknowledgement form.
+    /// Returns whether the container has the acknowledgement of the UE.
     pub fn sor_data_type_ack(&self) -> bool {
         self.data_type() == Some(SorDataType::Acknowledgement)
     }
 
-    /// Returns the list indication (bit 2), meaningful for SOR information with
-    /// a PLMN list.
+    /// Returns whether the information has a list. It has no meaning in an
+    /// acknowledgement.
     pub fn sor_list_ind(&self) -> bool {
         self.sor_header().is_some_and(|header| header & 0x02 != 0)
     }
 
-    /// Returns the list representation for SOR information.
+    /// Returns the form of the list, or `None` for an acknowledgement.
     pub fn list_type(&self) -> Option<SorListType> {
         let header = self.sor_header()?;
         let list_type = match header & 0x04 {
@@ -6826,64 +6848,64 @@ impl SorTransparentContainer<'_> {
         (self.data_type()? == SorDataType::Information).then_some(list_type)
     }
 
-    /// Returns whether the list representation is a PLMN/access-technology
-    /// list.
+    /// Returns whether the list has PLMN identities and access technologies.
     pub fn sor_list_type_plmn_list(&self) -> bool {
         self.list_type() == Some(SorListType::PlmnAccessTechnologyList)
     }
 
-    /// Returns the acknowledgement requested (bit 4).
+    /// Returns whether the UE is asked for an acknowledgement.
     pub fn ack_requested(&self) -> bool {
         self.sor_header().is_some_and(|header| header & 0x08 != 0)
     }
 
-    /// Returns whether the additional-parameter section is present (bit 5).
+    /// Returns whether the additional parameters of Release 17 follow.
     pub fn additional_parameters(&self) -> bool {
         self.sor_header().is_some_and(|header| header & 0x10 != 0)
     }
 
-    /// Returns the ME support of SOR-CMCI (ACK bit 2).
+    /// Returns whether the UE supports SOR-CMCI, in an acknowledgement.
     pub fn mssi(&self) -> bool {
         self.sor_data_type_ack() && self.sor_header().is_some_and(|header| header & 0x02 != 0)
     }
 
-    /// Returns the ME support of SOR-SNPN-SI (ACK bit 3).
+    /// Returns whether the UE supports SOR-SNPN-SI, in an acknowledgement.
     pub fn mssnpnsi(&self) -> bool {
         self.sor_data_type_ack() && self.sor_header().is_some_and(|header| header & 0x04 != 0)
     }
 
-    /// Returns the ME support of SOR-SNPN-SI-LS (ACK bit 4).
+    /// Returns whether the UE supports SOR-SNPN-SI-LS, in an acknowledgement.
     pub fn msssnpnsils(&self) -> bool {
         self.sor_data_type_ack() && self.sor_header().is_some_and(|header| header & 0x08 != 0)
     }
 
-    /// Returns the SOR-MAC-IUE, present only in the acknowledgement form.
+    /// Returns the message authentication code of the UE, in an
+    /// acknowledgement.
     pub fn sor_mac_iue(&self) -> Option<[u8; 16]> {
         let mac = copy_array::<16>(self.value.get(1..17)?)?;
         self.sor_data_type_ack().then_some(mac)
     }
 
-    /// Returns the SOR-MAC-I-AUSF, present only in the information form.
+    /// Returns the message authentication code of the AUSF, in steering of
+    /// roaming information.
     pub fn sor_mac_iausf(&self) -> Option<[u8; 16]> {
         let mac = copy_array::<16>(self.value.get(1..17)?)?;
         (self.data_type()? == SorDataType::Information).then_some(mac)
     }
 
-    /// Returns the CounterSOR, present only in the information form.
+    /// Returns the counter of the AUSF, in steering of roaming information.
     pub fn counter_sor(&self) -> Option<u16> {
         (self.data_type()? == SorDataType::Information && self.value.len() >= 19)
             .then(|| u16::from_be_bytes([self.value[17], self.value[18]]))
     }
 
-    /// Returns the TS 31.115 secured packet carried by an LT=0 information
-    /// container.
+    /// Returns the secured packet of TS 31.115, if the information has one.
     pub fn secured_packet(&self) -> Option<&[u8]> {
         (self.receiver_syntax_is_valid() && self.list_type() == Some(SorListType::SecuredPacket))
             .then(|| &self.value[19..])
     }
 
-    /// Returns the direct PLMN/access-technology list, excluding Rel-17 framing
-    /// fields.
+    /// Returns the list of PLMN identities and access technologies, without the
+    /// lengths and flags of Release 17.
     pub fn plmn_list_payload(&self) -> Option<&[u8]> {
         if !self.receiver_syntax_is_valid()
             || self.list_type() != Some(SorListType::PlmnAccessTechnologyList)
@@ -6898,7 +6920,7 @@ impl SorTransparentContainer<'_> {
         Some(&self.value[20..20 + length])
     }
 
-    /// Parses receiver-tolerated typed contents.
+    /// Decodes the contents, or returns `None` if they are malformed.
     pub fn parse(&self) -> Option<SorTransparentContainerContents> {
         if !self.receiver_syntax_is_valid() {
             return None;
@@ -6943,7 +6965,8 @@ impl SorTransparentContainer<'_> {
         }
     }
 
-    /// Receiver-side syntax check. Spare bits and ignored CMCI rules remain tolerant.
+    /// Returns whether a receiver can read the container. A receiver ignores
+    /// the spare bits, and SOR-CMCI rules that it does not know.
     pub fn receiver_syntax_is_valid(&self) -> bool {
         self.syntax_is_valid(false)
     }
@@ -6956,8 +6979,8 @@ impl SorTransparentContainer<'_> {
         self.syntax_is_valid(true)
     }
 
-    /// Returns the receiver syntax and direction check for the enclosing NAS
-    /// message.
+    /// Returns whether a receiver can read the container in a message of this
+    /// direction.
     pub fn receiver_syntax_is_valid_for(
         &self,
         direction: SorTransparentContainerDirection,
@@ -6975,12 +6998,13 @@ impl SorTransparentContainer<'_> {
             )
     }
 
-    /// Canonical sender and direction check for the enclosing NAS message.
+    /// Returns whether a sender may send the container in a message of this
+    /// direction.
     pub fn is_well_formed_for(&self, direction: SorTransparentContainerDirection) -> bool {
         self.is_well_formed() && self.receiver_syntax_is_valid_for(direction)
     }
 
-    /// Creates a canonical SOR ACK container (UE to network).
+    /// Creates the acknowledgement of a UE.
     pub fn from_ack(mssi: bool, mssnpnsi: bool, msssnpnsils: bool, sor_mac_iue: [u8; 16]) -> Self {
         let mut header = 0x01;
         header |= u8::from(mssi) << 1;
@@ -7025,7 +7049,7 @@ impl SorTransparentContainer<'_> {
 }
 
 oxirush_utils::named_values! {
-    /// Mapped EPS bearer context operation code (TS 24.501 §9.11.4.8).
+    /// What the receiver does with a mapped EPS bearer context (§9.11.4.8).
     pub enum MappedEpsBearerOpCode "TS 24.501 §9.11.4.8" bits 2 {
         0x00 Reserved "reserved" tree "reserved",
         0x01 Create "create" tree "create",
@@ -7036,25 +7060,24 @@ oxirush_utils::named_values! {
 crate::common::enums::values_readable!(MappedEpsBearerOpCode);
 
 oxirush_utils::named_values! {
-    /// EPS parameter identifier in a mapped EPS bearer context (TS 24.501
-    /// §9.11.4.8).
+    /// The parameters of a mapped EPS bearer context (§9.11.4.8).
     pub enum MappedEpsBearerParamId "TS 24.501 §9.11.4.8" bits 8 {
-        0x01 EpsQos "eps qos" tree "eps-qos",
-        0x02 ExtendedEpsQos "extended eps qos" tree "extended-eps-qos",
+        0x01 EpsQos "EPS QoS" tree "eps-qos",
+        0x02 ExtendedEpsQos "extended EPS QoS" tree "extended-eps-qos",
         0x03 TrafficFlowTemplate "traffic flow template" tree "traffic-flow-template",
-        0x04 ApnAmbr "apn ambr" tree "apn-ambr",
-        0x05 ExtendedApnAmbr "extended apn ambr" tree "extended-apn-ambr",
+        0x04 ApnAmbr "APN-AMBR" tree "apn-ambr",
+        0x05 ExtendedApnAmbr "extended APN-AMBR" tree "extended-apn-ambr",
     }
 }
 crate::common::enums::values_readable!(MappedEpsBearerParamId);
 
-/// One EPS parameter inside a mapped EPS bearer context.
+/// A parameter of a mapped EPS bearer context.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MappedEpsBearerParam {
-    /// Raw parameter identifier. `MappedEpsBearerParamId::named` gives its
-    /// name.
+    /// The identifier of the parameter. `MappedEpsBearerParamId::named` gives
+    /// its name.
     pub param_id: u8,
-    /// Opaque parameter contents (the format depends on `param_id`).
+    /// The octets of the contents. Their format depends on `param_id`.
     pub contents: Vec<u8>,
 }
 
@@ -7080,8 +7103,8 @@ impl MappedEpsBearerParam {
         )
     }
 
-    /// Returns the traffic flow template (TS 24.008 §10.5.6.12) under the
-    /// receiver rules.
+    /// Returns the traffic flow template (TS 24.008 §10.5.6.12), as a receiver
+    /// reads it.
     pub fn tft(&self) -> Option<crate::nas_eps::Tft> {
         crate::nas_eps::Tft::from_bytes(
             self.contents_for(MappedEpsBearerParamId::TrafficFlowTemplate)?,
@@ -7100,13 +7123,13 @@ impl MappedEpsBearerParam {
         )
     }
 
-    /// Returns the parameter identifier, or `None` for a future/unsupported
-    /// identifier.
+    /// Returns the identifier of the parameter, or `None` if this version of
+    /// the crate does not know it.
     pub fn parameter_id(&self) -> Option<MappedEpsBearerParamId> {
         MappedEpsBearerParamId::named(self.param_id)
     }
 
-    /// Creates mapped EPS QoS parameters.
+    /// Creates the parameter from an EPS QoS.
     pub fn from_eps_qos(value: crate::nas_eps::EpsQos) -> core::result::Result<Self, ValueError> {
         Ok(Self {
             param_id: u8::from(MappedEpsBearerParamId::EpsQos),
@@ -7114,7 +7137,7 @@ impl MappedEpsBearerParam {
         })
     }
 
-    /// Creates mapped extended EPS QoS parameters.
+    /// Creates the parameter from an extended EPS QoS.
     pub fn from_extended_eps_qos(value: crate::nas_eps::ExtendedEpsQos) -> Self {
         Self {
             param_id: u8::from(MappedEpsBearerParamId::ExtendedEpsQos),
@@ -7122,7 +7145,7 @@ impl MappedEpsBearerParam {
         }
     }
 
-    /// Creates a mapped traffic-flow template.
+    /// Creates the parameter from a traffic flow template.
     pub fn from_tft(value: &crate::nas_eps::Tft) -> core::result::Result<Self, ValueError> {
         Ok(Self {
             param_id: u8::from(MappedEpsBearerParamId::TrafficFlowTemplate),
@@ -7130,7 +7153,7 @@ impl MappedEpsBearerParam {
         })
     }
 
-    /// Creates mapped APN-AMBR parameters.
+    /// Creates the parameter from an APN-AMBR.
     pub fn from_apn_ambr(value: crate::nas_eps::ApnAmbr) -> core::result::Result<Self, ValueError> {
         Ok(Self {
             param_id: u8::from(MappedEpsBearerParamId::ApnAmbr),
@@ -7138,7 +7161,7 @@ impl MappedEpsBearerParam {
         })
     }
 
-    /// Creates mapped extended APN-AMBR parameters.
+    /// Creates the parameter from an extended APN-AMBR.
     pub fn from_extended_apn_ambr(value: crate::nas_eps::ExtendedApnAmbr) -> Self {
         Self {
             param_id: u8::from(MappedEpsBearerParamId::ExtendedApnAmbr),
@@ -7146,7 +7169,7 @@ impl MappedEpsBearerParam {
         }
     }
 
-    /// Returns whether this is a parameter encoding a sender may produce.
+    /// Returns whether a sender may send this parameter.
     pub fn is_well_formed(&self) -> bool {
         match self.parameter_id() {
             Some(MappedEpsBearerParamId::EpsQos) => {
@@ -7171,17 +7194,20 @@ impl MappedEpsBearerParam {
     }
 }
 
-/// One mapped EPS bearer context (TS 24.501 §9.11.4.8).
+/// A mapped EPS bearer context (§9.11.4.8): the bearer that a PDU session or a
+/// QoS flow gets in 4G.
 #[non_exhaustive]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MappedEpsBearerContext {
-    /// EPS bearer identity (octet 1 high nibble).
+    /// The EPS bearer identity.
     pub eps_bearer_id: u8,
-    /// Operation code (octet 4 bits 7-8, mask 0xC0).
+    /// The code of the operation. [`Self::operation`] gives its name.
     pub op_code: u8,
-    /// E flag — whether the EPS parameters list is included (octet 4 bit 5, mask 0x10).
+    /// The E flag. In a modification, `true` means that the parameters are
+    /// added to those that the receiver has. `false` means that they replace
+    /// them.
     pub e_flag: bool,
-    /// EPS parameters list.
+    /// The parameters.
     pub params: Vec<MappedEpsBearerParam>,
 }
 
@@ -7191,13 +7217,14 @@ crate::common::readable::readable!(struct MappedEpsBearerContext { eps_bearer_id
 crate::common::readable::serde_by_readable!(MappedEpsBearerContext);
 
 impl MappedEpsBearerContext {
-    /// Returns the operation code.
+    /// Returns what the receiver does with the context, or `None` for a
+    /// reserved code.
     pub fn operation(&self) -> Option<MappedEpsBearerOpCode> {
         MappedEpsBearerOpCode::named(self.op_code & 0x03)
             .filter(|operation| *operation != MappedEpsBearerOpCode::Reserved)
     }
 
-    /// Creates a context from a typed operation and parameter list.
+    /// Creates a context from an operation and its parameters.
     pub fn new(
         eps_bearer_id: u8,
         operation: MappedEpsBearerOpCode,
@@ -7218,8 +7245,7 @@ impl MappedEpsBearerContext {
         Ok(context)
     }
 
-    /// Returns whether this context meets the sender rules in TS 24.501
-    /// §9.11.4.8.
+    /// Returns whether a sender may send this context (§9.11.4.8).
     pub fn is_well_formed(&self) -> bool {
         if !(5..=15).contains(&self.eps_bearer_id)
             || self.params.len() > 15
@@ -7301,7 +7327,7 @@ impl MappedEpsBearerContexts<'_> {
         (!out.is_empty()).then_some(out)
     }
 
-    /// Creates a canonical, non-empty mapped EPS bearer context list.
+    /// Creates the IE from at least one context.
     pub fn from_contexts(
         contexts: &[MappedEpsBearerContext],
     ) -> core::result::Result<Self, ValueError> {
@@ -7359,19 +7385,18 @@ impl MappedEpsBearerContexts<'_> {
         })
     }
 
-    /// Returns whether a receiver can parse all context and parameter
-    /// boundaries.
+    /// Returns whether a receiver can read every context and parameter.
     pub fn receiver_syntax_is_valid(&self) -> bool {
         self.contexts().is_some()
     }
 }
 
-/// TMGI carried inside an MBS container.
+/// The temporary mobile group identity (TMGI) of an MBS session.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct MbsTmgi {
-    /// MBMS service identifier.
+    /// The identifier of the MBMS service.
     pub service_id: [u8; 3],
-    /// Optional serving PLMN.
+    /// The PLMN. Without it, the TMGI is of the serving PLMN.
     pub plmn: Option<Plmn>,
 }
 
@@ -7381,7 +7406,7 @@ crate::common::readable::readable!(struct MbsTmgi { service_id, plmn as plmn_opt
 crate::common::readable::serde_by_readable!(MbsTmgi);
 
 oxirush_utils::named_values! {
-    /// Requested MBS operation.
+    /// What the UE asks for an MBS session.
     pub enum RequestedMbsOperation "TS 24.501 Table 9.11.4.30.1" bits 8 {
         1 Join "join" tree "join",
         2 Leave "leave" tree "leave",
@@ -7389,24 +7414,24 @@ oxirush_utils::named_values! {
 }
 crate::common::enums::values_readable!(RequestedMbsOperation);
 
-/// Requested multicast-session identifier.
+/// The identity of a multicast session.
 #[non_exhaustive]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum RequestedMbsSessionId {
-    /// Temporary Mobile Group Identity.
+    /// The temporary mobile group identity.
     Tmgi(MbsTmgi),
-    /// Source-specific IPv4 multicast pair.
+    /// An IPv4 source and the address of its multicast group.
     Ipv4 {
-        /// Unicast source address.
+        /// The address of the source.
         source: [u8; 4],
-        /// Multicast destination address.
+        /// The address of the multicast group.
         destination: [u8; 4],
     },
-    /// Source-specific IPv6 multicast pair.
+    /// An IPv6 source and the address of its multicast group.
     Ipv6 {
-        /// Unicast source address.
+        /// The address of the source.
         source: [u8; 16],
-        /// Multicast destination address.
+        /// The address of the multicast group.
         destination: [u8; 16],
     },
 }
@@ -7416,13 +7441,13 @@ crate::common::readable::readable!(enum RequestedMbsSessionId { Tmgi(MbsTmgi), I
 #[cfg(feature = "tree")]
 crate::common::readable::serde_by_readable!(RequestedMbsSessionId);
 
-/// One requested MBS session record.
+/// What the UE asks for one MBS session.
 #[non_exhaustive]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RequestedMbsSession {
-    /// Requested operation.
+    /// The operation.
     pub operation: RequestedMbsOperation,
-    /// Multicast-session identifier.
+    /// The identity of the session.
     pub session_id: RequestedMbsSessionId,
 }
 
@@ -7442,13 +7467,15 @@ impl RequestedMbsSession {
 }
 
 oxirush_utils::named_values! {
-    /// Network MBS decision. Reserved received values fall back to NoIndication.
+    /// What the network decides about an MBS session.
+    /// [`ReceivedMbsContainer::sessions`] reads a reserved code as
+    /// `NoIndication`.
     pub enum MbsDecision "TS 24.501 Table 9.11.4.31.1" bits 8 {
         0 NoIndication "no indication" tree "no-indication",
         1 ServiceAreaUpdate "service area update" tree "service-area-update",
         2 JoinAccepted "join accepted" tree "join-accepted",
         3 JoinRejected "join rejected" tree "join-rejected",
-        4 RemoveUe "remove ue" tree "remove-ue",
+        4 RemoveUe "remove UE" tree "remove-ue",
         5 SecurityInformationUpdate "security information update" tree "security-information-update",
     }
 }
@@ -7468,7 +7495,9 @@ impl MbsDecision {
 }
 
 oxirush_utils::named_values! {
-    /// MBS rejection/removal cause. Reserved received values fall back to NoAdditionalInformation.
+    /// Why the network rejects or removes an MBS session.
+    /// [`ReceivedMbsContainer::sessions`] reads a reserved code as
+    /// `NoAdditionalInformation`.
     pub enum MbsRejectionCause "TS 24.501 Table 9.11.4.31.1" bits 8 {
         0 NoAdditionalInformation "no additional information" tree "no-additional-information",
         1 InsufficientResources "insufficient resources" tree "insufficient-resources",
@@ -7495,12 +7524,12 @@ impl MbsRejectionCause {
     }
 }
 
-/// NR Cell Global Identity in an MBS service area.
+/// An NR cell of an MBS service area.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct MbsNrCgi {
-    /// 36-bit NR cell identifier.
+    /// The identity of the cell in its PLMN, 36 bits.
     pub nr_cell_id: u64,
-    /// Cell PLMN.
+    /// The PLMN.
     pub plmn: Plmn,
 }
 
@@ -7509,19 +7538,19 @@ crate::common::readable::readable!(struct MbsNrCgi { nr_cell_id, plmn as plmn })
 #[cfg(feature = "tree")]
 crate::common::readable::serde_by_readable!(MbsNrCgi);
 
-/// MBS service-area representation.
+/// The area where an MBS session is available.
 #[non_exhaustive]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum MbsServiceArea {
-    /// 5GS TAI-list entries.
+    /// Tracking areas.
     TaiList(Vec<TaiListEntry>),
-    /// NR CGI entries.
+    /// Cells.
     NrCgiList(Vec<MbsNrCgi>),
-    /// Both TAI-list and NR CGI entries.
+    /// Tracking areas and cells.
     TaiAndNrCgi {
-        /// 5GS TAI-list entries.
+        /// The tracking areas.
         tais: Vec<TaiListEntry>,
-        /// NR CGI entries.
+        /// The cells.
         nr_cgis: Vec<MbsNrCgi>,
     },
 }
@@ -7531,13 +7560,13 @@ crate::common::readable::readable!(enum MbsServiceArea { TaiList(Vec<TaiListEntr
 #[cfg(feature = "tree")]
 crate::common::readable::serde_by_readable!(MbsServiceArea);
 
-/// Optional MBS timer.
+/// A timer of an MBS session.
 #[non_exhaustive]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MbsTimer {
-    /// Six-octet TS 24.008 MBS start time.
+    /// The start of the session, in the 6 octets of a time of TS 24.008.
     StartTime([u8; 6]),
-    /// One-octet TS 24.008 GPRS Timer 3 back-off timer.
+    /// The back-off time, in the octet of a GPRS timer 3.
     Backoff(u8),
 }
 
@@ -7555,15 +7584,15 @@ crate::common::readable::serde_by_readable!(MbsTimer);
 #[non_exhaustive]
 #[derive(Clone, PartialEq, Eq)]
 pub struct MbsSecurityKeySet {
-    /// Key-domain identifier.
+    /// The identifier of the key domain.
     pub key_domain_id: [u8; 3],
-    /// MBS Service Key identifier.
+    /// The identifier of the MBS service key (MSK).
     pub msk_id: [u8; 4],
-    /// MBS Service Key.
+    /// The MBS service key (MSK).
     pub msk: [u8; 16],
-    /// Optional MBS Traffic Key identifier.
+    /// The identifier of the MBS traffic key (MTK).
     pub mtk_id: Option<[u8; 2]>,
-    /// Optional encrypted MBS Traffic Key.
+    /// The encrypted MBS traffic key (MTK).
     pub encrypted_mtk: Option<[u8; 16]>,
 }
 
@@ -7604,25 +7633,26 @@ impl MbsSecurityKeySet {
     }
 }
 
-/// One received MBS session record.
+/// What the network says about one MBS session.
 #[non_exhaustive]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ReceivedMbsSession {
-    /// Network decision.
+    /// The decision.
     pub decision: MbsDecision,
-    /// Rejection/removal cause, present only for the corresponding decisions.
+    /// Why the network rejects or removes the session. The other decisions have
+    /// none.
     pub rejection_cause: Option<MbsRejectionCause>,
-    /// Temporary Mobile Group Identity.
+    /// The temporary mobile group identity.
     pub tmgi: MbsTmgi,
-    /// Optional source/destination IPv4 pair.
+    /// The IPv4 source and the address of its multicast group.
     pub ipv4: Option<([u8; 4], [u8; 4])>,
-    /// Optional source/destination IPv6 pair.
+    /// The IPv6 source and the address of its multicast group.
     pub ipv6: Option<([u8; 16], [u8; 16])>,
-    /// Optional local MBS service area.
+    /// The area where the session is available.
     pub service_area: Option<MbsServiceArea>,
-    /// Optional start/back-off timer.
+    /// When the session starts, or how long the UE waits.
     pub timer: Option<MbsTimer>,
-    /// MBS security key sets.
+    /// The keys of the session.
     pub security_keys: Vec<MbsSecurityKeySet>,
 }
 
@@ -7746,7 +7776,8 @@ fn encode_mbs_nr_cgis(
 }
 
 impl ReceivedMbsContainer<'_> {
-    /// Parses all received-session records with receiver fallbacks.
+    /// Returns the sessions, or `None` if one is malformed. A reserved code is
+    /// read as the table says.
     pub fn try_sessions(&self) -> Option<Vec<ReceivedMbsSession>> {
         if self.value.len() < 6 {
             return None;
@@ -7864,13 +7895,13 @@ impl ReceivedMbsContainer<'_> {
         (!records.is_empty()).then_some(records)
     }
 
-    /// Returns the received-session records, or an empty list for malformed
-    /// data.
+    /// Returns the sessions, or an empty list if one is malformed.
     pub fn sessions(&self) -> Vec<ReceivedMbsSession> {
         self.try_sessions().unwrap_or_default()
     }
 
-    /// Creates a received MBS container from sender-valid records.
+    /// Creates the IE from sessions. It returns an error for one that a sender
+    /// may not send.
     pub fn try_from_sessions(
         records: &[ReceivedMbsSession],
     ) -> core::result::Result<Self, ValueError> {
@@ -8002,7 +8033,7 @@ impl ReceivedMbsContainer<'_> {
 }
 
 impl RequestedMbsContainer<'_> {
-    /// Parses all requested-session records.
+    /// Returns the sessions, or `None` if one is malformed.
     pub fn try_sessions(&self) -> Option<Vec<RequestedMbsSession>> {
         if self.value.len() < 5 {
             return None;
@@ -8051,13 +8082,13 @@ impl RequestedMbsContainer<'_> {
         (!records.is_empty()).then_some(records)
     }
 
-    /// Returns the requested-session records, or an empty list for malformed
-    /// data.
+    /// Returns the sessions, or an empty list if one is malformed.
     pub fn sessions(&self) -> Vec<RequestedMbsSession> {
         self.try_sessions().unwrap_or_default()
     }
 
-    /// Creates the IE from sender-valid requested-session records.
+    /// Creates the IE from sessions. It returns an error for one that a sender
+    /// may not send.
     pub fn try_from_sessions(
         records: &[RequestedMbsSession],
     ) -> core::result::Result<Self, ValueError> {
@@ -8096,7 +8127,7 @@ impl RequestedMbsContainer<'_> {
     /// The sender rule that [`Self::is_well_formed`] checks, as `validate()` says it.
     pub(crate) const SENDER_RULE: &'static str =
         "complete MBS sessions, as `try_from_sessions` writes them";
-    /// Returns whether the complete container is sender-valid.
+    /// Returns whether a sender may send this value.
     pub fn is_well_formed(&self) -> bool {
         let Some(records) = self.try_sessions() else {
             return false;
@@ -8108,23 +8139,23 @@ impl RequestedMbsContainer<'_> {
 // ── NSSAI / Slice related IEs ───────────────────────────────────────────────
 
 oxirush_utils::named_values! {
-    /// Cause value for an entry in [`ExtendedRejectedNssai`] (TS 24.501
-    /// §9.11.3.75).
+    /// Why the network rejects an S-NSSAI of an [`ExtendedRejectedNssai`].
     pub enum ExtendedRejectedSNssaiCause "TS 24.501 §9.11.3.75" bits 8 {
-        0x00 NotAvailableInPlmn "not available in plmn" tree "not-available-in-plmn",
-        0x01 NotAvailableInRegArea "not available in reg area" tree "not-available-in-reg-area",
-        0x02 FailedOrRevokedAuth "failed or revoked auth" tree "failed-or-revoked-auth",
-        0x03 MaxUesReached "max ues reached" tree "max-ues-reached",
+        0x00 NotAvailableInPlmn "not available in PLMN" tree "not-available-in-plmn",
+        0x01 NotAvailableInRegArea "not available in registration area" tree "not-available-in-reg-area",
+        0x02 FailedOrRevokedAuth "failed or revoked authorization" tree "failed-or-revoked-auth",
+        0x03 MaxUesReached "max UEs reached" tree "max-ues-reached",
     }
 }
 crate::common::enums::values_readable!(ExtendedRejectedSNssaiCause);
 
-/// One rejected S-NSSAI entry inside an extended rejected NSSAI partial list.
+/// A rejected S-NSSAI of an [`ExtendedRejectedNssai`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ExtendedRejectedSNssai {
-    /// Raw cause value. `ExtendedRejectedSNssaiCause::named` gives its name.
+    /// The code of the cause. `ExtendedRejectedSNssaiCause::named` gives its
+    /// name.
     pub cause: u8,
-    /// S-NSSAI bytes (raw value, see [`SNssaiContents`]).
+    /// The octets of the S-NSSAI. [`Self::parsed_s_nssai`] decodes them.
     pub s_nssai: Vec<u8>,
 }
 
@@ -8134,27 +8165,28 @@ crate::common::readable::readable!(struct ExtendedRejectedSNssai { cause, s_nssa
 crate::common::readable::serde_by_readable!(ExtendedRejectedSNssai);
 
 impl ExtendedRejectedSNssai {
-    /// Returns the cause, or `None` when a receiver preserved a reserved value.
+    /// Returns the cause, or `None` for a reserved code.
     pub fn cause_value(&self) -> Option<ExtendedRejectedSNssaiCause> {
         ExtendedRejectedSNssaiCause::named(self.cause)
     }
 
-    /// Returns the S-NSSAI including an optional mapped HPLMN value.
+    /// Returns the parts of the S-NSSAI.
     pub fn parsed_s_nssai(&self) -> Option<SNssaiContents> {
         SNssai::from_value(self.s_nssai.clone()).ok()?.parse()
     }
 }
 
-/// One partial list inside [`ExtendedRejectedNssai`] (TS 24.501 §9.11.3.75).
+/// A partial list of an [`ExtendedRejectedNssai`] (§9.11.3.75).
 #[non_exhaustive]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ExtendedRejectedNssaiPartialList {
     /// The type of the list (bits 7 to 5 of the header octet). With 0, no
     /// back-off timer goes with it. With 1, one timer applies to all entries.
     pub type_of_list: u8,
-    /// Optional GPRS Timer 3 back-off timer octet (only present when `type_of_list != 0`).
+    /// The back-off time, in the octet of a GPRS timer 3. A list of the type 0
+    /// has none.
     pub back_off_timer: Option<OwnedGprsTimer3>,
-    /// Rejected S-NSSAI entries.
+    /// The rejected S-NSSAIs.
     pub rejected: Vec<ExtendedRejectedSNssai>,
 }
 
@@ -8233,7 +8265,7 @@ impl ExtendedRejectedNssai<'_> {
         self.try_partial_lists().unwrap_or_default()
     }
 
-    /// Creates 1 to eight rejected S-NSSAIs in structured partial lists.
+    /// Creates the IE from partial lists with 1 to 8 rejected S-NSSAIs in all.
     pub fn from_partial_lists(
         lists: &[ExtendedRejectedNssaiPartialList],
     ) -> core::result::Result<Self, ValueError> {
@@ -8288,7 +8320,7 @@ impl ExtendedRejectedNssai<'_> {
         })
     }
 
-    /// Returns whether a receiver can parse the required first eight entries.
+    /// Returns whether a receiver can read the first 8 S-NSSAIs.
     pub fn receiver_syntax_is_valid(&self) -> bool {
         self.try_partial_lists().is_some()
     }
@@ -8333,17 +8365,17 @@ fn snssai_list_is_well_formed(value: &[u8], maximum: usize) -> bool {
     count > 0 && count <= maximum
 }
 
-/// One Network Slice AS Group entry (TS 24.501 §9.11.3.87).
+/// A network slice AS group (NSAG) (§9.11.3.87).
 #[non_exhaustive]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NsagInfoEntry {
-    /// NSAG identifier.
+    /// The identifier of the group.
     pub nsag_id: u8,
-    /// S-NSSAI raw bytes (length-prefixed S-NSSAI value, see [`SNssaiContents`]).
+    /// The S-NSSAIs of the group, each with its length octet before it.
     pub s_nssai: Vec<u8>,
-    /// NSAG priority.
+    /// The priority of the group.
     pub priority: u8,
-    /// Optional 5GS Tracking Area Identity list bytes (TAI list value, may be empty).
+    /// The octets of a 5GS tracking area identity list. It can be empty.
     pub tai_list: Vec<u8>,
 }
 
@@ -8365,7 +8397,7 @@ impl NsagInfoEntry {
 }
 
 impl NsagInformation<'_> {
-    /// Parses the first 32 complete NSAG entries.
+    /// Returns the first 32 groups. It stops at a malformed one.
     pub fn entries(&self) -> Vec<NsagInfoEntry> {
         let mut out = Vec::new();
         let mut pos = 0;
@@ -8473,12 +8505,12 @@ impl NsagInformation<'_> {
     }
 }
 
-/// One NSSRG-per-S-NSSAI entry (TS 24.501 §9.11.3.82).
+/// The slice groups (NSSRG) of an S-NSSAI (§9.11.3.82).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NssrgInfoEntry {
-    /// S-NSSAI content octets (without its length octet).
+    /// The octets of the S-NSSAI, without its length octet.
     pub s_nssai: Vec<u8>,
-    /// One byte per NSSRG value (each NSSRG identifier is a single octet).
+    /// The NSSRG values, one octet each.
     pub nssrg_values: Vec<u8>,
 }
 
@@ -8530,8 +8562,7 @@ impl NssrgInformation<'_> {
         out
     }
 
-    /// Creates one to sixteen S-NSSAI entries with one to sixteen NSSRG values
-    /// each.
+    /// Creates the IE from 1 to 16 S-NSSAIs with 1 to 16 NSSRG values each.
     pub fn from_entries(entries: &[NssrgInfoEntry]) -> core::result::Result<Self, ValueError> {
         counted("nssrg-information", entries.len(), 1, 16)?;
         let mut value = Vec::new();
@@ -8564,16 +8595,15 @@ impl NssrgInformation<'_> {
     }
 }
 
-/// One criteria component of an operator-defined access category (TS 24.501
-/// §9.11.3.38).
+/// What an operator-defined access category applies to (§9.11.3.38).
 #[non_exhaustive]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum OperatorAccessCategoryCriterion {
-    /// Type 0 — list of DNNs (each DNN as label-form bytes).
+    /// DNNs, each as labels with their length octets.
     Dnns(Vec<Vec<u8>>),
-    /// Type 1 — list of (16-byte OS ID, OS App ID) pairs.
+    /// Pairs of an operating system, 16 octets, and an application of it.
     OsApps(Vec<(Vec<u8>, Vec<u8>)>),
-    /// Type 2 — list of S-NSSAIs (each S-NSSAI as raw value bytes).
+    /// S-NSSAIs, each as its octets without a length.
     SNssais(Vec<Vec<u8>>),
 }
 
@@ -8588,19 +8618,21 @@ crate::common::readable::readable!(
 #[cfg(feature = "tree")]
 crate::common::readable::serde_by_readable!(OperatorAccessCategoryCriterion);
 
-/// One operator-defined access category definition (TS 24.501 §9.11.3.38).
+/// An operator-defined access category (§9.11.3.38).
 #[non_exhaustive]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct OperatorAccessCategoryDefinition {
-    /// Precedence value (octet 1 of the entry body).
+    /// The precedence. A UE compares the definitions in this order.
     pub precedence: u8,
-    /// PSAC flag — when true, a standardised access category number is also present.
+    /// The PSAC flag: whether the definition has a standardised access
+    /// category.
     pub psac: bool,
-    /// Raw operator-defined access category number (lower 5 bits of the PSAC byte).
+    /// The code of the access category, 0 to 31. [`Self::category_number`]
+    /// gives the number.
     pub category_number_raw: u8,
-    /// Criteria components.
+    /// What the category applies to.
     pub criteria: Vec<OperatorAccessCategoryCriterion>,
-    /// Standardised access category number (only present when `psac == true`).
+    /// The standardised access category, if `psac` is `true`.
     pub standardised_category: Option<u8>,
 }
 
@@ -8629,16 +8661,14 @@ impl OperatorAccessCategoryDefinition {
 }
 
 impl OperatorAccessCategoryDefinition {
-    /// Returns the operator-defined access category number as displayed by the
-    /// NAS dissector.
+    /// Returns the number of the access category, 32 to 63.
     pub fn category_number(&self) -> u8 {
         self.category_number_raw.saturating_add(32)
     }
 }
 
 impl OperatorDefinedAccessCategoryDefinitions<'_> {
-    /// Parses all definitions, returning `None` for incomplete/reserved
-    /// grammar.
+    /// Returns the definitions, or `None` if one is malformed.
     pub fn try_definitions(&self) -> Option<Vec<OperatorAccessCategoryDefinition>> {
         let data = &self.value;
         let mut definitions = Vec::new();
@@ -8762,12 +8792,13 @@ impl OperatorDefinedAccessCategoryDefinitions<'_> {
         Some(definitions)
     }
 
-    /// Parses all definitions, returning an empty list for malformed data.
+    /// Returns the definitions, or an empty list if one is malformed.
     pub fn definitions(&self) -> Vec<OperatorAccessCategoryDefinition> {
         self.try_definitions().unwrap_or_default()
     }
 
-    /// Creates zero through 32 sender-valid definitions.
+    /// Creates the IE from at most 32 definitions. It returns an error for one
+    /// that a sender may not send.
     pub fn from_definitions(
         definitions: &[OperatorAccessCategoryDefinition],
     ) -> core::result::Result<Self, ValueError> {
@@ -8876,8 +8907,7 @@ impl OperatorDefinedAccessCategoryDefinitions<'_> {
 // ── LADN IEs ────────────────────────────────────────────────────────────────
 
 impl LadnIndication<'_> {
-    /// Parses the first eight complete DNN values. Malformed/trailing octets
-    /// remain in the value.
+    /// Returns the first 8 DNNs. It stops at a DNN that is cut short.
     pub fn dnn_values(&self) -> Vec<Vec<u8>> {
         let mut out = Vec::new();
         let mut pos = 0;
@@ -8900,7 +8930,8 @@ impl LadnIndication<'_> {
         out
     }
 
-    /// Creates zero to eight DNN values encoded in TS 23.003 label form.
+    /// Creates the IE from at most 8 DNNs, each as labels with their length
+    /// octets.
     pub fn from_dnn_values(dnns: &[Vec<u8>]) -> core::result::Result<Self, ValueError> {
         counted("dnns", dnns.len(), 0, 8)?;
         let mut value = Vec::new();
@@ -8942,8 +8973,7 @@ crate::common::readable::readable!(struct LadnInfoEntry { dnn as dnn_octets, tai
 crate::common::readable::serde_by_readable!(LadnInfoEntry);
 
 impl LadnInformation<'_> {
-    /// Parses the first eight complete LADNs. Malformed/trailing octets remain
-    /// in the value.
+    /// Returns the first 8 LADNs. It stops at a LADN that is cut short.
     pub fn entries(&self) -> Vec<LadnInfoEntry> {
         let mut out = Vec::new();
         let mut pos = 0;
@@ -8981,7 +9011,7 @@ impl LadnInformation<'_> {
         out
     }
 
-    /// Creates one to eight DNN/TAI-list pairs.
+    /// Creates the IE from 1 to 8 LADNs.
     pub fn from_entries(entries: &[LadnInfoEntry]) -> core::result::Result<Self, ValueError> {
         counted("ladn-information", entries.len(), 1, 8)?;
         let mut value = Vec::new();
@@ -9021,11 +9051,11 @@ impl LadnInformation<'_> {
 
 // ── CAG / CipheringKeyData IEs ──────────────────────────────────────────────
 
-/// One CAG information entry (TS 24.501 §9.11.3.18A) / §9.11.3.86.
+/// The closed access groups (CAG) of a PLMN (§9.11.3.18A and §9.11.3.86).
 #[non_exhaustive]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CagInformationEntry {
-    /// PLMN identifier.
+    /// The PLMN.
     pub plmn: Plmn,
     /// The "CAG only" flag. If `true`, the UE can access the PLMN only through
     /// CAG cells.
@@ -9036,9 +9066,10 @@ pub struct CagInformationEntry {
     /// The LCI flag. It says that the list of CAG-IDs without additional
     /// information is present. Only the extended CAG information list has it.
     pub lci: bool,
-    /// CAG identifiers (4 bytes each) without additional information.
+    /// The CAG-IDs without additional information.
     pub cag_ids: Vec<u32>,
-    /// CAG-ID-with-additional-information entries (extended variant, when CAILI is set).
+    /// The CAG-IDs with additional information. Only the extended list has
+    /// them.
     pub cag_ids_with_info: Vec<CagIdWithAdditionalInfo>,
 }
 
@@ -9068,17 +9099,19 @@ impl CagInformationEntry {
     }
 }
 
-/// One CAG-ID-with-additional-information entry inside an extended CAG list.
+/// A CAG-ID with additional information, of an extended list.
 #[non_exhaustive]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CagIdWithAdditionalInfo {
-    /// CAG identifier (4 bytes, big-endian).
+    /// The CAG-ID.
     pub cag_id: u32,
-    /// SVII bits (bits 1-6 of the byte after the CAG-ID).
+    /// The flags for a validity information of a later release. If one is set,
+    /// a receiver ignores the CAG-ID.
     pub svii_bits: u8,
-    /// TVII flag — when true, time period entries follow.
+    /// The TVII flag: whether the CAG-ID has periods.
     pub tvii: bool,
-    /// Time period entries (16 bytes each), only present when `tvii` is set.
+    /// The periods in which the CAG-ID is valid: a start and an end of 8 octets
+    /// each.
     pub time_periods: Vec<[u8; 16]>,
 }
 
@@ -9099,9 +9132,8 @@ impl CagIdWithAdditionalInfo {
     }
 }
 
-/// Internal helper that parses both the basic and extended CAG information lists.
-/// `is_ext` selects whether the entry length is 1 or 2 bytes and whether the per-entry
-/// flag byte includes the CAILI/LCI bits.
+/// Reads the entries of both lists. An entry of an extended list has a length
+/// of two octets, and the flags CAILI and LCI.
 fn parse_cag_information_list(value: &[u8], is_extended: bool) -> Vec<CagInformationEntry> {
     let mut entries = Vec::new();
     let mut pos = 0usize;
@@ -9356,12 +9388,12 @@ fn build_cag_information_list(
 }
 
 impl CagInformationList<'_> {
-    /// Parses the IE (TS 24.501 §9.11.3.18A).
+    /// Returns the entries (§9.11.3.18A).
     pub fn entries(&self) -> Vec<CagInformationEntry> {
         parse_cag_information_list(&self.value, false)
     }
 
-    /// Creates the IE from structured entries.
+    /// Creates the IE from entries.
     pub fn from_entries(entries: &[CagInformationEntry]) -> core::result::Result<Self, ValueError> {
         Ok(Self::new(build_cag_information_list(entries, false)?))
     }
@@ -9376,12 +9408,12 @@ impl CagInformationList<'_> {
 }
 
 impl ExtendedCagInformationList<'_> {
-    /// Parses the IE (TS 24.501 §9.11.3.86).
+    /// Returns the entries (§9.11.3.86).
     pub fn entries(&self) -> Vec<CagInformationEntry> {
         parse_cag_information_list(&self.value, true)
     }
 
-    /// Creates the IE from structured entries.
+    /// Creates the IE from entries.
     pub fn from_entries(entries: &[CagInformationEntry]) -> core::result::Result<Self, ValueError> {
         Ok(Self::new(build_cag_information_list(entries, true)?))
     }
@@ -9401,23 +9433,24 @@ impl ExtendedCagInformationList<'_> {
 #[non_exhaustive]
 #[derive(Clone, PartialEq, Eq)]
 pub struct CipheringDataSet {
-    /// Ciphering set identifier (2 bytes, big-endian).
+    /// The identifier of the set.
     pub set_id: u16,
-    /// Ciphering key (16 bytes).
+    /// The ciphering key.
     pub ciphering_key: [u8; 16],
     /// c0, without its length octet. It can be empty.
     pub c0: Vec<u8>,
-    /// E-UTRA positioning SIB type bitmap bytes (variable length).
+    /// The E-UTRA positioning SIBs of the key, one bit each.
     pub eutra_pos_sib_types: Vec<u8>,
-    /// NR positioning SIB type bitmap bytes (variable length).
+    /// The NR positioning SIBs of the key, one bit each.
     pub nr_pos_sib_types: Vec<u8>,
     /// The start of the validity: year since 2000, month, day, hour and minute.
     /// Each octet is two BCD digits, the tens in bits 4 to 1 (TS 24.008
     /// §10.5.3.9).
     pub validity_start_time: [u8; 5],
-    /// Validity duration in minutes (2 bytes, big-endian).
+    /// How long the set is valid, in minutes.
     pub validity_duration: u16,
-    /// Optional 5GS Tracking Area Identity list bytes (TAI list value, may be empty).
+    /// The octets of a 5GS tracking area identity list. Empty means the whole
+    /// PLMN.
     pub tai_list: Vec<u8>,
 }
 
@@ -9631,12 +9664,12 @@ impl CipheringKeyData<'_> {
 // ── PDU Session IEs ─────────────────────────────────────────────────────────
 
 impl PduSessionPairId<'_> {
-    /// Returns the PDU session pair ID value.
+    /// Returns the identifier of the PDU session pair.
     pub fn pair_id(&self) -> Option<u8> {
         self.value.first().copied()
     }
 
-    /// Creates the IE from a pair ID value.
+    /// Creates the IE from the identifier of a pair.
     pub fn from_pair_id(id: u8) -> Self {
         Self::new([id])
     }
@@ -9664,7 +9697,7 @@ impl PduSessionReactivationResultErrorCause<'_> {
             .collect()
     }
 
-    /// Creates 1 to fifteen different `(PDU session ID, cause)` pairs.
+    /// Creates the IE from 1 to 15 pairs of a PDU session identity and a cause.
     pub fn from_entries(entries: &[(u8, GmmCauseValue)]) -> core::result::Result<Self, ValueError> {
         let raw = entries
             .iter()
@@ -9699,8 +9732,8 @@ impl PduSessionReactivationResultErrorCause<'_> {
     /// The sender rule that [`Self::is_well_formed`] checks, as `validate()` says it.
     pub(crate) const SENDER_RULE: &'static str =
         "1 to 15 entries with defined 5GMM causes, as `from_entries_raw` writes them";
-    /// Returns whether a sender may send this value: unique IDs and known
-    /// causes.
+    /// Returns whether a sender may send this value: different identities, and
+    /// known causes.
     pub fn is_well_formed(&self) -> bool {
         let entries = self.entries_raw();
         !entries.is_empty()
@@ -9715,12 +9748,12 @@ impl PduSessionReactivationResultErrorCause<'_> {
 // ── Registration / Paging IEs ───────────────────────────────────────────────
 
 oxirush_utils::named_values! {
-    /// Paging restriction type (TS 24.501 §9.11.3.77).
+    /// How the UE restricts paging (§9.11.3.77).
     pub enum PagingRestrictionType "TS 24.501 §9.11.3.77" bits 8 {
         0x01 AllRestricted "all restricted" tree "all-restricted",
         0x02 AllRestrictedExceptVoice "all restricted except voice" tree "all-restricted-except-voice",
-        0x03 AllRestrictedExceptSpecifiedPduSessions "all restricted except specified pdu sessions" tree "all-restricted-except-specified-pdu-sessions",
-        0x04 AllRestrictedExceptVoiceAndSpecifiedPduSessions "all restricted except voice and specified pdu sessions" tree "all-restricted-except-voice-and-specified-pdu-sessions",
+        0x03 AllRestrictedExceptSpecifiedPduSessions "all restricted except specified PDU sessions" tree "all-restricted-except-specified-pdu-sessions",
+        0x04 AllRestrictedExceptVoiceAndSpecifiedPduSessions "all restricted except voice and specified PDU sessions" tree "all-restricted-except-voice-and-specified-pdu-sessions",
     }
 }
 crate::common::enums::values_readable!(PagingRestrictionType);
@@ -9739,7 +9772,8 @@ crate::common::ts24301::paging_restriction_ie!(
 // ── Header Compression IEs ──────────────────────────────────────────────────
 
 oxirush_utils::named_values! {
-    /// Ethernet header compression CID length (TS 24.501 §9.11.4.28).
+    /// The length of the context identifier (CID) of the Ethernet header
+    /// compression (§9.11.4.28).
     pub enum EthHdrCompCidLen "TS 24.501 §9.11.4.28" bits 2 others as 0x01 {
         0x00 NotUsed "not used" tree "not-used",
         0x01 SevenBits "seven bits" tree "seven-bits",
@@ -9757,7 +9791,7 @@ oxirush_utils::bits! {
 crate::common::field_table::table_ie!(EthernetHeaderCompressionConfiguration, octets, 1..=1, receives 1, name);
 
 impl EthernetHeaderCompressionConfiguration<'_> {
-    /// Creates the IE from a CID length value.
+    /// Creates the IE from the length of the CID.
     pub fn from_cid_length(cid: EthHdrCompCidLen) -> Self {
         Self::new([u8::from(cid)])
     }
@@ -9774,7 +9808,7 @@ oxirush_utils::bits! {
 crate::common::field_table::table_ie!(AdditionalInformationRequested, octets, 1..=1, receives 1);
 
 impl AdditionalInformationRequested<'_> {
-    /// Creates the IE from the ciphering-key-data-requested flag.
+    /// Creates the IE from its flag: the UE asks for ciphering keys.
     pub fn from_cipher_key_data_requested(requested: bool) -> Self {
         Self::new([if requested { 0x01 } else { 0x00 }])
     }
@@ -9789,7 +9823,7 @@ impl AdditionalInformationRequested<'_> {
 }
 
 impl DsTtEthernetPortMacAddress<'_> {
-    /// Returns the 6-byte DS-TT Ethernet port MAC address.
+    /// Returns the MAC address of the DS-TT Ethernet port.
     pub fn mac_address(&self) -> Option<[u8; 6]> {
         if self.value.len() >= 6 {
             let mut mac = [0u8; 6];
@@ -9800,14 +9834,15 @@ impl DsTtEthernetPortMacAddress<'_> {
         }
     }
 
-    /// Creates the IE from a 6-byte MAC address.
+    /// Creates the IE from the MAC address of a DS-TT Ethernet port.
     pub fn from_mac_address(mac: [u8; 6]) -> Self {
         Self::new(mac)
     }
 }
 
 oxirush_utils::named_values! {
-    /// "Allowed type" for a partial service area list (TS 24.501 §9.11.3.49).
+    /// Whether the areas of a service area list are allowed or not allowed
+    /// (§9.11.3.49).
     pub enum ServiceAreaListAllowedType "TS 24.501 §9.11.3.49" bits 8 {
         0 Allowed "allowed" tree "allowed",
         1 NonAllowed "non allowed" tree "non-allowed",
@@ -9818,38 +9853,38 @@ crate::common::enums::values_readable!(ServiceAreaListAllowedType);
 /// A partial service area list, in one of its four forms (§9.11.3.49).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ServiceAreaListEntry {
-    /// Type `00`: one PLMN with non-consecutive TAC values.
+    /// Type 0: tracking areas of one PLMN.
     OnePlmnNonConsecutive {
-        /// Allowed.
+        /// Whether the areas are allowed or not allowed.
         allowed: ServiceAreaListAllowedType,
-        /// PLMN.
+        /// The PLMN.
         plmn: Plmn,
-        /// TACs.
+        /// The TACs.
         tacs: Vec<u32>,
     },
-    /// Type `01`: one PLMN with consecutive TAC values starting from `first_tac`.
+    /// Type 1: consecutive tracking areas of one PLMN.
     OnePlmnConsecutive {
-        /// Allowed.
+        /// Whether the areas are allowed or not allowed.
         allowed: ServiceAreaListAllowedType,
-        /// PLMN.
+        /// The PLMN.
         plmn: Plmn,
-        /// First TAC.
+        /// The first TAC.
         first_tac: u32,
-        /// Count.
+        /// The number of tracking areas.
         count: u8,
     },
-    /// Type `02`: TAIs from different PLMNs.
+    /// Type 2: tracking areas of several PLMNs.
     DifferentPlmns {
-        /// Allowed.
+        /// Whether the areas are allowed or not allowed.
         allowed: ServiceAreaListAllowedType,
-        /// TAIs.
+        /// The tracking areas.
         tais: Vec<Tai5gs>,
     },
-    /// Type `03`: all TAIs belonging to one PLMN.
+    /// Type 3: all tracking areas of one PLMN.
     PlmnOnly {
-        /// Allowed.
+        /// Whether the areas are allowed or not allowed.
         allowed: ServiceAreaListAllowedType,
-        /// PLMN.
+        /// The PLMN.
         plmn: Plmn,
     },
 }
@@ -10056,7 +10091,7 @@ impl ServiceAreaList<'_> {
             && Self::from_entries(&entries).is_ok_and(|built| built.value == self.value)
     }
 
-    /// Creates a single-entry type `00` partial list.
+    /// Creates a list of one partial list of the type 0.
     pub fn from_plmn_tacs(
         allowed: ServiceAreaListAllowedType,
         plmn: &Plmn,
@@ -10069,7 +10104,7 @@ impl ServiceAreaList<'_> {
         })
     }
 
-    /// Creates a single-entry type `01` partial list.
+    /// Creates a list of one partial list of the type 1.
     pub fn from_consecutive_tacs(
         allowed: ServiceAreaListAllowedType,
         plmn: &Plmn,
@@ -10084,7 +10119,7 @@ impl ServiceAreaList<'_> {
         })
     }
 
-    /// Creates a single-entry type `02` partial list.
+    /// Creates a list of one partial list of the type 2.
     pub fn from_different_plmns(
         allowed: ServiceAreaListAllowedType,
         tais: &[Tai5gs],
@@ -10095,7 +10130,7 @@ impl ServiceAreaList<'_> {
         })
     }
 
-    /// Creates a single-entry type `03` partial list.
+    /// Creates a list of one partial list of the type 3.
     pub fn from_plmn_only(
         allowed: ServiceAreaListAllowedType,
         plmn: &Plmn,
@@ -10202,15 +10237,15 @@ impl ServiceAreaList<'_> {
 pub use crate::common::ts24008::MsRevisionLevel;
 
 oxirush_utils::named_values! {
-    /// NB-N1 mode DRX value (TS 24.501 §9.11.3.73).
+    /// The length of the DRX cycle in NB-N1 mode (§9.11.3.73).
     pub enum NbN1DrxValue "TS 24.501 §9.11.3.73" bits 4 others as 0x00 {
         0x00 NotSpecified "not specified" tree "not-specified",
-        0x01 T32 "t32" tree "t32",
-        0x02 T64 "t64" tree "t64",
-        0x03 T128 "t128" tree "t128",
-        0x04 T256 "t256" tree "t256",
-        0x05 T512 "t512" tree "t512",
-        0x07 T1024 "t1024" tree "t1024",
+        0x01 T32 "T = 32" tree "t32",
+        0x02 T64 "T = 64" tree "t64",
+        0x03 T128 "T = 128" tree "t128",
+        0x04 T256 "T = 256" tree "t256",
+        0x05 T512 "T = 512" tree "t512",
+        0x07 T1024 "T = 1024" tree "t1024",
     }
 }
 crate::common::enums::values_readable!(NbN1DrxValue);
@@ -10224,26 +10259,26 @@ oxirush_utils::bits! {
 crate::common::field_table::table_ie!(NbN1ModeDrxParameters, octets, 1..=1, receives 1, name);
 
 impl NbN1ModeDrxParameters<'_> {
-    /// Creates the IE from DRX value.
+    /// Creates the IE from the length of the DRX cycle.
     pub fn from_drx_value(drx: NbN1DrxValue) -> Self {
         Self::new([u8::from(drx)])
     }
 }
 
 impl Nid<'_> {
-    /// Returns the raw assignment mode (low nibble of octet 1).
+    /// Returns the assignment mode of the NID (octet 1, bits 4 to 1).
     pub fn assignment_mode_raw(&self) -> u8 {
         self.value.first().map(|b| b & 0x0F).unwrap_or(0)
     }
 
-    /// Formats the six raw NID octets as hexadecimal digits in little-endian
-    /// nibble order.
+    /// Returns the 12 hexadecimal digits of the octets, the low half of each
+    /// octet first.
     pub fn nid_value(&self) -> String {
         decode_hex_digit_string(&self.value)
     }
 
-    /// Creates the IE from a 12-digit hexadecimal NID string in little-endian
-    /// nibble order.
+    /// Creates the IE from 12 hexadecimal digits, the low half of each octet
+    /// first.
     pub fn from_nid_value(nid_value: &str) -> core::result::Result<Self, ValueError> {
         sized("nid", "digits", nid_value.len(), 12, 12)?;
         let digit = |ch: char| {
@@ -10281,7 +10316,8 @@ oxirush_utils::bits! {
 crate::common::field_table::table_ie!(Truncated5gSTmsiConfiguration, octets, 1..=1, receives 1);
 
 impl Truncated5gSTmsiConfiguration<'_> {
-    /// Returns the receiver interpretation of the AMF Set ID length.
+    /// Returns the length of the AMF Set ID in bits. A length that is not 1 to
+    /// 10 is read as 10.
     pub fn effective_amf_set_id_length(&self) -> Option<u8> {
         self.value
             .first()
@@ -10295,7 +10331,8 @@ impl Truncated5gSTmsiConfiguration<'_> {
             })
     }
 
-    /// Returns the receiver interpretation of the AMF Pointer length.
+    /// Returns the length of the AMF Pointer in bits. A length that is not 1 to
+    /// 6 is read as 6.
     pub fn effective_amf_pointer_length(&self) -> Option<u8> {
         (self
             .value
@@ -10356,8 +10393,8 @@ impl Truncated5gSTmsiConfiguration<'_> {
 
     /// The sender rule that [`Self::is_well_formed`] checks, as `validate()` says it.
     pub(crate) const SENDER_RULE: &'static str = "one octet of the lengths that the clause allows";
-    /// Returns whether both component lengths satisfy TS 24.501 and TS 23.003
-    /// sender rules.
+    /// Returns whether a sender may send this value: two lengths that TS 24.501
+    /// and TS 23.003 allow.
     pub fn is_well_formed(&self) -> bool {
         self.value.len() == 1
             && Self::try_from_lengths(
@@ -10374,7 +10411,7 @@ impl Default for Truncated5gSTmsiConfiguration<'_> {
     }
 }
 
-/// Fixed-width IEEE 1588 correctionField encoding carried by the UE DS-TT IE.
+/// A correctionField of IEEE 1588: a time in nanoseconds times 65,536.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct DsTtCorrectionField([u8; 8]);
 
@@ -10384,20 +10421,20 @@ crate::common::readable::readable!(struct DsTtCorrectionField([u8; 8]));
 crate::common::readable::serde_by_readable!(DsTtCorrectionField);
 
 impl DsTtCorrectionField {
-    /// TS 24.501 overflow sentinel.
+    /// The value that says that the time does not fit.
     pub const OVERFLOW: Self = Self([0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0x7f]);
 
-    /// Preserves an IEEE 1588 correctionField wire encoding.
+    /// Creates the value from its 8 octets.
     pub const fn from_wire_bytes(bytes: [u8; 8]) -> Self {
         Self(bytes)
     }
 
-    /// Returns the exact eight wire octets.
+    /// Returns the 8 octets.
     pub const fn wire_bytes(self) -> [u8; 8] {
         self.0
     }
 
-    /// Returns whether this is the TS 24.501 overflow indication.
+    /// Returns whether the value says that the time does not fit.
     pub const fn is_overflow(self) -> bool {
         self.0[0] == 0xff
             && self.0[1] == 0xff
@@ -10411,39 +10448,39 @@ impl DsTtCorrectionField {
 }
 
 impl UeDsTtResidenceTime<'_> {
-    /// Returns the correctionField, ignoring receiver-tolerated excess octets.
+    /// Returns the correctionField. It ignores octets after the eighth.
     pub fn correction_field(&self) -> Option<DsTtCorrectionField> {
         Some(DsTtCorrectionField::from_wire_bytes(
             self.value.get(..8)?.try_into().ok()?,
         ))
     }
 
-    /// Returns whether the value carries the specified overflow sentinel.
+    /// Returns whether the value says that the time does not fit.
     pub fn is_overflow(&self) -> bool {
         self.correction_field()
             .is_some_and(DsTtCorrectionField::is_overflow)
     }
 
-    /// Creates the IE from an IEEE 1588 correctionField wire value.
+    /// Creates the IE from a correctionField.
     pub fn from_correction_field(value: DsTtCorrectionField) -> Self {
         Self::new(value.wire_bytes())
     }
 
-    /// Creates the specified overflow indication.
+    /// Creates the IE that says that the time does not fit.
     pub fn overflow() -> Self {
         Self::from_correction_field(DsTtCorrectionField::OVERFLOW)
     }
 
     /// The sender rule that [`Self::is_well_formed`] checks, as `validate()` says it.
     pub(crate) const SENDER_RULE: &'static str = "eight octets";
-    /// Returns whether this IE has the exact sender width.
+    /// Returns whether a sender may send this value: 8 octets.
     pub fn is_well_formed(&self) -> bool {
         self.value.len() == 8
     }
 }
 
 impl PeipsAssistanceInformation<'_> {
-    /// Parses the single PEIPS assistance information parameter.
+    /// Returns the one parameter of the IE, or an error if it is malformed.
     pub fn entry(&self) -> Option<PeipsAssistanceInformationEntry> {
         (self.value.len() == 1).then(|| PeipsAssistanceInformationEntry::from_byte(self.value[0]))
     }
@@ -10491,27 +10528,27 @@ impl PeipsAssistanceInformation<'_> {
 }
 
 oxirush_utils::named_values! {
-    /// PEIPS assistance information type (TS 24.501 §9.11.3.80).
+    /// The type of a PEIPS assistance information (§9.11.3.80).
     pub enum PeipsAssistanceInformationType "TS 24.501 §9.11.3.80" bits 8 {
         0x00 PagingSubgroupId "paging subgroup id" tree "paging-subgroup-id",
-        0x01 UePagingProbabilityInformation "ue paging probability information" tree "ue-paging-probability-information",
+        0x01 UePagingProbabilityInformation "UE paging probability information" tree "ue-paging-probability-information",
     }
 }
 crate::common::enums::values_readable!(PeipsAssistanceInformationType);
 
-/// One PEIPS assistance information entry.
+/// A PEIPS assistance information: how the network subgroups the UE for paging.
 #[non_exhaustive]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PeipsAssistanceInformationEntry {
-    /// Paging subgroup identifier.
+    /// The identifier of the paging subgroup.
     PagingSubgroupId(u8),
-    /// UE paging probability information.
+    /// The probability that the UE is paged.
     UePagingProbabilityInformation(u8),
-    /// Reserved.
+    /// A type that this version of the crate does not know.
     Reserved {
-        /// Info type raw.
+        /// The code of the type, 0 to 7.
         info_type_raw: u8,
-        /// Raw information-element contents.
+        /// The value, 0 to 31.
         value: u8,
     },
 }
@@ -10563,7 +10600,7 @@ impl PeipsAssistanceInformationEntry {
 // their value is their octets.
 
 oxirush_utils::named_values! {
-    /// UE parameters update data type values.
+    /// What a UE parameters update transparent container carries.
     pub enum UeParametersUpdateDataType "TS 24.501 Table 9.11.3.53A.1" bits 1 {
         0x00 UpdateList "update list" tree "update-list",
         0x01 Acknowledgement "acknowledgement" tree "acknowledgement",
@@ -10573,19 +10610,19 @@ crate::common::enums::values_readable!(UeParametersUpdateDataType);
 
 #[non_exhaustive]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-/// UE parameters update data set type values.
+/// The type of a data set of a UE parameters update.
 pub enum UeParametersUpdateDataSetType {
-    /// Routing indicator update data.
+    /// A secured packet with a new routing indicator.
     RoutingIndicatorUpdateData,
-    /// Default configured NSSAI update data.
+    /// A new default configured NSSAI.
     DefaultConfiguredNssaiUpdateData,
-    /// Disaster roaming information update data.
+    /// Information for roaming in a disaster.
     DisasterRoamingInformationUpdateData,
-    /// ME routing indicator update data.
+    /// A new routing indicator for the ME.
     MeRoutingIndicatorUpdateData,
-    /// Protected UE parameters update header information.
+    /// The header, protected.
     ProtectedUeParametersUpdateHeaderInformation,
-    /// Unknown.
+    /// A type that this version of the crate does not know.
     Unknown(u8),
 }
 
@@ -10604,7 +10641,7 @@ crate::common::readable::readable!(
 crate::common::readable::serde_by_readable!(UeParametersUpdateDataSetType);
 
 impl UeParametersUpdateDataSetType {
-    /// Decodes the value.
+    /// Returns the name of a code.
     pub fn from_u8(value: u8) -> Self {
         match value & 0x0F {
             0x01 => Self::RoutingIndicatorUpdateData,
@@ -10616,7 +10653,7 @@ impl UeParametersUpdateDataSetType {
         }
     }
 
-    /// Encodes the value.
+    /// Returns the code.
     pub fn as_u8(self) -> u8 {
         match self {
             Self::RoutingIndicatorUpdateData => 0x01,
@@ -10631,13 +10668,14 @@ impl UeParametersUpdateDataSetType {
 
 #[non_exhaustive]
 #[derive(Debug, Clone, PartialEq, Eq)]
-/// The contents of the UE parameters update protected header information.
+/// The header of a UE parameters update, which the message authentication code
+/// protects.
 pub struct UeParametersUpdateProtectedHeaderInformation {
-    /// Acknowledgement requested.
+    /// Whether the UE acknowledges the update.
     pub acknowledgement_requested: bool,
-    /// Re-registration requested.
+    /// Whether the UE registers again.
     pub re_registration_requested: bool,
-    /// Data type.
+    /// What the container carries.
     pub data_type: UeParametersUpdateDataType,
 }
 
@@ -10663,13 +10701,14 @@ impl UeParametersUpdateProtectedHeaderInformation {
 
 #[non_exhaustive]
 #[derive(Debug, Clone, PartialEq, Eq)]
-/// The contents of the UE parameters update disaster roaming information.
+/// Information for roaming in a disaster.
 pub struct UeParametersUpdateDisasterRoamingInformation {
-    /// Disaster roaming enabled in 5GS.
+    /// Whether roaming in a disaster is enabled in 5GS.
     pub disaster_roaming_enabled_in_5gs: bool,
-    /// VPLMN disaster condition lists applicable.
+    /// Whether the UE uses the list of PLMNs for a disaster that a visited PLMN
+    /// gave it.
     pub vplmn_disaster_condition_lists_applicable: bool,
-    /// Disaster roaming enabled in EPS.
+    /// Whether roaming in a disaster is enabled in EPS.
     pub disaster_roaming_enabled_in_eps: bool,
 }
 
@@ -10694,24 +10733,24 @@ impl UeParametersUpdateDisasterRoamingInformation {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-/// UE parameters update data set values.
+/// A data set of a UE parameters update.
 #[non_exhaustive]
 pub enum UeParametersUpdateDataSet {
     /// A secured packet of TS 31.115 with the new routing indicator.
     RoutingIndicatorUpdateData(Vec<u8>),
-    /// Default configured NSSAI update data.
+    /// A new default configured NSSAI.
     DefaultConfiguredNssaiUpdateData(OwnedNssai),
-    /// Disaster roaming information update data.
+    /// Information for roaming in a disaster.
     DisasterRoamingInformationUpdateData(UeParametersUpdateDisasterRoamingInformation),
-    /// ME routing indicator update data.
+    /// A new routing indicator for the ME.
     MeRoutingIndicatorUpdateData([u8; 2]),
-    /// Protected UE parameters update header information.
+    /// The header, protected.
     ProtectedUeParametersUpdateHeaderInformation(UeParametersUpdateProtectedHeaderInformation),
-    /// Unknown.
+    /// A data set of a type that this version of the crate does not know.
     Unknown {
-        /// Data set type.
+        /// The code of the type.
         data_set_type: u8,
-        /// Encoded contents.
+        /// The octets of the contents.
         contents: Vec<u8>,
     },
 }
@@ -10723,17 +10762,17 @@ crate::common::readable::serde_by_readable!(UeParametersUpdateDataSet);
 
 #[non_exhaustive]
 #[derive(Debug, Clone, PartialEq, Eq)]
-/// The contents of the UE parameters update list contents.
+/// The update that the network sends.
 pub struct UeParametersUpdateListContents {
-    /// Acknowledgement requested.
+    /// Whether the UE acknowledges the update.
     pub acknowledgement_requested: bool,
-    /// Re-registration requested.
+    /// Whether the UE registers again.
     pub re_registration_requested: bool,
-    /// UPU-MAC-IAUSF.
+    /// The message authentication code of the AUSF.
     pub upu_mac_iausf: [u8; 16],
-    /// CounterUPU.
+    /// The counter that the AUSF computed the code with.
     pub counter_upu: u16,
-    /// Data sets.
+    /// The data sets.
     pub data_sets: Vec<UeParametersUpdateDataSet>,
 }
 
@@ -10763,11 +10802,11 @@ impl UeParametersUpdateListContents {
 
 #[non_exhaustive]
 #[derive(Debug, Clone, PartialEq, Eq)]
-/// The contents of the UE parameters update acknowledgement contents.
+/// The acknowledgement that the UE sends.
 pub struct UeParametersUpdateAcknowledgementContents {
-    /// Header protection supported.
+    /// Whether the UE supports the protection of the header.
     pub header_protection_supported: bool,
-    /// UPU-MAC-IUE.
+    /// The message authentication code of the UE.
     pub upu_mac_iue: [u8; 16],
 }
 
@@ -10787,12 +10826,12 @@ impl UeParametersUpdateAcknowledgementContents {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-/// UE parameters update transparent container contents values.
+/// What a [`UeParametersUpdateTransparentContainer`] contains.
 #[non_exhaustive]
 pub enum UeParametersUpdateTransparentContainerContents {
-    /// Update list.
+    /// The update of the network.
     UpdateList(UeParametersUpdateListContents),
-    /// Acknowledgement.
+    /// The acknowledgement of the UE.
     Acknowledgement(UeParametersUpdateAcknowledgementContents),
 }
 
@@ -10807,35 +10846,35 @@ crate::common::readable::readable!(
 crate::common::readable::serde_by_readable!(UeParametersUpdateTransparentContainerContents);
 
 impl UeParametersUpdateTransparentContainer<'_> {
-    /// Returns header octet.
+    /// Returns the first octet, the header.
     pub fn header_octet(&self) -> Option<u8> {
         self.value.first().copied()
     }
 
-    /// Returns data type.
+    /// Returns what the container carries.
     pub fn data_type(&self) -> Option<UeParametersUpdateDataType> {
         UeParametersUpdateDataType::named((self.header_octet()?) & 0x01)
     }
 
-    /// Returns acknowledgement requested.
+    /// Returns whether the UE is asked for an acknowledgement.
     pub fn acknowledgement_requested(&self) -> Option<bool> {
         (self.data_type() == Some(UeParametersUpdateDataType::UpdateList))
             .then_some(self.header_octet()? & 0x02 != 0)
     }
 
-    /// Returns re registration requested.
+    /// Returns whether the UE is asked to register again.
     pub fn re_registration_requested(&self) -> Option<bool> {
         (self.data_type() == Some(UeParametersUpdateDataType::UpdateList))
             .then_some(self.header_octet()? & 0x04 != 0)
     }
 
-    /// Returns header protection supported.
+    /// Returns whether the UE supports the protection of the header.
     pub fn header_protection_supported(&self) -> Option<bool> {
         (self.data_type() == Some(UeParametersUpdateDataType::Acknowledgement))
             .then_some(self.header_octet()? & 0x02 != 0)
     }
 
-    /// Decodes the contents.
+    /// Decodes the contents, or returns `None` if they are malformed.
     pub fn parse(&self) -> Option<UeParametersUpdateTransparentContainerContents> {
         let header = self.header_octet()?;
         match self.data_type()? {
@@ -10947,7 +10986,7 @@ impl UeParametersUpdateTransparentContainer<'_> {
         }
     }
 
-    /// Creates a value from parsed.
+    /// Creates the IE from its contents.
     pub fn from_parsed(
         contents: &UeParametersUpdateTransparentContainerContents,
     ) -> core::result::Result<Self, ValueError> {
@@ -11076,18 +11115,19 @@ impl UeParametersUpdateTransparentContainer<'_> {
 // ── 9.11.4.34 ECS address ───────────────────────────────────────────────────
 
 oxirush_utils::named_values! {
-    /// Type of ECS address (TS 24.501 §9.11.4.34, octet 4 bits 1-4).
+    /// The type of the address of an edge configuration server (ECS)
+    /// (§9.11.4.34).
     pub enum EcsAddressType "TS 24.501 §9.11.4.34" bits 4 {
-        0x00 Ipv4 "ipv4" tree "ipv4",
-        0x01 Ipv6 "ipv6" tree "ipv6",
-        0x02 Fqdn "fqdn" tree "fqdn",
+        0x00 Ipv4 "IPv4" tree "ipv4",
+        0x01 Ipv6 "IPv6" tree "ipv6",
+        0x02 Fqdn "FQDN" tree "fqdn",
         0x0F Unspecified "unspecified" tree "unspecified",
     }
 }
 crate::common::enums::values_readable!(EcsAddressType);
 
 oxirush_utils::named_values! {
-    /// Type of spatial validity condition (TS 24.501 §9.11.4.34, octet 4 bits 5-8).
+    /// The type of the area where the address of an ECS is valid (§9.11.4.34).
     pub enum EcsSpatialValidityType "TS 24.501 §9.11.4.34" bits 4 {
         0x00 None "none" tree "none",
         0x01 GeographicalServiceArea "geographical service area" tree "geographical-service-area",
@@ -11103,12 +11143,12 @@ impl EcsAddress<'_> {
         self.value.first().copied()
     }
 
-    /// Returns the type of ECS address (octet 4 bits 1-4).
+    /// Returns the type of the address.
     pub fn address_type(&self) -> Option<EcsAddressType> {
         EcsAddressType::named(self.type_octet()? & 0x0F)
     }
 
-    /// Returns the type of spatial validity condition (octet 4 bits 5-8).
+    /// Returns the type of the area where the address is valid.
     pub fn spatial_validity_type(&self) -> Option<EcsSpatialValidityType> {
         EcsSpatialValidityType::named((self.type_octet()? >> 4) & 0x0F)
     }
@@ -11145,41 +11185,41 @@ pub use crate::common::ts24501::PortRange;
 
 // ── 9.11.4.36 N3QAI ─────────────────────────────────────────────────────────
 
-/// N3QAI parameter identifier (TS 24.501 §9.11.4.36).
+/// The parameters of an N3QAI (§9.11.4.36).
 #[non_exhaustive]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum N3QaiParameterIdentifier {
-    /// 5QI.
+    /// The 5G QoS identifier (5QI).
     FiveQi,
-    /// GFBR uplink.
+    /// The guaranteed flow bit rate of the uplink.
     GfbrUplink,
-    /// GFBR downlink.
+    /// The guaranteed flow bit rate of the downlink.
     GfbrDownlink,
-    /// MFBR uplink.
+    /// The maximum flow bit rate of the uplink.
     MfbrUplink,
-    /// MFBR downlink.
+    /// The maximum flow bit rate of the downlink.
     MfbrDownlink,
-    /// Averaging window.
+    /// The averaging window.
     AveragingWindow,
-    /// Resource type.
+    /// The resource type.
     ResourceType,
-    /// Priority level.
+    /// The priority level.
     PriorityLevel,
-    /// Packet delay budget.
+    /// The packet delay budget.
     PacketDelayBudget,
-    /// Packet error rate.
+    /// The packet error rate.
     PacketErrorRate,
-    /// Maximum data burst volume.
+    /// The maximum data burst volume.
     MaximumDataBurstVolume,
-    /// Maximum packet loss rate downlink.
+    /// The maximum packet loss rate of the downlink.
     MaximumPacketLossRateDownlink,
-    /// Maximum packet loss rate uplink.
+    /// The maximum packet loss rate of the uplink.
     MaximumPacketLossRateUplink,
-    /// ARP.
+    /// The allocation and retention priority (ARP).
     Arp,
-    /// Periodicity.
+    /// The periodicity.
     Periodicity,
-    /// Unknown.
+    /// An identifier that this version of the crate does not know.
     Unknown(u8),
 }
 
@@ -11208,7 +11248,7 @@ crate::common::readable::readable!(
 crate::common::readable::serde_by_readable!(N3QaiParameterIdentifier);
 
 impl N3QaiParameterIdentifier {
-    /// Decodes the value.
+    /// Returns the name of a code.
     pub fn from_u8(value: u8) -> Self {
         match value {
             0x01 => Self::FiveQi,
@@ -11230,7 +11270,7 @@ impl N3QaiParameterIdentifier {
         }
     }
 
-    /// Encodes the value.
+    /// Returns the code.
     pub fn as_u8(self) -> u8 {
         match self {
             Self::FiveQi => 0x01,
@@ -11253,12 +11293,12 @@ impl N3QaiParameterIdentifier {
     }
 }
 
-/// One N3QAI parameter entry (TS 24.501 §9.11.4.36).
+/// A parameter of an [`N3QaiEntry`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct N3QaiParameter {
-    /// Identifier.
+    /// What the parameter says.
     pub identifier: N3QaiParameterIdentifier,
-    /// Encoded contents.
+    /// The octets of the contents.
     pub contents: Vec<u8>,
 }
 
@@ -11267,15 +11307,15 @@ crate::common::readable::readable!(struct N3QaiParameter { identifier, contents 
 #[cfg(feature = "tree")]
 crate::common::readable::serde_by_readable!(N3QaiParameter);
 
-/// Resource type carried by an N3QAI resource-type parameter.
+/// The resource type of a QoS flow.
 #[non_exhaustive]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum N3QaiResourceType {
-    /// Guaranteed bit rate.
+    /// With a guaranteed bit rate (GBR).
     Gbr,
-    /// Delayed-critical guaranteed bit rate.
+    /// With a guaranteed bit rate, and delay-critical.
     DelayedCriticalGbr,
-    /// Non-guaranteed bit rate.
+    /// Without a guaranteed bit rate.
     NonGbr,
 }
 
@@ -11294,46 +11334,47 @@ crate::common::readable::serde_by_readable!(N3QaiResourceType);
 #[non_exhaustive]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum N3QaiParameterValue {
-    /// 5G QoS identifier.
+    /// The 5G QoS identifier (5QI).
     FiveQi(u8),
-    /// Guaranteed flow bit rate, uplink.
+    /// The guaranteed flow bit rate of the uplink.
     GfbrUplink(QosFlowBitRate),
-    /// Guaranteed flow bit rate, downlink.
+    /// The guaranteed flow bit rate of the downlink.
     GfbrDownlink(QosFlowBitRate),
-    /// Maximum flow bit rate, uplink.
+    /// The maximum flow bit rate of the uplink.
     MfbrUplink(QosFlowBitRate),
-    /// Maximum flow bit rate, downlink.
+    /// The maximum flow bit rate of the downlink.
     MfbrDownlink(QosFlowBitRate),
-    /// Averaging window in milliseconds (TS 24.501 Table 9.11.4.12.1).
+    /// The averaging window in milliseconds.
     AveragingWindow(u16),
-    /// Resource type.
+    /// The resource type.
     ResourceType(N3QaiResourceType),
-    /// Priority level.
+    /// The priority level.
     PriorityLevel(u8),
-    /// Packet-delay-budget factor, in units of 0.5 ms.
+    /// The packet delay budget, in units of 0.5 ms.
     PacketDelayBudget(u16),
-    /// Packet error rate as scalar and base-10 exponent.
+    /// The packet error rate: `scalar` times 10 to the power of minus
+    /// `exponent`.
     PacketErrorRate {
-        /// Scalar from zero through nine.
+        /// The scalar, 0 to 9.
         scalar: u8,
-        /// Base-10 exponent from zero through nine.
+        /// The exponent, 0 to 9.
         exponent: u8,
     },
-    /// Maximum data burst volume in bytes.
+    /// The maximum data burst volume in octets.
     MaximumDataBurstVolume(u16),
-    /// Maximum packet-loss rate downlink, in tenths of a percent.
+    /// The maximum packet loss rate of the downlink, in tenths of a percent.
     MaximumPacketLossRateDownlink(u16),
-    /// Maximum packet-loss rate uplink, in tenths of a percent.
+    /// The maximum packet loss rate of the uplink, in tenths of a percent.
     MaximumPacketLossRateUplink(u16),
-    /// Allocation and retention priority level.
+    /// The priority level of the allocation and retention priority (ARP).
     Arp(u8),
     /// The periodicity in microseconds, big-endian. Its length is not fixed.
     Periodicity(Vec<u8>),
-    /// Unsupported future parameter, retained for receiver interpretation.
+    /// A parameter that this version of the crate does not know.
     Unsupported {
-        /// Unsupported identifier.
+        /// The identifier of the parameter.
         identifier: u8,
-        /// Preserved encoded contents.
+        /// The octets of the contents.
         contents: Vec<u8>,
     },
 }
@@ -11424,7 +11465,7 @@ impl N3QaiParameter {
         Some(value)
     }
 
-    /// Creates a parameter from typed contents.
+    /// Creates a parameter from its contents.
     pub fn from_value(value: N3QaiParameterValue) -> core::result::Result<Self, ValueError> {
         let unit = |unit: u8| match SessionAmbrUnit::named(unit) {
             Some(_) => Ok(()),
@@ -11556,13 +11597,13 @@ fn encode_n3qai_bit_rate(rate: QosFlowBitRate) -> Vec<u8> {
     contents
 }
 
-/// One N3QAI entry (TS 24.501 §9.11.4.36).
+/// The QoS of some QoS flows over non-3GPP access (§9.11.4.36).
 #[non_exhaustive]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct N3QaiEntry {
-    /// QFIs.
+    /// The identifiers of the QoS flows.
     pub qfis: Vec<u8>,
-    /// Parameters.
+    /// The parameters.
     pub parameters: Vec<N3QaiParameter>,
 }
 
@@ -11643,12 +11684,13 @@ impl N3Qai<'_> {
         (!entries.is_empty()).then_some(entries)
     }
 
-    /// Returns all exactly framed entries, or an empty list for malformed data.
+    /// Returns the entries, or an empty list if a length or a count is wrong.
     pub fn entries(&self) -> Vec<N3QaiEntry> {
         self.try_entries().unwrap_or_default()
     }
 
-    /// Creates a sender-valid value from entries.
+    /// Creates the IE from entries. It returns an error for one that a sender
+    /// may not send.
     pub fn from_entries(entries: &[N3QaiEntry]) -> core::result::Result<Self, ValueError> {
         counted("n3qai", entries.len(), 1, usize::MAX)?;
         let mut value = Vec::new();
@@ -11682,7 +11724,7 @@ impl N3Qai<'_> {
 
     /// The sender rule that [`Self::is_well_formed`] checks, as `validate()` says it.
     pub(crate) const SENDER_RULE: &'static str = "complete entries, as `from_entries` writes them";
-    /// Returns whether the value is an exact current-release sender encoding.
+    /// Returns whether a sender may send this value.
     pub fn is_well_formed(&self) -> bool {
         self.try_entries().is_some_and(|entries| {
             Self::from_entries(&entries).is_ok_and(|rebuilt| rebuilt.value == self.value)
@@ -11692,15 +11734,15 @@ impl N3Qai<'_> {
 
 // ── 9.11.4.41 Non-3GPP device information ──────────────────────────────────
 
-/// IPv4 applicability encoding for TS 24.501 §9.11.4.41 IPv4v6 connection info.
+/// The IPv4 address of a device behind the UE, in an IPv4v6 PDU session.
 #[non_exhaustive]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Non3GppIpv4AddressInformation {
-    /// Not applicable.
+    /// The IE says that no IPv4 address applies.
     NotApplicable,
-    /// Address.
+    /// An IPv4 address.
     Address([u8; 4]),
-    /// PDU session address applies.
+    /// The IPv4 address of the PDU session applies.
     PduSessionAddressApplies,
 }
 
@@ -11715,16 +11757,16 @@ crate::common::readable::readable!(
 #[cfg(feature = "tree")]
 crate::common::readable::serde_by_readable!(Non3GppIpv4AddressInformation);
 
-/// IPv6 address or prefix encoding for TS 24.501 §9.11.4.41.
+/// The IPv6 address or prefix of a device behind the UE.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Non3GppIpv6AddressInformation {
-    /// Address.
+    /// An IPv6 address.
     Address([u8; 16]),
-    /// Prefix.
+    /// An IPv6 prefix.
     Prefix {
-        /// Address.
+        /// The prefix, in the first bits of the address.
         address: [u8; 16],
-        /// Prefix length.
+        /// The length of the prefix in bits.
         prefix_length: u8,
     },
 }
@@ -11734,38 +11776,39 @@ crate::common::readable::readable!(enum Non3GppIpv6AddressInformation { Address(
 #[cfg(feature = "tree")]
 crate::common::readable::serde_by_readable!(Non3GppIpv6AddressInformation);
 
-/// Connection information for one non-3GPP device (TS 24.501 §9.11.4.41).
+/// How the packets of a device behind the UE are recognized (§9.11.4.41).
 #[non_exhaustive]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Non3GppDeviceConnectionInformation {
-    /// IPv4.
+    /// In an IPv4 PDU session.
     Ipv4 {
-        /// IPv4 address.
+        /// The IPv4 address. Without it, the device uses the address of the PDU
+        /// session.
         ipv4_address: Option<[u8; 4]>,
-        /// IPv4 port ranges.
+        /// The ports, for IPv4.
         ipv4_port_ranges: Vec<PortRange>,
     },
-    /// IPv6.
+    /// In an IPv6 PDU session.
     Ipv6 {
-        /// IPv6.
+        /// The IPv6 address or prefix.
         ipv6: Non3GppIpv6AddressInformation,
-        /// IPv6 port ranges.
+        /// The ports, for IPv6.
         ipv6_port_ranges: Vec<PortRange>,
     },
-    /// IPv4v6.
+    /// In an IPv4v6 PDU session.
     Ipv4v6 {
-        /// IPv4.
+        /// The IPv4 address.
         ipv4: Non3GppIpv4AddressInformation,
-        /// IPv4 port ranges.
+        /// The ports, for IPv4.
         ipv4_port_ranges: Vec<PortRange>,
-        /// IPv6.
+        /// The IPv6 address or prefix.
         ipv6: Option<Non3GppIpv6AddressInformation>,
-        /// IPv6 port ranges.
+        /// The ports, for IPv6.
         ipv6_port_ranges: Vec<PortRange>,
     },
-    /// Ethernet.
+    /// In an Ethernet PDU session.
     Ethernet {
-        /// MAC address.
+        /// The MAC address.
         mac_address: [u8; 6],
         /// The VLAN identifier, 0 to 4095, as V20.1.0 encodes it (§9.11.4.41).
         /// V19.8.0 has a VLAN tag of 16 bits instead.
@@ -11778,13 +11821,13 @@ crate::common::readable::readable!(enum Non3GppDeviceConnectionInformation { Ipv
 #[cfg(feature = "tree")]
 crate::common::readable::serde_by_readable!(Non3GppDeviceConnectionInformation);
 
-/// One non-3GPP device entry (TS 24.501 §9.11.4.41).
+/// A device behind the UE that has no 3GPP access of its own (§9.11.4.41).
 #[non_exhaustive]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Non3GppDeviceInformationEntry {
-    /// Device identifier.
+    /// The identifier of the device.
     pub device_identifier: Vec<u8>,
-    /// Connection information.
+    /// How its packets are recognized.
     pub connection_information: Option<Non3GppDeviceConnectionInformation>,
 }
 
@@ -11807,8 +11850,8 @@ impl Non3GppDeviceInformationEntry {
 }
 
 impl Non3GppDeviceInformationEntry {
-    /// Creates an entry with a device identifier and no connection information.
-    /// This suspends the QoS differentiation of the device (§9.11.4.41).
+    /// Creates an entry without connection information. It suspends the QoS
+    /// differentiation of the device (§9.11.4.41).
     pub fn without_connection_information(device_identifier: Vec<u8>) -> Self {
         Self {
             device_identifier,
@@ -11816,19 +11859,21 @@ impl Non3GppDeviceInformationEntry {
         }
     }
 
-    /// Returns whether this entry omits connection information.
+    /// Returns whether this entry has connection information.
     pub fn has_connection_information(&self) -> bool {
         self.connection_information.is_some()
     }
 
-    /// Returns whether this entry carries the suspend-QoS-differentiation form.
+    /// Returns whether this entry suspends the QoS differentiation of the
+    /// device: it has no connection information.
     pub fn is_qos_differentiation_suspended(&self) -> bool {
         self.connection_information.is_none()
     }
 }
 
 impl Non3GppDeviceInformation<'_> {
-    /// Returns PDU session type.
+    /// Returns the type of the PDU session, or `None` for one that the IE is
+    /// not for.
     pub fn pdu_session_type(&self) -> Option<PduSessionTypeValue> {
         match self.value.first().copied().unwrap_or(0) & 0x07 {
             0x01 => Some(PduSessionTypeValue::Ipv4),
@@ -11839,7 +11884,7 @@ impl Non3GppDeviceInformation<'_> {
         }
     }
 
-    /// Returns entries.
+    /// Returns the entries before the first malformed one.
     pub fn entries(&self) -> Vec<Non3GppDeviceInformationEntry> {
         let Some(session_type) = self.pdu_session_type() else {
             return Vec::new();
@@ -11885,7 +11930,8 @@ impl Non3GppDeviceInformation<'_> {
         entries
     }
 
-    /// Creates a value from entries.
+    /// Creates the IE from entries for a PDU session of the type
+    /// `session_type`.
     pub fn from_entries(
         session_type: PduSessionTypeValue,
         entries: &[Non3GppDeviceInformationEntry],
@@ -11924,7 +11970,7 @@ impl Non3GppDeviceInformation<'_> {
         Ok(Self::new(value))
     }
 
-    /// Strict structural and spare-bit validation for TS 24.501 §9.11.4.41.
+    /// Returns an error if a sender may not send this value (§9.11.4.41).
     pub fn validate_strict(&self) -> Result<()> {
         let Some(first) = self.value.first().copied() else {
             return Err(Error::DecodingError(
@@ -12309,13 +12355,13 @@ fn encode_non_3gpp_device_connection_information(
 
 // ── 9.11.4.29 Remote UE context list ───────────────────────────────────────
 
-/// Remote UE ID format (TS 24.501 §9.11.4.29).
+/// The form of the identifier of a remote UE (§9.11.4.29).
 #[non_exhaustive]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RemoteUeIdFormat {
-    /// NAI.
+    /// A network access identifier (NAI).
     Nai,
-    /// Bit string 64.
+    /// A string of 64 bits.
     BitString64,
 }
 
@@ -12330,12 +12376,12 @@ crate::common::readable::readable!(
 crate::common::readable::serde_by_readable!(RemoteUeIdFormat);
 
 impl RemoteUeIdFormat {
-    /// Creates a value from bit.
+    /// Returns the form that a bit says.
     pub fn from_bit(value: bool) -> Self {
         if value { Self::BitString64 } else { Self::Nai }
     }
 
-    /// Returns bit.
+    /// Returns the bit.
     pub fn bit(self) -> u8 {
         match self {
             Self::Nai => 0x00,
@@ -12344,19 +12390,20 @@ impl RemoteUeIdFormat {
     }
 }
 
-/// Remote UE ID type (TS 24.501 §9.11.4.29).
+/// The type of the identifier of a remote UE (§9.11.4.29).
 #[non_exhaustive]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RemoteUeIdType {
-    /// Up pruk identifier.
+    /// The identifier of a UP-PRUK, the key of a remote UE over the user plane.
     UpPrukId,
-    /// Cp pruk identifier.
+    /// The identifier of a CP-PRUK, the key of a remote UE over the control
+    /// plane.
     CpPrukId,
-    /// IMEI.
+    /// An IMEI.
     Imei,
-    /// IMEISV.
+    /// An IMEISV.
     Imeisv,
-    /// Unknown.
+    /// A type that this version of the crate does not know.
     Unknown(u8),
 }
 
@@ -12374,7 +12421,7 @@ crate::common::readable::readable!(
 crate::common::readable::serde_by_readable!(RemoteUeIdType);
 
 impl RemoteUeIdType {
-    /// Decodes the value.
+    /// Returns the name of a code.
     pub fn from_u8(value: u8) -> Self {
         match value & 0x07 {
             0x01 => Self::UpPrukId,
@@ -12385,7 +12432,7 @@ impl RemoteUeIdType {
         }
     }
 
-    /// Encodes the value.
+    /// Returns the code.
     pub fn as_u8(self) -> u8 {
         match self {
             Self::UpPrukId => 0x01,
@@ -12397,41 +12444,42 @@ impl RemoteUeIdType {
     }
 }
 
-/// Remote UE identifier (TS 24.501 §9.11.4.29).
+/// The identifier of a remote UE (§9.11.4.29).
 #[non_exhaustive]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum RemoteUeIdentifier {
-    /// Up pruk identifier.
+    /// The identifier of a UP-PRUK, the key of a remote UE over the user plane.
     UpPrukId {
-        /// Format.
+        /// The form of the identifier.
         format: RemoteUeIdFormat,
-        /// Raw information-element contents.
+        /// The octets of the identifier.
         value: Vec<u8>,
     },
-    /// Cp pruk identifier.
+    /// The identifier of a CP-PRUK, the key of a remote UE over the control
+    /// plane.
     CpPrukId {
-        /// Format.
+        /// The form of the identifier.
         format: RemoteUeIdFormat,
-        /// Raw information-element contents.
+        /// The octets of the identifier.
         value: Vec<u8>,
     },
-    /// IMEI.
+    /// An IMEI.
     Imei {
-        /// Raw information-element contents.
+        /// The octets of the identifier.
         value: Vec<u8>,
     },
-    /// IMEISV.
+    /// An IMEISV.
     Imeisv {
-        /// Raw information-element contents.
+        /// The octets of the identifier.
         value: Vec<u8>,
     },
-    /// Unknown.
+    /// An identifier of a type that this version of the crate does not know.
     Unknown {
-        /// Identifier type raw.
+        /// The code of the type.
         id_type_raw: u8,
-        /// Format.
+        /// The form of the identifier.
         format: RemoteUeIdFormat,
-        /// Raw information-element contents.
+        /// The octets of the identifier.
         value: Vec<u8>,
     },
 }
@@ -12441,42 +12489,42 @@ crate::common::readable::readable!(enum RemoteUeIdentifier { UpPrukId { format, 
 #[cfg(feature = "tree")]
 crate::common::readable::serde_by_readable!(RemoteUeIdentifier);
 
-/// Protocol used by remote UE (TS 24.501 §9.11.4.29).
+/// The addresses and ports that a remote UE uses (§9.11.4.29).
 #[non_exhaustive]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum RemoteUeProtocolInformation {
-    /// No IP info.
+    /// No IP information.
     NoIpInfo,
-    /// IPv4.
+    /// An IPv4 address.
     Ipv4 {
-        /// Address.
+        /// The address.
         address: [u8; 4],
-        /// UDP port range.
+        /// The UDP ports.
         udp_port_range: Option<PortRange>,
-        /// TCP port range.
+        /// The TCP ports.
         tcp_port_range: Option<PortRange>,
     },
-    /// IPv6.
+    /// An IPv6 prefix.
     Ipv6 {
-        /// Prefix.
+        /// The prefix of 64 bits.
         prefix: [u8; 8],
     },
-    /// Unstructured.
+    /// Unstructured data.
     Unstructured,
-    /// Ethernet.
+    /// An Ethernet address.
     Ethernet {
-        /// MAC address.
+        /// The MAC address.
         mac_address: [u8; 6],
     },
-    /// Unknown.
+    /// A protocol that this version of the crate does not know.
     Unknown {
-        /// Protocol raw.
+        /// The code of the protocol.
         protocol_raw: u8,
-        /// UDP port range present.
+        /// Whether the octets have UDP ports.
         udp_port_range_present: bool,
-        /// TCP port range present.
+        /// Whether the octets have TCP ports.
         tcp_port_range_present: bool,
-        /// Address information.
+        /// The octets of the address and the ports.
         address_information: Vec<u8>,
     },
 }
@@ -12486,15 +12534,15 @@ crate::common::readable::readable!(enum RemoteUeProtocolInformation { NoIpInfo, 
 #[cfg(feature = "tree")]
 crate::common::readable::serde_by_readable!(RemoteUeProtocolInformation);
 
-/// One remote UE context (TS 24.501 §9.11.4.29).
+/// A remote UE that a relay UE connects (§9.11.4.29).
 #[non_exhaustive]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RemoteUeContext {
-    /// Remote UE identifier.
+    /// The identifier of the remote UE.
     pub remote_ue_identifier: RemoteUeIdentifier,
-    /// Protocol information.
+    /// The addresses and ports that it uses.
     pub protocol_information: RemoteUeProtocolInformation,
-    /// Hplmn identifier.
+    /// The HPLMN of the remote UE.
     pub hplmn_id: Option<Plmn>,
 }
 
@@ -12519,7 +12567,7 @@ impl RemoteUeContext {
 }
 
 impl RemoteUeContextList<'_> {
-    /// Returns the remote UE contexts, or `None` when the value does not parse.
+    /// Returns the remote UEs, or `None` if one is malformed.
     pub fn contexts(&self) -> Option<Vec<RemoteUeContext>> {
         let data = &self.value;
         let &context_count = data.first()?;
@@ -12673,7 +12721,7 @@ impl RemoteUeContextList<'_> {
         Some(contexts)
     }
 
-    /// Creates a value from contexts.
+    /// Creates the IE from remote UEs.
     pub fn from_contexts(contexts: &[RemoteUeContext]) -> core::result::Result<Self, ValueError> {
         counted("remote-ue-contexts", contexts.len(), 0, 255)?;
         let mut value = Vec::new();
@@ -12778,15 +12826,16 @@ impl RemoteUeContextList<'_> {
 
 // ── 9.11.4.37 Non-3GPP delay budget ────────────────────────────────────────
 
-/// One non-3GPP delay budget entry (TS 24.501 §9.11.4.37).
+/// The delay budget of some packets over the network behind the UE
+/// (§9.11.4.37).
 #[non_exhaustive]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Non3GppDelayBudgetEntry {
-    /// Delay budget.
+    /// The delay budget, in units of 0.5 ms.
     pub delay_budget: u16,
-    /// QFIs.
+    /// The QoS flows that it is for.
     pub qfis: Vec<u8>,
-    /// Packet filters.
+    /// The packet filters that it is for.
     pub packet_filters: Vec<QosPacketFilter>,
 }
 
@@ -12807,12 +12856,12 @@ impl Non3GppDelayBudgetEntry {
 }
 
 impl Non3GppDelayBudget<'_> {
-    /// Returns entries.
+    /// Returns the entries, or an empty list if one is malformed.
     pub fn entries(&self) -> Vec<Non3GppDelayBudgetEntry> {
         parse_non_3gpp_delay_budget_entries(&self.value).unwrap_or_default()
     }
 
-    /// Creates a value from entries.
+    /// Creates the IE from entries.
     pub fn from_entries(
         entries: &[Non3GppDelayBudgetEntry],
     ) -> core::result::Result<Self, ValueError> {
@@ -12984,11 +13033,11 @@ fn encode_qos_match_packet_filters(packet_filters: &[QosPacketFilter]) -> Option
 
 // ── 9.11.4.38 URSP rule enforcement reports ────────────────────────────────
 
-/// One URSP rule enforcement report (TS 24.501 §9.11.4.38).
+/// A report that the UE enforced a rule of URSP (§9.11.4.38).
 #[non_exhaustive]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct UrspRuleEnforcementReport {
-    /// Connection capability identifiers.
+    /// The identifiers of the connection capabilities of the rule.
     pub connection_capability_identifiers: Vec<u8>,
 }
 
@@ -13007,7 +13056,7 @@ impl UrspRuleEnforcementReport {
 }
 
 impl UrspRuleEnforcementReports<'_> {
-    /// Returns reports.
+    /// Returns the reports, or an empty list if one is malformed.
     pub fn reports(&self) -> Vec<UrspRuleEnforcementReport> {
         let mut reports = Vec::new();
         let mut pos = 0usize;
@@ -13025,7 +13074,7 @@ impl UrspRuleEnforcementReports<'_> {
         reports
     }
 
-    /// Creates a value from reports.
+    /// Creates the IE from reports.
     pub fn from_reports(
         reports: &[UrspRuleEnforcementReport],
     ) -> core::result::Result<Self, ValueError> {
@@ -13049,7 +13098,7 @@ impl UrspRuleEnforcementReports<'_> {
 
 // ── 9.11.4.39 Protocol description ─────────────────────────────────────────
 
-/// Transport protocol field (TS 24.501 §9.11.4.39).
+/// The transport protocol of a media stream (§9.11.4.39).
 #[non_exhaustive]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ProtocolDescriptionTransportProtocol {
@@ -13057,7 +13106,7 @@ pub enum ProtocolDescriptionTransportProtocol {
     Rtp,
     /// SRTP.
     Srtp,
-    /// Unknown.
+    /// A code that this version of the crate does not know.
     Unknown(u8),
 }
 
@@ -13073,7 +13122,7 @@ crate::common::readable::readable!(
 crate::common::readable::serde_by_readable!(ProtocolDescriptionTransportProtocol);
 
 impl ProtocolDescriptionTransportProtocol {
-    /// Decodes the value.
+    /// Returns the name of a code.
     pub fn from_u8(value: u8) -> Self {
         match value & 0x0F {
             0x01 => Self::Rtp,
@@ -13082,7 +13131,7 @@ impl ProtocolDescriptionTransportProtocol {
         }
     }
 
-    /// Decodes the value, or returns `None` if it is reserved.
+    /// Returns the name of a code, or `None` if it is reserved.
     pub fn from_u8_strict(value: u8) -> Option<Self> {
         match value & 0x0F {
             0x01 => Some(Self::Rtp),
@@ -13091,7 +13140,7 @@ impl ProtocolDescriptionTransportProtocol {
         }
     }
 
-    /// Encodes the value.
+    /// Returns the code.
     pub fn as_u8(self) -> u8 {
         match self {
             Self::Rtp => 0x01,
@@ -13101,13 +13150,13 @@ impl ProtocolDescriptionTransportProtocol {
     }
 }
 
-/// RTP header extension type field (TS 24.501 §9.11.4.39).
+/// The type of an RTP header extension (§9.11.4.39).
 #[non_exhaustive]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ProtocolDescriptionRtpHeaderExtensionType {
-    /// PDU set marking.
+    /// The extension that marks PDU sets.
     PduSetMarking,
-    /// Unknown.
+    /// A code that this version of the crate does not know.
     Unknown(u8),
 }
 
@@ -13122,7 +13171,7 @@ crate::common::readable::readable!(
 crate::common::readable::serde_by_readable!(ProtocolDescriptionRtpHeaderExtensionType);
 
 impl ProtocolDescriptionRtpHeaderExtensionType {
-    /// Decodes the value.
+    /// Returns the name of a code.
     pub fn from_u8(value: u8) -> Self {
         match value {
             0x01 => Self::PduSetMarking,
@@ -13130,7 +13179,7 @@ impl ProtocolDescriptionRtpHeaderExtensionType {
         }
     }
 
-    /// Decodes the value, or returns `None` if it is reserved.
+    /// Returns the name of a code, or `None` if it is reserved.
     pub fn from_u8_strict(value: u8) -> Option<Self> {
         match value {
             0x01 => Some(Self::PduSetMarking),
@@ -13138,7 +13187,7 @@ impl ProtocolDescriptionRtpHeaderExtensionType {
         }
     }
 
-    /// Encodes the value.
+    /// Returns the code.
     pub fn as_u8(self) -> u8 {
         match self {
             Self::PduSetMarking => 0x01,
@@ -13147,15 +13196,15 @@ impl ProtocolDescriptionRtpHeaderExtensionType {
     }
 }
 
-/// RTP payload format field (TS 24.501 §9.11.4.39).
+/// The format of an RTP payload (§9.11.4.39).
 #[non_exhaustive]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ProtocolDescriptionRtpPayloadFormat {
-    /// H.264/AVC.
+    /// H.264 (AVC).
     H264Avc,
-    /// H.265/HEVC.
+    /// H.265 (HEVC).
     H265Hevc,
-    /// Unknown.
+    /// A code that this version of the crate does not know.
     Unknown(u8),
 }
 
@@ -13171,7 +13220,7 @@ crate::common::readable::readable!(
 crate::common::readable::serde_by_readable!(ProtocolDescriptionRtpPayloadFormat);
 
 impl ProtocolDescriptionRtpPayloadFormat {
-    /// Decodes the value.
+    /// Returns the name of a code.
     pub fn from_u8(value: u8) -> Self {
         match value {
             0x01 => Self::H264Avc,
@@ -13180,7 +13229,7 @@ impl ProtocolDescriptionRtpPayloadFormat {
         }
     }
 
-    /// Decodes the value, or returns `None` if it is reserved.
+    /// Returns the name of a code, or `None` if it is reserved.
     pub fn from_u8_strict(value: u8) -> Option<Self> {
         match value {
             0x01 => Some(Self::H264Avc),
@@ -13189,7 +13238,7 @@ impl ProtocolDescriptionRtpPayloadFormat {
         }
     }
 
-    /// Encodes the value.
+    /// Returns the code.
     pub fn as_u8(self) -> u8 {
         match self {
             Self::H264Avc => 0x01,
@@ -13199,13 +13248,13 @@ impl ProtocolDescriptionRtpPayloadFormat {
     }
 }
 
-/// One RTP payload information entry (TS 24.501 §9.11.4.39).
+/// The RTP payload types of a format (§9.11.4.39).
 #[non_exhaustive]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ProtocolDescriptionRtpPayloadInformation {
-    /// Payload format.
+    /// The format.
     pub payload_format: ProtocolDescriptionRtpPayloadFormat,
-    /// Payload types.
+    /// The payload types.
     pub payload_types: Vec<u8>,
 }
 
@@ -13227,24 +13276,24 @@ impl ProtocolDescriptionRtpPayloadInformation {
     }
 }
 
-/// One protocol description entry (TS 24.501 §9.11.4.39).
+/// The protocol of the media of a QoS rule (§9.11.4.39).
 #[non_exhaustive]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ProtocolDescriptionEntry {
-    /// Delete.
+    /// Deletes the description of a QoS rule.
     Delete {
-        /// QRI.
+        /// The identifier of the QoS rule.
         qri: u8,
     },
-    /// Description.
+    /// Describes the protocol of a QoS rule.
     Description {
-        /// QRI.
+        /// The identifier of the QoS rule.
         qri: u8,
-        /// Transport protocol.
+        /// The transport protocol.
         transport_protocol: ProtocolDescriptionTransportProtocol,
-        /// RTP header extension.
+        /// The type and the identifier of an RTP header extension.
         rtp_header_extension: Option<(ProtocolDescriptionRtpHeaderExtensionType, u8)>,
-        /// RTP payload information list.
+        /// The RTP payload types and their formats.
         rtp_payload_information_list: Vec<ProtocolDescriptionRtpPayloadInformation>,
     },
 }
@@ -13255,7 +13304,7 @@ crate::common::readable::readable!(enum ProtocolDescriptionEntry { Delete { qri 
 crate::common::readable::serde_by_readable!(ProtocolDescriptionEntry);
 
 impl ProtocolDescription<'_> {
-    /// Returns entries.
+    /// Returns the entries before the first malformed one.
     pub fn entries(&self) -> Vec<ProtocolDescriptionEntry> {
         let data = &self.value;
         let mut entries = Vec::new();
@@ -13365,7 +13414,7 @@ impl ProtocolDescription<'_> {
         entries
     }
 
-    /// Creates a value from entries.
+    /// Creates the IE from entries.
     pub fn from_entries(
         entries: &[ProtocolDescriptionEntry],
     ) -> core::result::Result<Self, ValueError> {
@@ -13464,17 +13513,17 @@ impl ProtocolDescription<'_> {
 // ── 9.11.3.18B CIoT small data container ───────────────────────────────────
 
 oxirush_utils::named_values! {
-    /// CIoT small data container type values.
+    /// What a CIoT small data container carries.
     pub enum CiotSmallDataContainerType "TS 24.501 Table 9.11.3.18B.1" bits 3 {
         0x00 ControlPlaneUserData "control plane user data" tree "control-plane-user-data",
-        0x01 Sms "sms" tree "sms",
+        0x01 Sms "SMS" tree "sms",
         0x02 LocationServicesMessageContainer "location services message container" tree "location-services-message-container",
     }
 }
 crate::common::enums::values_readable!(CiotSmallDataContainerType);
 
 oxirush_utils::named_values! {
-    /// CIoT small data downlink data expected values.
+    /// Whether the UE expects data after the ones that it sends.
     pub enum CiotSmallDataDownlinkDataExpected "TS 24.501 Table 9.11.3.18B.1" bits 2 others as 0x03 {
         0x00 NoInformationAvailable "no information available" tree "no-information-available",
         0x01 NoFurtherUplinkOrDownlink "no further uplink or downlink" tree "no-further-uplink-or-downlink",
@@ -13485,37 +13534,38 @@ oxirush_utils::named_values! {
 crate::common::enums::values_readable!(CiotSmallDataDownlinkDataExpected);
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-/// CIoT small data container contents values.
+/// What a [`CiotSmallDataContainer`] contains.
 #[non_exhaustive]
 pub enum CiotSmallDataContainerContents {
-    /// Control plane user data.
+    /// User data over the control plane.
     ControlPlaneUserData {
-        /// Downlink data expected.
+        /// Whether the UE expects data after these.
         downlink_data_expected: CiotSmallDataDownlinkDataExpected,
-        /// PDU session identifier.
+        /// The PDU session identity, 1 to 7, or 0 for none.
         pdu_session_id: u8,
-        /// Raw encoded octets.
+        /// The data.
         data: Vec<u8>,
     },
-    /// SMS.
+    /// An SMS message.
     Sms {
-        /// Raw encoded octets.
+        /// The message.
         data: Vec<u8>,
     },
-    /// Location services message container.
+    /// A message of the location services.
     LocationServicesMessageContainer {
-        /// Downlink data expected.
+        /// Whether the UE expects data after these.
         downlink_data_expected: CiotSmallDataDownlinkDataExpected,
-        /// Additional information.
+        /// The routing information of the location application. It can be
+        /// empty.
         additional_information: Vec<u8>,
-        /// Raw encoded octets.
+        /// The message.
         data: Vec<u8>,
     },
-    /// Unknown.
+    /// Data of a type that this version of the crate does not know.
     Unknown {
-        /// Data type raw.
+        /// The code of the type.
         data_type_raw: u8,
-        /// Encoded contents.
+        /// The octets of the contents.
         contents: Vec<u8>,
     },
 }
@@ -13526,7 +13576,7 @@ crate::common::readable::readable!(enum CiotSmallDataContainerContents { Control
 crate::common::readable::serde_by_readable!(CiotSmallDataContainerContents);
 
 impl CiotSmallDataContainer<'_> {
-    /// Decodes the contents.
+    /// Decodes the contents, or returns `None` if they are malformed.
     pub fn parse(&self) -> Option<CiotSmallDataContainerContents> {
         if self.value.len() > 255 {
             return None;
@@ -13575,7 +13625,7 @@ impl CiotSmallDataContainer<'_> {
         )
     }
 
-    /// Creates a value from parsed.
+    /// Creates the IE from its contents.
     pub fn from_parsed(
         contents: &CiotSmallDataContainerContents,
     ) -> core::result::Result<Self, ValueError> {
@@ -13634,7 +13684,7 @@ impl CiotSmallDataContainer<'_> {
         Ok(Self::new(value))
     }
 
-    /// Strict validation for reserved DDE values, spare bits, and length fields.
+    /// Returns an error if a sender may not send this value.
     pub fn validate_strict(&self) -> Result<()> {
         if self.value.is_empty() || self.value.len() > 255 {
             return Err(Error::DecodingError(format!(
@@ -13701,13 +13751,13 @@ impl CiotSmallDataContainer<'_> {
 // ── 9.11.3.88 ProSe relay transaction identity ─────────────────────────────
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-/// Prose relay transaction identity value values.
+/// What a [`ProseRelayTransactionIdentity`] says.
 pub enum ProseRelayTransactionIdentityValue {
-    /// Unassigned.
+    /// No transaction.
     Unassigned,
-    /// Assigned.
+    /// A transaction, 1 to 254.
     Assigned(u8),
-    /// Reserved.
+    /// The reserved code 255.
     Reserved,
 }
 
@@ -13723,7 +13773,7 @@ crate::common::readable::readable!(
 crate::common::readable::serde_by_readable!(ProseRelayTransactionIdentityValue);
 
 impl ProseRelayTransactionIdentity {
-    /// Returns identity.
+    /// Returns the transaction, or `None` if the IE is empty.
     pub fn identity(&self) -> Option<ProseRelayTransactionIdentityValue> {
         Some(match self.value {
             0 => ProseRelayTransactionIdentityValue::Unassigned,
@@ -13751,13 +13801,14 @@ impl ProseRelayTransactionIdentity {
 
 #[non_exhaustive]
 #[derive(Debug, Clone, PartialEq, Eq)]
-/// The contents of the extended LADN information entry.
+/// A LADN of a slice: a DNN, an S-NSSAI and the tracking areas where it is
+/// available.
 pub struct ExtendedLadnInformationEntry {
-    /// DNN.
+    /// The DNN.
     pub dnn: OwnedDnn,
-    /// S-NSSAI.
+    /// The S-NSSAI.
     pub s_nssai: OwnedSNssai,
-    /// TAI list.
+    /// The tracking areas.
     pub tai_list: OwnedTrackingAreaIdentityList,
 }
 
@@ -13815,7 +13866,7 @@ impl ExtendedLadnInformation<'_> {
                 && entry.tai_list.is_well_formed()
         }) && Self::from_entries(&entries).is_ok_and(|ie| ie.value == self.value)
     }
-    /// Returns entries.
+    /// Returns the entries before the first malformed one.
     pub fn entries(&self) -> Vec<ExtendedLadnInformationEntry> {
         let data = &self.value;
         let mut out = Vec::new();
@@ -13867,7 +13918,7 @@ impl ExtendedLadnInformation<'_> {
         out
     }
 
-    /// Creates a value from entries.
+    /// Creates the IE from entries.
     pub fn from_entries(
         entries: &[ExtendedLadnInformationEntry],
     ) -> core::result::Result<Self, ValueError> {
@@ -13893,16 +13944,16 @@ impl ExtendedLadnInformation<'_> {
 // ── 9.11.3.98 Type 6 IE container ──────────────────────────────────────────
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-/// Type 6 IE container entry values.
+/// An IE of a [`Type6IeContainer`].
 #[non_exhaustive]
 pub enum Type6IeContainerEntry {
-    /// Extended LADN information.
+    /// The extended LADN information.
     ExtendedLadnInformation(OwnedExtendedLadnInformation),
-    /// S-NSSAI location validity information.
+    /// The S-NSSAI location validity information.
     SNssaiLocationValidityInformation(OwnedSNssaiLocationValidityInformation),
-    /// Partially allowed NSSAI.
+    /// The partially allowed NSSAI.
     PartiallyAllowedNssai(OwnedPartialNssai),
-    /// Partially rejected NSSAI.
+    /// The partially rejected NSSAI.
     PartiallyRejectedNssai(OwnedPartialNssai),
 }
 
@@ -13927,7 +13978,8 @@ fn take_nested_lv<'a>(data: &'a [u8], pos: &mut usize) -> Option<&'a [u8]> {
 }
 
 impl Type6IeContainer<'_> {
-    /// Returns entries.
+    /// Returns the IEs before the first malformed one. It leaves out an unknown
+    /// IE, and one that is repeated or out of order.
     pub fn entries(&self) -> Vec<Type6IeContainerEntry> {
         let data = &self.value;
         let mut out = Vec::new();
@@ -13986,7 +14038,8 @@ impl Type6IeContainer<'_> {
         out
     }
 
-    /// Creates a non-empty list of unique, ordered container entries.
+    /// Creates the IE from different IEs in the order of their IEIs, at least
+    /// one.
     pub fn from_entries(
         entries: &[Type6IeContainerEntry],
     ) -> core::result::Result<Self, ValueError> {
@@ -14055,8 +14108,7 @@ impl Type6IeContainer<'_> {
 
     /// The sender rule that [`Self::is_well_formed`] checks, as `validate()` says it.
     pub(crate) const SENDER_RULE: &'static str = "complete IEs, as `from_entries` writes them";
-    /// Returns whether a sender may send this value, without duplicate
-    /// containers.
+    /// Returns whether a sender may send this value: IEs that are not repeated.
     pub fn is_well_formed(&self) -> bool {
         let entries = self.entries();
         Self::from_entries(&entries).is_ok_and(|canonical| canonical.value == self.value)
@@ -14066,9 +14118,9 @@ impl Type6IeContainer<'_> {
 // ── 9.11.3.100 S-NSSAI location validity information ───────────────────────
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-/// The contents of the s NSSAI location validity nr cgi.
+/// An NR cell where an S-NSSAI is valid.
 pub struct SNssaiLocationValidityNrCgi {
-    /// Nr cell identifier.
+    /// The identity of the cell in its PLMN, 36 bits.
     pub nr_cell_id: [u8; 5],
     /// PLMN.
     pub plmn: Plmn,
@@ -14081,11 +14133,11 @@ crate::common::readable::serde_by_readable!(SNssaiLocationValidityNrCgi);
 
 #[non_exhaustive]
 #[derive(Debug, Clone, PartialEq, Eq)]
-/// The contents of the s NSSAI location validity entry.
+/// The cells where an S-NSSAI is valid.
 pub struct SNssaiLocationValidityEntry {
-    /// S-NSSAI.
+    /// The S-NSSAI.
     pub s_nssai: OwnedSNssai,
-    /// NR CGIs.
+    /// The cells.
     pub nr_cgis: Vec<SNssaiLocationValidityNrCgi>,
 }
 
@@ -14153,7 +14205,7 @@ impl SNssaiLocationValidityInformation<'_> {
         }
         true
     }
-    /// Returns entries.
+    /// Returns the first 16 entries. It stops at a malformed one.
     pub fn entries(&self) -> Vec<SNssaiLocationValidityEntry> {
         let data = &self.value;
         let mut out = Vec::new();
@@ -14216,7 +14268,7 @@ impl SNssaiLocationValidityInformation<'_> {
         out
     }
 
-    /// Creates a value from entries.
+    /// Creates the IE from entries.
     pub fn from_entries(
         entries: &[SNssaiLocationValidityEntry],
     ) -> core::result::Result<Self, ValueError> {
@@ -14264,7 +14316,7 @@ impl SNssaiLocationValidityInformation<'_> {
 // ── 9.11.3.101 S-NSSAI time validity information ───────────────────────────
 
 oxirush_utils::named_values! {
-    /// S NSSAI time window recurrence pattern values.
+    /// How often a time window of an S-NSSAI repeats.
     pub enum SNssaiTimeWindowRecurrencePattern "TS 24.501 Table 9.11.3.101.1" bits 4 {
         0 Everyday "everyday" tree "everyday",
         1 EveryWeekday "every weekday" tree "every-weekday",
@@ -14282,15 +14334,15 @@ crate::common::enums::values_readable!(SNssaiTimeWindowRecurrencePattern);
 
 #[non_exhaustive]
 #[derive(Debug, Clone, PartialEq, Eq)]
-/// The contents of the s NSSAI time window.
+/// A time in which an S-NSSAI is valid.
 pub struct SNssaiTimeWindow {
-    /// Start time.
+    /// The start, as a 64-bit NTP timestamp.
     pub start_time: [u8; 8],
-    /// Stop time.
+    /// The end, as a 64-bit NTP timestamp.
     pub stop_time: [u8; 8],
-    /// Recurrence pattern.
+    /// How often the window repeats.
     pub recurrence_pattern: Option<SNssaiTimeWindowRecurrencePattern>,
-    /// Recurrence end time.
+    /// The end of the repetition, as a 64-bit NTP timestamp.
     pub recurrence_end_time: Option<[u8; 8]>,
 }
 
@@ -14318,11 +14370,11 @@ impl SNssaiTimeWindow {
 
 #[non_exhaustive]
 #[derive(Debug, Clone, PartialEq, Eq)]
-/// The contents of the s NSSAI time validity entry.
+/// The times in which an S-NSSAI is valid.
 pub struct SNssaiTimeValidityEntry {
-    /// S-NSSAI.
+    /// The S-NSSAI.
     pub s_nssai: OwnedSNssai,
-    /// Time windows.
+    /// The times.
     pub time_windows: Vec<SNssaiTimeWindow>,
 }
 
@@ -14342,7 +14394,7 @@ impl SNssaiTimeValidityEntry {
 }
 
 impl SNssaiTimeValidityInformation<'_> {
-    /// Returns entries.
+    /// Returns the entries before the first malformed one.
     pub fn entries(&self) -> Vec<SNssaiTimeValidityEntry> {
         let data = &self.value;
         let mut out = Vec::new();
@@ -14423,7 +14475,7 @@ impl SNssaiTimeValidityInformation<'_> {
         out
     }
 
-    /// Creates a value from entries.
+    /// Creates the IE from entries.
     pub fn from_entries(
         entries: &[SNssaiTimeValidityEntry],
     ) -> core::result::Result<Self, ValueError> {
@@ -14475,32 +14527,32 @@ impl SNssaiTimeValidityInformation<'_> {
 // ── 9.11.3.93 N3IWF identifier ──────────────────────────────────────────────
 
 oxirush_utils::named_values! {
-    /// N3IWF identifier address type (TS 24.501 §9.11.3.93).
+    /// The type of the identifier of an N3IWF (§9.11.3.93).
     pub enum N3iwfIdentifierType "TS 24.501 §9.11.3.93" bits 8 {
-        0x01 Ipv4 "ipv4" tree "ipv4",
-        0x02 Ipv6 "ipv6" tree "ipv6",
-        0x03 Ipv4v6 "ipv4v6" tree "ipv4v6",
-        0x04 Fqdn "fqdn" tree "fqdn",
+        0x01 Ipv4 "IPv4" tree "ipv4",
+        0x02 Ipv6 "IPv6" tree "ipv6",
+        0x03 Ipv4v6 "IPv4v6" tree "ipv4v6",
+        0x04 Fqdn "FQDN" tree "fqdn",
     }
 }
 crate::common::enums::values_readable!(N3iwfIdentifierType);
 
-/// One decoded N3IWF identifier value (TS 24.501 §9.11.3.93).
+/// The address or the name of an N3IWF (§9.11.3.93).
 #[non_exhaustive]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum N3iwfAddress {
-    /// IPv4 (4 bytes).
+    /// An IPv4 address.
     Ipv4([u8; 4]),
-    /// IPv6 (16 bytes).
+    /// An IPv6 address.
     Ipv6([u8; 16]),
-    /// Combined IPv4 + IPv6 addresses.
+    /// An IPv4 and an IPv6 address.
     Ipv4v6 {
-        /// IPv4 address octets.
+        /// The IPv4 address.
         ipv4: [u8; 4],
-        /// IPv6 address octets.
+        /// The IPv6 address.
         ipv6: [u8; 16],
     },
-    /// FQDN raw label-encoded bytes (matches the DNN/APN string encoding).
+    /// A name (FQDN), as labels with their length octets.
     Fqdn(Vec<u8>),
 }
 
@@ -14510,14 +14562,14 @@ crate::common::readable::readable!(enum N3iwfAddress { Ipv4([u8; 4]), Ipv6([u8; 
 crate::common::readable::serde_by_readable!(N3iwfAddress);
 
 impl N3iwfIdentifier<'_> {
-    /// Returns the address-type discriminant (octet 1).
+    /// Returns the type of the identifier.
     pub fn id_type(&self) -> Option<N3iwfIdentifierType> {
         self.value
             .first()
             .and_then(|b| N3iwfIdentifierType::named(*b))
     }
 
-    /// Parses the address payload starting at octet 2.
+    /// Returns the address or the name, or `None` if it is malformed.
     pub fn address(&self) -> Option<N3iwfAddress> {
         let id_type = self.id_type()?;
         let body = self.value.get(1..)?;
@@ -14553,7 +14605,7 @@ impl N3iwfIdentifier<'_> {
         }
     }
 
-    /// Creates the IE from a address.
+    /// Creates the IE from an address or a name.
     pub fn from_address(addr: &N3iwfAddress) -> Self {
         let mut value = Vec::new();
         match addr {
@@ -14613,24 +14665,22 @@ impl TnanInformation<'_> {
         self.value.first().copied().unwrap_or(0)
     }
 
-    /// Returns the TNGF-ID indicator (bit 1, mask 0x01) — when true, a TNGF
-    /// identifier is present.
+    /// Returns whether the IE says that it has a TNGF identifier.
     pub fn tngf_id_indicator(&self) -> bool {
         self.first() & 0x01 != 0
     }
 
-    /// Returns the SSID indicator (bit 2, mask 0x02) — when true, an SSID is
-    /// present.
+    /// Returns whether the IE says that it has an SSID.
     pub fn ssid_indicator(&self) -> bool {
         self.first() & 0x02 != 0
     }
 
-    /// Returns whether spare bits 3-8 of octet 3 are zero.
+    /// Returns whether the spare bits of the first octet are zero.
     pub fn spare_bits_are_zero(&self) -> bool {
         self.first() & !0x03 == 0
     }
 
-    /// Returns the TNGF identifier bytes, if present.
+    /// Returns the TNGF identifier.
     pub fn tngf_id(&self) -> Option<&[u8]> {
         if !self.spare_bits_are_zero() {
             return None;
@@ -14646,7 +14696,7 @@ impl TnanInformation<'_> {
         Some(&self.value[start..start + len])
     }
 
-    /// Returns the SSID bytes, if present.
+    /// Returns the SSID.
     pub fn ssid(&self) -> Option<&[u8]> {
         if !self.spare_bits_are_zero() {
             return None;
@@ -14716,7 +14766,8 @@ oxirush_utils::bits! {
 crate::common::field_table::table_ie!(RanTimingSynchronization, octets, 1..=1, receives 1);
 
 impl RanTimingSynchronization<'_> {
-    /// Creates a value from recreation request.
+    /// Creates the IE from its flag: the UE connects again when the RAN timing
+    /// synchronization status changes.
     pub fn from_recreation_request(req: bool) -> Self {
         Self::new([if req { 0x01 } else { 0x00 }])
     }
@@ -14733,7 +14784,8 @@ oxirush_utils::bits! {
 crate::common::field_table::table_ie!(Non3GppAccessPathSwitchingIndication, octets, 1..=1, receives 1);
 
 impl Non3GppAccessPathSwitchingIndication<'_> {
-    /// Creates a value from naps.
+    /// Creates the IE from the flag NAPS: the switch of the non-3GPP access
+    /// path is supported.
     pub fn from_naps(naps: bool) -> Self {
         Self::new([if naps { 0x01 } else { 0x00 }])
     }
@@ -14750,7 +14802,8 @@ oxirush_utils::bits! {
 crate::common::field_table::table_ie!(Non3GppPathSwitchingInformation, octets, 1..=1, receives 1);
 
 impl Non3GppPathSwitchingInformation<'_> {
-    /// Creates a value from nsonr.
+    /// Creates the IE from the flag NSONR: the UE keeps the old non-3GPP
+    /// resources during the switch.
     pub fn from_nsonr(nsonr: bool) -> Self {
         Self::new([if nsonr { 0x01 } else { 0x00 }])
     }
@@ -14767,7 +14820,8 @@ oxirush_utils::bits! {
 crate::common::field_table::table_ie!(Aun3Indication, octets, 1..=1, receives 1);
 
 impl Aun3Indication<'_> {
-    /// Creates a value from aun 3 reg.
+    /// Creates the IE from the flag AUN3REG: the registration is for an AUN3
+    /// device.
     pub fn from_aun3reg(aun3reg: bool) -> Self {
         Self::new([if aun3reg { 0x01 } else { 0x00 }])
     }
@@ -14776,11 +14830,11 @@ impl Aun3Indication<'_> {
 // ── 9.11.3.105 Feature authorization indication ─────────────────────────────
 
 oxirush_utils::named_values! {
-    /// MBSRAI — MBS receiver authorization indicator (TS 24.501 §9.11.3.105).
+    /// Whether a mobile base station relay (MBSR) is authorized (§9.11.3.105).
     pub enum FeatureAuthMbsraiValue "TS 24.501 §9.11.3.105" bits 2 {
         0 NoInformation "no information" tree "no-information",
-        1 NotAuthorizedAsMbsrAllowedAsUe "not authorized as mbsr allowed as ue" tree "not-authorized-as-mbsr-allowed-as-ue",
-        2 AuthorizedAsMbsr "authorized as mbsr" tree "authorized-as-mbsr",
+        1 NotAuthorizedAsMbsrAllowedAsUe "not authorized as MBSR, allowed as UE" tree "not-authorized-as-mbsr-allowed-as-ue",
+        2 AuthorizedAsMbsr "authorized as MBSR" tree "authorized-as-mbsr",
     }
 }
 crate::common::enums::values_readable!(FeatureAuthMbsraiValue);
@@ -14817,7 +14871,8 @@ oxirush_utils::bits! {
 crate::common::field_table::table_ie!(PayloadContainerInformation, octet, 1..=1, receives 1);
 
 impl PayloadContainerInformation {
-    /// Creates a value from pru.
+    /// Creates the IE from the flag PRU: the payload is about a positioning
+    /// reference unit.
     pub fn from_pru(pru: bool) -> Self {
         Self::new(if pru { 0x01 } else { 0x00 })
     }
@@ -14826,28 +14881,28 @@ impl PayloadContainerInformation {
 // ── 9.11.3.107 AUN3 device security key ────────────────────────────────────
 
 oxirush_utils::named_values! {
-    /// ASKT — AUN3 Security Key Type (TS 24.501 §9.11.3.107).
+    /// The type of the key of an AUN3 device (§9.11.3.107).
     pub enum Aun3DeviceSecurityKeyType "TS 24.501 §9.11.3.107" bits 2 others as 0 {
         0 MasterSessionKey "master session key" tree "master-session-key",
-        1 KWagfKey "k wagf key" tree "k-wagf-key",
+        1 KWagfKey "K_WAGF key" tree "k-wagf-key",
     }
 }
 crate::common::enums::values_readable!(Aun3DeviceSecurityKeyType);
 
 impl Aun3DeviceSecurityKey<'_> {
-    /// Returns the ASKT (octet 1, bits 1-2, mask 0x03).
+    /// Returns the type of the key.
     pub fn askt(&self) -> Option<Aun3DeviceSecurityKeyType> {
         self.value
             .first()
             .map(|b| Aun3DeviceSecurityKeyType::from_value(*b & 0x03).effective())
     }
 
-    /// Returns the key length (octet 2).
+    /// Returns the length of the key.
     pub fn key_length(&self) -> Option<u8> {
         self.value.get(1).copied()
     }
 
-    /// Returns the key bytes (octets 3..3+key_length).
+    /// Returns the key.
     pub fn key(&self) -> Option<&[u8]> {
         let len = self.key_length()? as usize;
         if 2 + len > self.value.len() {
@@ -14872,13 +14927,13 @@ impl Aun3DeviceSecurityKey<'_> {
 
 // ── 9.11.3.108 On-demand NSSAI ──────────────────────────────────────────────
 
-/// One on-demand S-NSSAI entry (TS 24.501 §9.11.3.108).
+/// An S-NSSAI that the UE uses on demand (§9.11.3.108).
 #[non_exhaustive]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct OnDemandNssaiEntry {
-    /// S-NSSAI value bytes.
+    /// The octets of the S-NSSAI.
     pub s_nssai: Vec<u8>,
-    /// Optional slice deregistration inactivity timer value part (3 octets).
+    /// The slice deregistration inactivity timer, in the 3 octets of its value.
     pub slice_dereg_inactivity_timer: Option<[u8; 3]>,
 }
 
@@ -14898,7 +14953,7 @@ impl OnDemandNssaiEntry {
 }
 
 impl OnDemandNssai<'_> {
-    /// Parses the IE (TS 24.501 §9.11.3.108).
+    /// Returns the first 16 entries. It stops at a malformed one.
     pub fn entries(&self) -> Vec<OnDemandNssaiEntry> {
         let data = &self.value;
         let mut out = Vec::new();
@@ -14977,23 +15032,22 @@ oxirush_utils::bits! {
 crate::common::field_table::table_ie!(ExtendedGmmCause, octets, 1..=1, receives 1);
 
 impl ExtendedGmmCause<'_> {
-    /// Returns the SAT_NR — Satellite NG-RAN allowed in PLMN (bit 1, mask
-    /// 0x01).
+    /// Returns whether satellite NG-RAN is allowed in the PLMN.
     pub fn satellite_nr_allowed(&self) -> bool {
         !self.satellite_nr_not_allowed()
     }
 
-    /// Creates a value from satellite nr allowed.
+    /// Creates the IE from whether satellite NG-RAN is allowed in the PLMN.
     pub fn from_satellite_nr_allowed(allowed: bool) -> Self {
         Self::new([if allowed { 0x00 } else { 0x01 }])
     }
 
-    /// Creates a value from satellite nr not allowed.
+    /// Creates the IE from whether satellite NG-RAN is not allowed in the PLMN.
     pub fn from_satellite_nr_not_allowed(not_allowed: bool) -> Self {
         Self::new([if not_allowed { 0x01 } else { 0x00 }])
     }
 
-    /// Strict validation for exact length and spare bits.
+    /// Returns an error if a sender may not send this value.
     pub fn validate_strict(&self) -> Result<()> {
         if self.value.len() != 1 {
             return Err(Error::DecodingError(format!(
@@ -15013,10 +15067,10 @@ impl ExtendedGmmCause<'_> {
 // ── 9.11.3.111 LP-WUSPS assistance information ──────────────────────────────
 
 oxirush_utils::named_values! {
-    /// LP-WUSPS assistance information element type (TS 24.501 §9.11.3.111).
+    /// The type of an LP-WUSPS assistance information (§9.11.3.111).
     pub enum LpWuspsAssistanceInformationType "TS 24.501 §9.11.3.111" bits 3 {
         0 PagingSubgroupId "paging subgroup id" tree "paging-subgroup-id",
-        1 UePagingProbability "ue paging probability" tree "ue-paging-probability",
+        1 UePagingProbability "UE paging probability" tree "ue-paging-probability",
     }
 }
 crate::common::enums::values_readable!(LpWuspsAssistanceInformationType);
@@ -15032,12 +15086,12 @@ impl LpWuspsAssistanceInformation<'_> {
         LpWuspsAssistanceInformationType::named((self.first_octet() >> 5) & 0x07)
     }
 
-    /// Returns the raw type value (octet 1 bits 8-6).
+    /// Returns the code of the type.
     pub fn info_type_raw(&self) -> u8 {
         (self.first_octet() >> 5) & 0x07
     }
 
-    /// Returns the paging subgroup identifier value (octet 1 bits 5-1).
+    /// Returns the identifier of the paging subgroup.
     pub fn paging_subgroup_id(&self) -> Option<u8> {
         matches!(
             self.info_type(),
@@ -15050,7 +15104,7 @@ impl LpWuspsAssistanceInformation<'_> {
         .flatten()
     }
 
-    /// Returns the UE paging probability information value (octet 1 bits 5-1).
+    /// Returns the probability that the UE is paged.
     pub fn ue_paging_probability_information(&self) -> Option<u8> {
         matches!(
             self.info_type(),
@@ -15059,12 +15113,12 @@ impl LpWuspsAssistanceInformation<'_> {
         .then_some((self.first_octet() & 0x1F).min(20))
     }
 
-    /// Returns the reserved payload bits (octet 1 bits 5-1).
+    /// Returns the 5 bits of the value.
     pub fn reserved_bits(&self) -> Option<u8> {
         (self.info_type_raw() >= 2).then_some(self.first_octet() & 0x1F)
     }
 
-    /// Creates the IE from a paging subgroup ID of 0 to 30.
+    /// Creates the IE from the identifier of a paging subgroup, 0 to 30.
     pub fn from_paging_subgroup_id(
         paging_subgroup_id: u8,
     ) -> core::result::Result<Self, ValueError> {
@@ -15072,7 +15126,7 @@ impl LpWuspsAssistanceInformation<'_> {
         Ok(Self::new([paging_subgroup_id & 0x1F]))
     }
 
-    /// Creates the IE from UE paging probability information of 0 to 20.
+    /// Creates the IE from the probability that the UE is paged, 0 to 20.
     pub fn from_ue_paging_probability_information(
         probability_information: u8,
     ) -> core::result::Result<Self, ValueError> {
@@ -15093,12 +15147,12 @@ oxirush_utils::bits! {
 crate::common::field_table::table_ie!(LpWusStatus, octet, 1..=1, receives 1);
 
 impl LpWusStatus {
-    /// Creates a value from disabled.
+    /// Creates the IE from whether the low-power wake-up signal is disabled.
     pub fn from_disabled(disabled: bool) -> Self {
         Self::new(if disabled { 0x01 } else { 0x00 })
     }
 
-    /// Strict spare-bit validation for TS 24.501 §9.11.3.112.
+    /// Returns an error if a sender may not send this value (§9.11.3.112).
     pub fn validate_strict(&self) -> Result<()> {
         if !self.spare_bits_are_zero() {
             return Err(Error::DecodingError(
@@ -15111,10 +15165,11 @@ impl LpWusStatus {
 
 // ── 9.11.3.103 Partial NSSAI ────────────────────────────────────────────────
 
-/// One partial-NSSAI entry (TS 24.501 §9.11.3.103).
+/// An S-NSSAI and the tracking areas where it is allowed or rejected
+/// (§9.11.3.103).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PartialNssaiEntry {
-    /// S-NSSAI, without its length octet.
+    /// The octets of the S-NSSAI.
     pub s_nssai: Vec<u8>,
     /// 5GS Tracking Area Identity list, without its length octet. It can be
     /// empty.
@@ -15153,7 +15208,7 @@ impl PartialNssai<'_> {
     fn is_well_formed(&self) -> bool {
         Self::from_entries(&self.entries()).is_ok_and(|ie| ie.value == self.value)
     }
-    /// Returns entries.
+    /// Returns the first 7 entries. It stops at a malformed one.
     pub fn entries(&self) -> Vec<PartialNssaiEntry> {
         let data = &self.value;
         let mut out = Vec::new();
@@ -15239,9 +15294,9 @@ fn validate_partial_nssai_tai_list(data: &[u8]) -> core::result::Result<(), Valu
 /// An S-NSSAI and its alternative (§9.11.3.97).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AlternativeNssaiEntry {
-    /// S-NSSAI value bytes that should be replaced.
+    /// The octets of the S-NSSAI that is replaced.
     pub replaced: Vec<u8>,
-    /// Alternative S-NSSAI value bytes.
+    /// The octets of the alternative S-NSSAI.
     pub alternative: Vec<u8>,
 }
 
@@ -15251,7 +15306,7 @@ crate::common::readable::readable!(struct AlternativeNssaiEntry { replaced, alte
 crate::common::readable::serde_by_readable!(AlternativeNssaiEntry);
 
 impl AlternativeNssai<'_> {
-    /// Returns entries.
+    /// Returns the first 8 entries. It stops at a malformed one.
     pub fn entries(&self) -> Vec<AlternativeNssaiEntry> {
         let data = &self.value;
         let mut out = Vec::new();
@@ -15319,9 +15374,9 @@ impl AlternativeNssai<'_> {
 /// digits (§9.11.3.92).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SnpnListEntry {
-    /// PLMN identifier.
+    /// The PLMN.
     pub plmn: Plmn,
-    /// Network identifier value as six raw octets.
+    /// The 6 octets of the network identifier (NID).
     pub nid: [u8; 6],
 }
 
@@ -15331,7 +15386,7 @@ crate::common::readable::readable!(struct SnpnListEntry { plmn as plmn, nid });
 crate::common::readable::serde_by_readable!(SnpnListEntry);
 
 impl SnpnList<'_> {
-    /// Returns entries.
+    /// Returns the entries before the first malformed one.
     pub fn entries(&self) -> Vec<SnpnListEntry> {
         let data = &self.value;
         let mut out = Vec::new();
@@ -15350,7 +15405,7 @@ impl SnpnList<'_> {
         out
     }
 
-    /// Creates a value from entries.
+    /// Creates the IE from entries.
     pub fn from_entries(entries: &[SnpnListEntry]) -> Self {
         let mut value = Vec::with_capacity(entries.len() * 9);
         for e in entries {
@@ -15363,17 +15418,17 @@ impl SnpnList<'_> {
 
 // ── 9.11.3.89 Relay key request parameters ──────────────────────────────────
 
-/// Decoded view of [`RelayKeyRequestParameters`] (TS 24.501 §9.11.3.89).
+/// What a [`RelayKeyRequestParameters`] contains (§9.11.3.89).
 #[non_exhaustive]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RelayKeyRequestParametersValue {
-    /// Relay service code (3 bytes, big-endian).
+    /// The relay service code, 24 bits.
     pub relay_service_code: u32,
-    /// Nonce 1 (16 bytes).
+    /// The nonce 1.
     pub nonce_1: [u8; 16],
-    /// UIT — UE identity type bit (bit 1, mask 0x01).
+    /// The type of the identity: `true` for a CP-PRUK ID, `false` for a SUCI.
     pub uit: bool,
-    /// UE identity bytes (variable length).
+    /// The octets of the identity of the UE.
     pub ue_id: Vec<u8>,
 }
 
@@ -15395,7 +15450,7 @@ impl RelayKeyRequestParametersValue {
 }
 
 impl RelayKeyRequestParameters<'_> {
-    /// Decodes the contents.
+    /// Decodes the contents, or returns `None` if they are malformed.
     pub fn parse(&self) -> Option<RelayKeyRequestParametersValue> {
         let data = &self.value;
         if data.len() < 20 {
@@ -15436,11 +15491,11 @@ impl RelayKeyRequestParameters<'_> {
 #[non_exhaustive]
 #[derive(Clone, PartialEq, Eq)]
 pub struct RelayKeyResponseParametersValue {
-    /// K_NR_PROSE (32 bytes).
+    /// The key K_NR_ProSe.
     pub key_knr_prose: [u8; 32],
-    /// Nonce 2 (16 bytes).
+    /// The nonce 2.
     pub nonce_2: [u8; 16],
-    /// CP-PRUK ID bytes (variable length).
+    /// The octets of the CP-PRUK ID.
     pub cp_pruk_id: Vec<u8>,
 }
 
@@ -15472,7 +15527,7 @@ impl RelayKeyResponseParametersValue {
 }
 
 impl RelayKeyResponseParameters<'_> {
-    /// Decodes the contents.
+    /// Decodes the contents, or returns `None` if they are malformed.
     pub fn parse(&self) -> Option<RelayKeyResponseParametersValue> {
         let data = &self.value;
         if data.len() < 49 {
@@ -15506,13 +15561,13 @@ impl RelayKeyResponseParameters<'_> {
 // ── 9.11.4.40 ECN marking for L4S indication ────────────────────────────────
 
 impl<'a> EcnMarkingForL4sIndication<'a> {
-    /// Returns the per-flow QRI bytes — one octet per QoS flow (TS 24.501
-    /// §9.11.4.40).
+    /// Returns the identifiers of the QoS rules whose packets are marked for
+    /// L4S (§9.11.4.40).
     pub fn qri_values(&self) -> &[u8] {
         &self.value
     }
 
-    /// Creates a value from qri values.
+    /// Creates the IE from the identifiers of QoS rules.
     pub fn from_qri_values(qris: &'a [u8]) -> Self {
         Self::new(qris)
     }

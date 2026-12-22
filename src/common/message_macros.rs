@@ -624,11 +624,11 @@ macro_rules! nas_message {
         pub struct $name:ident {
             mandatory {
                 $($mfield:ident : $mtype:ty $([$mattr:ident])?
-                    $({wire_len $mmin:expr, $mmax:expr})? ),* $(,)?
+                    $({wire_len $mmin:tt, $($mmax:tt)+})? ),* $(,)?
             }
             optional {
                 $($( $iei:literal )|+ => $ofield:ident : $otype:ty $([$oattr:ident])?
-                    $({wire_len $omin:expr, $omax:expr})? ),* $(,)?
+                    $({wire_len $omin:tt, $($omax:tt)+})? ),* $(,)?
             }
         }
     ) => {
@@ -638,8 +638,7 @@ macro_rules! nas_message {
             $(
                 #[doc = concat!(
                     "A mandatory [`", stringify!($mtype), "`]."
-                    $(, " It has `", stringify!($mmin), "..=", stringify!($mmax),
-                        "` octets in the message.")?
+                    $(, " It has ", nas_message!(@octets $mmin, $($mmax)+), " in the message.")?
                 )]
                 pub $mfield: $mtype,
             )*
@@ -647,8 +646,8 @@ macro_rules! nas_message {
                 #[doc = concat!(
                     "An optional [`", stringify!($otype), "`], IEI `",
                     stringify!($($iei)|+), "`."
-                    $(, " It has `", stringify!($omin), "..=", stringify!($omax),
-                        "` octets in the message, with the IEI.")?
+                    $(, " It has ", nas_message!(@octets $omin, $($omax)+),
+                        " in the message, with the IEI.")?
                 )]
                 pub $ofield: Option<$otype>,
             )*
@@ -803,7 +802,7 @@ macro_rules! nas_message {
                     findings.ie(
                         stringify!($mfield),
                         &self.$mfield,
-                        nas_message!(@length $({wire_len $mmin, $mmax})?),
+                        nas_message!(@length $({wire_len $mmin, $($mmax)+})?),
                         nas_message!(@encodes &self.$mfield $(, $mattr)?)
                             .then(|| nas_message!(@len_mand self, $mfield $(, $mattr)?)),
                     );
@@ -813,7 +812,7 @@ macro_rules! nas_message {
                         findings.ie(
                             stringify!($ofield),
                             ie,
-                            nas_message!(@length $({wire_len $omin, $omax})?),
+                            nas_message!(@length $({wire_len $omin, $($omax)+})?),
                             nas_message!(@encodes ie $(, $oattr)?)
                                 .then(|| nas_message!(@len_opt ie $(, $oattr)?)),
                         );
@@ -841,7 +840,7 @@ macro_rules! nas_message {
                     &[$(stringify!($iei)),+],
                     stringify!($ofield),
                     <$otype as crate::common::IeFormat>::FORMAT,
-                    nas_message!(@least $({wire_len $omin, $omax})?),
+                    nas_message!(@least $({wire_len $omin, $($omax)+})?),
                 ),)*
             ];
 
@@ -852,14 +851,14 @@ macro_rules! nas_message {
                     name: crate::common::names::name!(stringify!($mfield)),
                     iei: &[],
                     mandatory: true,
-                    length: nas_message!(@length $({wire_len $mmin, $mmax})?),
+                    length: nas_message!(@length $({wire_len $mmin, $($mmax)+})?),
                     takes: <$mtype as crate::common::message_tree::IeTakes>::IE_TAKES,
                 },)*
                 $(crate::IeRow {
                     name: crate::common::names::name!(stringify!($ofield)),
                     iei: &[$($iei),+],
                     mandatory: false,
-                    length: nas_message!(@length $({wire_len $omin, $omax})?),
+                    length: nas_message!(@length $({wire_len $omin, $($omax)+})?),
                     takes: <$otype as crate::common::message_tree::IeTakes>::IE_TAKES,
                 },)*
             ];
@@ -937,9 +936,9 @@ macro_rules! nas_message {
                 #[allow(unused_imports)]
                 use crate::common::Encodes;
                 true
-                    $( && (nas_message!(@in_table $({wire_len $mmin, $mmax})?)
+                    $( && (nas_message!(@in_table $({wire_len $mmin, $($mmax)+})?)
                         || nas_message!(@encodes &self.$mfield $(, $mattr)?)) )*
-                    $( && (nas_message!(@in_table $({wire_len $omin, $omax})?)
+                    $( && (nas_message!(@in_table $({wire_len $omin, $($omax)+})?)
                         || self.$ofield.as_ref().is_none_or(|ie| nas_message!(@encodes ie $(, $oattr)?))) )*
             }
             #[cfg(feature = "tree")]
@@ -1122,13 +1121,13 @@ macro_rules! nas_message {
                 // The optional IEs of a length of one octet, each at its longest,
                 // up to 128 octets in all
                 const SHORT: usize = {
-                    let all = 0 $( + nas_message!(@short $($omax)?) )*;
+                    let all = 0 $( + nas_message!(@short $($($omax)+)?) )*;
                     if all < 128 { all } else { 128 }
                 };
                 let mut length = SHORT;
                 $( length += nas_message!(@len_mand self, $mfield $(, $mattr)?); )*
                 $(
-                    if nas_message!(@long $($omax)?) && let Some(value) = &self.$ofield {
+                    if nas_message!(@long $($($omax)+)?) && let Some(value) = &self.$ofield {
                         length += nas_message!(@len_opt value $(, $oattr)?);
                     }
                 )*
@@ -1237,6 +1236,30 @@ macro_rules! nas_message {
         )
     };
 
+    // The length of an IE in words. A macro cannot compare two numbers: an exact
+    // length has a row of its own.
+    (@octets 1, 1) => { "1 octet" };
+    (@octets 2, 2) => { "2 octets" };
+    (@octets 3, 3) => { "3 octets" };
+    (@octets 4, 4) => { "4 octets" };
+    (@octets 5, 5) => { "5 octets" };
+    (@octets 6, 6) => { "6 octets" };
+    (@octets 7, 7) => { "7 octets" };
+    (@octets 8, 8) => { "8 octets" };
+    (@octets 9, 9) => { "9 octets" };
+    (@octets 10, 10) => { "10 octets" };
+    (@octets 11, 11) => { "11 octets" };
+    (@octets 12, 12) => { "12 octets" };
+    (@octets 13, 13) => { "13 octets" };
+    (@octets 14, 14) => { "14 octets" };
+    (@octets 16, 16) => { "16 octets" };
+    (@octets 17, 17) => { "17 octets" };
+    (@octets 18, 18) => { "18 octets" };
+    (@octets 20, 20) => { "20 octets" };
+    (@octets $min:tt, usize::MAX) => { concat!("at least ", stringify!($min), " octets") };
+    (@octets $min:tt, $max:tt) => {
+        concat!(stringify!($min), " to ", stringify!($max), " octets")
+    };
     // Minimum whole-IE length a receiver enforces: that of `wire_len`, if any.
     (@min) => { 0 };
     (@min $min:expr) => { $min };

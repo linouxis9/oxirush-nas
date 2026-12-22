@@ -59,9 +59,9 @@ impl UeStatus<'_> {
 /// 24.301 §9.9.4.20).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PortRange {
-    /// Lowest port number.
+    /// The first port.
     pub low: u16,
-    /// Highest port number.
+    /// The last port.
     pub high: u16,
 }
 

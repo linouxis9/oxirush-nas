@@ -121,7 +121,7 @@ macro_rules! nas_ie_v {
     ($(#[$meta:meta])* $name:ident) => {
         crate::common::nas_ie_struct!(
             $(#[$meta])* $name,
-            "Value octet, or the half octet of a type 1 IE in bits 4 to 1.",
+            "The octet of the value. A half octet is in bits 4 to 1.",
             u8
         );
         #[cfg(all(test, feature = "tree"))]
@@ -151,7 +151,7 @@ macro_rules! nas_ie_v {
 /// An IE whose value is two octets, read as a number.
 macro_rules! nas_ie_v_u16 {
     ($(#[$meta:meta])* $name:ident) => {
-        crate::common::nas_ie_struct!($(#[$meta])* $name, "Value octets.", u16);
+        crate::common::nas_ie_struct!($(#[$meta])* $name, "The two octets of the value, as a number.", u16);
         #[cfg(all(test, feature = "tree"))]
         impl crate::common::IeFormat for $name {
             const FORMAT: &'static str = "v_u16";
@@ -180,7 +180,7 @@ macro_rules! nas_ie_v_u16 {
 /// An IE whose value is `$len` octets (type 3).
 macro_rules! nas_ie_v_fixed {
     ($(#[$meta:meta])* $name:ident, $len:expr) => {
-        crate::common::nas_ie_struct!($(#[$meta])* $name, "Value octets.", octets);
+        crate::common::nas_ie_struct!($(#[$meta])* $name, "The octets of the value, without the IEI and the length.", octets);
         #[cfg(all(test, feature = "tree"))]
         impl crate::common::IeFormat for $name<'_> {
             const FORMAT: &'static str = "v_fixed";
@@ -250,7 +250,7 @@ macro_rules! nas_ie_lv {
     };
     // `secret` or `own_debug`: see `nas_ie_struct`.
     ($(#[$meta:meta])* $name:ident $(, $secret:ident)?) => {
-        crate::common::nas_ie_struct!($(#[$meta])* $name, "Value octets.", octets $(, $secret)?);
+        crate::common::nas_ie_struct!($(#[$meta])* $name, "The octets of the value, without the IEI and the length.", octets $(, $secret)?);
         crate::common::nas_ie_lv!(@codec $name);
         #[cfg(all(test, feature = "tree"))]
         impl crate::common::IeFormat for $name<'_> {
@@ -295,7 +295,7 @@ macro_rules! nas_ie_lve {
     };
     // `secret` or `own_debug`: see `nas_ie_struct`.
     ($(#[$meta:meta])* $name:ident $(, $secret:ident)?) => {
-        crate::common::nas_ie_struct!($(#[$meta])* $name, "Value octets.", octets $(, $secret)?);
+        crate::common::nas_ie_struct!($(#[$meta])* $name, "The octets of the value, without the IEI and the length.", octets $(, $secret)?);
         crate::common::nas_ie_lve!(@codec $name);
         #[cfg(all(test, feature = "tree"))]
         impl crate::common::IeFormat for $name<'_> {

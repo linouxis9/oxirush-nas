@@ -239,7 +239,7 @@ pub(crate) fn gprs_timer3_octet_from_seconds(
 pub enum GprsTimerValue {
     /// The timer is deactivated.
     Deactivated,
-    /// The timer runs for this many seconds, possibly zero.
+    /// The timer runs for this number of seconds, which can be zero.
     Seconds(u64),
 }
 
@@ -258,18 +258,17 @@ crate::common::readable::serde_by_readable!(GprsTimerValue);
 macro_rules! gprs_timer_ie {
     ($name:ident, $zero_deactivated:expr) => {
         impl $name {
-            /// Returns the timer unit with the receiver rule applied (bits
-            /// 8-6).
+            /// Returns the unit. An undefined code is read as the table says.
             pub fn unit(&self) -> Option<crate::common::ts24008::GprsTimerUnit> {
                 Some(crate::common::ts24008::GprsTimerUnit::from_value(self.value >> 5).effective())
             }
 
-            /// Returns the raw timer unit code.
+            /// Returns the code of the unit.
             pub fn unit_raw(&self) -> u8 {
                 self.value >> 5
             }
 
-            /// Returns the timer value in bits 5-1.
+            /// Returns the number of units, 0 to 31.
             pub fn timer_value(&self) -> u8 {
                 self.value & 0x1f
             }
@@ -280,7 +279,7 @@ macro_rules! gprs_timer_ie {
                     || ($zero_deactivated && self.timer_value() == 0)
             }
 
-            /// Returns the timer value.
+            /// Returns what the timer says: seconds, or that it is deactivated.
             pub fn value(&self) -> crate::common::ts24008::GprsTimerValue {
                 if self.is_deactivated() {
                     return crate::common::ts24008::GprsTimerValue::Deactivated;
@@ -339,17 +338,17 @@ impl GprsTimer2<'_> {
         ))
     }
 
-    /// Returns the timer unit with the receiver rule applied.
+    /// Returns the unit. An undefined code is read as the table says.
     pub fn unit(&self) -> Option<crate::common::ts24008::GprsTimerUnit> {
         self.timer().map(|(unit, _)| unit)
     }
 
-    /// Returns the raw timer unit code.
+    /// Returns the code of the unit.
     pub fn unit_raw(&self) -> Option<u8> {
         self.value.first().map(|octet| octet >> 5)
     }
 
-    /// Returns the timer value in bits 5-1.
+    /// Returns the number of units, 0 to 31.
     pub fn timer_value(&self) -> Option<u8> {
         self.value.first().map(|octet| octet & 0x1f)
     }
@@ -413,8 +412,9 @@ impl GprsTimer2<'_> {
 
 /// GPRS timer 3 IE (TS 24.008 §10.5.7.4a).
 ///
-/// The 320-hour unit is not defined for it. T3412 extended and T3512 have their
-/// own accessors for this unit.
+/// It has no unit of 320 hours. For the two timers that have this unit, use
+/// [`T3412ExtendedValue`](crate::nas_eps::T3412ExtendedValue) and
+/// [`T3512Value`](crate::nas_5gs::T3512Value).
 impl GprsTimer3<'_> {
     /// Returns the unit and the value. It ignores octets after the first.
     pub fn timer(&self) -> Option<(crate::common::ts24008::GprsTimer3Unit, u8)> {
@@ -425,17 +425,17 @@ impl GprsTimer3<'_> {
         ))
     }
 
-    /// Returns the timer unit.
+    /// Returns the unit.
     pub fn unit(&self) -> Option<crate::common::ts24008::GprsTimer3Unit> {
         self.timer().map(|(unit, _)| unit)
     }
 
-    /// Returns the raw timer unit code.
+    /// Returns the code of the unit.
     pub fn unit_raw(&self) -> Option<u8> {
         self.value.first().map(|octet| octet >> 5)
     }
 
-    /// Returns the timer value in bits 5-1.
+    /// Returns the number of units, 0 to 31.
     pub fn timer_value(&self) -> Option<u8> {
         self.value.first().map(|octet| octet & 0x1f)
     }
@@ -562,9 +562,9 @@ impl Non3GppNwProvidedPolicies {
 oxirush_utils::named_values! {
     /// Revision level of a mobile station classmark (TS 24.008 §10.5.1.6).
     pub enum MsRevisionLevel "TS 24.008 §10.5.1.6" bits 2 others as 2 {
-        0 GsmPhase1 "gsm phase1" tree "gsm-phase1",
-        1 GsmPhase2 "gsm phase2" tree "gsm-phase2",
-        2 R99OrLater "r99 or later" tree "r99-or-later",
+        0 GsmPhase1 "GSM phase 1" tree "gsm-phase1",
+        1 GsmPhase2 "GSM phase 2" tree "gsm-phase2",
+        2 R99OrLater "R99 or later" tree "r99-or-later",
     }
 }
 crate::common::enums::values_readable!(MsRevisionLevel);
@@ -600,7 +600,7 @@ impl MobileStationClassmark2<'_> {
         )
     }
 
-    /// Returns the raw revision level (octet 3, bits 7-6).
+    /// Returns the code of the revision level.
     pub fn revision_level_raw(&self) -> Option<u8> {
         self.value.first().map(|octet| (octet >> 5) & 0x03)
     }
@@ -636,9 +636,9 @@ impl MobileStationClassmark2<'_> {
 /// it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum PcoDirection {
-    /// MS to network.
+    /// From the UE to the network.
     Uplink,
-    /// Network to MS.
+    /// From the network to the UE.
     Downlink,
 }
 
@@ -661,7 +661,7 @@ crate::common::readable::serde_by_readable!(PcoDirection);
 pub struct PcoEntry {
     /// Protocol ID or container ID.
     pub identifier: u16,
-    /// Unit contents.
+    /// The octets of the contents.
     pub contents: Vec<u8>,
 }
 
@@ -1007,8 +1007,8 @@ impl ExtendedProtocolConfigurationOptions<'_> {
 oxirush_utils::named_values! {
     /// Network name coding scheme (TS 24.008 Table 10.5.94).
     pub enum NetworkNameCodingScheme "TS 24.008 Table 10.5.94" bits 3 {
-        0x00 Gsm7Bit "gsm7 bit" tree "gsm7-bit",
-        0x01 Ucs2 "ucs2" tree "ucs2",
+        0x00 Gsm7Bit "GSM 7-bit" tree "gsm7-bit",
+        0x01 Ucs2 "UCS2" tree "ucs2",
     }
 }
 crate::common::enums::values_readable!(NetworkNameCodingScheme);
@@ -1020,7 +1020,7 @@ impl NetworkName<'_> {
         NetworkNameCodingScheme::named(self.coding_scheme_raw() & 0x07)
     }
 
-    /// Returns the raw coding scheme (bits 7-5 of the header octet).
+    /// Returns the code of the coding scheme.
     pub fn coding_scheme_raw(&self) -> u8 {
         self.value.first().map_or(0, |octet| (octet >> 4) & 0x07)
     }
@@ -1036,7 +1036,7 @@ impl NetworkName<'_> {
         self.value.first().map_or(0, |octet| octet & 0x07)
     }
 
-    /// Returns the encoded text string after the header octet.
+    /// Returns the octets of the name.
     pub fn name_data(&self) -> &[u8] {
         self.value.get(1..).unwrap_or_default()
     }

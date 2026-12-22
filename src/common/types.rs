@@ -39,7 +39,7 @@ nas_ie_lv!(
 nas_ie_v_fixed!(
     /// Authentication parameter RAND (TS 24.008 §10.5.3.1;
     /// TS 24.501 §9.11.3.16, TS 24.301 §9.9.3.3).
-    /// V format (16 bytes).
+    /// V format (16 octets).
     ///
     /// ```
     /// use oxirush_nas::nas_5gs::AuthenticationParameterRand;
@@ -74,7 +74,7 @@ nas_ie_lve!(
 );
 nas_ie_v!(
     /// GPRS timer (TS 24.008 §10.5.7.3; TS 24.501 §9.11.2.3, TS 24.301 §9.9.3.16).
-    /// V format (1 byte).
+    /// V format (1 octet).
     GprsTimer
 );
 nas_ie_lv!(
@@ -116,12 +116,12 @@ nas_ie_lv!(
 );
 nas_ie_v!(
     /// Time zone (TS 24.008 §10.5.3.8; TS 24.501 §9.11.3.52, TS 24.301 §9.9.3.29).
-    /// V format (1 byte).
+    /// V format (1 octet).
     TimeZone
 );
 nas_ie_v_fixed!(
     /// Time zone and time (TS 24.008 §10.5.3.9; TS 24.501 §9.11.3.53, TS 24.301 §9.9.3.30).
-    /// V format (7 bytes: Y/M/D/H/M/S/TZ).
+    /// V format (7 octets: Y/M/D/H/M/S/TZ).
     TimeZoneAndTime, 7
 );
 crate::common::ts24008::gprs_timer_ie!(GprsTimer, false);

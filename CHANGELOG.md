@@ -82,6 +82,8 @@ A decoded message now borrows the received octets, so decoding copies less. See
 - The answers to an ESM message have the identities of TS 24.301 §6.3.2: the REJECT of a
   request of the UE has the EPS bearer identity 0, and the answer to a request of the network
   has the PTI 0.
+- `Display` and `name()` of an enum of codes write the words of the specification: `UPP-CMI
+  container`, `64 Mbps`, `non-3GPP access`. The names in a tree are the same as before.
 - `Display` of a message ends with the IEs that the decoder ignored:
   `ignored: [0x5f repeated, 0x04 unknown]`.
 - `Display` of a payload container shows only a 5GSM message. A NAS message container inside
@@ -106,8 +108,8 @@ A decoded message now borrows the received octets, so decoding copies less. See
 - `validate()` accepted a PDU session identity of 0 or above 15 in a NAS TRANSPORT.
 - `validate()` accepted the forbidden TAIs of a REGISTRATION REJECT under the IEI 3B of an
   earlier version of the specification.
-- With a replay window, a message that `unprotect()` had accepted could be accepted again, if
-  the context used NIA0 or EIA0 for a time and then took its earlier algorithms again.
+- With a replay window, `unprotect()` could accept a message again. This needed a context that
+  used NIA0 or EIA0 for a time, and then took its earlier algorithms again.
 - `TrackingAreaIdentityList::from_plmn_tacs()` cut a TAC of more than 24 bits to another TAC.
   It now returns a `ValueError`. Other constructors cut a PDU session identity, a PCP or a
   VLAN identifier in the same way, or an `Other` code that is larger than its field.
