@@ -107,6 +107,7 @@ use oxirush_security::nas_5gs::{
     derive_mapped_kamf_handover, derive_mapped_kamf_idle,
 };
 use oxirush_security::nas_eps::{KAsme, Nh};
+use oxirush_utils::fields::Octets;
 use oxirush_utils::identity::Algorithm;
 
 /// A message that a security context verified, and what it was verified
@@ -140,15 +141,6 @@ pub struct Verified<M, P = Vec<u8>> {
 
 crate::common::display::debug_verified!(sent);
 
-/// What is under a security header: its octets, the message that they are,
-/// and the complete initial NAS message that this one carries ciphered,
-/// with its octets.
-struct Plain {
-    octets: Vec<u8>,
-    message: OwnedMessage,
-    initial: Option<(Vec<u8>, OwnedMessage)>,
-}
-
 /// What `error` of the plain message `plain` is once the code of the
 /// message was verified.
 fn refused(error: Error, plain: &[u8]) -> Error {
@@ -165,6 +157,21 @@ fn refused_received(error: Error, plain: &[u8]) -> Error {
         Error::EncodingError(message) => refused(Error::DecodingError(message), plain),
         other => refused(other, plain),
     }
+}
+
+/// The message `plain` that came under the security header type `sht`, as
+/// `decode` reads it: one that this type and `direction` protect.
+fn received<'i, 'm>(
+    plain: &'i [u8],
+    sht: SecurityHeaderType,
+    direction: Direction,
+    decode: impl FnOnce(&'i [u8]) -> Result<Message<'m>>,
+) -> Result<Message<'m>> {
+    let message = decode(plain).map_err(|error| refused(error, plain))?;
+    validate_security_protected_inner_message(&message, sht)
+        .and_then(|()| validate_message_direction(&message, direction))
+        .map_err(|error| refused_received(error, plain))?;
+    Ok(message)
 }
 
 /// How a UE that has a security context sends an initial NAS message
@@ -871,10 +878,15 @@ impl SecurityContext {
         &self,
         received: &Message,
         plain: &[u8],
+        sht: SecurityHeaderType,
         count: NasCount,
         connection: NasConnection,
     ) -> Result<Option<(Vec<u8>, OwnedMessage)>> {
-        let Message::Gmm(header, message) = received else {
+        // The four messages that carry one are of a UE, and `received` was
+        // checked against its direction.
+        let (Message::Gmm(header, message), SecurityHeaderType::IntegrityProtected) =
+            (received, sht)
+        else {
             return Ok(None);
         };
         let decipher = |octets: &mut [u8]| {
@@ -1101,18 +1113,67 @@ impl SecurityContext {
         direction: Direction,
         connection: NasConnection,
     ) -> Result<Verified<OwnedMessage>> {
-        let (plain, security_header_type, count) =
-            self.unprotect_checked(data, direction, connection)?;
-        let (message, sent, octets) = match plain.initial {
-            Some((octets, complete)) => (complete, Some(plain.message), octets),
-            None => (plain.message, None, plain.octets),
+        let (sht, count) = self.verify(data, direction, connection)?;
+        let mut plain = data[PROTECTED_HEADER..].to_vec();
+        self.decipher(&mut plain, sht, count, direction, connection);
+        let message = received(&plain, sht, direction, Message::decode_owned)?;
+        let (message, sent, plain) = match self.initial(&message, &plain, sht, count, connection)? {
+            Some((octets, complete)) => (complete, Some(message), octets),
+            None => (message, None, plain),
         };
         Ok(Verified {
             message,
-            security_header_type,
+            security_header_type: sht,
             count,
             sent,
-            plain: octets,
+            plain,
+        })
+    }
+
+    /// [`Self::unprotect`] in the buffer of the received message: `data` is
+    /// deciphered in place, and the message borrows its octets. An initial
+    /// NAS message that comes ciphered in a container is a copy, as
+    /// `unprotect` gives it. After an error, `data` may be deciphered.
+    ///
+    /// ```
+    /// use oxirush_nas::identity::Algorithm;
+    /// use oxirush_nas::nas_5gs::*;
+    /// use oxirush_nas::Direction;
+    ///
+    /// let kamf = KAmf::new(&[0x11; 32]);
+    /// let (nia, nea) = (Algorithm::Aes, Algorithm::Aes);
+    /// let mut amf = SecurityContext::from_fresh_kamf(&kamf, nia, nea).unwrap();
+    /// let mut ue = SecurityContext::from_fresh_kamf(&kamf, nia, nea).unwrap();
+    /// let status = Message::decode(&[0x7e, 0x00, 0x64, 0x16]).unwrap();
+    /// let header = SecurityHeaderType::IntegrityProtectedAndCiphered;
+    /// let access = NasConnection::ThreeGpp;
+    /// let mut buffer = ue.protect(&status, header, Direction::Uplink, access).unwrap();
+    ///
+    /// let verified = amf.unprotect_in_place(&mut buffer, Direction::Uplink, access).unwrap();
+    /// assert_eq!(verified.message, status);
+    /// assert_eq!(verified.plain, [0x7e, 0x00, 0x64, 0x16]);
+    /// ```
+    pub fn unprotect_in_place<'a>(
+        &mut self,
+        data: &'a mut [u8],
+        direction: Direction,
+        connection: NasConnection,
+    ) -> Result<Verified<Message<'a>, Octets<'a>>> {
+        let (sht, count) = self.verify(data, direction, connection)?;
+        let plain = &mut data[PROTECTED_HEADER..];
+        self.decipher(plain, sht, count, direction, connection);
+        let plain = &*plain;
+        let message = received(plain, sht, direction, Message::decode)?;
+        let (message, sent, plain) = match self.initial(&message, plain, sht, count, connection)? {
+            Some((octets, complete)) => (complete, Some(message), octets.into()),
+            None => (message, None, plain.into()),
+        };
+        Ok(Verified {
+            message,
+            security_header_type: sht,
+            count,
+            sent,
+            plain,
         })
     }
 
@@ -1130,30 +1191,31 @@ impl SecurityContext {
         direction: Direction,
         connection: NasConnection,
     ) -> Result<Verified<Vec<u8>, ()>> {
-        let (plain, security_header_type, count) =
-            self.unprotect_checked(data, direction, connection)?;
-        let (message, sent) = match plain.initial {
-            Some((complete, _)) => (complete, Some(plain.octets)),
-            None => (plain.octets, None),
+        let (sht, count) = self.verify(data, direction, connection)?;
+        let mut plain = data[PROTECTED_HEADER..].to_vec();
+        self.decipher(&mut plain, sht, count, direction, connection);
+        let message = received(&plain, sht, direction, Message::decode)?;
+        let (message, sent) = match self.initial(&message, &plain, sht, count, connection)? {
+            Some((octets, _)) => (octets, Some(plain)),
+            None => (plain, None),
         };
         Ok(Verified {
             plain: (),
             message,
-            security_header_type,
+            security_header_type: sht,
             count,
             sent,
         })
     }
 
-    /// The plain octets of a protected message and the message they are,
-    /// which is decoded once to check it, with the complete initial NAS
-    /// message that it carries.
-    fn unprotect_checked(
+    /// Verify the code of the protected message `data`, and use its NAS
+    /// COUNT: the security header type and the COUNT of the message.
+    fn verify(
         &mut self,
         data: &[u8],
         direction: Direction,
         connection: NasConnection,
-    ) -> Result<(Plain, SecurityHeaderType, NasCount)> {
+    ) -> Result<(SecurityHeaderType, NasCount)> {
         if data.len() < 7 {
             return Err(Error::BufferTooShort);
         }
@@ -1172,8 +1234,7 @@ impl SecurityContext {
             ));
         }
 
-        let payload = &data[7..];
-        if payload.is_empty() {
+        if data.len() == PROTECTED_HEADER {
             return Err(Error::BufferTooShort);
         }
 
@@ -1182,35 +1243,26 @@ impl SecurityContext {
         // checks must not make an authenticated COUNT reusable.
         let count = self.core.open(data, 2, direction, connection)?;
 
-        let should_cipher = matches!(
+        Ok((sht, count))
+    }
+
+    /// Decipher the octets `plain` that were under a security header, where
+    /// its type `sht` says that they are ciphered.
+    fn decipher(
+        &self,
+        plain: &mut [u8],
+        sht: SecurityHeaderType,
+        count: NasCount,
+        direction: Direction,
+        connection: NasConnection,
+    ) {
+        if matches!(
             sht,
             SecurityHeaderType::IntegrityProtectedAndCiphered
                 | SecurityHeaderType::IntegrityProtectedAndCipheredWithNewFiveGNasSecurityContext
-        );
-
-        let mut decrypted = payload.to_vec();
-        if should_cipher {
-            (self.core).cipher(count, connection, direction, &mut decrypted);
+        ) {
+            self.core.cipher(count, connection, direction, plain);
         }
-
-        let decoded =
-            Message::decode_owned(&decrypted).map_err(|error| refused(error, &decrypted))?;
-        let received = |error| refused_received(error, &decrypted);
-        validate_security_protected_inner_message(&decoded, sht).map_err(received)?;
-        validate_message_direction(&decoded, direction).map_err(received)?;
-
-        let initial = match (sht, direction) {
-            (SecurityHeaderType::IntegrityProtected, Direction::Uplink) => {
-                self.initial(&decoded, &decrypted, count, connection)?
-            }
-            _ => None,
-        };
-        let plain = Plain {
-            octets: decrypted,
-            message: decoded,
-            initial,
-        };
-        Ok((plain, sht, count))
     }
 
     /// Integrity protect a plain EPS ATTACH REQUEST or TRACKING AREA UPDATE

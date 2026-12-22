@@ -3572,7 +3572,7 @@ impl<'a> Message<'a> {
     }
 
     /// [`Self::decode_by`], whose octets `M` makes.
-    fn decode_by_with<'i, M: MakeOctets<'i, 'a>>(
+    pub(super) fn decode_by_with<'i, M: MakeOctets<'i, 'a>>(
         mut octets: &'i [u8],
         reading: crate::common::Faults<'_, '_>,
     ) -> Result<Self> {

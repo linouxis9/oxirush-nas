@@ -68,10 +68,11 @@ use crate::nas_eps::{EPS_EMM_PROTOCOL_DISCRIMINATOR, OwnedMessage, SecurityHeade
 use crate::prelude::*;
 use core::convert::TryFrom;
 use core::fmt;
+use oxirush_utils::fields::{Borrowing, Copying, MakeOctets, Octets};
 use oxirush_utils::identity::Algorithm;
 
 use crate::nas_eps::{
-    EPS_SECURITY_HEADER_LEN, EmmMessage, EmmTransport, Message, SecurityAlgorithms, ServiceRequest,
+    EmmMessage, EmmTransport, Message, SecurityAlgorithms, ServiceRequest,
     received_emm_data_container_is_valid, valid_emm_data_container,
 };
 use oxirush_security::NasCount;
@@ -116,6 +117,36 @@ fn refused(error: Error, plain: &[u8]) -> Error {
         error: Box::new(error),
         plain: plain.into(),
     }
+}
+
+/// The message `plain` that came under the security header `header` of the
+/// type `sht`: one that this type and `direction` protect. The data container
+/// of an EMM TRANSPORT is no message, and the header is one.
+fn received<'i, 'm, M: MakeOctets<'i, 'm>>(
+    header: &[u8; PROTECTED_HEADER],
+    plain: &'i [u8],
+    sht: SecurityHeaderType,
+    direction: Direction,
+) -> Result<Message<'m>> {
+    let refuse = |reason: &str| refused(Error::DecodingError(reason.into()), plain);
+    if sht == SecurityHeaderType::SecurityHeaderForTheEmmTransportMessage {
+        let &[_, a, b, c, d, sequence_number] = header;
+        let transport = EmmTransport::new(u32::from_be_bytes([a, b, c, d]), sequence_number);
+        return match plain {
+            [] => Ok(Message::EmmTransport(transport)),
+            _ if received_emm_data_container_is_valid(plain, direction == Direction::Downlink) => {
+                let transport = transport.set_data_container(M::octets(plain));
+                Ok(Message::EmmTransport(transport))
+            }
+            _ => Err(refuse("invalid EMM TRANSPORT data container")),
+        };
+    }
+    let options = crate::DecodeOptions::STRICT.with_direction(direction);
+    let message = Message::decode_by_with::<M>(plain, &mut crate::common::Reading::with(options))
+        .map_err(|error| refused(error, plain))?;
+    validate_sht_message(sht, &message, direction)
+        .map_err(|_| refuse("EPS security header type does not match message type"))?;
+    Ok(message)
 }
 
 /// Cipher the value of the sole container in a CONTROL PLANE SERVICE REQUEST.
@@ -823,32 +854,52 @@ impl SecurityContext {
         data: &[u8],
         direction: Direction,
     ) -> Result<Verified<OwnedMessage>> {
-        let (plain, message, security_header_type, count) =
-            self.unprotect_checked(data, direction)?;
-        let message = match (security_header_type, message) {
-            (SecurityHeaderType::SecurityHeaderForTheEmmTransportMessage, _) => {
-                let mac = u32::from_be_bytes([data[1], data[2], data[3], data[4]]);
-                Message::EmmTransport(if plain.is_empty() {
-                    EmmTransport::new(mac, data[5])
-                } else {
-                    EmmTransport::new(mac, data[5]).set_data_container(plain.clone())
-                })
-            }
-            (_, Some(message @ (Message::Emm(..) | Message::Esm(..)))) => message,
-            _ => {
-                return Err(refused(
-                    Error::DecodingError(
-                        "EPS security envelope has no plain EMM or ESM message".into(),
-                    ),
-                    &plain,
-                ));
-            }
-        };
+        let (header, sht, count) = self.verify(data, direction)?;
+        let mut plain = data[PROTECTED_HEADER..].to_vec();
+        self.decipher(&mut plain, sht, count, direction)?;
         Ok(Verified {
-            message,
-            security_header_type,
+            message: received::<Copying>(&header, &plain, sht, direction)?,
+            security_header_type: sht,
             count,
             plain,
+        })
+    }
+
+    /// [`Self::unprotect`] in the buffer of the received message: `data` is
+    /// deciphered in place, and the message borrows its octets. After an
+    /// error, `data` may be deciphered.
+    ///
+    /// ```
+    /// use oxirush_nas::identity::Algorithm;
+    /// use oxirush_nas::nas_eps::*;
+    /// use oxirush_nas::Direction;
+    ///
+    /// let kasme = KAsme::new(&[0x11; 32]);
+    /// let (eia, eea) = (Algorithm::Aes, Algorithm::Aes);
+    /// let mut mme = SecurityContext::from_fresh_kasme(&kasme, eia, eea).unwrap();
+    /// let mut ue = SecurityContext::from_fresh_kasme(&kasme, eia, eea).unwrap();
+    /// let status = Message::decode(&[0x07, 0x60, 0x16]).unwrap();
+    /// let header = SecurityHeaderType::IntegrityProtectedAndCiphered;
+    /// let mut buffer = ue.protect(&status, header, Direction::Uplink).unwrap();
+    ///
+    /// let verified = mme.unprotect_in_place(&mut buffer, Direction::Uplink).unwrap();
+    /// assert_eq!(verified.message, status);
+    /// assert_eq!(verified.plain, [0x07, 0x60, 0x16]);
+    /// ```
+    pub fn unprotect_in_place<'a>(
+        &mut self,
+        data: &'a mut [u8],
+        direction: Direction,
+    ) -> Result<Verified<Message<'a>, Octets<'a>>> {
+        let (header, sht, count) = self.verify(data, direction)?;
+        let plain = &mut data[PROTECTED_HEADER..];
+        self.decipher(plain, sht, count, direction)?;
+        let plain = &*plain;
+        Ok(Verified {
+            message: received::<Borrowing>(&header, plain, sht, direction)?,
+            security_header_type: sht,
+            count,
+            plain: plain.into(),
         })
     }
 
@@ -864,26 +915,28 @@ impl SecurityContext {
         data: &[u8],
         direction: Direction,
     ) -> Result<Verified<Vec<u8>, ()>> {
-        let (message, _, security_header_type, count) = self.unprotect_checked(data, direction)?;
+        let (header, sht, count) = self.verify(data, direction)?;
+        let mut plain = data[PROTECTED_HEADER..].to_vec();
+        self.decipher(&mut plain, sht, count, direction)?;
+        received::<Borrowing>(&header, &plain, sht, direction)?;
         Ok(Verified {
-            plain: (),
-            message,
-            security_header_type,
+            message: plain,
+            security_header_type: sht,
             count,
+            plain: (),
         })
     }
 
-    /// The plain octets of a protected PDU and the message they are, which
-    /// is decoded once to check it: the data container of an EMM TRANSPORT
-    /// is no message.
-    fn unprotect_checked(
+    /// Verify the code of the protected message `data`, and use its NAS
+    /// COUNT: the security header, its type and the COUNT of the message.
+    fn verify(
         &mut self,
         data: &[u8],
         direction: Direction,
-    ) -> Result<(Vec<u8>, Option<OwnedMessage>, SecurityHeaderType, NasCount)> {
-        if data.len() < EPS_SECURITY_HEADER_LEN {
+    ) -> Result<([u8; PROTECTED_HEADER], SecurityHeaderType, NasCount)> {
+        let Some(&header) = data.first_chunk() else {
             return Err(Error::BufferTooShort);
-        }
+        };
         if data[0] & 0x0F != EPS_EMM_PROTOCOL_DISCRIMINATOR {
             return Err(Error::DecodingError(
                 "invalid EPS security protocol discriminator".into(),
@@ -903,46 +956,36 @@ impl SecurityContext {
                 "unsupported EPS security header type for unprotection".into(),
             ));
         }
-        let payload = &data[EPS_SECURITY_HEADER_LEN..];
         // TS 24.301 §4.4.3.3 commits the received NAS COUNT after successful
         // integrity verification. Inner syntax and header-pairing checks must
         // not make an authenticated COUNT reusable.
-        let nas_count = self.core.open(data, 1, direction, ())?;
+        let count = self.core.open(data, 1, direction, ())?;
+        Ok((header, sht, count))
+    }
 
-        let mut plain = payload.to_vec();
-        if matches!(
-            sht,
+    /// Decipher the octets `plain` that were under a security header, where
+    /// its type `sht` says that they are ciphered, in whole or in part.
+    fn decipher(
+        &self,
+        plain: &mut [u8],
+        sht: SecurityHeaderType,
+        count: NasCount,
+        direction: Direction,
+    ) -> Result<()> {
+        match sht {
             SecurityHeaderType::IntegrityProtectedAndCiphered
-                | SecurityHeaderType::IntegrityProtectedAndCipheredWithNewEpsSecurityContext
-                | SecurityHeaderType::SecurityHeaderForTheEmmTransportMessage
-        ) {
-            self.core.cipher(nas_count, (), direction, &mut plain);
-        } else if sht == SecurityHeaderType::IntegrityProtectedAndPartiallyCipheredNasMessage {
-            let (key, algorithm) = (&self.core.keys.ciphering, self.core.ciphering);
-            cipher_control_plane_container(&mut plain, key, nas_count, direction, algorithm)
-                .map_err(|error| refused(error, &plain))?;
-        }
-        if sht == SecurityHeaderType::SecurityHeaderForTheEmmTransportMessage {
-            if !plain.is_empty()
-                && !received_emm_data_container_is_valid(&plain, direction == Direction::Downlink)
-            {
-                return Err(refused(
-                    Error::DecodingError("invalid EMM TRANSPORT data container".into()),
-                    &plain,
-                ));
+            | SecurityHeaderType::IntegrityProtectedAndCipheredWithNewEpsSecurityContext
+            | SecurityHeaderType::SecurityHeaderForTheEmmTransportMessage => {
+                self.core.cipher(count, (), direction, plain);
+                Ok(())
             }
-            return Ok((plain, None, sht, nas_count));
+            SecurityHeaderType::IntegrityProtectedAndPartiallyCipheredNasMessage => {
+                let (key, algorithm) = (&self.core.keys.ciphering, self.core.ciphering);
+                cipher_control_plane_container(plain, key, count, direction, algorithm)
+                    .map_err(|error| refused(error, plain))
+            }
+            _ => Ok(()),
         }
-        let inner = Message::decode_owned_with(
-            &plain,
-            crate::DecodeOptions::STRICT.with_direction(direction),
-        )
-        .map_err(|error| refused(error, &plain))?;
-        validate_sht_message(sht, &inner, direction).map_err(|_| {
-            let error = "EPS security header type does not match message type";
-            refused(Error::DecodingError(error.into()), &plain)
-        })?;
-        Ok((plain, Some(inner), sht, nas_count))
     }
 }
 

@@ -86,6 +86,9 @@ All notable changes to `oxirush-nas` are recorded here.
   among them.
 - `selected_algorithms()` of the 5GS and of the EPS `SecurityContext`: its algorithms as the
   `SecurityAlgorithms` of the SECURITY MODE COMMAND that takes it into use.
+- `unprotect_in_place()` of the 5GS and of the EPS `SecurityContext`: `unprotect()` in the
+  buffer of the received message, which it deciphers in place. The message borrows its octets
+  from there, and `plain` is these octets.
 
 ### Changed
 
