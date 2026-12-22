@@ -54,7 +54,7 @@ macro_rules! nas_ie_struct {
             pub value: $value,
         }
         impl $name {
-            /// Build the IE from its value.
+            /// Creates the IE from its value.
             pub fn new(value: $value) -> Self {
                 Self { value }
             }
@@ -79,12 +79,11 @@ macro_rules! nas_ie_struct {
             pub value: crate::common::Octets<'a>,
         }
         pastey::paste! {
-            #[doc = concat!("[`", stringify!($name), "`] that borrows nothing; see `into_owned`.")]
+            #[doc = concat!("A [`", stringify!($name), "`] that borrows nothing. See `into_owned`.")]
             pub type [<Owned $name>] = $name<'static>;
         }
         impl<'a> $name<'a> {
-            /// Build the IE from its value, which it borrows when it is a
-            /// slice.
+            /// Creates the IE from the octets of its value. It borrows a slice.
             pub fn new(value: impl Into<crate::common::Octets<'a>>) -> Self {
                 Self { value: value.into() }
             }
@@ -95,7 +94,7 @@ macro_rules! nas_ie_struct {
                 Self { value: Default::default() }
             }
 
-            /// The same IE, which borrows nothing: its octets are copied.
+            /// Copies the octets that the IE borrows, so that you can keep it.
             pub fn into_owned(self) -> $name<'static> {
                 $name { value: self.value.into_owned() }
             }
@@ -113,12 +112,11 @@ macro_rules! nas_ie_struct {
     };
 }
 
-/// An IE whose value is one octet: a type 3 IE of one octet, or a type 1 IE,
-/// whose value is a half octet, bits 4 to 1 of an octet that has its IEI or
-/// another half octet in bits 8 to 5. A message puts the half octet beside
-/// its IEI, or beside the half octet that shares its octet. An IE that has a
-/// mandatory octet to itself is that octet, with the spare half octet in bits
-/// 8 to 5 of its value: this is what the type encodes and decodes alone.
+/// An IE whose value is one octet: a type 3 IE of one octet, or a type 1 IE.
+///
+/// The value of a type 1 IE is a half octet, in bits 4 to 1. A message puts it
+/// beside its IEI, or beside the half octet that shares its octet. If the IE is
+/// alone in its octet, bits 8 to 5 of the value are the spare half octet.
 macro_rules! nas_ie_v {
     ($(#[$meta:meta])* $name:ident) => {
         crate::common::nas_ie_struct!(
@@ -306,15 +304,12 @@ macro_rules! nas_ie_lve {
     };
 }
 
-/// Add single-bit flag accessors to an IE.
+/// Adds a getter and a setter for each flag of an IE.
 ///
-/// Each entry gives the flag name, the value octet index (0 is the first
-/// octet after any length field), and the bit as numbered in the
-/// specifications (1 is the least significant bit). Getters return `false`
-/// when the octet is absent, so optional trailing octets read as "not
-/// supported". Setters extend the value with zero octets as needed. The
-/// `half_octet` form applies to IEs whose value is a single `u8`, such as
-/// type 1 IEs.
+/// An entry has the name of the flag, the index of its octet in the value, and
+/// its bit (1 is the least significant). The getter returns `false` if the
+/// octet is missing. The setter adds zero octets as needed. The `half_octet`
+/// form is for an IE whose value is a `u8`.
 #[allow(unused_macros)]
 macro_rules! nas_ie_flags {
     ($name:ident { $( $(#[$doc:meta])* $flag:ident: $octet:literal, $bit:literal; )* }) => {
@@ -328,7 +323,7 @@ macro_rules! nas_ie_flags {
                         .is_some_and(|octet| octet & (1 << ($bit - 1)) != 0)
                 }
 
-                #[doc = concat!("Set [`Self::", stringify!($flag), "`], extending the value with zero octets as needed.")]
+                #[doc = concat!("Sets [`Self::", stringify!($flag), "`], and adds zero octets to the value if needed.")]
                 pub fn [<set_ $flag>](&mut self, value: bool) {
                     if self.value.len() <= $octet {
                         self.value.resize($octet + 1, 0);
@@ -377,7 +372,7 @@ macro_rules! nas_ie_flags {
                     self.value & (1 << ($bit - 1)) != 0
                 }
 
-                #[doc = concat!("Set [`Self::", stringify!($flag), "`].")]
+                #[doc = concat!("Sets [`Self::", stringify!($flag), "`].")]
                 pub fn [<set_ $flag>](&mut self, value: bool) {
                     if value {
                         self.value |= 1 << ($bit - 1);

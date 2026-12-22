@@ -19,16 +19,16 @@
 
 use crate::prelude::*;
 
-/// An IE that a decoder kept without reading it: its IEI, and the octets
-/// after the IEI as they came, with their length indicator if the IE has
-/// one. `Debug` shows the IEI and the length of the data, and not the data:
-/// an IE that is kept unread may hold a key, as RES\* does in an IE whose
-/// length its type refuses.
+/// An IE that a decoder did not read: unknown, repeated, malformed or out of
+/// sequence.
+///
+/// `Debug` prints the length of the data and not the data, because an ignored
+/// IE can contain a key.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub struct UnknownIe<'a> {
-    /// The raw IEI byte as it appeared on the wire.
+    /// The IEI, as it was received.
     pub iei: u8,
-    /// The raw IE data (everything after the IEI byte, including any length field).
+    /// The octets after the IEI, with the length field if there is one.
     pub data: &'a [u8],
 }
 
@@ -42,37 +42,27 @@ impl core::fmt::Debug for UnknownIe<'_> {
 }
 
 impl UnknownIe<'_> {
-    /// Whether the IEI marks an unknown IE as "comprehension required".
+    /// Returns whether a receiver must understand this IE (TS 24.007 §11.2.5).
     ///
-    /// TS 24.007 §11.2.5 applies this to type 4 IEIs with bits 8 to 5 set to
-    /// zero and to type 6 IEIs 0x7E and 0x7F. TS 24.301 and TS 24.501 §7.5.1
-    /// treat such an unknown IE like a mandatory IE error (cause #96).
-    /// Decoding keeps a well-framed one, so the receiver decides what to
-    /// answer: check the `unknown_ies()` of a decoded message. One that is
-    /// cut short fails to decode with `Error::InvalidMandatoryIe`.
+    /// These are the IEIs `00` to `0f`, `7e` and `7f`. A receiver that does not
+    /// know such an IE answers with cause #96 (§7.5.1). `Message::decode`
+    /// accepts the message, so check this on its `unknown_ies()`.
     pub fn is_comprehension_required(&self) -> bool {
         self.iei <= 0x0f || matches!(self.iei, 0x7e | 0x7f)
     }
 
-    /// The IEI as the table of a message has it: that of a type 1 IE is its
+    /// The IEI as the table of a message has it. That of a type 1 IE is its
     /// bits 8 to 5.
     pub(crate) fn table_iei(&self) -> u8 {
         table_iei(self.iei)
     }
 }
 
-/// The IEs of a message that its table has no place for, in the order they
-/// came in: an IEI that the table does not have, and what a receiver
-/// ignores of one that it has (a repetition, an IE out of sequence, one
-/// whose value is not one of its type). They are kept during decode and
-/// written again during encode, which is how an IE of a later release or
-/// of a vendor passes through.
+/// The IEs of a message that the decoder did not read, in the order of the
+/// message.
 ///
-/// They are kept in one buffer, each after its length, so that a message
-/// of many of them costs little more than its octets: a hostile message
-/// is one of thousands of IEs of one octet. For this they do not borrow the
-/// octets of the message, as its other IEs do: a list of slices would take
-/// 16 octets for each IE, where an IE of one octet takes two here.
+/// They are the unknown IEs, and the known ones that a receiver ignores:
+/// repeated, malformed or out of sequence. The message encodes them again.
 ///
 /// ```
 /// use oxirush_nas::nas_5gs::Message;
@@ -85,31 +75,29 @@ impl UnknownIe<'_> {
 /// ```
 #[derive(Clone, Default, PartialEq, Eq)]
 pub struct UnknownIes {
-    /// Each IE after its length: the length of the IEI and the data, seven
-    /// bits an octet with the lowest first and bit 8 set on all but the
-    /// last, then the IEI and the data.
+    /// Each IE after its length. The length counts the IEI and the data. It has
+    /// seven bits an octet, the lowest first, and bit 8 is set on all octets
+    /// but the last.
     octets: Vec<u8>,
 }
 
 impl UnknownIes {
-    /// No IE.
+    /// Creates an empty list.
     pub const fn new() -> Self {
         Self { octets: Vec::new() }
     }
 
-    /// How many IEs there are. They are counted: the IEs are kept one
-    /// after the other, without a table of them.
+    /// Returns the number of IEs. It reads the whole list.
     pub fn len(&self) -> usize {
         self.iter().count()
     }
 
-    /// Whether there is none.
+    /// Returns whether the list is empty.
     pub fn is_empty(&self) -> bool {
         self.octets.is_empty()
     }
 
-    /// Add the IE of the IEI `iei` whose octets after the IEI are `data`,
-    /// after those that are there.
+    /// Adds an IE at the end. `data` is the octets after the IEI.
     pub fn push(&mut self, iei: u8, data: &[u8]) {
         self.length(1 + data.len());
         self.octets.push(iei);
@@ -132,20 +120,19 @@ impl UnknownIes {
         self.octets.push(length as u8);
     }
 
-    /// The IEs, in the order they came in.
+    /// Returns an iterator over the IEs, in the order of the message.
     pub fn iter(&self) -> UnknownIesIter<'_> {
         UnknownIesIter {
             octets: &self.octets,
         }
     }
 
-    /// The IE at the place `at`, counted from zero. The IEs are read one
-    /// after the other: this reads those before it.
+    /// Returns the IE at index `at`. It reads the list up to there.
     pub fn get(&self, at: usize) -> Option<UnknownIe<'_>> {
         self.iter().nth(at)
     }
 
-    /// Take every IE out.
+    /// Removes every IE.
     pub fn clear(&mut self) {
         self.octets.clear();
     }
@@ -179,7 +166,7 @@ impl<'a> FromIterator<UnknownIe<'a>> for UnknownIes {
 /// No IE: what a message that keeps none has.
 pub(crate) static NO_UNKNOWN_IES: UnknownIes = UnknownIes::new();
 
-/// The IEs of an [`UnknownIes`], one after the other.
+/// An iterator over an [`UnknownIes`].
 #[derive(Debug, Clone)]
 pub struct UnknownIesIter<'a> {
     octets: &'a [u8],

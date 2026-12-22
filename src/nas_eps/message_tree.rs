@@ -313,17 +313,12 @@ impl Message<'_> {
         .and_then(sendable)
     }
 
-    /// The octets of the plain message that a tree writes, which ends
-    /// before a mandatory IE: the tree leaves out that IE and each mandatory
-    /// IE after it, and has no optional IE. These are the octets that
-    /// [`Self::read_incomplete`] reads as that tree, which
-    /// [`Self::from_tree`] refuses.
+    /// Encodes the tree of a message that ends before a mandatory IE.
     ///
-    /// The mandatory IEs of a message come first, in the order of its table
-    /// and without an IEI (TS 24.007 §11.2), so a message that lacks one
-    /// ends before it. A receiver refuses such a message (TS 24.301
-    /// §7.5.1): a UE sends one on purpose alone. A SERVICE REQUEST, whose
-    /// header is of its own, is not written so.
+    /// The tree has the IEs of the message up to its end, and no optional IE,
+    /// as [`Self::read_incomplete`] returns it. [`Self::from_tree`] refuses
+    /// such a tree, and a receiver refuses such a message (§7.5.1). Use this
+    /// method to test a receiver.
     ///
     /// ```
     /// use oxirush_nas::nas_eps::Message;
@@ -341,13 +336,14 @@ impl Message<'_> {
     ///
     /// # Errors
     ///
-    /// A tree that [`Self::from_tree`] refuses for another reason than a
-    /// mandatory IE that it leaves out; a tree that has every mandatory IE;
-    /// one that writes an IE after the first mandatory IE that it lacks,
-    /// mandatory or optional; one whose message would end inside an octet
-    /// (before a half octet that shares its octet with the IE before it);
-    /// one without a `message-type`; and one under a security header: a
-    /// security context protects the octets of the plain message.
+    /// Returns an error if the tree:
+    ///
+    /// - has every mandatory IE, or an IE after the first missing one
+    /// - ends in the middle of an octet, before the second of two IEs of half
+    ///   an octet
+    /// - has no `message-type`
+    /// - has a `security-header`
+    /// - is wrong in another way that [`Self::from_tree`] refuses
     pub fn write_incomplete(tree: oxirush_utils::tree::Value) -> Result<Vec<u8>> {
         let (protection, tree) = message_tree::protection_of(tree).map_err(Error::EncodingError)?;
         if protection.is_some() {
@@ -705,12 +701,11 @@ fn no_message(kind: &str) -> String {
 }
 
 impl Message<'_> {
-    /// Whether this message means what `other` means: each IE of one has
-    /// the octets of the same IE of the other, or octets that its value
-    /// reads the same where the value says all that they mean, as the unit
-    /// of a timer does not; and both have the same IEs that their table has
-    /// no place for, in the same order. The order of their optional IEs may
-    /// differ. [`Self::to_tree`] lists what a value leaves open.
+    /// Returns whether two messages mean the same.
+    ///
+    /// Their optional IEs can be in another order, and their octets can differ
+    /// where [`Self::to_tree`] says so, such as in the unit of a timer. `==`
+    /// compares the octets of each IE.
     ///
     /// ```
     /// use oxirush_nas::nas_eps::Message;
@@ -727,44 +722,12 @@ impl Message<'_> {
             == message_tree::meant(other, message_tree::Scope::NONE)
     }
 
-    /// This message as a tree: its `message-type` and its IEs by name, each
-    /// with its value, or as `{"octets": "…"}` when it has no readable value.
+    /// Returns the tree of the message.
     ///
-    /// What the type of the message
-    /// decides is left out (the protocol discriminator, and a plain security
-    /// header type), and so are the optional IEs that the message does not
-    /// have. The message in a container is its own tree, and the header that
-    /// protects a message is its `security-header`. A SERVICE REQUEST has no
-    /// `message-type`.
-    ///
-    /// A tree says what a message means, and a message is written from it:
-    /// [`Self::from_tree`] of the tree of a message gives a message that
-    /// means what this one means ([`Self::means_the_same`]). An IE whose
-    /// value does not write it back is shown by its octets: one that has
-    /// more in its octets than its value says, as a spare bit that is set
-    /// or a part that the crate does not read. The message that is written
-    /// has the octets of this one, except where a value says all that the
-    /// octets mean and does not decide them:
-    ///
-    /// - A GPRS timer of one octet is its seconds, or deactivated: the
-    ///   unit that counts them, and the count of a timer that is
-    ///   deactivated, are those that the encoder chooses.
-    /// - A tracking area identity list that a sender may send is its
-    ///   tracking areas: the partial lists that they are in, and their
-    ///   types, are those that the encoder chooses.
-    /// - An IE of flags, as a capability, is the flags that are set: octets
-    ///   of zeros at its end say what their absence says, and the IE that
-    ///   is written has the fewest octets that its clause gives it.
-    /// - The optional IEs are in the order of the message table, each under
-    ///   the first IEI of its place. The IEs that the table has no place
-    ///   for are in `unknown-ies`, one text of the octets of each with a
-    ///   space between two of them, and come after them
-    ///   in the order they came in: an IEI that the table does not have,
-    ///   and what a receiver ignores of one that it has, a repetition, an
-    ///   IE out of sequence or one whose value is not one of its type.
-    ///
-    /// [`Self::with_tree`] keeps the octets of every IE that an edit does not
-    /// change.
+    /// The tree has the `message-type`, the fields of the header, and each IE
+    /// by its name. It leaves out the optional IEs that the message does not
+    /// have and what the type decides: the protocol discriminator, and a plain
+    /// security header type. A SERVICE REQUEST has no `message-type`.
     ///
     /// ```
     /// use oxirush_nas::nas_eps::Message;
@@ -776,6 +739,24 @@ impl Message<'_> {
     /// assert_eq!(reject.to_tree(), tree);
     /// assert_eq!(Message::from_tree(tree).unwrap(), reject);
     /// ```
+    ///
+    /// - An IE without a readable value is `{"octets": "…"}`. So is one with
+    ///   octets that its value does not show, such as a spare bit that is set.
+    /// - The message in a container is its own tree.
+    /// - The security header of a protected message is `security-header`. A
+    ///   ciphered message is `ciphered-message`.
+    /// - The IEs that the decoder did not read are one text in `unknown-ies`,
+    ///   in hexadecimal.
+    ///
+    /// [`Self::from_tree`] returns a message that means the same
+    /// ([`Self::means_the_same`]). Its octets can differ in:
+    ///
+    /// - the unit of a GPRS timer of one octet
+    /// - the partial lists of a tracking area identity list
+    /// - the zeros at the end of a capability
+    /// - the order of the optional IEs, and the IEI of an IE that has two
+    ///
+    /// [`Self::with_tree`] keeps the octets of every IE that you do not change.
     pub fn to_tree(&self) -> oxirush_utils::tree::Value {
         match self {
             Self::ServiceRequest(request) => request.tree(),
@@ -784,27 +765,27 @@ impl Message<'_> {
         }
     }
 
-    /// The message that a tree writes, as [`Self::to_tree`] shows one: its
-    /// `message-type` names it, and each other member is an IE or a field of
-    /// its header with its value, or `{"octets": "…"}` for the octets of an
-    /// IE as they are sent. What the type of the message decides of its
-    /// header is given where the tree leaves it out, and nothing else is: a
-    /// mandatory IE that it leaves out is an error.
+    /// Creates the message that a tree describes. The tree has the form of
+    /// [`Self::to_tree`].
     ///
-    /// The `message-type` is the name of the type or its number. A field of
-    /// the header that the type does not decide is written, as the
-    /// `eps-bearer-identity` and the `procedure-transaction-identity` of an
-    /// ESM message.
+    /// The `message-type` is a name or a number. An IE is a value, or
+    /// `{"octets": "…"}` for its octets. The tree can leave out what `to_tree`
+    /// leaves out. It must have the other fields of the header, such as the
+    /// `eps-bearer-identity` and the `procedure-transaction-identity` of an ESM
+    /// message.
     ///
-    /// A tree with a `security-header` writes a message under that header:
-    /// every field of the header is written, the code among them, and what
-    /// else the tree has is the plain message, or `ciphered-message` alone
-    /// with the `octets` of one that is ciphered.
+    /// With a `security-header`, the tree describes a protected message. It
+    /// must have every field of that header, with the message authentication
+    /// code.
     ///
-    /// The message that comes back is one that [`Self::encode`] encodes. Two
-    /// are not: a plain message under a header that says it is ciphered, and
-    /// an EMM TRANSPORT with a `data-container`, which are what a security
-    /// context deciphered and have no octets before one ciphers them.
+    /// [`Self::encode`] encodes the result, except for a plain message or a
+    /// `data-container` under a header that says that it is ciphered. A
+    /// security context encrypts that one.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error for an unknown name, a value that its IE cannot carry,
+    /// or a missing mandatory IE. The error has the path of the value.
     pub fn from_tree(tree: oxirush_utils::tree::Value) -> Result<Self> {
         let (protection, tree) = message_tree::protection_of(tree).map_err(Error::EncodingError)?;
         let Some((header, ciphered)) = protection else {
@@ -828,13 +809,11 @@ impl Message<'_> {
         sendable(Self::SecurityProtected(header, Box::new(message)))
     }
 
-    /// The values at `path` in the [tree](Self::to_tree) of the message, as
-    /// [`paths::select`](crate::paths::select) gives them, and the octets of
-    /// an IE that `octets` after its name selects as the message has them: the
-    /// value part of the IE, without its IEI and its length, in hexadecimal.
-    /// A tree has the value of an IE, and its octets where the value does not
-    /// write them back; the message has the octets of each IE, also in a
-    /// container: `/nas/nas-message-container/5gmm-capability/octets`.
+    /// Returns the values at a path of the [tree](Self::to_tree) of the
+    /// message.
+    ///
+    /// `octets` after the name of an IE gives the octets of its value in
+    /// hexadecimal, without the IEI and the length.
     ///
     /// ```
     /// use oxirush_nas::nas_eps::Message;
@@ -849,8 +828,8 @@ impl Message<'_> {
     ///
     /// # Errors
     ///
-    /// Those of [`paths::select`](crate::paths::select), and `octets` after
-    /// a field of a header, which has no octets of its own.
+    /// The same as [`paths::select`](crate::paths::select). It also returns an
+    /// error for `octets` after a field of the header.
     pub fn select(
         &self,
         path: &str,
@@ -858,9 +837,11 @@ impl Message<'_> {
         self.select_in(&self.to_tree(), path)
     }
 
-    /// [`Self::select`] in `tree`, the [tree](Self::to_tree) of the message
-    /// that the caller built already: several selections in one message
-    /// build its tree once.
+    /// Returns the values at a path in `tree`, which must be the
+    /// [tree](Self::to_tree) of the message.
+    ///
+    /// It is faster than [`Self::select`] if you read several paths of one
+    /// message.
     ///
     /// ```
     /// use oxirush_nas::nas_eps::Message;
@@ -876,8 +857,7 @@ impl Message<'_> {
     ///
     /// # Errors
     ///
-    /// Those of [`Self::select`]. A tree that is not that of the message
-    /// selects what it has, and the octets of the message.
+    /// The same as [`Self::select`].
     pub fn select_in(
         &self,
         tree: &oxirush_utils::tree::Value,
@@ -887,11 +867,11 @@ impl Message<'_> {
         crate::paths::of_message(tree, &path, |ie| message_tree::ie_octets(self, ie))
     }
 
-    /// [`Self::select`] of a path read once, which builds the tree of the
-    /// IE that the path names alone, and of the header: what it selects, and
-    /// the errors that it reports, are those of [`Self::select`]. A path that
-    /// names every IE (`*`), or that is not a path of a message, builds the
-    /// whole tree.
+    /// Returns the values at a parsed path.
+    ///
+    /// It returns what [`Self::select`] returns, and is faster: it parses no
+    /// path, and builds only the tree of the IE that the path names. For a path
+    /// with `*` instead of an IE, it builds the whole tree.
     ///
     /// ```
     /// use oxirush_nas::nas_eps::Message;
@@ -907,7 +887,7 @@ impl Message<'_> {
     ///
     /// # Errors
     ///
-    /// Those of [`Self::select`].
+    /// The same as [`Self::select`].
     pub fn select_at(
         &self,
         path: &oxirush_utils::tree::Path,
@@ -917,24 +897,15 @@ impl Message<'_> {
         crate::paths::of_message(&tree, path, |ie| message_tree::ie_octets(self, ie))
     }
 
-    /// The message that an edited tree of this one writes: this message, with
-    /// what the tree changes.
+    /// Returns the message with the changes of an edited [tree](Self::to_tree).
     ///
-    /// An IE that the tree leaves as [`Self::to_tree`] shows it keeps its octets.
-    /// An IE whose value the tree changes is encoded from it, and one written as
-    /// `{"octets": "…"}` has those octets, whatever they are: its length follows.
-    /// An IE that the tree leaves out is taken out of the message, and an optional
-    /// IE that the message does not have is added from what the tree writes. The
-    /// message is otherwise this one, with its unknown IEs.
+    /// An IE that the tree does not change keeps its octets. An IE that the
+    /// tree does not have is removed. An IE that the message does not have is
+    /// added.
     ///
-    /// Nothing that the tree says is ignored: a name that does not exist, a member
-    /// that an IE or a value does not have, and a value that its IE cannot carry
-    /// are errors. The message authentication code of a security header is that of
-    /// the octets it was computed over: an edit of the message under the header that
-    /// keeps the code is an error, and the code that the tree writes in
-    /// `security-header` is taken as it is. The message that comes back is one that
-    /// [`Self::encode`] encodes; what it says is not checked against the rules of a
-    /// sender, which `validate()` has.
+    /// [`Self::encode`] encodes the result, and
+    /// [`validate()`](crate::Validate::validate) says whether a
+    /// sender may send it.
     ///
     /// ```
     /// use oxirush_nas::nas_eps::Message;
@@ -947,6 +918,14 @@ impl Message<'_> {
     /// let edited = reject.with_tree(tree).unwrap();
     /// assert_eq!(edited.encode().unwrap(), [0x07, 0x44, 0x16]);
     /// ```
+    ///
+    /// # Errors
+    ///
+    /// Returns an error for an unknown name, a value that its IE cannot carry,
+    /// or a missing mandatory IE.
+    ///
+    /// It also returns an error if the message inside a security header changes
+    /// and the message authentication code does not.
     pub fn with_tree(&self, tree: oxirush_utils::tree::Value) -> Result<Self> {
         let before = self.to_tree();
         let edited = match self {
@@ -985,11 +964,11 @@ impl Message<'_> {
         Ok(edited)
     }
 
-    /// The message with the IE `name` as `value` writes it, as
-    /// [`Self::with_tree`] writes the tree with that member: `None` takes an
-    /// optional IE out. Only the tree of that IE and of the header is built;
-    /// the other IEs keep their octets. `name` is the name of the IE in the
-    /// tree, written however a path writes it.
+    /// Sets the IE `name` from the tree of its value, or removes an optional IE
+    /// with `None`.
+    ///
+    /// It does what [`Self::with_tree`] does for one member of the tree, and is
+    /// faster: it builds only the tree of that IE.
     ///
     /// ```
     /// use oxirush_nas::nas_eps::Message;
@@ -1003,7 +982,7 @@ impl Message<'_> {
     ///
     /// # Errors
     ///
-    /// Those of [`Self::with_tree`]; the message is then as it was.
+    /// The same as [`Self::with_tree`]. The message is then unchanged.
     pub fn set_ie(&mut self, name: &str, value: Option<oxirush_utils::tree::Value>) -> Result<()> {
         // A message without a table is written from its whole tree.
         if matches!(self, Self::ServiceRequest(_) | Self::EmmTransport(_)) {
@@ -1026,12 +1005,12 @@ impl Message<'_> {
     }
 }
 
-/// The message `message` that a tree wrote, if it is one that is
-/// sent: what the header of a plain message cannot have is refused by the
-/// name of its member, and whatever else has no octets as encoding refuses
-/// it. A message that is not ciphered under a header that says it is, and an
-/// EMM TRANSPORT whose container is not, have no octets before a security
-/// context ciphers them, and are what they are.
+/// Returns the message that a tree wrote, or an error if it cannot be sent.
+///
+/// The error for a header that a plain message cannot have has the name of the
+/// member. Two messages are accepted although they have no octets before a
+/// security context encrypts them: one under a security header that says that
+/// it is ciphered, and an EMM TRANSPORT with a plain container.
 fn sendable(message: Message) -> Result<Message> {
     use crate::nas_eps::SecurityHeaderType::{
         IntegrityProtectedAndCiphered, IntegrityProtectedAndCipheredWithNewEpsSecurityContext,
@@ -1057,10 +1036,10 @@ fn sendable(message: Message) -> Result<Message> {
 }
 
 impl EmmMessageType {
-    /// The rows of the table of the message of this type, mandatory IEs
-    /// first: none for a type that the crate has no message of. A DETACH
-    /// REQUEST has the IEs of the UE's and of the network's, and its detach
-    /// type takes the value of either.
+    /// Returns the rows of the table of the message, mandatory IEs first. A
+    /// DETACH REQUEST has those of the UE and of the network.
+    ///
+    /// It is empty for an unknown type.
     pub fn ies(self) -> Vec<crate::IeRow> {
         use crate::nas_eps::EmmMessage;
         match self {
@@ -1083,10 +1062,10 @@ impl EmmMessageType {
         }
     }
 
-    /// The names of the members that the tree of a message of this type can
-    /// have: the fields of its header, then its IEs in the order of the
-    /// message, with those that are optional. A type that the crate has no
-    /// message of has none.
+    /// Returns the names that the tree of a message of this type can have: the
+    /// fields of the header, then the IEs.
+    ///
+    /// It is empty for an unknown type.
     pub fn names(self) -> Vec<String> {
         use crate::nas_eps::EmmMessage;
         match self {
@@ -1105,16 +1084,17 @@ impl EmmMessageType {
 }
 
 impl EsmMessageType {
-    /// The rows of the table of the message of this type, mandatory IEs
-    /// first: none for a type that the crate has no message of.
+    /// Returns the rows of the table of the message, mandatory IEs first.
+    ///
+    /// It is empty for an unknown type.
     pub fn ies(self) -> Vec<crate::IeRow> {
         message_tree::ies(&[&format!("{self:?}")], EsmMessage::ies_named)
     }
 
-    /// The names of the members that the tree of a message of this type can
-    /// have: the fields of its header, then its IEs in the order of the
-    /// message, with those that are optional. A type that the crate has no
-    /// message of has none.
+    /// Returns the names that the tree of a message of this type can have: the
+    /// fields of the header, then the IEs.
+    ///
+    /// It is empty for an unknown type.
     pub fn names(self) -> Vec<String> {
         message_tree::names(
             &ESM_HEADER,

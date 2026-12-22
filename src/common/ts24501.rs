@@ -15,12 +15,10 @@
    limitations under the License.
 */
 
-//! Value grammars defined in TS 24.501 and delegated to by TS 24.301.
+//! The IEs of TS 24.501 that TS 24.301 refers to.
 //!
-//! The macros here add the grammar of each clause to its IE type, which is
-//! one type for both protocols (`common::types`). Typed getters follow the
-//! receiver rules of TS 24.007 §11.1.4 and §11.4.2; `is_well_formed()`
-//! checks sender rules.
+//! Getters follow the rules for a receiver (TS 24.007 §11.1.4 and §11.4.2).
+//! `is_well_formed()` checks the rules for a sender.
 
 use crate::common::Plmn;
 use crate::common::field_table::field_row;
@@ -43,21 +41,22 @@ oxirush_utils::bits! {
 crate::common::field_table::table_ie!(UeStatus, octets, 1..=1, receives 0, trailing);
 
 impl UeStatus<'_> {
-    /// Build from both registration states with the spare bits clear.
+    /// Creates the IE from both registration states with the spare bits clear.
     pub fn from_status(n1_reg: bool, s1_reg: bool) -> Self {
         Self::new([(u8::from(n1_reg) << 1) | u8::from(s1_reg)])
     }
 
     /// The sender rule that [`Self::is_well_formed`] checks, as `validate()` says it.
     pub(crate) const SENDER_RULE: &'static str = "one octet with bits 8 to 3 clear";
-    /// Sender check: one octet with bits 8 to 3 clear.
+    /// Returns whether a sender may send this value: one octet with bits 8 to 3
+    /// clear.
     pub fn is_well_formed(&self) -> bool {
         matches!(self.value.as_slice(), [octet] if octet & 0xfc == 0)
     }
 }
 
-/// An inclusive port range: the lowest then the highest port number, each
-/// two octets (TS 24.501 §9.11.4.29, TS 24.301 §9.9.4.20).
+/// A range of ports, from the lowest to the highest (TS 24.501 §9.11.4.29, TS
+/// 24.301 §9.9.4.20).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PortRange {
     /// Lowest port number.
@@ -75,11 +74,9 @@ crate::common::readable::serde_by_readable!(PortRange);
 // TS 24.301 §9.9.3.76): up to 85 PLMN identities in decreasing priority.
 crate::common::plmn_sequence_ie!(ListOfPlmnsToBeUsedInDisasterCondition, 0, 85);
 
-/// UE radio capability ID (TS 24.501 §9.11.3.68; TS 24.301 §9.9.3.60):
-/// hexadecimal digits, first digit in the low nibble, with an 0xF filler
-/// after an odd count.
+/// UE radio capability ID (TS 24.501 §9.11.3.68, TS 24.301 §9.9.3.60).
 impl UeRadioCapabilityId<'_> {
-    /// Hexadecimal digits in lower case; the filler ends the ID.
+    /// Returns the ID as hexadecimal digits in lower case.
     pub fn id_string(&self) -> Option<String> {
         let mut id = String::with_capacity(self.value.len() * 2);
         for (index, &octet) in self.value.iter().enumerate() {
@@ -92,7 +89,7 @@ impl UeRadioCapabilityId<'_> {
         (!id.is_empty()).then_some(id)
     }
 
-    /// Build from hexadecimal digits, at least one.
+    /// Creates the IE from hexadecimal digits, at least one.
     pub fn from_id_string(id: &str) -> core::result::Result<Self, crate::common::ValueError> {
         use crate::common::ValueError;
         const MEMBER: &str = "ue-radio-capability-id";
@@ -133,12 +130,12 @@ oxirush_utils::bits! {
 crate::common::field_table::table_ie!(UeRadioCapabilityIdDeletionIndication, octet, 1..=1, receives 1, code);
 
 impl UeRadioCapabilityIdDeletionIndication {
-    /// Build from a deletion request with the spare bit clear.
+    /// Creates the IE from a deletion request with the spare bit clear.
     pub fn from_deletion_request(request: RadioCapabilityIdDeletionRequest) -> Self {
         Self::new(u8::from(request))
     }
 
-    /// Build from the code of a deletion request, 0 to 7.
+    /// Creates the IE from the code of a deletion request, 0 to 7.
     pub fn from_deletion_request_raw(
         request: u8,
     ) -> core::result::Result<Self, crate::common::ValueError> {
@@ -157,17 +154,19 @@ impl RegistrationWaitRange<'_> {
             .then(|| unit.seconds_multiplier() * u64::from(octet & 0x1f))
     }
 
-    /// Minimum wait time in seconds; `None` if deactivated or missing.
+    /// Returns the minimum wait time in seconds, or `None` if deactivated or
+    /// missing.
     pub fn min_seconds(&self) -> Option<u64> {
         Self::wait_seconds(self.value.first())
     }
 
-    /// Maximum wait time in seconds; `None` if deactivated or missing.
+    /// Returns the maximum wait time in seconds, or `None` if deactivated or
+    /// missing.
     pub fn max_seconds(&self) -> Option<u64> {
         Self::wait_seconds(self.value.get(1))
     }
 
-    /// Build from wait times in seconds, each exactly representable as
+    /// Creates the IE from wait times in seconds, each exactly representable as
     /// a GPRS timer octet.
     pub fn from_range(
         min_seconds: u64,
@@ -183,8 +182,8 @@ impl RegistrationWaitRange<'_> {
     /// The sender rule that [`Self::is_well_formed`] checks, as `validate()` says it.
     pub(crate) const SENDER_RULE: &'static str =
         "two octets with defined units and minimum not above maximum";
-    /// Sender check: two octets with defined units and minimum not
-    /// above maximum.
+    /// Returns whether a sender may send this value: two octets with defined
+    /// units and minimum not above maximum.
     pub fn is_well_formed(&self) -> bool {
         let defined =
             |octet: &u8| crate::common::ts24008::GprsTimerUnit::named(octet >> 5).is_some();
@@ -196,20 +195,21 @@ impl RegistrationWaitRange<'_> {
 /// PLMN identity (TS 24.501 §9.11.3.85; TS 24.301 §9.9.3.77): MCC and MNC
 /// in three octets. Octets after the third are ignored.
 impl PlmnIdentity<'_> {
-    /// The PLMN identity; `None` for fewer than three octets or a
+    /// Returns the PLMN identity, or `None` for fewer than three octets or a
     /// digit that does not decode.
     pub fn plmn(&self) -> Option<Plmn> {
         crate::common::plmn_at(self.value.get(..3)?)
     }
 
-    /// Build from a PLMN identity.
+    /// Creates the IE from a PLMN identity.
     pub fn from_plmn(plmn: &Plmn) -> Self {
         Self::new(plmn.to_nas_octets())
     }
 
     /// The sender rule that [`Self::is_well_formed`] checks, as `validate()` says it.
     pub(crate) const SENDER_RULE: &'static str = "exactly three octets that decode";
-    /// Sender check: exactly three octets that decode.
+    /// Returns whether a sender may send this value: exactly three octets that
+    /// decode.
     pub fn is_well_formed(&self) -> bool {
         self.value.len() == 3 && self.plmn().is_some()
     }

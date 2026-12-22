@@ -15,26 +15,19 @@
    limitations under the License.
 */
 
-//! Raw wire-format Information Element types and codec traits.
+//! The IE types of 5G.
 //!
-//! This is **Layer 1** of the crate. Every information element (IE) struct
-//! here holds the value of its IE in a `pub value` field, and implements
-//! [`Encode`]/[`Decode`] for the format that 3GPP TS 24.007 &sect;11.2 gives
-//! the IE without its information element identifier (IEI). The IEI is that
-//! of the place the IE has in a message: the message writes and reads it,
-//! and an IE type is the same whether its field is mandatory or optional.
+//! An IE type holds the octets of its value in the field `value`. It does not
+//! have the IEI, which belongs to the message.
 //!
-//! For typed, semantic access to these bytes (enums, parsers, builders), see the
-//! [`ie`](crate::nas_5gs::ie) module (Layer 3).
+//! | Format | Length field | `value` | Example |
+//! |--------|--------------|---------|---------|
+//! | V | none | `u8`, `u16`, or [`Octets`] of a fixed length | [`GmmCause`], [`GprsTimer`] |
+//! | Half octet | none | `u8`, four bits | [`MicoIndication`] |
+//! | LV | one octet | [`Octets`] | [`Nssai`], [`Dnn`], [`Abba`] |
+//! | LV-E | two octets | [`Octets`] | [`MobileIdentity`], [`EapMessage`] |
 //!
-//! # IE format summary
-//!
-//! | Format | Length indicator | `value` | Example |
-//! |--------|------------------|---------|---------|
-//! | V      | none             | `u8`, `u16`, or [`Octets`] of a fixed length | [`GmmCause`], [`GprsTimer`] |
-//! | Half octet | none         | `u8`, four bits | [`MicoIndication`] |
-//! | LV     | one octet        | [`Octets`] | [`Nssai`], [`Dnn`], [`Abba`] |
-//! | LV-E   | two octets       | [`Octets`] | [`MobileIdentity`], [`EapMessage`] |
+//! The methods and constructors of the types are in [`crate::nas_5gs::ie`].
 
 // `Result` is not re-exported: `use oxirush_nas::nas_5gs::*` would replace the
 // `Result` of the standard library with an alias that takes one type.
@@ -101,10 +94,9 @@ nas_ie_v!(
     ControlPlaneServiceType
 );
 nas_ie_v!(
-    /// 5GS Identity Type (TS 24.501 §9.11.3.3). Type 3, one octet.
+    /// 5GS identity type (TS 24.501 §9.11.3.3). V format (1 byte).
     ///
-    /// Only the lower 3 bits are significant. Use [`MobileIdentityType5gs`](crate::identity::MobileIdentityType5gs)
-    /// for typed access through its `identity_type()` method.
+    /// `identity_type()` returns its value.
     IdentityType
 );
 nas_ie_v!(
@@ -116,9 +108,11 @@ nas_ie_v!(
     ServiceType
 );
 nas_ie_lv!(
-    /// T3512 value and requested T3512 value (TS 24.501 §8.2.7.16,
-    /// §8.2.6.39): a GPRS timer 3 (§9.11.2.5) whose unit may be 320 hours
-    /// (TS 24.008 Table 10.5.163a NOTE 1). LV format.
+    /// T3512 value and requested T3512 value (TS 24.501 §8.2.7.16 and
+    /// §8.2.6.39). LV format.
+    ///
+    /// It is a GPRS timer 3 whose unit can be 320 hours (TS 24.008 table
+    /// 10.5.163a, NOTE 1).
     T3512Value
 );
 nas_ie_v!(
@@ -136,11 +130,10 @@ nas_ie_v!(
     KeySetIdentifier
 );
 nas_ie_v!(
-    /// Payload Container Type (TS 24.501 §9.11.3.40). Type 1 or, with spare
-    /// bits, one octet.
+    /// Payload container type (TS 24.501 §9.11.3.40). Half octet, or one octet
+    /// with spare bits.
     ///
-    /// Only the lower 4 bits are significant. Use [`PayloadContainerKind`](crate::nas_5gs::PayloadContainerKind)
-    /// for typed access through its `kind()` method.
+    /// `kind()` returns its value.
     PayloadContainerType
 );
 nas_ie_v!(
@@ -163,10 +156,8 @@ nas_ie_v_u16!(
     IntegrityProtectionMaximumDataRate
 );
 nas_ie_v_fixed!(
-    /// Maximum Number of Supported Packet Filters (TS 24.501 §9.11.4.9).
-    ///
-    /// Type 3 IE per TS 24.007 §11.2.4: a **fixed 2-octet value** (an 11-bit
-    /// count and 5 spare bits) after the IEI, without a length octet.
+    /// Maximum number of supported packet filters (TS 24.501 §9.11.4.9). V
+    /// format (2 bytes).
     MaximumNumberOfSupportedPacketFilters, 2
 );
 
@@ -202,12 +193,11 @@ nas_ie_lv!(
 // ── LV-E format (extended variable-length) ───────────────────────────────────
 
 nas_ie_lve!(
-    /// 5GS Mobile Identity (TS 24.501 §9.11.3.4). LV-E format.
+    /// 5GS mobile identity (TS 24.501 §9.11.3.4). LV-E format.
     ///
-    /// The identity has a reader and a builder for each type: `as_suci`,
-    /// `as_guti`, `as_s_tmsi`, `as_imei`, `as_imeisv`, `as_mac_address`,
-    /// `as_eui64`, and the `from_` of each. `Display` prints it whole, as the
-    /// service based interfaces write it.
+    /// Each type of identity has a getter and a constructor, such as `as_suci`
+    /// and `from_suci`. `Display` prints the identity as the service based
+    /// interfaces write it.
     ///
     /// ```
     /// use oxirush_nas::identity::{Guti5g, MobileIdentityType5gs, Plmn};
@@ -351,11 +341,11 @@ nas_ie_lv!(
     Dnn
 );
 nas_ie_lv!(
-    /// Intra N1 mode NAS transparent container (TS 24.501 §9.11.2.6). LV format.
+    /// Intra N1 mode NAS transparent container (TS 24.501 §9.11.2.6). LV
+    /// format.
     ///
-    /// No NAS message carries it: its value is the NASC of an NGAP HANDOVER
-    /// REQUEST within 5GS. Its tree has its fields by name, as that of
-    /// [`S1ModeToN1ModeNasTransparentContainer`] has.
+    /// It is the NAS container (NASC) of an NGAP HANDOVER REQUEST within 5GS.
+    /// No NAS message contains it.
     IntraN1ModeNasTransparentContainer
 );
 nas_ie_lv!(
@@ -459,13 +449,11 @@ nas_ie_lv!(
     RejectedNssai
 );
 nas_ie_lv!(
-    /// S1 mode to N1 mode NAS transparent container (TS 24.501 §9.11.2.9). LV format.
+    /// S1 mode to N1 mode NAS transparent container (TS 24.501 §9.11.2.9). LV
+    /// format.
     ///
-    /// No NAS message carries it: its value is the NASC of an NGAP HANDOVER
-    /// REQUEST from EPS, which the UE takes as an implicit SECURITY MODE
-    /// COMMAND. Its tree has its fields by name, the algorithms and the ngKSI
-    /// as a SECURITY MODE COMMAND names them; one with a spare bit set is
-    /// shown by its octets.
+    /// It is the NAS container (NASC) of an NGAP HANDOVER REQUEST from EPS. No
+    /// NAS message contains it. The UE reads it as a SECURITY MODE COMMAND.
     ///
     /// ```
     /// # #[cfg(feature = "tree")] {
@@ -544,10 +532,9 @@ nas_ie_lve!(
     CagInformationList
 );
 nas_ie_lve!(
-    /// Ciphering Key Data (TS 24.501 §9.11.3.18C). LV-E format.
+    /// Ciphering key data (TS 24.501 §9.11.3.18C). LV-E format.
     ///
-    /// Its sets hold the ciphering keys of the positioning SIBs: `Debug`
-    /// prints the length of its octets alone.
+    /// It contains keys: `Debug` prints only the length.
     CipheringKeyData, secret
 );
 /// A key by its length alone: `hidden (16 octets)`.
@@ -557,11 +544,10 @@ impl core::fmt::Display for CipheringKeyData<'_> {
     }
 }
 nas_ie_lve!(
-    /// EAP Message (TS 24.501 §9.11.2.2). LV-E format.
+    /// EAP message (TS 24.501 §9.11.2.2). LV-E format.
     ///
-    /// `Debug` prints the header of the EAP packet and its length, and not its
-    /// attributes: those of an EAP-AKA' response hold RES (AT_RES, RFC 4187
-    /// §9.4), and other methods carry keys in theirs.
+    /// `Debug` prints the header of the EAP packet and its length. It hides the
+    /// attributes, which can contain RES or a key.
     EapMessage, own_debug
 );
 nas_ie_lve!(
@@ -613,10 +599,9 @@ nas_ie_lve!(
     QosFlowDescriptions
 );
 nas_ie_lve!(
-    /// Received MBS Container (TS 24.501 §9.11.4.31). LV-E format.
+    /// Received MBS container (TS 24.501 §9.11.4.31). LV-E format.
     ///
-    /// Its MBS security key sets hold the MSK: `Debug` prints the length of
-    /// its octets alone.
+    /// It contains keys: `Debug` prints only the length.
     ReceivedMbsContainer, secret
 );
 /// A key by its length alone: `hidden (16 octets)`.
@@ -659,8 +644,7 @@ nas_ie_lv!(
 nas_ie_lv!(
     /// AUN3 device security key (TS 24.501 §9.11.3.107). LV format.
     ///
-    /// It holds a key: `Debug` and `Display` print the length of its octets
-    /// alone.
+    /// `Debug` and `Display` print only the length.
     Aun3DeviceSecurityKey, secret
 );
 /// A key by its length alone: `hidden (16 octets)`.
@@ -720,7 +704,7 @@ nas_ie_lve!(
 nas_ie_lve!(
     /// Relay key response parameters (TS 24.501 §9.11.3.90). LV-E format.
     ///
-    /// They hold K_NR_ProSe: `Debug` prints the length of their octets alone.
+    /// They contain K_NR_ProSe: `Debug` prints only the length.
     RelayKeyResponseParameters, secret
 );
 /// A key by its length alone: `hidden (16 octets)`.
@@ -794,8 +778,8 @@ nas_ie_v!(
     ProseRelayTransactionIdentity
 );
 nas_ie_v!(
-    /// 5GSM Cause (TS 24.501 §9.11.4.2). Type 3, one octet.
+    /// 5GSM cause (TS 24.501 §9.11.4.2). V format (1 byte).
     ///
-    /// Its `cause()` method reads it as a [`GsmCauseValue`](crate::nas_5gs::GsmCauseValue).
+    /// `cause()` returns its value.
     GsmCause
 );

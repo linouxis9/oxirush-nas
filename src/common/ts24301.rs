@@ -15,16 +15,11 @@
    limitations under the License.
 */
 
-//! Value grammars defined in TS 24.301 and carried by both NAS protocols.
+//! The IEs of TS 24.301 that TS 24.501 refers to, or codes in the same way.
 //!
-//! TS 24.501 delegates several IEs to TS 24.301 chapter 9. The macros here
-//! add the grammar of such a clause to its IE type, which is one type for
-//! both protocols (`common::types`), or to the type of each protocol where
-//! TS 24.501 defines its own IE type of the same coding (the NAS key set
-//! identifier, the UE network and security capabilities). Typed getters
-//! follow the receiver rules of TS 24.007 §11.1.4 and §11.4.2: spare bits
-//! and octets beyond those defined are ignored. Sender-side rules are
-//! checked by `is_well_formed()`.
+//! Getters follow the rules for a receiver (TS 24.007 §11.1.4 and §11.4.2):
+//! they ignore spare bits and octets after the last defined one.
+//! `is_well_formed()` checks the rules for a sender.
 
 use crate::common::field_table::field_row;
 use crate::common::types::AccessTechnologyUtilizationControl;
@@ -40,9 +35,8 @@ use crate::common::types::WusAssistanceInformation;
 use crate::prelude::*;
 
 oxirush_utils::named_values! {
-    /// Preferred CIoT network behaviour: of the additional update type and the
-    /// N1 UE network capability (TS 24.301 §9.9.3.0B, §9.9.3.64), and of the
-    /// 5GS update type (TS 24.501 §9.11.3.9A).
+    /// The preferred CIoT network behaviour (TS 24.301 §9.9.3.0B and §9.9.3.64,
+    /// TS 24.501 §9.11.3.9A).
     pub enum PreferredCiotBehavior "§9.9.3.0B" bits 2 {
         0 NoPreference "no preference" tree "no-preference",
         1 ControlPlane "control plane" tree "control-plane",
@@ -79,7 +73,7 @@ crate::common::readable::readable!(
 crate::common::readable::serde_by_readable!(KeySetIdentifierValue);
 
 impl KeySetIdentifierValue {
-    /// Decode bits 4-1 (TSC and KSI).
+    /// Decodes bits 4-1 (TSC and KSI).
     pub fn from_u8(value: u8) -> Self {
         let id = value & 0x07;
         if id == 7 {
@@ -91,7 +85,8 @@ impl KeySetIdentifierValue {
         }
     }
 
-    /// Encode to bits 4-1; `Err` for a KSI above 6.
+    /// Encodes the identifier in bits 4 to 1. A native identifier must be 0 to
+    /// 6.
     pub fn as_u8(self) -> core::result::Result<u8, crate::common::ValueError> {
         use crate::common::within;
         Ok(match self {
@@ -102,8 +97,7 @@ impl KeySetIdentifierValue {
     }
 }
 
-/// A key set identifier as `Display` shows it in both systems: `0` for a
-/// native one, `mapped 3`, and `no key`.
+/// Formats the identifier as `0` (native), `mapped 3` or `no key`.
 impl core::fmt::Display for KeySetIdentifierValue {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
@@ -123,14 +117,14 @@ macro_rules! key_set_identifier_ie {
         crate::common::ts24301::key_set_identifier_ie!($name);
 
         impl $name {
-            /// Build from a typed key set identifier.
+            /// Creates the IE from a key set identifier.
             pub fn from_key_set_identifier(
                 value: crate::common::ts24301::KeySetIdentifierValue,
             ) -> core::result::Result<Self, crate::common::ValueError> {
                 Ok(Self::new(value.as_u8()?))
             }
 
-            /// Replace the key set identifier and TSC.
+            /// Replaces the key set identifier and TSC.
             pub fn set_key_set_identifier(
                 &mut self,
                 value: crate::common::ts24301::KeySetIdentifierValue,
@@ -142,12 +136,12 @@ macro_rules! key_set_identifier_ie {
     };
     ($name:ident) => {
         impl $name {
-            /// Key set identifier (bits 3-1).
+            /// Returns the key set identifier (bits 3-1).
             pub fn ksi(&self) -> u8 {
                 self.value & 0x07
             }
 
-            /// Set the key set identifier of 0 to 7, preserving the other
+            /// Sets the key set identifier of 0 to 7, preserving the other
             /// bits.
             pub fn set_ksi(
                 &mut self,
@@ -158,24 +152,24 @@ macro_rules! key_set_identifier_ie {
                 Ok(self)
             }
 
-            /// Type of security context (bit 4): `true` for a mapped context.
-            /// The flag does not apply when no key is available.
+            /// Returns the type of security context flag (bit 4): `true` for a
+            /// mapped context. It has no meaning if no key is available.
             pub fn tsc(&self) -> bool {
                 self.value & 0x08 != 0
             }
 
-            /// Set the type of security context, preserving the other bits.
+            /// Sets the type of security context, preserving the other bits.
             pub fn set_tsc(&mut self, mapped: bool) {
                 self.value = (self.value & !0x08) | (u8::from(mapped) << 3);
             }
 
-            /// Whether the identifier is 111: no key available from the UE,
-            /// reserved from the network.
+            /// Returns whether the identifier is 111: no key available from the
+            /// UE, reserved from the network.
             pub fn no_key_available(&self) -> bool {
                 self.ksi() == crate::common::ts24301::NAS_KSI_NO_KEY_AVAILABLE
             }
 
-            /// Typed key set identifier.
+            /// Returns the key set identifier.
             pub fn key_set_identifier(&self) -> crate::common::ts24301::KeySetIdentifierValue {
                 crate::common::ts24301::KeySetIdentifierValue::from_u8(self.value)
             }
@@ -215,16 +209,18 @@ oxirush_utils::named_values! {
 }
 crate::common::enums::values_readable!(IntegrityAlgorithm);
 
-/// NAS security algorithms octet (TS 24.301 §9.9.3.23, TS 24.501
-/// §9.11.3.34): the ciphering algorithm in the high nibble and the
-/// integrity algorithm in the low nibble. `$field` masks each algorithm
-/// field: TS 24.301 codes them in bits 7-5 and 3-1 with bits 8 and 4 spare
-/// (`0x07`), and TS 24.501 Table 9.11.3.34.1 on four bits with the values
-/// above 7 reserved (`0x0f`).
+/// The octet of the NAS security algorithms (TS 24.301 §9.9.3.23, TS 24.501
+/// §9.11.3.34). The ciphering algorithm is in the high half octet, and the
+/// integrity algorithm in the low one.
+///
+/// `$field` is the mask of one algorithm. It is `0x07` for TS 24.301, where
+/// bits 8 and 4 are spare. It is `0x0f` for TS 24.501, where the values above 7
+/// are reserved.
 macro_rules! nas_security_algorithms_ie {
     ($name:ident, $field:literal) => {
         impl $name {
-            /// The ciphering algorithm; its code where it is a reserved one.
+            /// Returns the ciphering algorithm, or its number if it is
+            /// reserved.
             pub fn ciphering(
                 &self,
             ) -> core::result::Result<oxirush_utils::identity::Algorithm, u8> {
@@ -232,8 +228,8 @@ macro_rules! nas_security_algorithms_ie {
                     .map_err(|_| self.ciphering_raw())
             }
 
-            /// The integrity protection algorithm; its code where it is a
-            /// reserved one.
+            /// Returns the integrity algorithm, or its number if it is
+            /// reserved.
             pub fn integrity(
                 &self,
             ) -> core::result::Result<oxirush_utils::identity::Algorithm, u8> {
@@ -241,17 +237,17 @@ macro_rules! nas_security_algorithms_ie {
                     .map_err(|_| self.integrity_raw())
             }
 
-            /// Raw ciphering algorithm identifier.
+            /// Returns the ciphering algorithm identifier as a number.
             pub fn ciphering_raw(&self) -> u8 {
                 (self.value >> 4) & $field
             }
 
-            /// Raw integrity algorithm identifier.
+            /// Returns the integrity algorithm identifier as a number.
             pub fn integrity_raw(&self) -> u8 {
                 self.value & $field
             }
 
-            /// Build the IE with the spare bits clear.
+            /// Creates the IE with the spare bits clear.
             pub fn from_algorithms(
                 ciphering: oxirush_utils::identity::Algorithm,
                 integrity: oxirush_utils::identity::Algorithm,
@@ -259,12 +255,12 @@ macro_rules! nas_security_algorithms_ie {
                 Self::new(u8::from(ciphering) << 4 | u8::from(integrity))
             }
 
-            /// Replace the ciphering algorithm.
+            /// Replaces the ciphering algorithm.
             pub fn set_ciphering(&mut self, ciphering: oxirush_utils::identity::Algorithm) {
                 self.set_ciphering_raw(u8::from(ciphering));
             }
 
-            /// Replace the integrity algorithm.
+            /// Replaces the integrity algorithm.
             pub fn set_integrity(&mut self, integrity: oxirush_utils::identity::Algorithm) {
                 self.set_integrity_raw(u8::from(integrity));
             }
@@ -282,8 +278,8 @@ macro_rules! nas_security_algorithms_ie {
             /// The sender rule that [`Self::is_well_formed`] checks, as `validate()` says it.
             pub(crate) const SENDER_RULE: &'static str =
                 "bits 8 and 4 are clear (spare in TS 24.301, reserved values in TS 24.501)";
-            /// Sender check: bits 8 and 4 are clear (spare in TS 24.301,
-            /// reserved values in TS 24.501).
+            /// Returns whether a sender may send this value: bits 8 and 4 are
+            /// zero.
             pub fn is_well_formed(&self) -> bool {
                 self.value & 0x88 == 0
             }
@@ -329,8 +325,8 @@ macro_rules! ue_network_capability_ie {
             hc_cp_ciot: 5, 7;
             /// EMM-REGISTERED without PDN connection (octet 8, bit 6).
             erw_opdn: 5, 6;
-            /// S1-U data transfer bit as sent (octet 8, bit 5); see
-            /// [`Self::s1u_data_supported`] for the receiver interpretation.
+            /// S1-U data transfer (octet 8, bit 5), as sent. A receiver uses
+            /// [`Self::s1u_data_supported`].
             s1u_data: 5, 5;
             /// User plane CIoT EPS optimization (octet 8, bit 4).
             up_ciot: 5, 4;
@@ -374,8 +370,8 @@ macro_rules! ue_network_capability_ie {
             racs: 7, 1;
             /// Minimization of service interruption (octet 11, bit 8).
             mint_eps: 8, 8;
-            /// Overhead reduction bit as sent (octet 11, bit 7); see
-            /// [`Self::ohr_cp_ciot_supported`] for the receiver interpretation.
+            /// Overhead reduction (octet 11, bit 7), as sent. A receiver uses
+            /// [`Self::ohr_cp_ciot_supported`].
             ohr_cp_ciot: 8, 7;
             /// S&F satellite operation (octet 11, bit 6).
             sfso: 8, 6;
@@ -394,40 +390,42 @@ macro_rules! ue_network_capability_ie {
         });
 
         impl $name<'_> {
-            /// UMTS encryption algorithms octet (UEA0 to UEA7), if present.
+            /// Returns the UMTS encryption algorithms octet (UEA0 to UEA7), if
+            /// present.
             pub fn uea_byte(&self) -> Option<u8> {
                 self.value.get(2).copied()
             }
 
-            /// UMTS integrity algorithms UIA1 to UIA7 (octet 6 without UCS2), if present.
+            /// Returns the UMTS integrity algorithms UIA1 to UIA7 (octet 6
+            /// without UCS2), if present.
             pub fn uia_byte(&self) -> Option<u8> {
                 self.value.get(3).map(|octet| octet & 0x7f)
             }
 
-            /// Whether UEA`algo` (0 to 7) is supported.
+            /// Returns whether UEA`algo` (0 to 7) is supported.
             pub fn supports_uea(&self, algo: u8) -> bool {
                 algo <= 7 && self.uea_byte().is_some_and(|octet| octet & (0x80 >> algo) != 0)
             }
 
-            /// Whether UIA`algo` (1 to 7) is supported.
+            /// Returns whether UIA`algo` (1 to 7) is supported.
             pub fn supports_uia(&self, algo: u8) -> bool {
                 (1..=7).contains(&algo)
                     && self.uia_byte().is_some_and(|octet| octet & (0x80 >> algo) != 0)
             }
 
-            /// S1-U data transfer as interpreted by the receiver: supported
-            /// when control plane CIoT EPS optimization is not indicated.
+            /// Returns whether S1-U data transfer is supported. A receiver reads it as
+            /// supported if the IE does not indicate control plane CIoT optimization.
             pub fn s1u_data_supported(&self) -> bool {
                 !self.cp_ciot() || self.s1u_data()
             }
 
-            /// Overhead reduction as interpreted by the receiver: ignored when
-            /// control plane CIoT EPS optimization is not indicated.
+            /// Returns whether overhead reduction is supported. A receiver ignores
+            /// the bit if the IE does not indicate control plane CIoT optimization.
             pub fn ohr_cp_ciot_supported(&self) -> bool {
                 self.cp_ciot() && self.ohr_cp_ciot()
             }
 
-            /// Whether the spare bits of octets 12 to 15 are zero.
+            /// Returns whether the spare bits of octets 12 to 15 are zero.
             pub fn spare_bits_are_zero(&self) -> bool {
                 self.value.get(9).is_none_or(|octet| octet & 0xfe == 0)
                     && self.value.get(10..).is_none_or(|spare| spare.iter().all(|&octet| octet == 0))
@@ -435,7 +433,8 @@ macro_rules! ue_network_capability_ie {
 
             /// The sender rule that [`Self::is_well_formed`] checks, as `validate()` says it.
             pub(crate) const SENDER_RULE: &'static str = "2 to 13 value octets with zero spare bits";
-            /// Sender check: 2 to 13 value octets with zero spare bits.
+            /// Returns whether a sender may send this value: 2 to 13 value
+            /// octets with zero spare bits.
             pub fn is_well_formed(&self) -> bool {
                 (2..=13).contains(&self.value.len()) && self.spare_bits_are_zero()
             }
@@ -459,39 +458,42 @@ macro_rules! ue_security_capability_ie {
         });
 
         impl $name<'_> {
-            /// UMTS encryption algorithms octet (UEA0 to UEA7), if present.
+            /// Returns the UMTS encryption algorithms octet (UEA0 to UEA7), if
+            /// present.
             pub fn uea_byte(&self) -> Option<u8> {
                 self.value.get(2).copied()
             }
 
-            /// UMTS integrity algorithms UIA1 to UIA7, if present; bit 8 is spare.
+            /// Returns the octet of the UMTS integrity algorithms UIA1 to UIA7,
+            /// if present. Bit 8 is spare.
             pub fn uia_byte(&self) -> Option<u8> {
                 self.value.get(3).map(|octet| octet & 0x7f)
             }
 
-            /// GPRS encryption algorithms GEA1 to GEA7, if present; bit 8 is spare.
+            /// Returns the octet of the GPRS encryption algorithms GEA1 to
+            /// GEA7, if present. Bit 8 is spare.
             pub fn gea_byte(&self) -> Option<u8> {
                 self.value.get(4).map(|octet| octet & 0x7f)
             }
 
-            /// Whether UEA`algo` (0 to 7) is supported.
+            /// Returns whether UEA`algo` (0 to 7) is supported.
             pub fn supports_uea(&self, algo: u8) -> bool {
                 algo <= 7 && self.uea_byte().is_some_and(|octet| octet & (0x80 >> algo) != 0)
             }
 
-            /// Whether UIA`algo` (1 to 7) is supported.
+            /// Returns whether UIA`algo` (1 to 7) is supported.
             pub fn supports_uia(&self, algo: u8) -> bool {
                 (1..=7).contains(&algo)
                     && self.uia_byte().is_some_and(|octet| octet & (0x80 >> algo) != 0)
             }
 
-            /// Whether GEA`algo` (1 to 7) is supported.
+            /// Returns whether GEA`algo` (1 to 7) is supported.
             pub fn supports_gea(&self, algo: u8) -> bool {
                 (1..=7).contains(&algo)
                     && self.gea_byte().is_some_and(|octet| octet & (0x80 >> algo) != 0)
             }
 
-            /// Set GEA`algo` (1 to 7), extending the value to five octets.
+            /// Sets GEA`algo` (1 to 7), extending the value to five octets.
             pub fn set_gea(
                 &mut self,
                 algo: u8,
@@ -502,13 +504,12 @@ macro_rules! ue_security_capability_ie {
                 Ok(self)
             }
 
-            /// Build the IE with the octet inclusion rules of §9.9.3.36.
+            /// Creates the IE from the octets of the algorithms.
             ///
-            /// `uea_uia` holds the UEA octet and UIA1-UIA7 octet; `gea` holds
-            /// GEA1-GEA7. Octet 5 is included only when a GEA algorithm is
-            /// supported, and then octets 3 and 4 are zero when no UMTS
-            /// algorithm is given. Bit 8 of the UIA octet and of the GEA
-            /// octet is spare, and an octet that has it is refused.
+            /// `uea_uia` is the octets of UEA0 to UEA7 and of UIA1 to UIA7.
+            /// `gea` is the octet of GEA1 to GEA7. The value has the octets
+            /// that §9.9.3.36 requires. Bit 8 of the UIA and GEA octets must be
+            /// zero.
             pub fn from_algorithms(
                 eea: u8,
                 eia: u8,
@@ -533,10 +534,12 @@ macro_rules! ue_security_capability_ie {
                 Ok(Self::new(value))
             }
 
-            /// The replayed UE security capabilities of a SECURITY MODE
-            /// COMMAND, from the UE network capability that the UE sent
-            /// (TS 24.301 §5.4.3.2, TS 24.501 §5.4.2.2): its EPS
-            /// algorithms, and its UMTS ones when it has them.
+            /// Creates the replayed UE security capability of a SECURITY MODE
+            /// COMMAND from the capability that the UE sent (TS 24.301
+            /// §5.4.3.2, TS 24.501 §5.4.2.2).
+            ///
+            /// It has the EPS algorithms, and the UMTS algorithms if the UE
+            /// sent them.
             pub fn from_ue_network_capability(capability: &$network_capability) -> Self {
                 let mut value = vec![capability.eea_byte(), capability.eia_byte()];
                 if let (Some(uea), Some(uia)) = (capability.uea_byte(), capability.uia_byte())
@@ -547,9 +550,9 @@ macro_rules! ue_security_capability_ie {
                 Self::new(value)
             }
 
-            /// Whether this replayed capability equals the UE network
-            /// capability it was derived from (TS 24.301 §5.4.3.3): the EPS
-            /// octets, and the UMTS octets when the UE sent them.
+            /// Returns whether this replayed capability has the algorithms that
+            /// the UE sent (TS 24.301 §5.4.3.3): the EPS algorithms, and the
+            /// UMTS algorithms if the UE sent them.
             pub fn matches_ue_network_capability(&self, capability: &$network_capability) -> bool {
                 self.eea_byte() == capability.eea_byte()
                     && self.eia_byte() == capability.eia_byte()
@@ -563,9 +566,9 @@ macro_rules! ue_security_capability_ie {
 
             /// The sender rule that [`Self::is_well_formed`] checks, as `validate()` says it.
             pub(crate) const SENDER_RULE: &'static str = "2, 4, or 5 octets, zero spare bits, octet 5 only with a GEA algorithm, and octets 3-4 only with a UMTS or GPRS algorithm";
-            /// Sender check: 2, 4, or 5 octets, zero spare bits, octet 5
-            /// only with a GEA algorithm, and octets 3-4 only with a UMTS or
-            /// GPRS algorithm.
+            /// Returns whether a sender may send this value: 2, 4 or 5 octets
+            /// with zero spare bits, and no octet for algorithms that are not
+            /// supported.
             pub fn is_well_formed(&self) -> bool {
                 let spare_clear = self.value.get(3).is_none_or(|octet| octet & 0x80 == 0)
                     && self.value.get(4).is_none_or(|octet| octet & 0x80 == 0);
@@ -586,33 +589,34 @@ macro_rules! ue_security_capability_ie {
 macro_rules! eps_algorithm_octets_ie {
     ($name:ident) => {
         impl $name<'_> {
-            /// Build the two-octet form from the EEA and EIA octets.
+            /// Creates the two-octet form from the EEA and EIA octets.
             pub fn from_eea_eia(eea: u8, eia: u8) -> Self {
                 Self::new([eea, eia])
             }
 
-            /// EPS encryption algorithms octet (EEA0 to EEA7).
+            /// Returns the EPS encryption algorithms octet (EEA0 to EEA7).
             pub fn eea_byte(&self) -> u8 {
                 self.value.first().copied().unwrap_or(0)
             }
 
-            /// EPS integrity algorithms octet, including EPS-UPIP in bit 1.
+            /// Returns the EPS integrity algorithms octet, including EPS-UPIP
+            /// in bit 1.
             pub fn eia_byte(&self) -> u8 {
                 self.value.get(1).copied().unwrap_or(0)
             }
 
-            /// Whether EEA`algo` (0 to 7) is supported.
+            /// Returns whether EEA`algo` (0 to 7) is supported.
             pub fn supports_eea(&self, algo: u8) -> bool {
                 algo <= 7 && self.eea_byte() & (0x80 >> algo) != 0
             }
 
-            /// Whether EIA`algo` (0 to 6) is supported. Bit 1 of the octet is
-            /// EPS-UPIP, so EIA7 is never reported.
+            /// Returns whether EIA`algo` (0 to 6) is supported. Bit 1 of the
+            /// octet is EPS-UPIP, so EIA7 is never reported.
             pub fn supports_eia(&self, algo: u8) -> bool {
                 algo <= 6 && self.eia_byte() & (0x80 >> algo) != 0
             }
 
-            /// Set EEA`algo` (0 to 7), extending the value to two octets.
+            /// Sets EEA`algo` (0 to 7), extending the value to two octets.
             pub fn set_eea(
                 &mut self,
                 algo: u8,
@@ -623,8 +627,9 @@ macro_rules! eps_algorithm_octets_ie {
                 Ok(self)
             }
 
-            /// Set EIA`algo` (0 to 6), extending the value to two octets.
-            /// Bit 1 of the octet is EPS-UPIP, which has its own setter.
+            /// Sets EIA`algo`, for 0 to 6. The value then has at least two
+            /// octets. Bit 1 of the octet is EPS-UPIP, which has its own
+            /// setter.
             pub fn set_eia(
                 &mut self,
                 algo: u8,
@@ -635,9 +640,8 @@ macro_rules! eps_algorithm_octets_ie {
                 Ok(self)
             }
 
-            /// Set UEA`algo` (0 to 7), extending the value to four octets:
-            /// the octet of the UMTS encryption algorithms and the one
-            /// that follows it.
+            /// Sets UEA`algo`, for 0 to 7. The value then has at least four
+            /// octets.
             pub fn set_uea(
                 &mut self,
                 algo: u8,
@@ -648,10 +652,8 @@ macro_rules! eps_algorithm_octets_ie {
                 Ok(self)
             }
 
-            /// Set UIA`algo` (1 to 7), extending the value to four octets.
-            /// Bit 8 of the octet is no algorithm: UCS2 in a UE network
-            /// capability, which has its own setter, and spare in a UE
-            /// security capability.
+            /// Sets UIA`algo`, for 1 to 7. The value then has at least four
+            /// octets. Bit 8 of the octet is no algorithm.
             pub fn set_uia(
                 &mut self,
                 algo: u8,
@@ -811,46 +813,43 @@ pub(crate) fn eps_extended_unit_value(
     })
 }
 
-/// Authentication response parameter (TS 24.301 §9.9.3.4): RES of 4 to 16
-/// octets for EPS AKA, or the 16-octet RES* that TS 24.501 §9.11.3.17 carries.
+/// Authentication response parameter (TS 24.301 §9.9.3.4, TS 24.501
+/// §9.11.3.17): RES in 4G (4 to 16 octets), RES\* in 5G (16 octets).
 impl<'a> AuthenticationResponseParameter<'a> {
-    /// The RES octets.
+    /// Returns the RES octets.
     pub fn res(&self) -> &[u8] {
         &self.value
     }
 
-    /// Build from RES octets, 4 to 16 of them.
+    /// Creates the IE from RES octets, 4 to 16 of them.
     pub fn from_res(res: &'a [u8]) -> core::result::Result<Self, crate::common::ValueError> {
         crate::common::sized("res", "octets", res.len(), 4, 16)?;
         Ok(Self::new(res))
     }
 
-    /// The 16 octets of RES\* (5G AKA), which a `ResStar` of
-    /// oxirush-security takes, or `None` for a value of another length.
+    /// Returns the 16 octets of RES\*, for a `ResStar` of oxirush-security, or
+    /// `None` if the length is different.
     pub fn res_star(&self) -> Option<&[u8; 16]> {
         self.value.as_slice().try_into().ok()
     }
 
-    /// Build from RES* octets, 4 to 16 of them.
+    /// Creates the IE from RES* octets, 4 to 16 of them.
     pub fn from_res_star_bytes(
         res_star: &'a [u8],
     ) -> core::result::Result<Self, crate::common::ValueError> {
         Self::from_res(res_star).map_err(|error| error.of_member("res-star"))
     }
 
-    /// Build from a 16-octet RES*.
+    /// Creates the IE from a 16-octet RES*.
     pub fn from_res_star(res_star: [u8; 16]) -> Self {
         Self::new(res_star)
     }
 }
 
 /// EPS bearer context status (TS 24.301 §9.9.2.1, TS 24.501 §9.11.3.23A).
-///
-/// Value octet 1 bits 2 to 8 carry EBI(1) to EBI(7) and octet 2 carries
-/// EBI(8) to EBI(15). EBI(0) is spare.
 impl EpsBearerContextStatus<'_> {
-    /// Whether EBI 1 to 15 is marked active. Missing octets read as
-    /// inactive; other EBIs are never active.
+    /// Returns whether the EPS bearer `ebi` is active. It returns `false` for
+    /// an identity outside 1 to 15 and for a missing octet.
     pub fn is_active(&self, ebi: u8) -> bool {
         (1..=15).contains(&ebi)
             && self
@@ -859,13 +858,12 @@ impl EpsBearerContextStatus<'_> {
                 .is_some_and(|octet| octet >> (ebi % 8) & 1 != 0)
     }
 
-    /// Active EBIs in ascending order. The spare EBI(0) bit and
-    /// octets after the second are ignored.
+    /// Returns the identities of the active bearers, in ascending order.
     pub fn active_bearers(&self) -> Vec<u8> {
         (1..=15).filter(|&ebi| self.is_active(ebi)).collect()
     }
 
-    /// Build from EBIs 1 to 15.
+    /// Creates the IE from EBIs 1 to 15.
     pub fn from_bearers(ebis: &[u8]) -> core::result::Result<Self, crate::common::ValueError> {
         let mut status = Self::new([0, 0]);
         for (entry, &ebi) in ebis.iter().enumerate() {
@@ -876,7 +874,7 @@ impl EpsBearerContextStatus<'_> {
         Ok(status)
     }
 
-    /// Mark EBI 1 to 15 active or inactive.
+    /// Marks EBI 1 to 15 active or inactive.
     pub fn set_active(
         &mut self,
         ebi: u8,
@@ -898,24 +896,23 @@ impl EpsBearerContextStatus<'_> {
 
     /// The sender rule that [`Self::is_well_formed`] checks, as `validate()` says it.
     pub(crate) const SENDER_RULE: &'static str = "two octets with the spare EBI(0) bit clear";
-    /// Sender check: two octets with the spare EBI(0) bit clear.
+    /// Returns whether a sender may send this value: two octets with the spare
+    /// EBI(0) bit clear.
     pub fn is_well_formed(&self) -> bool {
         self.value.len() == 2 && self.value[0] & 0x01 == 0
     }
 }
 
-/// Serving PLMN rate control (TS 24.301 §9.9.4.28, TS 24.501 §9.11.4.20).
-///
-/// A 16-bit count of uplink messages per 6 minutes, at least 10. The value
-/// `0xFFFF` means no restriction.
+/// Serving PLMN rate control (TS 24.301 §9.9.4.28, TS 24.501 §9.11.4.20): the
+/// number of uplink messages in 6 minutes. `0xFFFF` means no limit.
 impl ServingPlmnRateControl<'_> {
-    /// Rate from the first two octets; `None` below 10 or if truncated.
+    /// Returns the rate, or `None` if it is below 10 or cut short.
     pub fn rate(&self) -> Option<u16> {
         let rate = u16::from_be_bytes([*self.value.first()?, *self.value.get(1)?]);
         (rate >= 10).then_some(rate)
     }
 
-    /// Raw rate value, or 0 if truncated.
+    /// Returns the rate value as a number, or 0 if it is cut short.
     pub fn rate_raw(&self) -> u16 {
         match self.value.as_slice() {
             [high, low, ..] => u16::from_be_bytes([*high, *low]),
@@ -923,20 +920,21 @@ impl ServingPlmnRateControl<'_> {
         }
     }
 
-    /// Build from a rate of at least 10; `0xFFFF` means unrestricted.
+    /// Creates the IE from a rate of at least 10. `0xFFFF` means no limit.
     pub fn from_rate(rate: u16) -> core::result::Result<Self, crate::common::ValueError> {
         crate::common::within("serving-plmn-rate-control-value", rate, 10, u16::MAX)?;
         Ok(Self::new(rate.to_be_bytes()))
     }
 
-    /// Whether the rate imposes no restriction.
+    /// Returns whether the rate imposes no restriction.
     pub fn is_unrestricted(&self) -> bool {
         self.rate() == Some(u16::MAX)
     }
 
     /// The sender rule that [`Self::is_well_formed`] checks, as `validate()` says it.
     pub(crate) const SENDER_RULE: &'static str = "exactly two octets with a rate of at least 10";
-    /// Sender check: exactly two octets with a rate of at least 10.
+    /// Returns whether a sender may send this value: exactly two octets with a
+    /// rate of at least 10.
     pub fn is_well_formed(&self) -> bool {
         self.value.len() == 2 && self.rate().is_some()
     }
@@ -963,7 +961,7 @@ oxirush_utils::bits! {
 crate::common::field_table::table_ie!(ReleaseAssistanceIndication, octet, 1..=1, receives 1, code);
 
 impl ReleaseAssistanceIndication {
-    /// Build with the spare bits clear.
+    /// Creates the IE with the spare bits clear.
     pub fn from_ddx(ddx: DownlinkDataExpected) -> Self {
         Self::new(u8::from(ddx))
     }
@@ -996,8 +994,7 @@ crate::common::readable::readable!(struct IpHdrCompProfiles { p0002, p0003, p000
 crate::common::readable::serde_by_readable!(IpHdrCompProfiles);
 
 impl IpHdrCompProfiles {
-    /// The value of its members, in their order. A later version may add a
-    /// member that this leaves at its default.
+    /// Creates the parameters from their members.
     pub fn new(
         p0002: bool,
         p0003: bool,
@@ -1020,7 +1017,7 @@ impl IpHdrCompProfiles {
 }
 
 impl IpHdrCompProfiles {
-    /// Decode bits 1 to 7; the spare bit 8 is ignored.
+    /// Decodes bits 1 to 7. Bit 8 is spare.
     pub fn from_u8(octet: u8) -> Self {
         Self {
             p0002: octet & 0x01 != 0,
@@ -1033,7 +1030,7 @@ impl IpHdrCompProfiles {
         }
     }
 
-    /// Encode with the spare bit clear.
+    /// Encodes with the spare bit clear.
     pub fn as_u8(self) -> u8 {
         [
             self.p0002, self.p0003, self.p0004, self.p0006, self.p0102, self.p0103, self.p0104,
@@ -1067,12 +1064,12 @@ crate::common::enums::values_readable!(IpHdrCompAdditionalSetupType);
 macro_rules! header_compression_configuration_ie {
     ($name:ident) => {
         impl $name<'_> {
-            /// ROHC profiles; all clear if the value is empty.
+            /// Returns the ROHC profiles. None is set if the value is empty.
             pub fn profiles(&self) -> IpHdrCompProfiles {
                 IpHdrCompProfiles::from_u8(self.value.first().copied().unwrap_or(0))
             }
 
-            /// MAX_CID (octets 4-5), or 0 if truncated.
+            /// Returns the MAX_CID (octets 4-5), or 0 if it is cut short.
             pub fn max_cid(&self) -> u16 {
                 match self.value.as_slice() {
                     [_, high, low, ..] => u16::from_be_bytes([*high, *low]),
@@ -1080,8 +1077,8 @@ macro_rules! header_compression_configuration_ie {
                 }
             }
 
-            /// Whether the spare bit is clear, MAX_CID is 1 to 16383, and the
-            /// value fits in 255 octets.
+            /// Returns whether the spare bit is clear, MAX_CID is 1 to 16383,
+            /// and the value fits in 255 octets.
             pub fn header_constraints_are_valid(&self) -> bool {
                 self.value.first().is_some_and(|octet| octet & 0x80 == 0)
                     && (1..=16383).contains(&self.max_cid())
@@ -1091,8 +1088,9 @@ macro_rules! header_compression_configuration_ie {
             /// The sender rule that [`Self::is_well_formed`] checks, as `validate()` says it.
             pub(crate) const SENDER_RULE: &'static str =
                 "header constraints that hold and at least three value octets";
-            /// Sender check: [`Self::header_constraints_are_valid`] and at
-            /// least three value octets.
+            /// Returns whether a sender may send this value:
+            /// [`Self::header_constraints_are_valid`] and at least three value
+            /// octets.
             pub fn is_well_formed(&self) -> bool {
                 self.value.len() >= 3
                     && self.header_constraints_are_valid()
@@ -1102,25 +1100,27 @@ macro_rules! header_compression_configuration_ie {
                         .is_none_or(|value| IpHdrCompAdditionalSetupType::named(*value).is_some())
             }
 
-            /// Raw additional setup parameters type (octet 6).
+            /// Returns the additional setup parameters type as a number (octet 6).
             pub fn additional_setup_type(&self) -> Option<u8> {
                 self.value.get(3).copied()
             }
 
-            /// Typed additional setup parameters type; `None` if absent or spare.
+            /// Returns the additional setup parameters type, or `None` if
+            /// absent or spare.
             pub fn additional_setup_type_value(&self) -> Option<IpHdrCompAdditionalSetupType> {
                 self.additional_setup_type()
                     .and_then(|code| IpHdrCompAdditionalSetupType::named(code))
             }
 
-            /// Additional setup parameters container (octets 7 onwards).
+            /// Returns the additional setup parameters container (octets 7
+            /// onwards).
             pub fn additional_setup_container(&self) -> Option<&[u8]> {
                 self.value
                     .get(4..)
                     .filter(|container| !container.is_empty())
             }
 
-            /// Build from profiles and a MAX_CID of 1 to 16383.
+            /// Creates the IE from profiles and a MAX_CID of 1 to 16383.
             pub fn from_profiles(
                 profiles: IpHdrCompProfiles,
                 max_cid: u16,
@@ -1130,8 +1130,8 @@ macro_rules! header_compression_configuration_ie {
                 Ok(Self::new([profiles.as_u8(), high, low]))
             }
 
-            /// Build with additional setup parameters; the container holds at
-            /// most 251 octets.
+            /// Creates the IE with additional setup parameters. The container
+            /// has at most 251 octets.
             pub fn from_profiles_with_additional_setup(
                 profiles: IpHdrCompProfiles,
                 max_cid: u16,
@@ -1154,8 +1154,8 @@ macro_rules! header_compression_configuration_ie {
 pub struct ExtendedEmergencyNumber {
     /// Number digits: `0`-`9`, `*`, `#`, `a`, `b`, and `c`.
     pub digits: String,
-    /// Sub-services of the emergency service URN, such as "police.municipal";
-    /// empty for "urn:service:sos".
+    /// The sub-services of the emergency service URN, such as
+    /// "police.municipal". Empty for "urn:service:sos".
     pub sub_services: String,
 }
 
@@ -1168,14 +1168,13 @@ crate::common::readable::serde_by_readable!(ExtendedEmergencyNumber);
 /// §9.11.3.26): the validity flag, then numbers with GSM 7-bit coded
 /// sub-services.
 impl ExtendedEmergencyNumberList<'_> {
-    /// Validity (EENLV): `true` when the list is valid only in the
-    /// PLMN it came from, `false` for the whole country.
+    /// Returns `true` if the list is valid only in the PLMN that sent it, and
+    /// `false` if it is valid in the whole country.
     pub fn valid_only_in_plmn(&self) -> Option<bool> {
         self.value.first().map(|octet| octet & 0x01 != 0)
     }
 
-    /// Emergency numbers in wire order; `None` if an entry overruns
-    /// the value.
+    /// Returns the emergency numbers, or `None` if an entry overruns the value.
     pub fn numbers(&self) -> Option<Vec<ExtendedEmergencyNumber>> {
         let mut numbers = Vec::new();
         let mut remaining = self.value.get(1..)?;
@@ -1194,9 +1193,10 @@ impl ExtendedEmergencyNumberList<'_> {
         Some(numbers)
     }
 
-    /// Build from emergency numbers, at least one: digits of
-    /// TS 24.008 Table 10.5.118, and sub-services in the GSM 7-bit
-    /// default alphabet.
+    /// Creates the IE from at least one emergency number.
+    ///
+    /// The digits are those of TS 24.008 table 10.5.118. The sub-services use
+    /// the GSM 7-bit default alphabet.
     pub fn from_numbers(
         valid_only_in_plmn: bool,
         numbers: &[ExtendedEmergencyNumber],
@@ -1235,8 +1235,8 @@ impl ExtendedEmergencyNumberList<'_> {
     /// The sender rule that [`Self::is_well_formed`] checks, as `validate()` says it.
     pub(crate) const SENDER_RULE: &'static str =
         "spare bits clear, at least one number, complete entries, and canonical digits";
-    /// Sender check: spare bits clear, at least one number, complete
-    /// entries, and canonical digits.
+    /// Returns whether a sender may send this value: spare bits clear, at least
+    /// one number, complete entries, and canonical digits.
     pub fn is_well_formed(&self) -> bool {
         let Some((&validity, mut remaining)) = self.value.split_first() else {
             return false;
@@ -1264,8 +1264,8 @@ impl ExtendedEmergencyNumberList<'_> {
 }
 
 oxirush_utils::named_values! {
-    /// UE paging probability of the WUS assistance information (TS 24.301
-    /// Table 9.9.3.62.1): `P00` is 0 %, and each step adds up to 5 %.
+    /// The UE paging probability of the WUS assistance information (TS 24.301
+    /// table 9.9.3.62.1). `P00` is 0 %, and each step adds up to 5 %.
     pub enum UePagingProbability "Table 9.9.3.62.1" bits 5 others as 20 {
         0 P00 "p00" tree "p00",
         1 P05 "p05" tree "p05",
@@ -1293,7 +1293,7 @@ oxirush_utils::named_values! {
 crate::common::enums::values_readable!(UePagingProbability);
 
 impl UePagingProbability {
-    /// Upper bound of the probability range in percent.
+    /// Returns the upper bound of the probability range in percent.
     pub fn percent(self) -> u8 {
         u8::from(self) * 5
     }
@@ -1302,31 +1302,32 @@ impl UePagingProbability {
 /// WUS assistance information (TS 24.301 §9.9.3.62, TS 24.501 §9.11.3.71):
 /// the type of information and the UE paging probability.
 impl WusAssistanceInformation<'_> {
-    /// Type of information (bits 8-6); only 0 is defined.
+    /// Returns the type of information (bits 8 to 6). Only 0 is defined.
     pub fn information_type(&self) -> Option<u8> {
         self.value.first().map(|octet| octet >> 5)
     }
 
-    /// UE paging probability with the receive fallback, when the
+    /// Returns the UE paging probability with the receive fallback, when the
     /// type of information is "UE paging probability information".
     pub fn paging_probability(&self) -> Option<UePagingProbability> {
         let octet = *self.value.first()?;
         (octet >> 5 == 0).then(|| UePagingProbability::from_value(octet).effective())
     }
 
-    /// Raw UE paging probability (bits 5-1).
+    /// Returns the UE paging probability as a number (bits 5-1).
     pub fn paging_probability_raw(&self) -> Option<u8> {
         self.value.first().map(|octet| octet & 0x1f)
     }
 
-    /// Build from a UE paging probability.
+    /// Creates the IE from a UE paging probability.
     pub fn from_paging_probability(probability: UePagingProbability) -> Self {
         Self::new([u8::from(probability)])
     }
 
     /// The sender rule that [`Self::is_well_formed`] checks, as `validate()` says it.
     pub(crate) const SENDER_RULE: &'static str = "one octet with type 0 and a defined probability";
-    /// Sender check: one octet with type 0 and a defined probability.
+    /// Returns whether a sender may send this value: one octet with type 0 and
+    /// a defined probability.
     pub fn is_well_formed(&self) -> bool {
         matches!(self.value.as_slice(), [octet] if *octet <= 20)
     }
@@ -1351,7 +1352,7 @@ oxirush_utils::bits! {
 crate::common::field_table::table_ie!(UeRequestType, octets, 1..=1, receives 1, name);
 
 impl UeRequestType<'_> {
-    /// Build with the spare bits clear.
+    /// Creates the IE with the spare bits clear.
     pub fn from_request_type(request_type: UeRequestTypeValue) -> Self {
         Self::new([u8::from(request_type)])
     }
@@ -1359,7 +1360,8 @@ impl UeRequestType<'_> {
     /// The sender rule that [`Self::is_well_formed`] checks, as `validate()` says it.
     pub(crate) const SENDER_RULE: &'static str =
         "one octet with a defined value and spare bits clear";
-    /// Sender check: one octet with a defined value and spare bits clear.
+    /// Returns whether a sender may send this value: one octet with a defined
+    /// value and spare bits clear.
     pub fn is_well_formed(&self) -> bool {
         matches!(self.value.as_slice(), [1 | 2])
     }
@@ -1374,18 +1376,18 @@ pub(crate) fn read_time_duration(octets: &[u8]) -> Option<u32> {
 /// Unavailability information (TS 24.301 §9.9.3.69, TS 24.501 §9.11.2.20),
 /// sent by the UE.
 impl UnavailabilityInformation<'_> {
-    /// Whether the unavailability is due to discontinuous coverage;
-    /// spare type values are read as "due to UE reasons".
+    /// Returns whether the UE is unavailable because of discontinuous coverage.
+    /// A receiver reads a spare type as "due to UE reasons".
     pub fn due_to_discontinuous_coverage(&self) -> Option<bool> {
         self.value.first().map(|octet| octet & 0x07 == 1)
     }
 
-    /// Raw unavailability type (bits 3-1).
+    /// Returns the unavailability type as a number (bits 3-1).
     pub fn unavailability_type_raw(&self) -> Option<u8> {
         self.value.first().map(|octet| octet & 0x07)
     }
 
-    /// Unavailability period duration in seconds, when indicated.
+    /// Returns the unavailability period duration in seconds, when indicated.
     pub fn period_duration(&self) -> Option<u32> {
         let header = *self.value.first()?;
         if header & 0x08 == 0 {
@@ -1394,8 +1396,8 @@ impl UnavailabilityInformation<'_> {
         crate::common::ts24301::read_time_duration(self.value.get(1..)?)
     }
 
-    /// Time until the start of the unavailability period in seconds,
-    /// when indicated.
+    /// Returns the time until the start of the unavailability period in
+    /// seconds, when indicated.
     pub fn start_of_period(&self) -> Option<u32> {
         let header = *self.value.first()?;
         if header & 0x10 == 0 {
@@ -1405,7 +1407,7 @@ impl UnavailabilityInformation<'_> {
         crate::common::ts24301::read_time_duration(self.value.get(offset..)?)
     }
 
-    /// Build from the fields; durations are at most 0xFFFFFF seconds.
+    /// Creates the IE from its fields. A duration is at most 0xFFFFFF seconds.
     pub fn from_fields(
         discontinuous_coverage: bool,
         period_duration: Option<u32>,
@@ -1432,8 +1434,8 @@ impl UnavailabilityInformation<'_> {
     /// The sender rule that [`Self::is_well_formed`] checks, as `validate()` says it.
     pub(crate) const SENDER_RULE: &'static str =
         "spare bits clear, a defined type, and exactly the indicated durations";
-    /// Sender check: spare bits clear, a defined type, and exactly
-    /// the indicated durations.
+    /// Returns whether a sender may send this value: spare bits clear, a
+    /// defined type, and exactly the indicated durations.
     pub fn is_well_formed(&self) -> bool {
         self.value.first().is_some_and(|header| {
             header & 0xe6 == 0
@@ -1446,13 +1448,13 @@ impl UnavailabilityInformation<'_> {
 /// Unavailability configuration (TS 24.301 §9.9.3.70, TS 24.501
 /// §9.11.2.21), sent by the network.
 impl UnavailabilityConfiguration<'_> {
-    /// Whether the UE must report the end of the unavailability
-    /// period (EUPR bit clear).
+    /// Returns whether the UE must report the end of the unavailability period
+    /// (EUPR bit clear).
     pub fn end_of_period_report_needed(&self) -> Option<bool> {
         self.value.first().map(|octet| octet & 0x01 == 0)
     }
 
-    /// Unavailability period duration in seconds, when indicated.
+    /// Returns the unavailability period duration in seconds, when indicated.
     pub fn period_duration(&self) -> Option<u32> {
         let header = *self.value.first()?;
         if header & 0x02 == 0 {
@@ -1461,8 +1463,8 @@ impl UnavailabilityConfiguration<'_> {
         crate::common::ts24301::read_time_duration(self.value.get(1..)?)
     }
 
-    /// Time until the start of the unavailability period in seconds,
-    /// when indicated.
+    /// Returns the time until the start of the unavailability period in
+    /// seconds, when indicated.
     pub fn start_of_period(&self) -> Option<u32> {
         let header = *self.value.first()?;
         if header & 0x04 == 0 {
@@ -1472,7 +1474,7 @@ impl UnavailabilityConfiguration<'_> {
         crate::common::ts24301::read_time_duration(self.value.get(offset..)?)
     }
 
-    /// Build from the fields; durations are at most 0xFFFFFF seconds.
+    /// Creates the IE from its fields. A duration is at most 0xFFFFFF seconds.
     pub fn from_fields(
         end_of_period_report_needed: bool,
         period_duration: Option<u32>,
@@ -1499,7 +1501,8 @@ impl UnavailabilityConfiguration<'_> {
     /// The sender rule that [`Self::is_well_formed`] checks, as `validate()` says it.
     pub(crate) const SENDER_RULE: &'static str =
         "spare bits clear and exactly the indicated durations";
-    /// Sender check: spare bits clear and exactly the indicated durations.
+    /// Returns whether a sender may send this value: spare bits clear and
+    /// exactly the indicated durations.
     pub fn is_well_formed(&self) -> bool {
         self.value.first().is_some_and(|header| {
             header & 0xf8 == 0
@@ -1513,21 +1516,21 @@ impl UnavailabilityConfiguration<'_> {
 /// §9.11.3.110). An empty value asks the UE to remove the stored
 /// information.
 impl AccessTechnologyUtilizationControl<'_> {
-    /// Whether the value removes the stored restriction information.
+    /// Returns whether the value removes the stored restriction information.
     pub fn is_removal(&self) -> bool {
         self.value.is_empty()
     }
 
-    /// Whether the restrictions also apply to equivalent PLMNs; the
-    /// unused values 2 and 3 are read as "current PLMN". `None` when
-    /// octet 4 is missing, since the receiver then ignores the IE.
+    /// Returns whether the restrictions also apply to equivalent PLMNs, or
+    /// `None` if octet 4 is missing. A receiver ignores such an IE, and reads
+    /// the unused values 2 and 3 as "current PLMN".
     pub fn applies_to_equivalent_plmns(&self) -> Option<bool> {
         self.value.get(1)?;
         Some(self.value[0] & 0x03 == 1)
     }
 
-    /// Restricted access technology bitmap (octet 4); `None` when the
-    /// receiver ignores the IE.
+    /// Returns the restricted access technology bitmap (octet 4), or `None` if
+    /// the receiver ignores the IE.
     pub fn restricted_bitmap(&self) -> Option<u8> {
         self.value.get(1).map(|octet| octet & 0x3f)
     }
@@ -1547,8 +1550,7 @@ oxirush_utils::bits! {
 crate::common::field_table::table_ie!(AccessTechnologyUtilizationControl, octets, 2..=3, receives 0, trailing);
 
 impl AccessTechnologyUtilizationControl<'_> {
-    /// Build a restriction list with octets 3 and 4: the bitmap has
-    /// six bits.
+    /// Creates a restriction list with octets 3 and 4: the bitmap has six bits.
     pub fn from_restrictions(
         equivalent_plmns: bool,
         restricted_bitmap: u8,
@@ -1559,8 +1561,9 @@ impl AccessTechnologyUtilizationControl<'_> {
 
     /// The sender rule that [`Self::is_well_formed`] checks, as `validate()` says it.
     pub(crate) const SENDER_RULE: &'static str = "empty, or octets 3 and 4 (and an all-zero octet 5) with the spare bits clear and a defined type";
-    /// Sender check: empty, or octets 3 and 4 (and an all-zero octet
-    /// 5) with the spare bits clear and a defined type.
+    /// Returns whether a sender may send this value: empty, or octets 3 and 4
+    /// with a defined type and zero spare bits. Octet 5 can follow if it is
+    /// zero.
     pub fn is_well_formed(&self) -> bool {
         match self.value.as_slice() {
             [] => true,
@@ -1631,7 +1634,7 @@ macro_rules! tai_list_ie {
         crate::common::readable::serde_by_readable!(TaiListEntry);
 
         impl TaiListEntry {
-            /// The type of the partial list.
+            /// Returns the type of the partial list.
             pub fn list_type(&self) -> crate::common::ts24301::TaiListType {
                 use crate::common::ts24301::TaiListType;
                 match self {
@@ -1641,7 +1644,7 @@ macro_rules! tai_list_ie {
                 }
             }
 
-            /// The PLMN of a partial list of one PLMN.
+            /// Returns the PLMN of a partial list of one PLMN.
             pub fn plmn(&self) -> Option<&crate::common::Plmn> {
                 match self {
                     Self::OnePlmnNonConsecutive { plmn, .. }
@@ -1650,7 +1653,7 @@ macro_rules! tai_list_ie {
                 }
             }
 
-            /// The tracking areas of the partial list.
+            /// Returns the tracking areas of the partial list.
             pub fn tracking_area_identities(&self) -> Vec<$tai> {
                 use crate::common::TaiParts;
                 match self {
@@ -1662,7 +1665,8 @@ macro_rules! tai_list_ie {
                 }
             }
 
-            /// The TACs of the partial list, those of a range one by one.
+            /// Returns the TACs of the partial list. A range gives each of its
+            /// TACs.
             pub fn tacs(&self) -> Vec<$tac> {
                 use crate::common::TaiParts;
                 match self {
@@ -1688,10 +1692,10 @@ macro_rules! tai_list_ie {
                 (octets.iter()).fold(0, |tac: $tac, &octet| tac << 8 | <$tac>::from(octet))
             }
 
-            /// The partial lists, as a receiver reads them: the spare bit
-            /// is ignored, a count above 16 is 16, and after 16 tracking
-            /// areas, or at a partial list that is cut short, the rest of
-            /// the value is ignored.
+            /// Returns the partial lists, as a receiver reads them.
+            ///
+            /// It stops after 16 tracking areas and at a partial list that is
+            /// cut short.
             pub fn entries(&self) -> Vec<TaiListEntry> {
                 use crate::common::TaiParts;
                 use crate::common::ts24301::{MAX_TAI_LIST_ELEMENTS, TaiListType};
@@ -1763,8 +1767,7 @@ macro_rules! tai_list_ie {
                 entries
             }
 
-            /// The tracking areas of the partial lists, as [`Self::entries`]
-            /// reads them: at most 16.
+            /// Returns the tracking areas of all partial lists, at most 16.
             pub fn tais(&self) -> Vec<$tai> {
                 (self.entries().iter())
                     .flat_map(TaiListEntry::tracking_area_identities)
@@ -1811,16 +1814,16 @@ macro_rules! tai_list_ie {
                 (total > 0).then_some(pos)
             }
 
-            /// Whether a receiver reads one tracking area or more in full.
-            /// Once sixteen are read, what follows is ignored.
+            /// Returns whether a receiver reads one tracking area or more in
+            /// full. Once sixteen are read, what follows is ignored.
             pub fn receiver_syntax_is_valid(&self) -> bool {
                 self.receiver_prefix_length().is_some()
             }
 
             /// The sender rule that [`Self::is_well_formed`] checks, as `validate()` says it.
             pub(crate) const SENDER_RULE: &'static str = "one to sixteen tracking areas, in partial lists as `from_entries` writes them";
-            /// Sender check: one to sixteen tracking areas, in partial lists
-            /// that [`Self::from_entries`] writes as they are.
+            /// Returns whether a sender may send this value: 1 to 16 tracking
+            /// areas in complete partial lists.
             pub fn is_well_formed(&self) -> bool {
                 use crate::common::ts24301::MAX_TAI_LIST_ELEMENTS;
                 // The octets that `from_entries` writes of what `entries`
@@ -1872,7 +1875,7 @@ macro_rules! tai_list_ie {
                 total > 0
             }
 
-            /// Build one through sixteen tracking areas from partial lists.
+            /// Creates 1 to sixteen tracking areas from partial lists.
             pub fn from_entries(
                 entries: &[TaiListEntry],
             ) -> core::result::Result<Self, crate::common::ValueError> {
@@ -1943,7 +1946,7 @@ macro_rules! tai_list_ie {
                 })
             }
 
-            /// Build a list of one PLMN and its TACs (type 00).
+            /// Creates a list of one PLMN and its TACs (type 00).
             pub fn from_plmn_tacs(
                 plmn: &crate::common::Plmn,
                 tacs: &[$tac],
@@ -1954,7 +1957,8 @@ macro_rules! tai_list_ie {
                 })
             }
 
-            /// Build a list of one PLMN and `count` consecutive TACs (type 01).
+            /// Creates a list of one PLMN and `count` consecutive TACs (type
+            /// 01).
             pub fn from_consecutive_tacs(
                 plmn: &crate::common::Plmn,
                 first_tac: $tac,
@@ -1967,7 +1971,7 @@ macro_rules! tai_list_ie {
                 })
             }
 
-            /// Build a list of tracking areas of any PLMNs (type 10).
+            /// Creates a list of tracking areas of any PLMNs (type 10).
             pub fn from_tais(
                 tais: &[$tai],
             ) -> core::result::Result<Self, crate::common::ValueError> {
@@ -2005,16 +2009,17 @@ pub(crate) use tai_list_ie;
 
 // ── Paging restriction (§9.9.3.66, §9.9.3.67; TS 24.501 §9.11.3.77, §9.11.3.81)
 
-/// The paging restriction IE `$ie` of a system, whose restriction types
-/// are `$kind` and of which `$a` and `$b` have the bitmap of the sessions
-/// or connections, named `$ids`, for which paging is not restricted. TS
-/// 24.301 and TS 24.501 code it alike: a type in bits 4 to 1 of the first
-/// octet, then for two types a bitmap of two octets of the identities 1 to
-/// 15, whose bit 1 of the first octet is spare.
+/// The paging restriction IE `$ie` of a system. TS 24.301 and TS 24.501 code it
+/// alike.
+///
+/// Its types are `$kind`. The types `$a` and `$b` have a bitmap of the sessions
+/// or connections for which paging is not restricted, which `$ids` names. The
+/// type is in bits 4 to 1 of the first octet. The bitmap has two octets for the
+/// identities 1 to 15, and bit 1 of its first octet is spare.
 macro_rules! paging_restriction_ie {
     ($ie:ident, $kind:ident { $a:ident, $b:ident }, $ids:ident, $field:literal, $id:literal) => {
         impl $kind {
-            /// Whether a restriction of this type has the bitmap of the
+            /// Returns whether a restriction of this type has the bitmap of the
             /// identities for which paging is not restricted.
             pub fn has_bitmap(self) -> bool {
                 matches!(self, Self::$a | Self::$b)
@@ -2022,19 +2027,19 @@ macro_rules! paging_restriction_ie {
         }
 
         impl $ie<'_> {
-            /// The restriction type of bits 4 to 1; `None` for a reserved
-            /// one.
+            /// Returns the restriction type of bits 4 to 1, or `None` for a
+            /// reserved one.
             pub fn restriction_type(&self) -> Option<$kind> {
                 $kind::named(*self.value.first()? & 0x0f)
             }
 
-            /// The code of bits 4 to 1.
+            /// Returns the code of bits 4 to 1.
             pub fn restriction_type_raw(&self) -> Option<u8> {
                 self.value.first().map(|octet| octet & 0x0f)
             }
 
-            /// The identities 1 to 15 whose bit is 1, for which paging is not
-            /// restricted; `None` for a type without their bitmap.
+            /// Returns the identities, 1 to 15, for which paging is not
+            /// restricted. Returns `None` if the type has no such list.
             pub fn $ids(&self) -> Option<Vec<u8>> {
                 if !self.restriction_type()?.has_bitmap() {
                     return None;
@@ -2047,9 +2052,9 @@ macro_rules! paging_restriction_ie {
                 )
             }
 
-            /// A restriction of a type, with the identities 1 to 15 for which
-            /// paging is not restricted for a type that has their bitmap, and
-            /// none for another.
+            /// Creates the IE from a restriction type and the identities, 1 to
+            /// 15, for which paging is not restricted. The list must be empty
+            /// for a type without identities.
             pub fn from_restriction(
                 restriction_type: $kind,
                 $ids: &[u8],
@@ -2070,8 +2075,8 @@ macro_rules! paging_restriction_ie {
 
             /// The sender rule that [`Self::is_well_formed`] checks, as `validate()` says it.
             pub(crate) const SENDER_RULE: &'static str = "a type that is not reserved, the spare bits zero, and the bitmap with the types that have it, alone";
-            /// Sender check: a type that is not reserved, the spare bits
-            /// zero, and the bitmap with the types that have it, alone.
+            /// Returns whether a sender may send this value: a defined type,
+            /// zero spare bits, and a bitmap if the type has one.
             pub fn is_well_formed(&self) -> bool {
                 let has_bitmap = self.restriction_type().map(<$kind>::has_bitmap);
                 match self.value.as_slice() {
@@ -2104,8 +2109,8 @@ crate::common::enums::values_readable!(PagingRestrictionDecision);
 macro_rules! additional_request_result_ie {
     ($ie:ident) => {
         impl $ie<'_> {
-            /// The paging restriction decision of bits 2 to 1; `None` for
-            /// the reserved code or an IE without a value.
+            /// Returns the paging restriction decision (bits 2 and 1), or
+            /// `None` if it is reserved or missing.
             pub fn paging_restriction_decision(
                 &self,
             ) -> Option<crate::common::ts24301::PagingRestrictionDecision> {
@@ -2114,7 +2119,7 @@ macro_rules! additional_request_result_ie {
                 )
             }
 
-            /// The code of bits 2 to 1.
+            /// Returns the code of bits 2 to 1.
             pub fn paging_restriction_decision_raw(&self) -> Option<u8> {
                 self.value.first().map(|octet| octet & 0x03)
             }
@@ -2128,8 +2133,8 @@ macro_rules! additional_request_result_ie {
 
             /// The sender rule that [`Self::is_well_formed`] checks, as `validate()` says it.
             pub(crate) const SENDER_RULE: &'static str = "one octet, a decision that is not reserved and the spare bits zero";
-            /// Sender check: one octet, a decision that is not reserved and
-            /// the spare bits zero.
+            /// Returns whether a sender may send this value: one octet with a
+            /// defined decision and zero spare bits.
             pub fn is_well_formed(&self) -> bool {
                 matches!(self.value.as_slice(), [decision] if *decision <= 2)
             }
@@ -2145,20 +2150,21 @@ pub(crate) use additional_request_result_ie;
 macro_rules! control_plane_only_indication_ie {
     ($ie:ident) => {
         impl $ie {
-            /// CPOI (bit 1): the PDN connection or PDU session is for the
-            /// control plane CIoT optimization only. A receiver reads an IE
-            /// without it as no IE.
+            /// Returns whether the PDN connection or PDU session is only for
+            /// control plane CIoT optimization (bit 1). A receiver ignores an
+            /// IE without this bit.
             pub fn cpoi(&self) -> bool {
                 self.value & 0x01 != 0
             }
 
-            /// The IE that a sender sends: CPOI set, the spare bits zero.
+            /// Returns the IE that a sender sends: CPOI set, the spare bits
+            /// zero.
             pub fn control_plane_only() -> Self {
                 Self::new(0x01)
             }
 
-            /// The IE of a CPOI that is set: one that is not is said by a
-            /// message without the IE, and is refused.
+            /// Creates the IE. `cpoi` must be `true`: without the indication,
+            /// leave the IE out.
             pub fn from_cpoi(cpoi: bool) -> core::result::Result<Self, crate::common::ValueError> {
                 let rule = "is true in an IE that is sent: a message without the IE says false";
                 (cpoi.then(Self::control_plane_only))
@@ -2167,7 +2173,8 @@ macro_rules! control_plane_only_indication_ie {
 
             /// The sender rule that [`Self::is_well_formed`] checks, as `validate()` says it.
             pub(crate) const SENDER_RULE: &'static str = "CPOI set and the spare bits zero";
-            /// Sender check: CPOI set and the spare bits zero.
+            /// Returns whether a sender may send this value: CPOI set and the
+            /// spare bits zero.
             pub fn is_well_formed(&self) -> bool {
                 self.value == 0x01
             }
@@ -2177,10 +2184,11 @@ macro_rules! control_plane_only_indication_ie {
 
 pub(crate) use control_plane_only_indication_ie;
 
-/// Values of a tracking area identity list with TACs of `tac_len` octets:
-/// partial lists of the three types and of the reserved one, with spare bits
-/// and counts above 16, valid and invalid PLMNs, ranges that end past the
-/// largest TAC, values cut short and octets after the last list.
+/// Values of a tracking area identity list with TACs of `tac_len` octets.
+///
+/// They have partial lists of the three types and of the reserved one, spare
+/// bits, counts above 16, valid and invalid PLMNs, and ranges that end past the
+/// largest TAC. Some are cut short or have octets after the last list.
 #[cfg(test)]
 pub(crate) fn tai_list_values(tac_len: usize) -> Vec<Vec<u8>> {
     let mut state = 0x9e37_79b9_7f4a_7c15_u64;

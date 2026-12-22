@@ -15,25 +15,22 @@
    limitations under the License.
 */
 
-//! What the benchmarks of oxirush-nas measure: the inputs, and the
-//! operations on each. The three programs of `benches/` share them:
+//! The inputs and the operations of the benchmarks of oxirush-nas. Three
+//! programs use them:
 //!
-//! - `codec` times each operation with criterion, and profiles it with
-//!   pprof;
-//! - `allocations` counts the allocations of one call of each;
-//! - `heap` says where the allocations of an operation are made.
+//! - `codec` measures the time with criterion, and profiles with pprof.
+//! - `allocations` counts the allocations of one call of each operation.
+//! - `heap` shows where an operation allocates.
 //!
-//! The inputs are the fixtures of the crate, `tests/fixtures`, as one input
-//! for the 5GS messages and one for the EPS messages, and a few messages
-//! that are large or hostile, each an input of its own.
+//! An input is the 5G or the 4G messages of `tests/fixtures`, or one large or
+//! hostile message.
 //!
-//! With the `security` feature of this package, `protect` and `unprotect`
-//! are measured too, on the plain messages of an input that a security
-//! context protects, with 128-NIA2 and 128-NEA2. The inputs `5gs-64`,
-//! `5gs-1500`, `eps-64` and `eps-1500` are one message of that many octets,
-//! on which they are also measured with SNOW 3G and with ZUC.
+//! The `security` feature of this package adds `protect` and `unprotect` of the
+//! plain messages of an input, with 128-NIA2 and 128-NEA2. The inputs `5gs-64`,
+//! `5gs-1500`, `eps-64` and `eps-1500` are one message of that many octets.
+//! They are also measured with SNOW 3G and ZUC.
 //!
-//! In this directory:
+//! Run them in this directory:
 //!
 //! ```sh
 //! cargo bench --bench codec -- decode/5gs-fixtures       # the time, with criterion
@@ -44,12 +41,9 @@
 //! cargo bench --features security --bench codec -- protect   # with oxirush-security
 //! ```
 //!
-//! `--profile-time` runs the benchmark under [pprof](https://crates.io/crates/pprof)
-//! and writes a CPU profile that `go tool pprof` reads; with `PROFILE=flamegraph`
-//! in the environment it writes `flamegraph.svg` beside it instead.
-//!
-//! The package takes oxirush-security from its repository by itself, as
-//! long as crates.io does not have the version that the crate needs.
+//! `--profile-time` writes a CPU profile for `go tool pprof` with
+//! [pprof](https://crates.io/crates/pprof). With `PROFILE=flamegraph` in the
+//! environment, it writes `flamegraph.svg` instead.
 
 use oxirush_nas::Direction;
 use oxirush_nas::Validate as _;
@@ -226,9 +220,9 @@ fn registration_accept() -> Vec<u8> {
     message
 }
 
-/// A PDU SESSION ESTABLISHMENT ACCEPT with four QoS rules, their flow
-/// descriptions, protocol configuration options and a DNN, in the payload
-/// container of a DL NAS TRANSPORT under an integrity protected header.
+/// A PDU SESSION ESTABLISHMENT ACCEPT in the payload container of a protected
+/// DL NAS TRANSPORT. It has four QoS rules, their flow descriptions, protocol
+/// configuration options and a DNN.
 fn dl_nas_transport() -> Vec<u8> {
     let mut accept = octets("2e 05 01 c2 11");
     // Authorized QoS rules: four rules of one packet filter each

@@ -191,17 +191,12 @@ const T3594: Timer = sm_network(
     &[case(WB_N1, 23), case(SATELLITE, 21)],
 );
 
-/// The timers of 5GS mobility and session management: every row of TS
-/// 24.501 tables 10.2.1 (5GMM, the UE), 10.2.2 (5GMM, the AMF), 10.3.1
-/// (5GSM, the UE) and 10.3.2 (5GSM, the SMF), in their order. The timers of
-/// TS 24.008, TS 24.301 and TS 23.122 that the notes of clause 10 name, as
-/// T3346 and T3396, are not in it.
+/// The timers of 5GMM and 5GSM: every row of tables 10.2.1, 10.2.2, 10.3.1 and
+/// 10.3.2 of TS 24.501, in this order.
 ///
-/// A timer has one row where its table writes it over several rows with one
-/// name and one value: T3540, of three states. The table says when each
-/// starts and stops, and what its expiry does; [`GmmMessageType::timers`]
-/// and [`GsmMessageType::timers`] give those that a message starts when it
-/// is sent.
+/// Timers that other specifications define, such as T3346 and T3396, are not in
+/// the list. [`GmmMessageType::timers`] and [`GsmMessageType::timers`] return
+/// the timers that a message starts.
 ///
 /// ```
 /// use oxirush_nas::nas_5gs::{TIMERS, TimerSide};
@@ -262,34 +257,29 @@ pub const TIMERS: &[Timer] = &[
 ];
 
 impl GmmMessageType {
-    /// The timers of `sender` that the transmission of a message of this type
-    /// starts, as the column "cause of start" of TS 24.501 tables 10.2.1 and
-    /// 10.2.2 has them, in the order of the table. A message type that its
-    /// sender does not send, and one that starts no timer, give none.
+    /// Returns the timers that `sender` starts when it sends a message of this
+    /// type (tables 10.2.1 and 10.2.2).
     ///
-    /// | Message type | Sender | Timers | Where the table starts them |
+    /// | Message type | Sender | Timers | Condition |
     /// | --- | --- | --- | --- |
-    /// | `RegistrationRequest` | UE | T3510, T3519 | T3519 with a freshly generated SUCI |
+    /// | `RegistrationRequest` | UE | T3510, T3519 | T3519 with a new SUCI |
     /// | `ServiceRequest`, `ControlPlaneServiceRequest` | UE | T3517 | |
-    /// | `IdentityResponse` | UE | T3519 | with a freshly generated SUCI |
-    /// | `DeregistrationRequestUeOriginating` | UE | T3519, T3521 | T3519 with a freshly generated SUCI; T3521 when it is not for a switch off |
-    /// | `AuthenticationFailure` | UE | T3520 | with the 5GMM cause #20, #21, #26 or #71 |
-    /// | `AuthenticationResponse` | UE | T3520 | with an EAP-response after an error of §5.4.1.2.2.4 |
+    /// | `IdentityResponse` | UE | T3519 | with a new SUCI |
+    /// | `DeregistrationRequestUeOriginating` | UE | T3519, T3521 | T3519 with a new SUCI, T3521 if the UE is not switched off |
+    /// | `AuthenticationFailure` | UE | T3520 | with cause #20, #21, #26 or #71 |
+    /// | `AuthenticationResponse` | UE | T3520 | with an EAP response after an error (§5.4.1.2.2.4) |
     /// | `RelayKeyRequest`, `RelayAuthenticationResponse` | UE | T3527 | |
     /// | `DeregistrationRequestUeTerminated` | AMF | T3522 | |
     /// | `RegistrationAccept` | AMF | T3550 | as §5.5.1.2.4 and §5.5.1.3.4 specify |
-    /// | `ConfigurationUpdateCommand` | AMF | T3555 | with "acknowledgement requested" |
+    /// | `ConfigurationUpdateCommand` | AMF | T3555 | if it asks for an acknowledgement |
     /// | `AuthenticationRequest`, `SecurityModeCommand` | AMF | T3560 | |
     /// | `Notification` | AMF | T3565 | |
     /// | `IdentityRequest` | AMF | T3570 | |
     /// | `NetworkSliceSpecificAuthenticationCommand` | AMF | T3575 | |
     ///
-    /// The message type does not say whether a message has what the last
-    /// column asks: both timers are given where one row has the condition,
-    /// and the caller who knows the message chooses. A timer that starts at
-    /// something else than a transmission (T3516, at a challenge that the UE
-    /// keeps; T3540, at a message received; the paging timer T3513) is in
-    /// [`TIMERS`](crate::nas_5gs::TIMERS) and in no result of this.
+    /// The result contains a timer even if it has a condition. The other
+    /// timers, such as T3513 and T3540, are only in
+    /// [`TIMERS`](crate::nas_5gs::TIMERS), because no transmission starts them.
     ///
     /// ```
     /// use oxirush_nas::nas_5gs::{GmmMessageType, TimerSide};
@@ -327,10 +317,8 @@ impl GmmMessageType {
 }
 
 impl GsmMessageType {
-    /// The timers of `sender` that the transmission of a message of this type
-    /// starts, as the column "cause of start" of TS 24.501 tables 10.3.1 and
-    /// 10.3.2 has them. A message type that its sender does not send, and one
-    /// that starts no timer, give none.
+    /// Returns the timers that `sender` starts when it sends a message of this
+    /// type (tables 10.3.1 and 10.3.2).
     ///
     /// | Message type | Sender | Timers |
     /// | --- | --- | --- |
@@ -343,10 +331,8 @@ impl GsmMessageType {
     /// | `PduSessionReleaseCommand` | SMF | T3592 |
     /// | `ServiceLevelAuthenticationCommand` | SMF | T3594 |
     ///
-    /// T3593 starts when the SMF receives the PDU SESSION MODIFICATION
-    /// COMPLETE of a command with the 5GSM cause #39, and T3583 to T3585 and
-    /// T3587 at what the UE receives: they are in
-    /// [`TIMERS`](crate::nas_5gs::TIMERS) and in no result of this.
+    /// The timers that start when a message is received, such as T3583 and
+    /// T3593, are only in [`TIMERS`](crate::nas_5gs::TIMERS).
     ///
     /// ```
     /// use oxirush_nas::nas_5gs::{GsmMessageType, TimerSide};

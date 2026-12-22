@@ -15,9 +15,8 @@
    limitations under the License.
 */
 
-//! The security header type of an EPS message (TS 24.301 table 9.3.1), and
-//! the direction and the answers of each message type. The message types are
-//! those of the tables of the messages.
+//! The security header types of 4G, and what the crate knows about each message
+//! type.
 
 use crate::common::{Direction, Error, Result};
 use crate::nas_eps::{EmmMessageType, EsmMessageType};
@@ -47,7 +46,7 @@ pub enum SecurityHeaderType {
     IntegrityProtectedAndPartiallyCipheredNasMessage = 5,
     /// EMM TRANSPORT special security header.
     SecurityHeaderForTheEmmTransportMessage = 11,
-    /// Short SERVICE REQUEST; received values 12 through 15 map here.
+    /// SERVICE REQUEST. The received values 12 to 15 are this type.
     SecurityHeaderForTheServiceRequestMessage = 12,
 }
 
@@ -86,12 +85,8 @@ impl TryFrom<u8> for SecurityHeaderType {
 }
 
 impl EmmMessageType {
-    /// The message types that a message of this type answers: those that its
-    /// procedure makes it the reply to, as a response, an accept, a reject, a
-    /// complete or a failure (TS 24.301 clause 5). Each is of the other
-    /// direction; a DETACH REQUEST and its DETACH ACCEPT have one type for
-    /// both. A message that starts a procedure answers none, and so does EMM
-    /// STATUS, which reports an error in a message of any type (§5.7).
+    /// Returns the message types that a message of this type answers (clause
+    /// 5).
     ///
     /// | Message type | Answers | TS 24.301 |
     /// | --- | --- | --- |
@@ -112,9 +107,11 @@ impl EmmMessageType {
     /// | `SecurityModeComplete` | `SecurityModeCommand` | §5.4.3.3 |
     /// | `SecurityModeReject` | `SecurityModeCommand` | §5.4.3.5 |
     ///
-    /// SERVICE ACCEPT and SERVICE REJECT answer a SERVICE REQUEST too
-    /// (§5.6.1.4.1, §5.6.1.5), which has no message type:
-    /// [`Self::answers_service_request`] says so of them.
+    /// The other types, such as EMM STATUS, start a procedure or report an
+    /// error, and answer none.
+    ///
+    /// SERVICE ACCEPT and SERVICE REJECT also answer a SERVICE REQUEST, which
+    /// has no message type. Use [`Self::answers_service_request`].
     ///
     /// ```
     /// use oxirush_nas::nas_eps::EmmMessageType;
@@ -167,13 +164,11 @@ impl EmmMessageType {
         }
     }
 
-    /// Whether a message of this type answers a SERVICE REQUEST, which has
-    /// no message type for [`Self::answers`] to give: its security header
-    /// type names it, and it decodes as
-    /// [`Message::ServiceRequest`](crate::nas_eps::Message::ServiceRequest).
-    /// SERVICE ACCEPT and SERVICE REJECT answer it (§5.6.1.4.1, §5.6.1.5),
-    /// as they answer an EXTENDED SERVICE REQUEST; a SERVICE REQUEST starts
-    /// its procedure, and answers none.
+    /// Returns whether a message of this type answers a SERVICE REQUEST:
+    /// SERVICE ACCEPT and SERVICE REJECT (§5.6.1.4.1 and §5.6.1.5).
+    ///
+    /// A SERVICE REQUEST has no message type, so [`Self::answers`] cannot
+    /// return it.
     ///
     /// ```
     /// use oxirush_nas::nas_eps::EmmMessageType;
@@ -185,11 +180,10 @@ impl EmmMessageType {
         matches!(self, Self::ServiceAccept | Self::ServiceReject)
     }
 
-    /// Whether the message type is defined in this direction (TS 24.301
-    /// §8.2).
+    /// Returns whether a message of this type is sent in this direction (§8.2).
     ///
-    /// A receiver treats a type of the other direction as an unknown type
-    /// (§7.4). An unknown type is defined in no direction.
+    /// A receiver treats a type of the other direction as unknown (§7.4). An
+    /// unknown type returns `false`.
     ///
     /// ```
     /// use oxirush_nas::Direction::{Downlink, Uplink};
@@ -237,14 +231,8 @@ impl EmmMessageType {
 }
 
 impl EsmMessageType {
-    /// The message types that a message of this type answers: those that its
-    /// procedure makes it the reply to, as a response, an accept or a reject
-    /// (TS 24.301 clause 6). Each is of the other direction. A request of the
-    /// network answers the request of the UE that it accepts, and is answered
-    /// in turn. A message that starts a procedure answers none, and so do ESM
-    /// STATUS, which reports an error in a message of any type (§6.7), and ESM
-    /// DUMMY MESSAGE, which an attach carries in place of a PDN connectivity
-    /// that the UE does not request.
+    /// Returns the message types that a message of this type answers (clause
+    /// 6).
     ///
     /// | Message type | Answers | TS 24.301 |
     /// | --- | --- | --- |
@@ -266,9 +254,8 @@ impl EsmMessageType {
     /// | `EsmInformationResponse` | `EsmInformationRequest` | §6.6.1.2.3 |
     /// | `RemoteUeReportResponse` | `RemoteUeReport` | §6.6.3.3 |
     ///
-    /// ESM INFORMATION REQUEST starts a procedure of its own (§6.6.1.2.2), and
-    /// answers none, although it has the PTI of the PDN CONNECTIVITY REQUEST
-    /// that asked for it.
+    /// The other types, such as ESM INFORMATION REQUEST and ESM STATUS, start a
+    /// procedure or report an error, and answer none.
     ///
     /// ```
     /// use oxirush_nas::nas_eps::EsmMessageType;
@@ -324,11 +311,10 @@ impl EsmMessageType {
         }
     }
 
-    /// Whether the message type is defined in this direction (TS 24.301
-    /// §8.3).
+    /// Returns whether a message of this type is sent in this direction (§8.3).
     ///
-    /// A receiver treats a type of the other direction as an unknown type
-    /// (§7.4). An unknown type is defined in no direction.
+    /// A receiver treats a type of the other direction as unknown (§7.4). An
+    /// unknown type returns `false`.
     ///
     /// ```
     /// use oxirush_nas::Direction::{Downlink, Uplink};

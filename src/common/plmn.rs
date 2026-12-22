@@ -64,7 +64,7 @@ impl TaiParts for oxirush_utils::identity::TaiEps {
 macro_rules! plmn_sequence_ie {
     ($name:ident, $min:literal, $max:literal) => {
         impl $name<'_> {
-            /// PLMN identities in wire order.
+            /// Returns the PLMN identities.
             pub fn plmns(&self) -> Vec<crate::common::Plmn> {
                 self.value
                     .chunks_exact(3)
@@ -73,7 +73,7 @@ macro_rules! plmn_sequence_ie {
                     .collect()
             }
 
-            /// Build from PLMN identities.
+            /// Creates the IE from PLMN identities.
             pub fn from_plmns(
                 plmns: &[crate::common::Plmn],
             ) -> core::result::Result<Self, crate::common::ValueError> {
@@ -88,8 +88,8 @@ macro_rules! plmn_sequence_ie {
             /// The sender rule that [`Self::is_well_formed`] checks, as `validate()` says it.
             pub(crate) const SENDER_RULE: &'static str =
                 "a whole number of decodable entries within the count range";
-            /// Sender check: a whole number of decodable entries within the
-            /// count range.
+            /// Returns whether a sender may send this value: whole entries that
+            /// decode, within the range of the count.
             pub fn is_well_formed(&self) -> bool {
                 self.value.len().is_multiple_of(3)
                     && ($min..=$max).contains(&(self.value.len() / 3))

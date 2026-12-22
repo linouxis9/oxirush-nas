@@ -27,10 +27,8 @@ use oxirush_utils::identity::Algorithm;
 
 /// The two NAS keys of a context.
 ///
-/// A context has them in one place of the heap, from their derivation to
-/// the drop that wipes them: a context that is moved, into a map or out of
-/// a `Result`, takes the address along and leaves no copy of a key where
-/// it was.
+/// They stay at one place of the heap until they are wiped. A context that
+/// moves leaves no copy of a key.
 #[derive(Clone)]
 pub(crate) struct Keys<I, E> {
     /// The NAS integrity key.
@@ -39,11 +37,10 @@ pub(crate) struct Keys<I, E> {
     pub(crate) ciphering: E,
 }
 
-/// The keys of a context with their algorithms and what the algorithms
-/// compute from a key alone, which a message does not compute again: the
-/// round keys of AES and the subkeys of CMAC for 128-NIA2/128-EIA2 and
-/// 128-NEA2/128-EEA2. It is in one place of the heap, and every key and
-/// round key in it is wiped when it is dropped. It reads as its keys.
+/// The keys of a context, with the round keys that the algorithms compute from
+/// them.
+///
+/// It is at one place of the heap, and is wiped when it is dropped.
 #[derive(Clone)]
 pub(crate) struct Held<I, E> {
     keys: Keys<I, E>,
@@ -70,17 +67,16 @@ impl<I, E> core::ops::Deref for Held<I, E> {
     }
 }
 
-/// The most COUNTs below the highest one that a context accepted in a
-/// direction that its replay window can hold: one bit each, in a `u64`.
+/// The largest size of a replay window.
 pub const MAX_REPLAY_WINDOW: u8 = 64;
 
-/// The NAS COUNT that a received message of `sequence_number` replays, for
-/// a receiver whose next COUNT is `next`, `None` once every COUNT of the
-/// direction was used, as `nas_count()` of a security context gives it: the
-/// highest COUNT below `next`, of the 256 below it, that ends with the
-/// sequence number. A receiver that verifies the message with it, which it
-/// accepted already or skipped, has a replay (TS 24.501 §4.4.3.2, TS 24.301
-/// §4.4.3.2). `None` when no COUNT below `next` ends with it.
+/// Returns the NAS COUNT that a message with `sequence_number` has if it is a
+/// replay (TS 24.501 and TS 24.301 §4.4.3.2).
+///
+/// `next` is the next COUNT of the receiver, from `nas_count()`. The result is
+/// the highest COUNT below `next` that ends with `sequence_number`. It is
+/// `None` if there is none. If the MAC of the message is right with this COUNT,
+/// the message is a replay.
 ///
 /// ```
 /// use oxirush_nas::{NasCount, replayed_count};
@@ -111,20 +107,16 @@ fn low_bits(size: u8) -> u64 {
     }
 }
 
-/// The replay window of a context: how many COUNTs below the highest that
-/// it accepted in a direction it takes a message of, and for each direction
-/// of each connection which of them it accepted, a bit each: bit `k` is the
-/// COUNT `k + 1` below the highest, the one before the next COUNT of the
-/// direction, which is accepted.
+/// The replay window of a context: its size, and the COUNTs that were accepted.
+///
+/// Bit `k` is the COUNT that is `k + 1` below the highest one.
 #[derive(Clone)]
 pub(crate) struct Window<A> {
     size: u8,
     accepted: A,
 }
 
-/// The next NAS COUNT of a direction as a context keeps it, in four octets:
-/// one that is exhausted is kept as 2^24, the first number that is no COUNT.
-/// The arithmetic is that of [`NasCount`].
+/// The next NAS COUNT of a direction. 2^24 says that every COUNT was used.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct NextCount(u32);
 
@@ -175,8 +167,8 @@ impl NextCount {
 
     /// The COUNT of a received message that carries the `bits` low bits
     /// `low_bits` of it: the smallest from the next COUNT on that ends with
-    /// them. `wraps` is for the null integrity algorithm, whose COUNT goes
-    /// on from zero after 2^24 - 1 (TS 24.501 and TS 24.301 §4.4.3.5).
+    /// them. `wraps` is for the null integrity algorithm, whose COUNT goes on
+    /// from zero after 2^24 - 1.
     pub(crate) fn received(self, low_bits: u8, bits: u32, wraps: bool) -> Result<NasCount, Error> {
         let lowest = self.to_send()?;
         match wraps {
@@ -224,10 +216,8 @@ pub(crate) trait System {
     fn bearer(connection: Self::Connection) -> Bearer;
 }
 
-/// What a NAS security context of either system is: its keys, its two
-/// algorithms and the next NAS COUNT of each direction of each NAS
-/// connection, and what TS 24.501 §4.4.3 and TS 24.301 §4.4.3 do with them
-/// alike. Each system builds its messages and its headers around it.
+/// A NAS security context of either system: its keys, its algorithms and its
+/// COUNTs (TS 24.501 and TS 24.301 §4.4.3).
 pub(crate) struct Core<S: System> {
     /// KNASint and KNASenc with what their algorithms compute from them
     /// alone, in one place of the heap.
@@ -334,8 +324,7 @@ impl<S: System> Core<S> {
     }
 
     /// The next COUNT of a direction of a connection, to set it. A replay
-    /// window takes the COUNTs below the one that is set as accepted, since
-    /// nothing says that they were not.
+    /// window takes the lower COUNTs as accepted.
     pub(crate) fn count_mut(
         &mut self,
         direction: Direction,
@@ -348,9 +337,8 @@ impl<S: System> Core<S> {
         &mut self.counts.as_mut()[place][direction]
     }
 
-    /// The message of `count` is sent or verified: the next COUNT of its
-    /// direction is the one after it. The replay window moves up with it:
-    /// the COUNTs that the message went past were not accepted.
+    /// Moves the next COUNT and the replay window past `count`, which was sent
+    /// or verified.
     pub(crate) fn advance(
         &mut self,
         direction: Direction,
@@ -384,9 +372,8 @@ impl<S: System> Core<S> {
         self.window.as_deref().map_or(0, |window| window.size)
     }
 
-    /// Set the size of the replay window: 0 takes it off. The COUNTs that it
-    /// did not hold before are taken as accepted, since nothing says that
-    /// they were not.
+    /// Sets the size of the replay window. 0 removes it. The COUNTs that it did
+    /// not hold before are taken as accepted.
     pub(crate) fn set_window(&mut self, size: u8) -> Result<(), Error> {
         if size > MAX_REPLAY_WINDOW {
             return Err(Error::SecurityRefused(format!(
@@ -413,11 +400,9 @@ impl<S: System> Core<S> {
         Ok(())
     }
 
-    /// The COUNT below the next one of the direction that ends with
-    /// `sequence_number`, when the replay window holds it and did not see it
-    /// accepted: a receiver that can guarantee that the message was not
-    /// accepted before may take it to have that COUNT (TS 24.501 and
-    /// TS 24.301 §4.4.3.1).
+    /// The COUNT below the next one that ends with `sequence_number`, if the
+    /// replay window holds it and did not see it accepted (TS 24.501 and TS
+    /// 24.301 §4.4.3.1).
     fn lower(
         &self,
         sequence_number: u8,
@@ -471,13 +456,11 @@ impl<S: System> Core<S> {
         }
     }
 
-    /// Append to `out` the message of `header`, then the code, the sequence
-    /// number and the payload that `write` appends, protected with the next
-    /// COUNT of the direction: `cipher` ciphers the payload first, if it is
-    /// to be, and the code is that of the sequence number and of what
-    /// follows it (TS 33.501 §6.4.3.1, TS 33.401 §8.1.1). The COUNT advances
-    /// once the message is made. After an error, `out` is as it was and the
-    /// COUNT has not advanced.
+    /// Appends a protected message to `out`: `header`, the MAC, the sequence
+    /// number, then the payload that `write` appends and `cipher` ciphers.
+    ///
+    /// The COUNT advances. After an error, `out` and the COUNT are as they
+    /// were.
     pub(crate) fn seal(
         &mut self,
         out: &mut Vec<u8>,
@@ -506,14 +489,12 @@ impl<S: System> Core<S> {
         made
     }
 
-    /// Verify a received message whose code is after the `prefix` octets of
-    /// its header, then its sequence number: the COUNT of the message is the
-    /// least from the next one of the direction that ends with the number,
-    /// or, with a replay window, one below the next that it holds and did
-    /// not see accepted, if the code verifies with it. The COUNT advances
-    /// once the code is verified (TS 24.501 and TS 24.301 §4.4.3.3), whatever
-    /// is then found in the message, and stays for one of the window; it is
-    /// returned.
+    /// Verifies a received message, and returns its COUNT. The MAC is after the
+    /// `prefix` octets of the header.
+    ///
+    /// The COUNT is the least from the next one on that ends with the sequence
+    /// number, or one that the replay window accepts. The next COUNT advances
+    /// if the MAC is right and the window did not accept the message.
     pub(crate) fn open(
         &mut self,
         message: &[u8],

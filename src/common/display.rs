@@ -271,11 +271,11 @@ pub(crate) fn algorithms(
     names(f, integrity, &supports_integrity)
 }
 
-/// An identity as the service based interfaces write it, in the place of
-/// one that oxirush-utils has no type for: a MAC address, `mac-` and its
-/// six octets with `-untrusted` when it is not usable as an equipment
-/// identifier, and an EUI-64, `eui-` and its eight octets (TS 29.571
-/// table 5.3.2-1, Pei).
+/// An identity as the service based interfaces write it (TS 29.571 table
+/// 5.3.2-1, Pei), for the two forms that have no type in oxirush-utils.
+///
+/// A MAC address is `mac-` and six octets, then `-untrusted` if it is no
+/// equipment identifier. An EUI-64 is `eui-` and eight octets.
 pub(crate) fn hyphenated(
     f: &mut fmt::Formatter<'_>,
     prefix: &str,

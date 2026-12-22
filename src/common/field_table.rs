@@ -15,18 +15,19 @@
    limitations under the License.
 */
 
-//! The fields of an IE that its table describes: where the bits of each
-//! field are in the octets of its value, as the figure of its clause has
-//! them, and the tree of those octets, which one function writes and reads
-//! for every such IE from its rows.
+//! The fields of an IE as a table: where the bits of each field are in the
+//! octets of the value. One function reads and writes the tree of every such IE
+//! from its rows.
 //!
-//! A tree shows the value of the octets where its fields give every bit of
-//! them back: no spare bit is set, and the IE has a length of its table.
-//! That is known from the rows, without writing the value back.
+//! A tree shows the value if its fields write back every bit: no spare bit is
+//! set, and the IE has a length of its table. The rows say that, so the value
+//! is not encoded to find it out.
 
-/// A field of the value of an IE: its bits, from bit `low` (1 is the least
-/// significant) of octet `octet` (0 is the first of the value), `width` of
-/// them, and for a field split over two octets the low part in `next`.
+/// A field of the value of an IE.
+///
+/// It has `width` bits from bit `low` of octet `octet`. Bit 1 is the least
+/// significant, and octet 0 is the first of the value. `next` has the low part
+/// of a field that is split over two octets.
 #[derive(Debug, Clone, Copy)]
 #[cfg_attr(not(feature = "tree"), allow(dead_code))]
 pub(crate) struct Row {
@@ -431,12 +432,13 @@ macro_rules! field_row {
     (@next $octet:literal $low:literal $width:tt) => { Some(($octet, $low, $width)) };
 }
 
-/// The table of an IE type whose fields `bits!` of oxirush-utils lays out
-/// over its `value`, an octet (`octet`) or octets (`octets`): the least and
-/// the most octets of its value from a sender, the least that a receiver
-/// takes, and after them `trailing` for octets of flags whose absent and zero
-/// octets at the end say the same, or `code` or `name` for an IE that is one
-/// coded value ([`Bare`]). The tree of the IE comes from the table.
+/// The table of an IE type whose fields `bits!` of oxirush-utils defines.
+///
+/// Its `value` is one octet (`octet`) or several (`octets`). The arguments are
+/// the least and the most octets that a sender writes, and the least that a
+/// receiver accepts. After them, `trailing` is for flags whose last octets can
+/// be absent or zero, and `code` or `name` for an IE that is one coded value
+/// ([`Bare`]).
 macro_rules! table_ie {
     // An IE of octets borrows them: its type has a lifetime.
     ($ie:ident, octets, $least:literal ..= $most:literal, receives $receives:literal $(, $option:ident)?) => {

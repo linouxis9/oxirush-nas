@@ -4,8 +4,12 @@
 [![Documentation](https://docs.rs/oxirush-nas/badge.svg)](https://docs.rs/oxirush-nas)
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
 
-Decode, build, check, encode and protect the NAS messages of 5GS and EPS in
-Rust, and edit them as JSON (3GPP TS 24.501 and TS 24.301, Release 19).
+The NAS messages of 5G and 4G in Rust. Decode, build, check, encode and protect
+them, or edit them as JSON.
+
+NAS is the protocol between a phone and the core network. The phone uses it to
+register, to authenticate and to open data sessions. 3GPP defines it in
+TS 24.501 (5G) and TS 24.301 (4G).
 
 ```rust
 use oxirush_nas::nas_5gs::*;
@@ -48,6 +52,32 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 }
 ```
 
+- **All messages** of TS 24.501 and TS 24.301, Release 19, with a type for each field.
+- **No copies**: a decoded message borrows the received octets.
+- **Checks**: `validate()` lists what is wrong with a message, and `answer_to()`
+  returns the answer that the specification gives to a faulty one.
+- **Security**: integrity protection, ciphering, message counters and replay
+  protection, with the feature `security`.
+- **JSON**: messages as JSON trees that you edit by path, with the feature `tree`.
+- `no_std` with an allocator, and no `unsafe`.
+
+## Terms
+
+| Term | Meaning |
+|------|---------|
+| 5GS, EPS | The 5G system and the 4G system |
+| UE | The phone, or any other device with a subscription |
+| AMF, MME | The node of the core network that receives NAS messages, in 5G and in 4G |
+| 5GMM, EMM | The messages about the UE itself: registration, authentication, security. EMM is the 4G name |
+| 5GSM, ESM | The messages about its data sessions. ESM is the 4G name |
+| IE | An information element: one field of a message. An IE is mandatory or optional |
+| IEI | The octet before an optional IE that says which IE it is |
+| PTI | A number that links the answer to a session request with that request |
+| SUPI, SUCI | The permanent identity of a subscriber, and the form that the UE sends over the radio |
+| 5G-GUTI | A temporary identity that the network gives to the UE |
+| NAS COUNT | The number of a protected message. Each direction has its own |
+| MAC | The code that proves that a message was not changed |
+
 ## Installation
 
 Version 0.9 is not released yet. Until then, take it from Git:
@@ -62,26 +92,40 @@ hex = "0.4"
 
 | Feature | Adds | Needs |
 |---------|------|-------|
+| `std` (default) | Faster SNOW 3G and ZUC on processors that support it | The standard library |
 | `security` | `SecurityContext`, which protects and unprotects messages | `oxirush-security` |
-| `tree` | A message as a JSON tree, its paths, and serde through the tree | `std` (default) |
-| `idna` | The NAI of a SUCI checked as an internationalized name | The Unicode tables of `idna` |
+| `tree` | JSON trees, paths, and `Serialize` and `Deserialize` | `std` |
+| `idna` | Checks of internationalized names in a SUCI | About forty crates |
 
-Without default features the crate is `no_std` with `alloc`. With `tree`, a
-tree is an `oxirush_utils::tree::Value`, so oxirush-utils and serde_json are
-public dependencies. The minimum supported Rust version is 1.88.
+Use `default-features = false` for `no_std`. The minimum supported Rust version is
+1.88.
 
-## Register a UE, from its REGISTRATION REQUEST to the ACCEPT
+## Which function to use
 
-The AMF's side of a 5G registration: it reads the SUCI, runs 5G AKA, starts
-NAS security and accepts the UE. The keys come from
-[oxirush-security](https://github.com/linouxis9/oxirush-security), which the
-program depends on too. The UE's side is a line or two at each step.
+The modules `nas_5gs` and `nas_eps` have the same functions.
+
+| To | Use |
+|----|-----|
+| Read a message while its buffer lives | `Message::decode` |
+| Read a message and keep it | `OwnedMessage::decode_owned` |
+| Read a message that has a wrong IE | `Message::decode_lenient` |
+| Read a message that ends too early | `Message::read_incomplete` |
+| Verify and decipher a message | `SecurityContext::unprotect` |
+| The same, inside the received buffer | `SecurityContext::unprotect_in_place` |
+| Build a 5GMM or 5GSM message | `Message::new_5gmm`, `Message::new_5gsm` |
+| Build an EMM or ESM message | `Message::new_emm`, `Message::new_esm` |
+| Send a message | `Message::encode`, `SecurityContext::protect` |
+
+## Register a UE
+
+This is the network side of a 5G registration. It reads the SUCI, authenticates
+the UE, starts NAS security and accepts the UE. The keys come from
+[oxirush-security](https://github.com/linouxis9/oxirush-security).
 
 ```rust
-use oxirush_nas::identity::Algorithm;
-use oxirush_nas::nas_5gs::*;
 use oxirush_nas::Direction;
-use oxirush_nas::identity::{Guti5g, Plmn, Suci, Supi};
+use oxirush_nas::identity::{Algorithm, Guti5g, Plmn, Suci, Supi};
+use oxirush_nas::nas_5gs::*;
 use oxirush_security::milenage::{Amf, K, Milenage, Opc, Sqn};
 use oxirush_security::nas_5gs::{ResStar, derive_kamf, derive_kausf, derive_kseaf};
 use oxirush_security::Rand;
@@ -199,102 +243,20 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 }
 ```
 
-The same in EPS, shorter: the MME derives KASME from the vector, and the
-messages have their EPS types.
-
-```rust
-use oxirush_nas::identity::Algorithm;
-use oxirush_nas::nas_eps::*;
-use oxirush_nas::Direction;
-use oxirush_nas::identity::Plmn;
-use oxirush_security::milenage::{Amf, K, Milenage, Opc, Sqn};
-use oxirush_security::nas_eps::derive_kasme;
-use oxirush_security::Rand;
-
-fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let k = K::from_slice(&hex::decode("465b5ce8b199b49faa5f0a2ee238a6bc")?)?;
-    let opc = Opc::from_slice(&hex::decode("cd63cb71954a9f4e48a5994e37a02baf")?)?;
-    let subscriber = Milenage::new(&k, &opc);
-
-    // ATTACH REQUEST, plain, with an IMSI
-    let octets = hex::decode("07410108298039000000001002e0e000040201d031")?;
-    let attach = Message::decode(&octets)?;
-    assert_eq!(
-        attach.to_string(),
-        "EMM AttachRequest (eps-attach-type: eps-attach, nas-key-set-identifier: 0, \
-         eps-mobile-identity: imsi-208930000000001, ue-network-capability: EEA0 EEA1 EEA2 / \
-         EIA0 EIA1 EIA2, esm-message-container: ESM (EBI=0, PTI=1) PdnConnectivityRequest \
-         (request-type: initial, pdn-type: ipv4v6))"
-    );
-    let Message::Emm(_, EmmMessage::AttachRequest(request)) = &attach else {
-        unreachable!()
-    };
-
-    // AUTHENTICATION REQUEST, then the RES of the USIM against XRES
-    let rand = Rand::from_slice(&hex::decode("23553cbe9637a89d218ae64dae47bf35")?)?;
-    let amf = Amf::new(&[0xb9, 0xb9]);
-    let vector = subscriber.authentication_vector(&rand, &Sqn::try_from(32)?, &amf);
-    let ksi = KeySetIdentifier::from_key_set_identifier(KeySetIdentifierValue::Native(0))?;
-    let challenge = AuthenticationRequest::new(
-        ksi,
-        AuthenticationParameterRand::from_rand(*rand.as_octets()),
-        AuthenticationParameterAutn::from_autn(*vector.autn().as_octets()),
-    );
-    assert_eq!(
-        Message::new_emm(challenge).to_string(),
-        "EMM AuthenticationRequest (nas-key-set-identifier-asme: 0, \
-         authentication-parameter-rand: 23553cbe9637a89d218ae64dae47bf35, \
-         authentication-parameter-autn: aa689c648350b9b9a4a8043ac07aa7e0)"
-    );
-    let usim = subscriber.check_autn(&rand, vector.autn())?;
-    assert!(vector.xres().accepts(usim.res()));
-
-    // KASME, from the CK, the IK and the AUTN of the vector and the serving network
-    let kasme = derive_kasme(vector.ck(), vector.ik(), Plmn::new("208", "93")?, vector.autn());
-    let (eia, eea) = (Algorithm::Aes, Algorithm::Aes);
-    let mut mme_context = SecurityContext::from_fresh_kasme(&kasme, eia, eea)?;
-    let mut ue_context = SecurityContext::from_fresh_kasme(&kasme, eia, eea)?;
-
-    // SECURITY MODE COMMAND replays the algorithms of the UE network capability
-    let capability =
-        UeSecurityCapability::from_ue_network_capability(&request.ue_network_capability);
-    let algorithms = mme_context.selected_algorithms();
-    let command = Message::new_emm(SecurityModeCommand::new(algorithms, ksi, capability));
-    let header = SecurityHeaderType::IntegrityProtectedWithNewEpsSecurityContext;
-    let sent = mme_context.protect(&command, header, Direction::Downlink)?;
-    assert_eq!(
-        ue_context.unprotect(&sent, Direction::Downlink)?.message.to_string(),
-        "EMM SecurityModeCommand (selected-nas-security-algorithms: EEA2 EIA2, \
-         nas-key-set-identifier: 0, replayed-ue-security-capabilities: EEA0 EEA1 EEA2 / \
-         EIA0 EIA1 EIA2)"
-    );
-
-    // SECURITY MODE COMPLETE, then the ATTACH ACCEPT with the default bearer
-    let complete = Message::new_emm(SecurityModeComplete::new());
-    let header = SecurityHeaderType::IntegrityProtectedAndCipheredWithNewEpsSecurityContext;
-    let sent = ue_context.protect(&complete, header, Direction::Uplink)?;
-    assert_eq!(mme_context.unprotect(&sent, Direction::Uplink)?.message, complete);
-    let accept = "07420121060002f839000100155201c101090908696e7465726e657405010a000001";
-    let accept = hex::decode(accept)?;
-    let accept = Message::decode(&accept)?;
-    let header = SecurityHeaderType::IntegrityProtectedAndCiphered;
-    let sent = mme_context.protect(&accept, header, Direction::Downlink)?;
-    assert_eq!(
-        ue_context.unprotect(&sent, Direction::Downlink)?.message.to_string(),
-        "EMM AttachAccept (eps-attach-result: eps-only, t3412-value: 1 min, tai-list: \
-         [208-93-0001], esm-message-container: ESM (EBI=5, PTI=1) \
-         ActivateDefaultEpsBearerContextRequest (eps-qos: QCI 9, access-point-name: internet, \
-         pdn-address: IPv4 10.0.0.1))"
-    );
-    Ok(())
-}
-```
+[The page of `nas_eps`](https://docs.rs/oxirush-nas/latest/oxirush_nas/nas_eps/index.html)
+has the same example for 4G.
 
 ## Change a decoded message
 
-A message has a public field for each IE. `new()` takes the mandatory IEs.
-For each IE, `set_<ie>()` changes it in place and `with_<ie>()` returns the
-message with it. An optional IE is an `Option`, and `clear_<ie>()` removes it.
+Each message is a struct with a public field for each IE. An optional IE is an
+`Option`.
+
+| Method | Does |
+|--------|------|
+| `new()` | Creates the message from its mandatory IEs |
+| `with_<ie>()` | Returns the message with this IE |
+| `set_<ie>()` | Sets the IE in place |
+| `clear_<ie>()` | Removes an optional IE |
 
 ```rust
 use oxirush_nas::nas_5gs::*;
@@ -326,70 +288,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 }
 ```
 
-## Read a message's IE table and an IE's fields
+## Send a session message
 
-The IEs of each message come from its table, and the fields of an IE from
-the figure of its clause. A setter refuses a value that the bits of its
-field cannot hold, and writes nothing. A message type also gives the message
-types that it answers, by the clauses of its procedure, and the timers that
-its sending starts, by the tables of clause 10.
-
-```rust
-use oxirush_nas::nas_5gs::*;
-
-fn main() -> Result<(), Box<dyn std::error::Error>> {
-    // The IEs of a REGISTRATION REJECT: the mandatory one, then the optional
-    // ones with their IEIs
-    let rows: Vec<String> = (GmmMessageType::RegistrationReject.ies().iter())
-        .map(|row| format!("{} {:02x?} {}", row.name, row.iei, row.mandatory))
-        .collect();
-    assert_eq!(rows.len(), 16);
-    let first = ["5gmm-cause [] true", "t3346-value [5f] false", "t3502-value [16] false"];
-    assert_eq!(rows[..3], first);
-
-    // The IEs that a SERVICE REQUEST sends in clear, outside its container
-    let cleartext = GmmMessageType::ServiceRequest.cleartext_ies();
-    assert_eq!(cleartext, Some(&["ngksi", "service-type", "5g-s-tmsi"][..]));
-
-    // A REGISTRATION COMPLETE answers the ACCEPT, which answers the REQUEST
-    let accept = GmmMessageType::RegistrationAccept;
-    assert_eq!(GmmMessageType::RegistrationComplete.answers(), [accept]);
-    assert_eq!(accept.answers(), [GmmMessageType::RegistrationRequest]);
-
-    // The REQUEST starts T3510 in the UE, and T3519 when it has a fresh SUCI
-    let timers = GmmMessageType::RegistrationRequest.timers(TimerSide::Ue);
-    let values: Vec<_> = timers.iter().map(|timer| (timer.name, timer.seconds)).collect();
-    assert_eq!(values, [("T3510", Some(15)), ("T3519", Some(60))]);
-
-    // The EPS SERVICE REQUEST has no message type: its struct gives its timers,
-    // and a SERVICE ACCEPT says that it answers one
-    let timers = oxirush_nas::nas_eps::ServiceRequest::timers(TimerSide::Ue);
-    let t3417 = timers.first().ok_or("no timer")?;
-    assert_eq!((t3417.name, t3417.seconds), ("T3417", Some(5)));
-    assert!(oxirush_nas::nas_eps::EmmMessageType::ServiceAccept.answers_service_request());
-
-    // A field as the IE has it. `effective()` is how a receiver reads a value
-    // that the table does not name: 0 is read as an initial registration
-    let mut kind = RegistrationType::default();
-    kind.set_registration_type(RegistrationTypeValue::Other(0))?;
-    let initial = RegistrationTypeValue::InitialRegistration;
-    assert_eq!(kind.registration_type().effective(), initial);
-
-    // 8 does not fit in the three bits of the field
-    let refused = kind.set_registration_type(RegistrationTypeValue::Other(8)).unwrap_err();
-    assert_eq!(
-        refused.to_string(),
-        "invalid 5GS registration type value: expected at most 7, found 8"
-    );
-    assert_eq!(kind.value, 0x00);
-    Ok(())
-}
-```
-
-## Carry a 5GSM message in UL NAS TRANSPORT
-
-A 5GSM message travels inside a 5GMM one: UL NAS TRANSPORT carries it in its
-payload container, and the AMF routes it by the PDU session identity.
+A 5GSM message travels inside a 5GMM message, UL NAS TRANSPORT.
 
 ```rust
 use oxirush_nas::nas_5gs::*;
@@ -429,14 +330,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 ## Receive messages into one buffer
 
-`Message::decode` borrows the octets of each IE from the buffer that it reads. It
-copies those of the IEs that it does not read alone, which `unknown_ies()` keeps. `into_owned()` copies them for a message that you keep
-after the buffer is reused: an `OwnedMessage` is `Send + 'static`, and octets of
-up to 22 are kept in place. A part of a message is kept with
-`part.clone().into_owned()`: the clone copies no octets. `OwnedMessage::decode_owned` decodes a message to
-keep in one pass, copying each value as it reads it. A message that a container
-carries borrows the container, and a security context gives an `OwnedMessage`,
-since it decodes the octets that it deciphers.
+A message borrows the buffer that it was decoded from. Call `into_owned()` to
+keep the message after the buffer is reused, or decode it with
+`OwnedMessage::decode_owned`. An `OwnedMessage` can go to another thread.
 
 ```rust
 use oxirush_nas::nas_5gs::*;
@@ -469,10 +365,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 }
 ```
 
-## Validate a message, and answer a faulty one
+## Check a message
 
-`validate()` lists what is wrong with one message, built or decoded. A
-message keeps the IEs it did not expect, and encodes them again as they came.
+`validate()` lists what is wrong with a message, built or decoded. A message
+keeps the IEs that a receiver ignores, and encodes them again.
 
 ```rust
 use oxirush_nas::nas_5gs::Message;
@@ -507,9 +403,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 }
 ```
 
-`answer_to()` gives the answer that clause 7 of TS 24.501 asks for to a faulty
-message.
-`decode_lenient()` gives the message all the same, with its faults.
+## Answer a faulty message
+
+`answer_to()` returns the answer that chapter 7 of the specification requires.
+`decode_lenient()` returns the message and its faults.
 
 ```rust
 use oxirush_nas::nas_5gs::*;
@@ -553,45 +450,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 }
 ```
 
-`read_incomplete()` reads a message that ends before a mandatory IE, which
-`decode_lenient()` cannot give: the tree of what it has, and the IEs that it
-lacks.
-
-```rust
-use oxirush_nas::nas_5gs::Message;
-use oxirush_nas::{DecodeOptions, Direction, IeName, tree};
-
-fn main() -> Result<(), Box<dyn std::error::Error>> {
-    // REGISTRATION ACCEPT that ends before its 5GS registration result
-    let octets = [0x7e, 0x00, 0x42];
-    let read = Message::read_incomplete(&octets, DecodeOptions::STRICT).ok_or("not read")?;
-    assert_eq!(read.tree, tree!({"message-type": "registration-accept"}));
-    assert_eq!(read.missing, [IeName::of("fgs_registration_result")]);
-    assert_eq!(read.missing[0].to_string(), "5gs-registration-result");
-
-    // What the UE answers: 5GMM STATUS with cause #96
-    let received = Message::decode(&octets);
-    let answer = Message::answer_to(&octets, &received, Direction::Downlink).ok_or("no answer")?;
-    assert_eq!(
-        answer.to_string(),
-        "5GMM GmmStatus (5gmm-cause: #96 (Invalid mandatory information))"
-    );
-    Ok(())
-}
-```
-
 ## Edit a message as JSON
 
-With the `tree` feature, a message is a tree: its message type and the value
-of each IE by its name. You print a message with it, write one from it, and
-edit one.
+`to_tree()` returns a message as a JSON tree, with the names of the
+specification. `with_tree()` returns the edited message. An IE that you did not
+change keeps its octets.
 
-`with_tree()` encodes the IEs that you changed and keeps the octets of the
-others. An IE written `{"octets": "…"}` is sent as those octets.
-`Serialize` and `Deserialize` go through the tree, in any serde format.
-
-Do not log a tree. It has the passwords and the keys of the message, such as
-RES\* or the password of PAP in the protocol configuration options. `Display`
+Do not log a tree: it contains the keys and passwords of the message. `Display`
 and `Debug` print only their length.
 
 ```rust
@@ -630,13 +495,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 }
 ```
 
-[The `paths` module](https://docs.rs/oxirush-nas/latest/oxirush_nas/paths/index.html)
-has the rules of the tree and more examples, one IE alone among them.
+[The page of `paths`](https://docs.rs/oxirush-nas/latest/oxirush_nas/paths/index.html)
+has the rules of the tree and more examples.
 
-## Read and edit by path
+## Edit a message by path
 
-A path starts at `/nas`, then names an IE, in any case, and the members of its
-value, as the tree names them; `octets` after an IE is its octets.
+A path starts with `/nas`. The next name is an IE, and the names after it are
+those of its value.
 
 ```rust
 use oxirush_nas::{nas_5gs::Message, paths, tree};
@@ -681,22 +546,21 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 }
 ```
 
-`paths::paths` gives each value of a tree with the path that selects it.
+`paths::paths` lists each value of a tree with its path.
 
 ## Limits
 
-- It runs no procedure, timer or transport. Its only state is a security
-  context, which the caller keeps.
-- `validate()` checks one message: it does not know which procedure the
-  message belongs to.
-- `encode()` writes any value that a type can hold, so a test tool can send
-  an invalid message.
-- 11 5GS and 19 EPS IE types have octets and no value in JSON
-  ([which](https://docs.rs/oxirush-nas/latest/oxirush_nas/paths/index.html#ie-types-that-have-a-value)).
-- Two items follow Release 20 and differ from V19.8.0 on the wire
-  ([which](https://docs.rs/oxirush-nas#specification-versions)).
-- Under Cargo's resolver 2, `aes` 0.9.3 needs Rust 1.89: keep 0.9.2 with
-  `cargo update -p aes --precise 0.9.2`.
+- The crate runs no procedure, no timer and no transport. You keep the
+  `SecurityContext` of each UE.
+- `validate()` checks one message. It does not know which messages came before.
+- `encode()` does not check the values, so that a test tool can send a wrong
+  message. Call `validate()` first.
+- 11 IE types of 5GS and 19 of EPS have only octets in a tree
+  ([list](https://docs.rs/oxirush-nas/latest/oxirush_nas/paths/index.html#ie-types-that-have-a-value)).
+- Two IEs follow Release 20, not Release 19
+  ([list](https://docs.rs/oxirush-nas#specification-versions)).
+- With Rust 1.88 and Cargo's resolver 2, run `cargo update -p aes --precise 0.9.2`:
+  `aes` 0.9.3 needs Rust 1.89.
 
 ## Performance
 
@@ -707,49 +571,36 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 | Encode a 5GS message | 75.5 ns | | 4.5× slower | 44× slower |
 | Encode an EPS message | 74.5 ns | | | 44× slower |
 
-Medians of ten rounds in turns on one core of an Intel Xeon E5-2680 v4 (a
-KVM guest, Linux 7.0, Rust 1.100.0), at 626037a on 2026-11-15. A cell of
-another implementation says how much slower it is than this crate: "about
-the same" when the medians are within 10 % or the ten times overlap.
-free5GC has no EPS, and packet-dissector only decodes. `to_tree` of a 5GS message takes 5.1 µs,
-`from_tree` 9.9 µs, and `protect` and `unprotect` 589 and 817 ns.
-These are times of 0.8, whose `decode` copied the octets. On the same machine at 1fee9e3,
-a DL NAS TRANSPORT of 1,500 octets decodes in 104 ns, in place of 198 ns, with one
-allocation of 152 octets, and in 172 ns to keep (`decode_owned`).
-[`benches/README.md`](benches/README.md) has every figure, the allocations,
-pycrate, the method and the commands.
+These are medians of ten runs on one core of an Intel Xeon E5-2680 v4, for version 0.8. An empty
+cell means that the implementation cannot do it.
 
-## Tests and fuzzing
+Version 0.9 no longer copies the received octets. It decodes a DL NAS TRANSPORT of 1,500 octets
+in 104 ns, not 198 ns.
+
+[`benches/README.md`](benches/README.md) has all figures, the method and the commands.
+
+## Tests
 
 ```sh
 cargo test --all-features
 ```
 
-Each example of this page checks what it gives with `assert_eq!`, and runs
-as a documentation test. `tests/fixtures` has at least one message of each
-5GMM, 5GSM, EMM and ESM type, and 170 messages that Open5GS, free5GC and
-PacketRusher sent in a lab. Each one decodes, validates and encodes back to
-its octets, also through its tree. A test searches the memory of its own
-process for the keys of a dropped security context.
-[The documentation](https://docs.rs/oxirush-nas) has what the crate covers,
-the rules of the receiver and the sender, and the versions of the
-specifications.
-
-[CONTRIBUTING.md](CONTRIBUTING.md) has the fuzz targets, the test of key
-wiping and how to contribute. [SECURITY.md](SECURITY.md) says how to report a
-vulnerability.
+The tests decode and encode at least one message of each type, and 170 messages
+that Open5GS, free5GC and PacketRusher sent in a lab. The examples of this page run
+as tests. [CONTRIBUTING.md](CONTRIBUTING.md) has the other tests and the fuzz
+targets. [SECURITY.md](SECURITY.md) says how to report a vulnerability.
 
 ## The OxiRush family
 
-- [oxirush-utils](https://github.com/linouxis9/oxirush-utils): the 3GPP identities, the JSON tree with its paths, and the fields and tables that the codecs are laid out on.
-- [oxirush-aper](https://github.com/linouxis9/oxirush-aper): aligned PER, the runtime of the NGAP and S1AP codecs.
-- [oxirush-nas](https://github.com/linouxis9/oxirush-nas): the NAS messages of 5GS and EPS.
-- [oxirush-security](https://github.com/linouxis9/oxirush-security): NAS security, AKA and the derivation of keys.
+- [oxirush-utils](https://github.com/linouxis9/oxirush-utils): 3GPP identities and JSON trees.
+- [oxirush-aper](https://github.com/linouxis9/oxirush-aper): the aligned PER codec of NGAP and S1AP.
+- [oxirush-nas](https://github.com/linouxis9/oxirush-nas): the NAS messages of 5G and 4G.
+- [oxirush-security](https://github.com/linouxis9/oxirush-security): NAS security, AKA and key derivation.
 - [oxirush-ngap](https://github.com/linouxis9/oxirush-ngap): NGAP, between a gNB and an AMF.
 - [oxirush-s1ap](https://github.com/linouxis9/oxirush-s1ap): S1AP, between an eNB and an MME.
-- [oxirush-gtp-u](https://github.com/linouxis9/oxirush-gtp-u): GTP-U tunnels, with a user-plane test peer.
-- [oxirush-pfcp](https://github.com/linouxis9/oxirush-pfcp): PFCP, between the control plane and the user plane.
-- [oxirush-sctp](https://github.com/linouxis9/oxirush-sctp): SCTP sockets, which carry NGAP and S1AP.
+- [oxirush-gtp-u](https://github.com/linouxis9/oxirush-gtp-u): GTP-U tunnels and a test UPF.
+- [oxirush-pfcp](https://github.com/linouxis9/oxirush-pfcp): PFCP, between an SMF and a UPF.
+- [oxirush-sctp](https://github.com/linouxis9/oxirush-sctp): SCTP sockets for NGAP and S1AP.
 
 ## License
 

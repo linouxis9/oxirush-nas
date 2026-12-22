@@ -15,18 +15,9 @@
    limitations under the License.
 */
 
-//! A message as JSON: its tree, and the paths of its values.
+//! The tree of a message: its JSON form, and the paths of its values.
 //!
-//! With the `tree` feature a message is a [`tree::Value`]:
-//! [`to_tree()`] shows it, [`from_tree()`] writes a message from a tree alone,
-//! and [`with_tree()`] edits a message, keeping the octets of every IE that
-//! the edit leaves as it was. [`Message`](crate::nas_eps::Message) has the same
-//! methods. Its `Serialize` and `Deserialize` are those of the tree.
-//!
-//! The tree has every value of the message, its keys included, so that it
-//! gives the message back: RES and RES\*, the ciphering keys of positioning,
-//! an MSK and K_NR_ProSe. It is no form for a log, which is what `Display` is;
-//! neither it nor `Debug` prints a key.
+//! This page needs the `tree` feature.
 //!
 //! ```rust
 //! use oxirush_nas::nas_5gs::Message;
@@ -39,46 +30,26 @@
 //! );
 //! ```
 //!
-//! The [README](https://github.com/linouxis9/oxirush-nas#a-message-as-json)
-//! edits a message as JSON and by path, and serializes it. This page has
-//! [examples](#examples) of the other tasks, the [paths](#paths) that the
-//! functions of this module take, the [rules](#rules) of the tree, the
-//! [notation](#values) of each kind of value, the
-//! [IE types that have a value](#ie-types-that-have-a-value) and the
-//! [units](#units-of-the-protocol-configuration-options) of the protocol
-//! configuration options.
+//! - [`to_tree()`] returns the tree of a message.
+//! - [`from_tree()`] builds a message from a tree.
+//! - [`with_tree()`] edits a message. An IE that you did not edit keeps its
+//!   octets.
+//! - [`select`], [`set`], [`insert`] and [`remove`] read and edit a tree by
+//!   path.
+//!
+//! 4G has the same methods on [`nas_eps::Message`](crate::nas_eps::Message). A
+//! message implements `Serialize` and `Deserialize` with its tree.
+//!
+//! **A tree contains keys**, such as RES\* and the ciphering keys of
+//! positioning. Do not write it to a log. `Display` and `Debug` hide the keys.
 //!
 //! # Examples
 //!
-//! ## Send octets as they are
+//! The
+//! [README](https://github.com/linouxis9/oxirush-nas#edit-a-message-as-json)
+//! edits a message as JSON and by path.
 //!
-//! `{"octets": "2a2b"}` takes the place of the value of an IE, and the length
-//! of the IE follows its octets.
-//!
-//! ```rust
-//! use oxirush_nas::nas_5gs::Message;
-//! use oxirush_nas::tree;
-//!
-//! // REGISTRATION REJECT: cause #22 and a T3346 value of ten minutes
-//! let bytes = hex::decode("7e0044165f012a").unwrap();
-//! let reject = Message::decode(&bytes).unwrap();
-//!
-//! // A T3346 value of two octets, where the specification has one
-//! let mut tree = reject.to_tree();
-//! tree["t3346-value"] = tree!({"octets": "2a2b"});
-//! let edited = reject.with_tree(tree).unwrap();
-//! assert_eq!(hex::encode(edited.encode().unwrap()), "7e0044165f022a2b");
-//!
-//! // The 5GMM cause has no length: it is one octet
-//! let mut tree = reject.to_tree();
-//! tree["5gmm-cause"] = tree!({"octets": "ffff"});
-//! assert_eq!(
-//!     reject.with_tree(tree).unwrap_err().to_string(),
-//!     r#"cannot encode: 5gmm-cause: "ffff" is not one octet"#
-//! );
-//! ```
-//!
-//! ## Write a message from its name
+//! ## Build a message
 //!
 //! ```rust
 //! use oxirush_nas::nas_5gs::Message;
@@ -118,7 +89,35 @@
 //! );
 //! ```
 //!
-//! ## The message in a container
+//! ## Send any octets
+//!
+//! Write `{"octets": "2a2b"}` in place of the value of an IE. The crate
+//! computes the length.
+//!
+//! ```rust
+//! use oxirush_nas::nas_5gs::Message;
+//! use oxirush_nas::tree;
+//!
+//! // REGISTRATION REJECT: cause #22 and a T3346 value of ten minutes
+//! let bytes = hex::decode("7e0044165f012a").unwrap();
+//! let reject = Message::decode(&bytes).unwrap();
+//!
+//! // A T3346 value of two octets, where the specification has one
+//! let mut tree = reject.to_tree();
+//! tree["t3346-value"] = tree!({"octets": "2a2b"});
+//! let edited = reject.with_tree(tree).unwrap();
+//! assert_eq!(hex::encode(edited.encode().unwrap()), "7e0044165f022a2b");
+//!
+//! // The 5GMM cause has no length: it is one octet
+//! let mut tree = reject.to_tree();
+//! tree["5gmm-cause"] = tree!({"octets": "ffff"});
+//! assert_eq!(
+//!     reject.with_tree(tree).unwrap_err().to_string(),
+//!     r#"cannot encode: 5gmm-cause: "ffff" is not one octet"#
+//! );
+//! ```
+//!
+//! ## Read the message in a container
 //!
 //! ```rust
 //! use oxirush_nas::nas_eps::Message;
@@ -148,9 +147,7 @@
 //! );
 //! ```
 //!
-//! A payload container of multiple payloads is the list of its entries,
-//! and the contents of an entry of N1 SM information the tree of its
-//! message:
+//! A payload container with several payloads is a list:
 //!
 //! ```rust
 //! use oxirush_nas::nas_5gs::Message;
@@ -176,13 +173,11 @@
 //! );
 //! ```
 //!
-//! ## One IE alone
+//! ## Convert one IE
 //!
-//! An IE type is a [`tree::Tree`]: `to_tree()` gives the tree of one IE
-//! outside a message, which is the one that the tree of a message shows of it,
-//! and [`tree::from_value`] the IE that a tree writes, or `{"octets": "…"}`.
-//! The octets of an IE are its value, without an IEI or a length, as an NGAP
-//! or S1AP IE carries a NAS IE.
+//! An IE type implements [`tree::Tree`]. Its octets are the value of the IE,
+//! without the IEI and the length. Some IEs of NGAP and S1AP carry a NAS IE in
+//! this form.
 //!
 //! ```rust
 //! use oxirush_nas::nas_5gs::{MessageContainer, S1ModeToN1ModeNasTransparentContainer};
@@ -216,11 +211,7 @@
 //! );
 //! ```
 //!
-//! ## The protocol configuration options
-//!
-//! The value is the list of units. A unit is named by what it is in the
-//! message that has it: a request from a UE, an answer from the network
-//! ([the names](#units-of-the-protocol-configuration-options)).
+//! ## Read the protocol configuration options
 //!
 //! ```rust
 //! use oxirush_nas::nas_eps::Message;
@@ -284,10 +275,11 @@
 //! );
 //! ```
 //!
-//! ## A protected message
+//! ## Edit a protected message
 //!
-//! A tree computes no MAC and ciphers nothing: a
-//! [security context](crate::nas_5gs::SecurityContext) does.
+//! A tree contains the MAC, but does not compute it. Edit the plain message and
+//! protect it with a [security context](crate::nas_5gs::SecurityContext), or
+//! write the new MAC.
 //!
 //! ```rust
 //! use oxirush_nas::nas_5gs::Message;
@@ -329,10 +321,7 @@
 //! assert_eq!(ciphered.to_tree()["ciphered-message"], tree!({"octets": "026ff75c"}));
 //! ```
 //!
-//! `from_tree()` writes a message under the `security-header` of its tree, with
-//! the MAC that the tree has.
-//!
-//! ## Every path of a message
+//! ## List every value of a message
 //!
 //! ```rust
 //! use oxirush_nas::{nas_5gs::Message, paths, tree};
@@ -382,10 +371,8 @@
 //!
 //! # Paths
 //!
-//! [`paths`] gives each value of a tree with the path that selects it,
-//! [`select`] the values at a path, and [`set`], [`remove`] and [`insert`]
-//! edit a tree at a path. `/nas` stands for the tree, and the segment after it
-//! is the name of an IE or of a field of the header:
+//! A path is a JSON pointer. It starts with `/nas`, then the name of an IE or
+//! of a field of the header:
 //!
 //! ```text
 //! /nas/message-type = "registration-accept"
@@ -394,101 +381,107 @@
 //! /nas/t3346-value/octets = "2a2b"
 //! ```
 //!
-//! A path is a JSON pointer. A name is its letters and its digits, whatever
-//! their case and whatever is between them: `/nas/5GMM cause` and
-//! `/NAS/5gmm_cause` are one path. A list selects by position, a number as
-//! decimal writes it, `-` is the end of a list where [`insert`] adds, and `*`
-//! is each entry of a list or each member of a value. The message in a
-//! container is under the name of the container, with the names of its own
-//! IEs: `/nas/esm-message-container/pdn-type`.
+//! | Segment | Selects |
+//! |---------|---------|
+//! | A name | An IE, a field of the header or a member of a value |
+//! | A number | An entry of a list, from 0 |
+//! | `*` | Every entry or member |
+//! | `-` | The end of a list, for [`insert`] and [`set`] |
+//! | `octets` after an IE | The octets of the IE, in hexadecimal |
 //!
-//! A path is the names of the tree joined: after the name of an IE or of a
-//! field of the header, the next name is a member of its value. `octets` there
-//! is the octets of the IE: a tree has them where the value does not write
-//! them back, and [`set`] writes the IE by them, in the place of its value;
-//! the message has them for each IE, and its `select()`
-//! ([`nas_5gs::Message::select`](crate::nas_5gs::Message::select),
-//! [`nas_eps::Message::select`](crate::nas_eps::Message::select)) gives them.
-//! `value` after the name of an IE, which no tree has, is an error that says the
-//! path without it: ``a path is the tree's names joined: write
-//! `/nas/5g-guti/guti/tmsi` at /nas/5g-guti/value/guti/tmsi``.
+//! Names match without regard to case, spaces and hyphens: `/NAS/5GMM cause` is
+//! `/nas/5gmm-cause`.
 //!
-//! An optional IE that the message does not have selects nothing, and so does
-//! anything under it; [`set`] adds it. Inside a value, a path names what the
-//! value has, as the tree shows it: a member that it does not have is an error,
-//! and [`set`] adds it. A name that a message cannot have is an error, so a
-//! name that is written wrong is not taken for an IE that is absent.
+//! An optional IE that the message does not have selects nothing. A name that
+//! the message cannot have is an error, so you notice a typing mistake.
+//!
+//! The path of a message inside a container goes through the name of the
+//! container: `/nas/esm-message-container/pdn-type`.
+//!
+//! `select()` of a [5G message](crate::nas_5gs::Message::select) or of a [4G
+//! message](crate::nas_eps::Message::select) returns the `octets` of every IE.
+//! The functions of this module return them only if the tree contains them.
 //!
 //! # Rules
 //!
-//! These are the rules of the tree of a message, which
-//! [`to_tree()`], [`from_tree()`] and [`with_tree()`] read and write.
+//! **Names.** An IE has the name of its specification, in lower case and with
+//! hyphens, such as `5gs-registration-result`.
 //!
-//! | Subject | Rule |
-//! |---------|------|
-//! | Names | The name that the specification gives an IE, in lower case with hyphens, as in `5gs-registration-result`. A name is read by its letters and its digits, whatever their case and whatever is between them: `5GMM cause` and `5gmm_cause` are `5gmm-cause`. |
-//! | An IE | Its value, in the notation of [Values](#values), or `{"octets": "…"}`: the value part of the IE in hexadecimal, which is sent whatever it is, and the length of the IE follows it. An IE whose value does not write it back is shown by its octets. A code is its name or its number. A number is also read as a `"0x…"` string, except in `message-type` and `security-header-type`, where a string is a name. |
-//! | Header | Each field by its value. A tree leaves out what its `message-type` decides: the protocol discriminator, and in a 5GMM message a plain security header type and a spare half octet of zero. |
-//! | An IE that is not there | Left out. It selects nothing, and [`paths`] does not list it. |
-//! | Unknown IEs | `unknown-ies` is the IEs that the table of the message has no place for, as one text: each by its octets in hexadecimal, its IEI first, with a space between two of them, in the order they came in: an IEI that the table does not have, and what a receiver ignores of one that it has (a repetition, an IE out of sequence, one whose value is not one of its type). A message that is written has them after its other IEs; `with_tree()` keeps their places when the member is as it was. |
-//! | Order | The order of the message: the header first, then the IEs in the order of the message table, and in a value its members in the order of the clause. A tree that is written may have them in any order. |
-//! | Errors | Nothing that is written is ignored. These are errors: a name that the message or a value does not have; a value that its IE cannot carry, with the member and the limit that it breaks as the constructor of the IE says them (``pdu-session-status: entry 1: `pdu-session-identity` is 16, and must be 1 to 15``); a mandatory IE that is taken out or not written; octets of a length that the message does not give the IE; a `message-type` that the IEs are not those of; an edit under a `security-header` that keeps its code. |
-//! | Not checked | The rules of a sender: `validate()` has them. |
-//! | Octets that a message came with | A tree has the value of an IE, and its octets where the value does not write them back. [`select()`] of the message gives the octets of an IE as the message has them, by the path of the IE and `octets`: `/nas/nas-message-container/5gmm-capability/octets`. |
-//! | Octets after `with_tree()` | Only what was edited changes: an IE that the tree leaves as it was keeps its octets, and a tree that changes nothing gives the message back. |
-//! | Octets after `from_tree()` | The message means the same ([`means_the_same()`]) and may have other octets, in three cases: its optional IEs are in the order of the message table, with the unknown IEs after them; and a value that says all that its octets mean without deciding them is written in one form (the unit of a timer of one octet and of the rates of a session AMBR, octets of zeros at the end of the flags of a capability, the partial lists of an EPS tracking area identity list). Octets are the way to choose them. |
-//! | EPS SERVICE REQUEST | A short header, no IEs and no `message-type` (TS 24.301 §8.2.25). Its tree has `ksi-and-sequence-number`, whose value is a `ksi` and a `sequence-number`, and the two octets of `message-authentication-code`; the protocol discriminator, and a security header type of 12, are left out as the other headers leave out what their type decides. |
+//! **Values.** A coded value is a name or a number. You can also write a number
+//! as `"0x16"`, except in `message-type` and `security-header-type`. An IE
+//! whose value would not encode to the same octets has the form `{"octets":
+//! "…"}`.
+//!
+//! **Header.** A tree leaves out what the message type decides, such as the
+//! protocol discriminator.
+//!
+//! **Order.** `to_tree()` keeps the order of the message table. You can write
+//! the members in any order.
+//!
+//! **Unknown IEs.** `unknown-ies` is one text with the IEs that the decoder did
+//! not read: unknown, repeated, malformed or out of sequence. Each IE is in
+//! hexadecimal, starts with its IEI, and is separated from the next one by a
+//! space.
+//!
+//! **Errors.** `from_tree()` and `with_tree()` refuse:
+//!
+//! - a name that the message or the value does not have,
+//! - a value that the IE cannot hold,
+//! - a mandatory IE that is missing,
+//! - octets of a wrong length, for an IE of fixed length,
+//! - an edited message with the MAC of the original one.
+//!
+//! They do not check the rules for a sender. Use `validate()` for that.
+//!
+//! **Octets.** `with_tree()` changes only the octets of the IEs that you
+//! edited. A message from `from_tree()` can differ from the original in three
+//! ways, with the same meaning ([`means_the_same()`]):
+//!
+//! - Its optional IEs are in the order of the message table, and its unknown
+//!   IEs are at the end.
+//! - A timer or a bit rate can have another unit.
+//! - Zero octets at the end of a capability, and the partial lists of a 4G
+//!   tracking area identity list, can differ.
+//!
+//! **4G SERVICE REQUEST.** This message has no message type and no IEs (TS
+//! 24.301 §8.2.25). Its tree has the members `ksi-and-sequence-number` and
+//! `message-authentication-code`.
 //!
 //! # Values
 //!
-//! | What | Notation |
-//! |------|----------|
-//! | coded value (cause, type, mode, result, algorithm) | its name, `"congestion"`, `"initial-registration"`, `"nea2"`; its number where the specification names none, and for a reserved code that a receiver takes as another |
-//! | PLMN identity | `"208-93"`, `"310-410"` |
-//! | IMSI, IMEI, IMEISV, MSIN, routing indicator | a string of digits |
-//! | TMSI, TAC, LAC, AMF region, set and pointer, SST, QFI, PDU session and bearer identities | a number |
-//! | timer | its seconds, or `"deactivated"` |
-//! | DNN, APN, network name | text |
-//! | IP address | text, `"10.0.0.1"`, `"fe80::1"` |
-//! | flags of a capability or an indication | `true` or `false` by the name of the flag |
-//! | container of a NAS message | the tree of that message |
-//! | protocol configuration options | the list of their [units](#units-of-the-protocol-configuration-options) |
-//! | SD, MAC address, EUI-64, key, interface identifier, raw contents | hexadecimal |
+//! | Value | In the tree |
+//! |-------|-------------|
+//! | Cause, type, mode, result, algorithm | Its name, such as `"congestion"` or `"nea2"`. Its number if it has no name |
+//! | PLMN identity | `"208-93"` |
+//! | IMSI, IMEI, IMEISV, MSIN, routing indicator | A string of digits |
+//! | TMSI, TAC, LAC, AMF identifiers, SST, QFI, PDU session identity, EPS bearer identity | A number |
+//! | Timer | The number of seconds, or `"deactivated"` |
+//! | DNN, APN, network name | Text |
+//! | IP address | `"10.0.0.1"`, `"fe80::1"` |
+//! | Flag | `true` or `false` |
+//! | Container of a NAS message | The tree of the message |
+//! | Protocol configuration options | A [list of units](#units-of-the-protocol-configuration-options) |
+//! | SD, MAC address, EUI-64, key, interface identifier, other octets | Hexadecimal |
 //!
-//! # IE types that have a value
+//! # IE types without a value
 //!
-//! | | 5GS | EPS |
-//! |---|-----|-----|
-//! | IE types | 169 | 153 |
-//! | with a `value` | 158 | 134 |
-//! | with `octets` alone | 11 | 19 |
+//! These types have only the form `{"octets": "…"}`:
 //!
-//! A value is read and written: octets that the crate reads and would not
-//! write back to the same value have no value, and are shown by their
-//! `octets`.
-//!
-//! The 30 types with octets alone:
-//!
-//! | Kind | Types |
-//! |------|-------|
-//! | Octet strings | RAND, AUTN, AUTS, RES, ABBA, nonces, HashMME |
-//! | Payloads of other protocols and of upper layers | EAP message, SMS, LPP and user data containers, ATSSS and port management containers, additional information |
-//! | Getters and no constructor in the crate, or neither | ECS address, classmark 3, the A/Gb and Iu mode QoS, LCS client identity, UE coarse location information |
-//! | Typed accessors and constructors that a tree does not use | non-3GPP device information, whose constructor takes the type of the PDU session; negotiated LLC SAPI |
-//! | No content | spare half octet |
+//! | Contents | Types |
+//! |----------|-------|
+//! | Authentication and key octets | RAND, AUTN, AUTS, RES, ABBA, nonces, HashMME |
+//! | Data of another protocol | EAP message, SMS, LPP and user data containers, ATSSS and port management containers, additional information |
+//! | Values that the crate does not build | ECS address, classmark 3, the QoS of A/Gb and Iu mode, LCS client identity, coarse location of the UE |
+//! | Other | Non-3GPP device information, negotiated LLC SAPI, spare half octet |
 //!
 //! # Units of the protocol configuration options
 //!
-//! The value of the protocol configuration options and of the extended
-//! protocol configuration options is the list of their units, in their
-//! order (TS 24.008 §10.5.6.3). An identifier means one thing in a message
-//! of the UE and another in a message of the network, so a unit is read by
-//! the type of its message. A name of the other direction is refused, with
-//! the unit that this direction has for the same identifier. A unit that
-//! has a name is written by it, and not as a `container`.
+//! The protocol configuration options are a list of units (TS 24.008
+//! §10.5.6.3). The same identifier has two meanings, one in a message of the UE
+//! and one in a message of the network:
 //!
-//! | Identifier | In a message of the UE | In a message of the network |
-//! |------------|------------------------|-----------------------------|
+//! | Identifier | From the UE | From the network |
+//! |------------|-------------|------------------|
 //! | 0001H | `"p-cscf-ipv6-address-request"` | `{"p-cscf-ipv6-address": "2001:db8::1"}` |
 //! | 0002H | `"im-cn-subsystem-signalling-flag"` | the same |
 //! | 0003H | `"dns-server-ipv6-address-request"` | `{"dns-server-ipv6-address": "2001:db8::53"}` |
@@ -503,36 +496,23 @@
 //! | 0012H | `"p-cscf-reselection-support"` | |
 //! | 0015H | `"non-ip-link-mtu-request"` | `{"non-ip-link-mtu": 1358}` |
 //! | 001AH | `{"pdu-session-id": 5}` | |
-//! | 001BH | | `{"s-nssai": {"sst": 1, "sd": "010203", "plmn": "208-93"}}`: the S-NSSAI and its PLMN |
-//! | 001CH | | `{"qos-rules": […]}`: the value of the QoS rules IE |
+//! | 001BH | | `{"s-nssai": {"sst": 1, "sd": "010203", "plmn": "208-93"}}` |
+//! | 001CH | | `{"qos-rules": […]}` |
 //! | 001DH | | `{"session-ambr": {"dl-kbps": 100000, "ul-kbps": 50000}}` |
-//! | 001FH | | `{"qos-flow-descriptions": […]}`: the value of the QoS flow descriptions IE |
+//! | 001FH | | `{"qos-flow-descriptions": […]}` |
 //! | 0022H | `{"5gsm-cause": "insufficient-resources"}` | |
-//! | any other, and the packets of LCP (C021H), PAP (C023H), CHAP (C223H) and IPCP (8021H) | `{"container": {"identifier": 65280, "contents": "01"}}`: the number of the identifier and the contents in hexadecimal | the same |
 //!
-//! Where a cell is empty, the identifier has no name in that direction. It
-//! is a `container` if the specification has it there, as the MSISDN that
-//! the network gives under 000EH, and the options have their octets alone
-//! if it does not.
+//! Any other unit is `{"container": {"identifier": 65280, "contents": "01"}}`.
+//! This includes the packets of LCP, PAP, CHAP and IPCP.
 //!
-//! 001AH to 0022H are the units of a PDU session in a PDN connection (TS
-//! 23.502 §4.11.1.5), each the value part of the IE of TS 24.501 of its name.
-//! Each has its name where it writes its contents back, so that an edit of
-//! the options changes no other unit: a session AMBR where each rate is in
-//! the largest unit that holds it, as the crate writes it. Other contents are
-//! a `container`.
-//!
-//! The options have a value where the units give their octets back: not
-//! with a spare bit of the first octet set, not with a configuration
-//! protocol other than PPP, and not with a unit that the specification
-//! lets a receiver ignore (an address of another length). Those have their
-//! `octets`, which are written as they are.
+//! A unit whose contents would not encode to the same octets is a `container`
+//! too. If the crate cannot build the whole value again, such as with a
+//! protocol other than PPP, the options have the form `{"octets": "…"}`.
 //!
 //! [`to_tree()`]: crate::nas_5gs::Message::to_tree
 //! [`means_the_same()`]: crate::nas_5gs::Message::means_the_same
 //! [`from_tree()`]: crate::nas_5gs::Message::from_tree
 //! [`with_tree()`]: crate::nas_5gs::Message::with_tree
-//! [`select()`]: crate::nas_5gs::Message::select
 
 use crate::prelude::*;
 use alloc::rc::Rc;
@@ -542,29 +522,27 @@ use oxirush_utils::tree::{
     self, Absent, Edit, Error, ErrorKind, Family, Key, Next, Place, Root, Step,
 };
 
-/// The name after an IE that is its octets.
+/// The name after an IE that selects its octets.
 const OCTETS: &str = "octets";
-/// The name that a path may write after the name of an IE for its value, which no tree
-/// has there.
+/// A name after an IE that a path may have by mistake. No tree has it.
 const VALUE: &str = "value";
 
-/// What a path knows of a place of a tree.
+/// What a path knows about a place in a tree.
 #[derive(Clone, Default)]
 enum Shape {
-    /// The tree of a message, with the `message-type` that it writes by name.
+    /// The tree of a message, with its `message-type` if it has a name.
     Message(Option<String>),
-    /// The value of an IE or of a field of the header of a message: the name after it is
-    /// a member of the value, or `octets`, the octets of the IE. `message` is the type
-    /// of the message that the value is, for a container; `at` the path of the IE, where
-    /// a message gives the octets of each IE.
+    /// The value of an IE or of a field of the header. The next name is a
+    /// member of the value, or `octets`. `message` is the type of the message
+    /// in a container, and `at` is the path of the IE.
     Ie {
         message: Option<String>,
         at: Option<Rc<str>>,
     },
-    /// The octets of an IE that the tree has by its value: those that the message has
-    /// for the IE at `at`, and for `set`, the octets that take the place of the value.
+    /// The octets of an IE that the tree has as a value. `at` is the path of
+    /// the IE.
     Octets(Option<Rc<str>>),
-    /// A value, which the plain rules walk.
+    /// Any other value.
     #[default]
     Value,
 }
@@ -575,20 +553,19 @@ fn kind_of(tree: &Value) -> Option<String> {
     Some(kind.as_str()?.to_owned())
 }
 
-/// The trees of the NAS messages of both systems, as the paths of oxirush-utils walk
-/// them: `/nas` stands for the tree, and the segment after it names an IE or a field of
-/// the header.
+/// The rules for the paths of a NAS message, as a [`tree::Family`].
 #[derive(Default)]
 struct Trees {
-    /// Whether the paths are those of a message, which has the octets of each IE.
+    /// Whether the paths are those of a message, which has the octets of each
+    /// IE.
     message: bool,
-    /// Where the path has `value` after the name of an IE, which the walk refused: the
-    /// position of that segment in the path as it is written.
+    /// The position of a segment `value` after the name of an IE, if the walk
+    /// refused one.
     joined: Cell<Option<usize>>,
 }
 
 impl Trees {
-    /// The paths of a message, whose places keep the paths of their IEs.
+    /// The rules for the paths of a message.
     fn of_message() -> Self {
         Self {
             message: true,
@@ -596,11 +573,11 @@ impl Trees {
         }
     }
 
-    /// `done`, the end of a walk of `path` in `tree`, or the error that says the path of
-    /// the names of the tree where the path has `value` after the name of an IE: without
-    /// it, and without each `value` after another IE that a walk of that path meets. An
-    /// edit that refused the path for another reason, as an IE that is not there, says
-    /// this, which a walk of `tree` that selects finds.
+    /// Returns `done`. If the path has the segment `value` after the name of an
+    /// IE, returns an error with the path that is right.
+    ///
+    /// An edit can refuse such a path for another reason first, so this selects
+    /// the path in `tree` to find out.
     fn joined<T>(&self, done: Result<T, Error>, tree: &Value, path: &str) -> Result<T, Error> {
         let walked = |path: &str| {
             let again = Trees::default();
@@ -630,9 +607,8 @@ impl Trees {
         Err(Error::new(ErrorKind::NoSuchMember, path, reason))
     }
 
-    /// What `octets` after the name of the IE at `at` selects at `place`, where the tree
-    /// has no member of that name there: the IE has its value, or the message does not
-    /// have it.
+    /// What `octets` after the IE at `at` selects, if the tree has no such
+    /// member there.
     fn octets<'v>(
         &self,
         place: &Place<'v, Shape>,
@@ -751,8 +727,8 @@ impl Family for Trees {
     }
 }
 
-/// Whether a message of the type `kind` can have the IE `name`: one of the messages of
-/// that name has it, or no message has that name.
+/// Whether a message of the type `kind` can have the IE `name`. An unknown
+/// `kind` can have every IE.
 fn can_have(kind: &str, name: &str) -> bool {
     use crate::{nas_5gs, nas_eps};
     // The IEs of a type of message, from its name.
@@ -789,17 +765,14 @@ fn can_have(kind: &str, name: &str) -> bool {
     !typed
 }
 
-/// The values at `path` in the tree of a message, in the order of the tree. An IE that
-/// the message does not have selects nothing, whether the path ends at it or goes on; a
-/// name that the message cannot have, or that a value does not have, is an error.
+/// Returns the values at `path` in the tree of a message.
+///
+/// An optional IE that the message does not have selects nothing.
 ///
 /// # Errors
 ///
-/// The errors of [`tree::select_in`]: a path that is none, more than 4096 values, a
-/// name that the value at its place does not have, a segment that is no position in a
-/// list, a path that goes on into a number or a string, and the name of an IE that the
-/// message of the tree cannot have; `value` after the name of an IE, with the path that
-/// the names of the tree write, and `octets` after an IE that the tree has by its value.
+/// The errors of [`tree::select_in`]. A name that the message cannot have is
+/// one of them.
 ///
 /// ```
 /// use oxirush_nas::{nas_5gs::Message, paths, tree};
@@ -820,9 +793,9 @@ pub fn select<'a>(tree: &'a Value, path: &str) -> Result<Vec<&'a Value>, Error> 
     trees.joined(tree::select_in(&trees, tree, path), tree, path)
 }
 
-/// Each value of the tree of a message with the path that selects it, in the order of
-/// the tree: the members of an object, the entries of a list, down to a number, a
-/// string, a boolean, `null` or an empty object or list.
+/// Returns every value of the tree of a message, with its path.
+///
+/// It lists numbers, strings, booleans, `null`, and empty objects and lists.
 pub fn paths(tree: &Value) -> Vec<(String, Value)> {
     tree::paths_in(&Trees::default(), tree)
         .into_iter()
@@ -830,14 +803,14 @@ pub fn paths(tree: &Value) -> Vec<(String, Value)> {
         .collect()
 }
 
-/// Set the value at `path` in the tree of a message to `value`, adding an optional IE
-/// that the message does not have, and the members of a value on the way to it. At
-/// `octets` after the name of an IE, the IE has those octets in the place of its value.
+/// Sets the value at `path` in the tree of a message. It adds an optional IE
+/// that the message does not have.
+///
+/// A path that ends at `octets` replaces the value of an IE with octets.
 ///
 /// # Errors
 ///
-/// The errors of [`tree::set_in`], the name of an IE that the message cannot have, and
-/// `value` after the name of an IE, with the path that the names of the tree write.
+/// The errors of [`tree::set_in`]. The tree is then unchanged.
 ///
 /// ```
 /// use oxirush_nas::{nas_5gs::Message, paths, tree};
@@ -856,34 +829,35 @@ pub fn set(tree: &mut Value, path: &str, value: Value) -> Result<(), Error> {
     trees.joined(done, tree, path)
 }
 
-/// Take out the value at `path` in the tree of a message: an IE, a member of a value or
-/// an entry of a list. A path that selects nothing takes out nothing.
+/// Removes the value at `path` from the tree of a message. A path that selects
+/// nothing removes nothing.
 ///
 /// # Errors
 ///
-/// The errors of [`tree::remove_in`], and the name of an IE that the message cannot have.
+/// The errors of [`tree::remove_in`]. The tree is then unchanged.
 pub fn remove(tree: &mut Value, path: &str) -> Result<(), Error> {
     let trees = Trees::default();
     let done = tree::remove_in(&trees, tree, path);
     trees.joined(done, tree, path)
 }
 
-/// Insert `value` into a list of the tree of a message: at the position that the last
-/// segment of `path` gives, or at its end where it is `-`.
+/// Inserts `value` into a list of the tree of a message.
+///
+/// It goes before the entry whose index ends the path. `-` is the end of the
+/// list.
 ///
 /// # Errors
 ///
-/// The errors of [`tree::insert_in`], and the name of an IE that the message cannot
-/// have.
+/// The errors of [`tree::insert_in`]. The tree is then unchanged.
 pub fn insert(tree: &mut Value, path: &str, value: Value) -> Result<(), Error> {
     let trees = Trees::default();
     let done = tree::insert_in(&trees, tree, path, value);
     trees.joined(done, tree, path)
 }
 
-/// The values at `path` in `tree`, the tree of a message, as [`select`] gives them, and
-/// the octets of each IE that the tree has by its value, which `octets` after its name
-/// selects: `ie_octets` gives those that the message has, by the path of the IE.
+/// The values at `path` in the tree of a message, also the octets of an IE that
+/// the tree has as a value. `ie_octets` returns those octets by the path of the
+/// IE.
 pub(crate) fn of_message(
     tree: &Value,
     path: &tree::Path,

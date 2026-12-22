@@ -20,26 +20,25 @@
 use crate::prelude::*;
 use core::fmt;
 
-/// A single validation finding against a NAS message or composed IE check.
+/// One problem of a message.
 #[non_exhaustive]
 #[derive(Debug, Clone)]
 pub struct ValidationError {
-    /// Whether this is a hard error or a warning.
+    /// Whether it is an error or a warning.
     pub severity: Severity,
-    /// The field or IE name that triggered the finding.
+    /// The field of the message struct, or the IE.
     pub field: &'static str,
-    /// Human-readable description of the issue.
+    /// What is wrong.
     pub message: String,
 }
 
-/// Severity level for validation findings.
+/// How serious a [`ValidationError`] is.
 #[non_exhaustive]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Severity {
-    /// The sender encoding is nonconforming, or a compliant receiver must
-    /// reject or diagnose the condition.
+    /// The specification does not allow a sender to send this message.
     Error,
-    /// A receiver-tolerated or procedure-dependent condition worth reporting.
+    /// A receiver accepts the message, or the rule depends on the procedure.
     Warning,
 }
 
@@ -50,9 +49,9 @@ impl fmt::Display for ValidationError {
 }
 
 /// The findings of one kind about the IEs that a message has no place for.
-/// A message can be made to have tens of thousands of such IEs: the first
-/// [`Bounded::LISTED`] findings are listed, and one more says how many
-/// others there were.
+///
+/// A message can have tens of thousands of such IEs. The first
+/// [`Bounded::LISTED`] findings are listed, and one more counts the others.
 pub(crate) struct Bounded {
     findings: Vec<ValidationError>,
     more: usize,
@@ -116,10 +115,8 @@ pub(crate) fn joined(
     first
 }
 
-/// Append findings for unknown IEs encoded as "comprehension required" or
-/// whose octets are not one IE of the format of their IEI, and the optional
-/// IE order findings of the message. `tlve_start` is the first IEI of the
-/// TLV-E IEs of the system, as the decoder takes it.
+/// Adds the findings about unknown IEs and about the order of the optional IEs.
+/// `tlve_start` is the first IEI of a TLV-E IE in the system.
 pub(crate) fn with_optional_ie_checks(
     errors: Vec<ValidationError>,
     unknown_ies: &crate::common::UnknownIes,
@@ -168,11 +165,8 @@ pub(crate) fn with_optional_ie_checks(
     errors
 }
 
-/// The rules of an IE type that `validate()` and a receiver check: the
-/// lengths of its value that its clause gives, the values that a sender sets,
-/// and the grammar that a receiver takes. Each IE type of a message has it,
-/// from the table of its module ([`ie_rules!`]); a type without a rule takes
-/// what it would check, and has no fault to say.
+/// The rules of an IE type: the lengths of its value, the values that a sender
+/// sets, and the grammar that a receiver accepts. [`ie_rules!`] writes them.
 pub(crate) trait IeRules {
     /// Whether a receiver takes the length of the value: at least the least
     /// of the clause, and longer (TS 24.007 §11.4.2).
@@ -330,12 +324,11 @@ macro_rules! ie_rules {
 
 pub(crate) use ie_rules;
 
-/// The grammar of a value that a receiver takes, for an IE type whose value
-/// may be framed and still not be one: the `receiver` rule of [`ie_rules!`].
+/// The grammar that a receiver accepts, for an IE type whose octets can be no
+/// valid value: the `receiver` rule of [`ie_rules!`].
 ///
-/// It is apart from the rules of a sender: TS 24.007 §11.4.2 lets a receiver
-/// take what a sender must not write, as a type 4 or type 6 IE longer than
-/// its value.
+/// It differs from the rules of a sender. A receiver accepts a type 4 or type 6
+/// IE that is longer than its value (TS 24.007 §11.4.2).
 pub(crate) trait ReceiverSyntaxCheck {
     /// Whether the decoded value is syntactically valid for a receiver.
     fn receiver_syntax_ok(&self) -> bool;
@@ -351,9 +344,7 @@ pub(crate) trait ReceiverSyntaxCheck {
     }
 }
 
-/// Trait for validating NAS messages against the implemented NAS checks.
-///
-/// Returns an empty `Vec` if the message is valid.
+/// Checks a message against the rules for its sender.
 ///
 /// ```
 /// use oxirush_nas::Validate;
@@ -366,7 +357,9 @@ pub(crate) trait ReceiverSyntaxCheck {
 /// assert_eq!(findings[0].to_string(), "[Error] unknown_ies: IEI 0x5f was ignored as repeated");
 /// ```
 pub trait Validate {
-    /// Check structural correctness and return any findings.
+    /// Returns what is wrong with the message. The list is empty if nothing is.
+    ///
+    /// A message without a [`Severity::Error`] encodes.
     fn validate(&self) -> Vec<ValidationError>;
 }
 

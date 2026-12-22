@@ -15,8 +15,8 @@
    limitations under the License.
 */
 
-//! The contents of a payload container of the type "event notification" or
-//! "multiple payloads" (TS 24.501 §9.11.3.39).
+//! The payload containers of the types "event notification" and "multiple
+//! payloads" (TS 24.501 §9.11.3.39).
 
 use crate::common::{Error, Reader, Result};
 use crate::nas_5gs::{
@@ -52,9 +52,9 @@ pub enum MultiplePayloadOptionalIe {
     MaPduSessionInformation(MaPduSessionInformation),
     /// Unknown.
     Unknown {
-        /// Information-element identifier.
+        /// The IEI.
         iei: u8,
-        /// Raw information-element contents.
+        /// The octets of the value.
         value: Vec<u8>,
     },
 }
@@ -65,7 +65,7 @@ crate::common::readable::readable!(enum MultiplePayloadOptionalIe { PduSessionId
 crate::common::readable::serde_by_readable!(MultiplePayloadOptionalIe);
 
 impl MultiplePayloadOptionalIe {
-    /// Return IEI.
+    /// Returns the IEI.
     pub fn iei(&self) -> u8 {
         match self {
             Self::PduSessionId(_) => 0x12,
@@ -82,7 +82,7 @@ impl MultiplePayloadOptionalIe {
         }
     }
 
-    /// Return the decoded value.
+    /// Returns the value.
     pub fn value(&self) -> Vec<u8> {
         match self {
             Self::PduSessionId(ie) => vec![ie.value],
@@ -99,10 +99,10 @@ impl MultiplePayloadOptionalIe {
         }
     }
 
-    /// The optional IE of the identifier `iei` with the octets `value`. An
-    /// IE whose value is one octet is read as its type when it has that one
-    /// octet, and is [`Self::Unknown`] with what it has otherwise, so that
-    /// its octets are kept as they came.
+    /// Creates the IE from its IEI and its value.
+    ///
+    /// It is [`Self::Unknown`] if the IEI is unknown, or if an IE of one octet
+    /// has another length.
     pub fn from_raw(iei: u8, value: Vec<u8>) -> Self {
         let octet = match value.as_slice() {
             [octet] => Some(*octet),
@@ -151,7 +151,7 @@ crate::common::readable::readable!(
 crate::common::readable::serde_by_readable!(EventNotificationIndicatorType);
 
 impl EventNotificationIndicatorType {
-    /// Decode a value from its wire octet.
+    /// Decodes the value.
     pub fn from_u8(value: u8) -> Self {
         match value {
             0x00 => Self::SrvccHandoverCancelledImsSessionReEstablishmentRequired,
@@ -159,7 +159,7 @@ impl EventNotificationIndicatorType {
         }
     }
 
-    /// Return the wire octet.
+    /// Encodes the value.
     pub fn as_u8(self) -> u8 {
         match self {
             Self::SrvccHandoverCancelledImsSessionReEstablishmentRequired => 0x00,
@@ -173,7 +173,7 @@ impl EventNotificationIndicatorType {
 pub struct EventNotificationIndicator {
     /// Indicator type.
     pub indicator_type: EventNotificationIndicatorType,
-    /// Raw information-element contents.
+    /// The octets of the value.
     pub value: Vec<u8>,
 }
 
@@ -184,8 +184,7 @@ crate::common::readable::serde_by_readable!(EventNotificationIndicator);
 
 #[non_exhaustive]
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
-/// The event notification indicators of a payload container of the type
-/// "event notification".
+/// The contents of a payload container of the type "event notification".
 pub struct EventNotificationContainer {
     /// Indicators.
     pub indicators: Vec<EventNotificationIndicator>,
@@ -197,26 +196,24 @@ crate::common::readable::readable!(struct EventNotificationContainer { indicator
 crate::common::readable::serde_by_readable!(EventNotificationContainer);
 
 impl EventNotificationContainer {
-    /// The value of its members, in their order. A later version may add a
-    /// member that this leaves at its default.
+    /// Creates the value from its members.
     pub fn new(indicators: Vec<EventNotificationIndicator>) -> Self {
         Self { indicators }
     }
 }
 
-/// A payload container entry of a payload container of the type "multiple
-/// payloads": its type, its optional IEs and its contents.
+/// An entry of a payload container of the type "multiple payloads".
 ///
-/// `Debug` prints only the length of the contents: they can hold a password,
-/// in the protocol configuration options of a 5GSM message.
+/// `Debug` prints only the length of the contents, because they can contain a
+/// password.
 #[non_exhaustive]
 #[derive(Clone, PartialEq, Eq)]
 pub struct MultiplePayloadEntry {
     /// Payload container type.
     pub payload_container_type: crate::nas_5gs::PayloadContainerType,
-    /// Optional ies.
+    /// The optional IEs.
     pub optional_ies: Vec<MultiplePayloadOptionalIe>,
-    /// Encoded contents.
+    /// The contents.
     pub contents: Vec<u8>,
 }
 
@@ -239,8 +236,7 @@ impl core::fmt::Debug for MultiplePayloadEntry {
 }
 
 impl MultiplePayloadEntry {
-    /// The value of its members, in their order. A later version may add a
-    /// member that this leaves at its default.
+    /// Creates the value from its members.
     pub fn new(
         payload_container_type: crate::nas_5gs::PayloadContainerType,
         optional_ies: Vec<MultiplePayloadOptionalIe>,
@@ -256,8 +252,7 @@ impl MultiplePayloadEntry {
 
 #[non_exhaustive]
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
-/// The payload container entries of a payload container of the type
-/// "multiple payloads".
+/// The contents of a payload container of the type "multiple payloads".
 pub struct MultiplePayloadContainer {
     /// Entries.
     pub entries: Vec<MultiplePayloadEntry>,
@@ -269,15 +264,14 @@ crate::common::readable::readable!(struct MultiplePayloadContainer { entries });
 crate::common::readable::serde_by_readable!(secret MultiplePayloadContainer);
 
 impl MultiplePayloadContainer {
-    /// The value of its members, in their order. A later version may add a
-    /// member that this leaves at its default.
+    /// Creates the value from its members.
     pub fn new(entries: Vec<MultiplePayloadEntry>) -> Self {
         Self { entries }
     }
 }
 
 impl EventNotificationContainer {
-    /// Decode the value from its wire representation.
+    /// Decodes the contents.
     pub fn decode(data: &[u8]) -> Result<Self> {
         let mut buffer = data;
         if !buffer.has_remaining() {
@@ -312,7 +306,7 @@ impl EventNotificationContainer {
         Ok(Self { indicators })
     }
 
-    /// Encode the value into its wire representation.
+    /// Encodes the contents.
     pub fn encode(&self) -> Result<Vec<u8>> {
         let mut out = Vec::with_capacity(1 + self.indicators.len() * 2);
         out.push(self.indicators.len().try_into().map_err(|_| {
@@ -339,7 +333,7 @@ impl EventNotificationContainer {
 }
 
 impl MultiplePayloadContainer {
-    /// Decode the value from its wire representation.
+    /// Decodes the contents.
     pub fn decode(data: &[u8]) -> Result<Self> {
         let mut buffer = data;
         if !buffer.has_remaining() {
@@ -385,7 +379,7 @@ impl MultiplePayloadContainer {
         Ok(Self { entries })
     }
 
-    /// Encode the value into its wire representation.
+    /// Encodes the contents.
     pub fn encode(&self) -> Result<Vec<u8>> {
         let mut out = Vec::new();
         out.push(self.entries.len().try_into().map_err(|_| {

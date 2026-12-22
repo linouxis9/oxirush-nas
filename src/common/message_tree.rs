@@ -15,9 +15,9 @@
    limitations under the License.
 */
 
-//! The tree of a message: its header, and each of its IEs by the name that
-//! the specification gives it, with its value as the typed accessors decode
-//! it where that value writes the IE back, or its `octets` in hexadecimal.
+//! The tree of a message: its header, and each IE by the name of the
+//! specification. An IE has its value, or its `octets` in hexadecimal if the
+//! value does not write the IE back.
 
 use crate::common::readable::{self, letters, letters_of, same_name};
 use crate::common::ts24008::{Pco, PcoDirection, PcoEntry};
@@ -52,12 +52,12 @@ pub(crate) trait Decoded: Readable + Valued + Clone + PartialEq {
     /// before its value is written.
     fn unwritten() -> Self;
 
-    /// The IE of this type that stands for all those that mean what this
-    /// one means: the IE itself, for a type whose value decides its octets.
-    /// A type whose value leaves some of them open, as the unit of a timer,
-    /// gives the one form that a value is written in. A tree shows the
-    /// value of an IE that its value writes back to this form, and the
-    /// octets of any other.
+    /// The IE that stands for all IEs that mean the same as this one. It is the
+    /// IE itself if its value decides its octets.
+    ///
+    /// If the value leaves some octets open, such as the unit of a timer, it is
+    /// the form that the encoder writes. A tree shows the value of an IE that
+    /// its value writes back to this form, and the octets of any other.
     fn meant(&self, _scope: Scope) -> Self {
         self.clone()
     }
@@ -252,11 +252,11 @@ pub(crate) fn ie_written<T: Valued>(value: &Value, writer: Option<Writer<T>>) ->
     }
 }
 
-/// `Tree` for an IE type, and through it `Serialize` and `Deserialize`:
-/// what the tree of a message shows of the IE, its value where that writes
-/// it back and its octets otherwise; and the octets of the IE as a message
-/// writes them. `$blank` is the IE without a value, and `$secret` says whether
-/// it can hold a key or a password.
+/// `Tree` for an IE type, and through it `Serialize` and `Deserialize`.
+///
+/// The macro writes what the tree of a message shows of the IE, and the octets
+/// of the IE in a message. `$blank` is the IE without a value. `$secret` says
+/// whether it can hold a key or a password.
 macro_rules! ie_tree {
     ($name:ident $(<$life:lifetime>)?, $blank:expr, $secret:literal) => {
         impl$(<$life>)? $crate::common::message_tree::Valued for $name$(<$life>)? {
@@ -541,9 +541,10 @@ pub(crate) trait TreeMessage: Clone + PartialEq {
     /// The variants of the enum that hold a plain message.
     const FAMILIES: &'static [&'static str];
 
-    /// What the type of a message of the system decides of its header, as a
-    /// tree leaves it out, for the message that its `message-type` names in
-    /// the IE `container`, or alone: each field with its value.
+    /// The fields of the header that the message type decides, with their
+    /// values. A tree leaves them out.
+    ///
+    /// `message-type` names the message, in the IE `container` or alone.
     fn decided(
         container: Option<&str>,
         kind: Option<&Value>,
@@ -601,11 +602,11 @@ pub(crate) fn names(
     names
 }
 
-/// Where the IEs that a tree has are: who sent their message, where its
-/// type says so, and in how many containers the message is. A tree gives it
-/// to each IE that it reads or writes: the units of the protocol
-/// configuration options are read by the direction, and a container that is
-/// too far in is not read as its message.
+/// Where a tree is: who sent the message, if its type says so, and how many
+/// containers the message is in.
+///
+/// The direction decides how the units of the protocol configuration options
+/// are read. A container that is too deep is not read as a message.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Scope {
     sent: Option<PcoDirection>,
@@ -987,12 +988,12 @@ fn towards(direction: PcoDirection) -> &'static str {
     }
 }
 
-/// [`Decoded`] for the IE types of the protocol configuration options: the
-/// units of the options, read by the direction of the message that is
-/// visited. Options that are not in a message whose type says who sends
-/// it, and octets that the units do not give back, have no value. Units
-/// that are written and that the options cannot have are refused with the
-/// reason: the direction of a unit, the contents of a container.
+/// [`Decoded`] for the IE types of the protocol configuration options. Its
+/// value is the units of the options, read by the direction of the message.
+///
+/// Options without a known direction, and octets that the units do not write
+/// back, have no value. A unit that the options cannot have is an error with
+/// the reason.
 macro_rules! configuration_options_ie {
     ($($ie:ty),+ $(,)?) => {$(
         impl $crate::common::message_tree::Decoded for $ie {
@@ -1057,10 +1058,11 @@ const SECURITY_HEADER: &str = "security-header";
 /// The member of a tree for a message that is ciphered: its octets.
 const CIPHERED: &str = "ciphered-message";
 
-/// The member of a tree for the IEs that the table of the message has no
-/// place for: the octets of each, its IEI first, in the order they came in.
-/// They are one text, with a space between two IEs: a message can be made
-/// of tens of thousands of them, and a list would have a value for each.
+/// The member of a tree for the IEs that the message table has no place for:
+/// the octets of each, with the IEI, in the order in which they came.
+///
+/// They are one text, with a space between two IEs. A message can have tens of
+/// thousands, and a list would have a value for each.
 const UNKNOWN_IES: &str = "unknown-ies";
 
 /// The text of the member of a tree for the IEs `unknown`.
@@ -1209,9 +1211,9 @@ pub(crate) fn type_named<M: TreeMessage>(kind: &Value) -> Result<String, String>
     }
 }
 
-/// The members of the tree `tree` of a plain message of `M` that it writes
-/// alone, with what the type of the message decides where the tree leaves
-/// it out, and the name of its `message-type`, if it has one.
+/// The members of the tree of a plain message of `M`, and the name of its
+/// `message-type`, if it has one. It adds what the type decides and the tree
+/// leaves out.
 pub(crate) fn typed_members<M: TreeMessage>(
     tree: Value,
     scope: Scope,
@@ -1367,11 +1369,12 @@ fn undecided<M: TreeMessage>(header: Value, container: Option<&str>) -> Map {
     fields
 }
 
-/// The tree of `message`: its header without what the type of the message
-/// decides, then each IE that it has by its value where that writes it back
-/// ([`Ie::shown_value`]) and by its octets otherwise, then the IEs that its
-/// table has no place for. A tree is one that a message is written from,
-/// and the message that is written means what `message` means ([`meant`]).
+/// The tree of `message`: the header, the IEs, then the IEs that the table has
+/// no place for.
+///
+/// The header is without what the type decides. An IE has its value if that
+/// writes it back ([`Ie::shown_value`]), and else its octets. A message that is
+/// written from the tree means the same as `message` ([`meant`]).
 pub(crate) fn tree<M: TreeMessage>(message: &M, scope: Scope) -> Value {
     tree_of(message, scope, None)
 }
@@ -1428,13 +1431,11 @@ pub(crate) fn tree_of<M: TreeMessage>(message: &M, scope: Scope, wanted: Option<
     tree.into()
 }
 
-/// The message that stands for all those that mean what `message` means:
-/// each IE in the form that stands for those that mean what it means
-/// ([`Decoded::meant`]), the IEs of its table in the order of the table, and
-/// after them, in the order they came in, those that the table has no place
-/// for. Two messages mean the same when this is the same message for both,
-/// and the message that the tree of a message writes means what the message
-/// means.
+/// The message that stands for all messages that mean the same as `message`.
+///
+/// Each IE has the form of [`Decoded::meant`]. The IEs of the table are in the
+/// order of the table. The others follow in the order in which they came. Two
+/// messages mean the same if this function returns the same message for both.
 pub(crate) fn meant<M: TreeMessage>(message: &M, scope: Scope) -> M {
     let mut forms = Vec::new();
     message.ies(scope, &mut |field| {
@@ -1455,10 +1456,11 @@ pub(crate) fn meant<M: TreeMessage>(message: &M, scope: Scope) -> M {
     meant
 }
 
-/// The header that protects the message of the tree `tree` and the octets
-/// of a message that is ciphered, in their readable serde forms, with the
-/// tree of the plain message: what the tree has beside them. A tree of a
-/// plain message has no header.
+/// The security header of the tree `tree`, the octets of a ciphered message,
+/// and the tree of the plain message.
+///
+/// The first two are in their serde forms. A plain message has no security
+/// header.
 #[allow(clippy::type_complexity)]
 pub(crate) fn protection_of(
     tree: Value,
@@ -2031,12 +2033,11 @@ fn written_entries<M: TreeMessage>(
     checked(message, received, unknown)
 }
 
-/// `message`, which a tree wrote from `received`, unless it keeps the
-/// message authentication code of a message that it no longer protects: the
-/// code is that of the octets it was computed over. The IEs `unknown` that
-/// the tree lists for those that the table has no place for are those of
-/// the message, after the IEs of its table, when they are others than
-/// `received` has.
+/// Returns `message`, which a tree wrote from `received`, or an error if its
+/// message authentication code is that of other octets.
+///
+/// If the tree lists other `unknown` IEs than `received` has, the message gets
+/// them after the IEs of its table.
 fn checked<M: TreeMessage>(
     mut message: M,
     received: &M,
@@ -2088,12 +2089,12 @@ pub(crate) struct Coded<T, F> {
 }
 
 impl<T: Decoded, F: Readable + Clone + PartialEq> Coded<T, F> {
-    /// The value of the octets of `ie`, as its readable form reads it, where
-    /// encoding it over `ie` gives an IE that reads as it: octets that
-    /// `decode` reads and `encode` does not write have no value. The
-    /// readable form may say less than the decoded value, as a timer in a
-    /// list is its seconds whatever unit counts them, and a tree writes the
-    /// value of its readable form.
+    /// The value of `ie` as its readable form gives it, if it writes the IE
+    /// back. Octets that `decode` reads and `encode` does not write have no
+    /// value.
+    ///
+    /// The readable form can say less than the decoded value: a timer in a list
+    /// is its seconds, whatever its unit.
     pub(crate) fn value(&self, ie: &T) -> Option<F> {
         self.read(ie).map(|(value, _)| value)
     }
@@ -2108,9 +2109,8 @@ impl<T: Decoded, F: Readable + Clone + PartialEq> Coded<T, F> {
         self.read_back(ie, (self.decode)(ie)?)
     }
 
-    /// The value that `decoded`, the decoded value of `ie`, reads as from
-    /// its readable form, and that form, where encoding the value over `ie`
-    /// gives an IE that reads as it.
+    /// The value that the readable form of `decoded` gives, and that form, if
+    /// the value writes `ie` back.
     fn read_back(&self, ie: &T, decoded: F) -> Option<(F, Value)> {
         let tree = readable::to_value(&decoded).ok()?;
         let value: F = readable::from_value(&tree).ok()?;
@@ -2378,8 +2378,7 @@ pub(crate) trait Flags {
     fn is_empty(&self) -> bool;
 }
 
-/// One row of the table of a message (TS 24.501 and TS 24.301 chapter 8): an
-/// IE of the message, as its tree has it.
+/// A row of the table of a message (chapter 8 of TS 24.501 and TS 24.301).
 ///
 /// ```
 /// use oxirush_nas::nas_5gs::GmmMessageType;
@@ -2395,24 +2394,22 @@ pub(crate) trait Flags {
 /// ```
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct IeRow {
-    /// The name of the IE, as the tree of the message prints it.
+    /// The name of the IE in the tree of the message.
     pub name: &'static str,
-    /// The IEI of an optional IE, of each of its forms; none of a mandatory one.
+    /// The IEIs of an optional IE. Empty for a mandatory one.
     pub iei: &'static [u8],
     /// Whether the IE is mandatory.
     pub mandatory: bool,
     /// The smallest and the largest number of octets of the IE in the message,
-    /// its IEI included, where the crate has them: `usize::MAX` for a
-    /// length that the table does not bound.
+    /// with its IEI. The largest is `usize::MAX` if the table has no limit.
     pub length: Option<(usize, usize)>,
-    /// What the value of the IE takes in the tree of the message, beside
-    /// `{"octets": …}`, which every IE takes.
+    /// The values that the IE takes in the tree of the message. Every IE also
+    /// takes `{"octets": …}`.
     pub takes: &'static tree::Takes,
 }
 
-/// A message that ends before a mandatory IE, as far as it reads:
-/// `read_incomplete` of [`nas_5gs::Message`](crate::nas_5gs::Message::read_incomplete)
-/// and of [`nas_eps::Message`](crate::nas_eps::Message::read_incomplete) give it.
+/// A message that ends before a mandatory IE, as `read_incomplete` of a 5G or
+/// 4G `Message` returns it.
 ///
 /// ```
 /// use oxirush_nas::nas_eps::Message;
@@ -2430,12 +2427,9 @@ pub struct IeRow {
 /// ```
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Incomplete {
-    /// The tree of the message without the IEs that it lacks: its header,
-    /// its type and the mandatory IEs before its end, as the tree of a
-    /// message of its type has them.
+    /// The tree of the message, without the missing IEs.
     pub tree: Value,
-    /// The mandatory IEs that the message ends before, by the names of its
-    /// table and in its order.
+    /// The missing mandatory IEs, in the order of the message table.
     pub missing: Vec<crate::common::IeName>,
 }
 
@@ -2640,11 +2634,11 @@ pub(crate) fn write_code<T: Fields + Readable, E>(
     }
 }
 
-/// Write `number` in the bits that `raw` reads the coded value of a field
-/// from. A code without a name has no setter: the bits are those that change
-/// what `raw` reads, in an IE that is long enough to have them, and they
-/// take the first combination that reads as `number`. An IE in which none
-/// does is left as it is.
+/// Writes `number` in the bits that `raw` reads. It is for a code without a
+/// name, which has no setter.
+///
+/// It tries which bits change what `raw` reads, and takes the first combination
+/// that reads as `number`. It does nothing if there is none.
 fn set_number<T: Fields + Readable>(ie: &mut T, number: u8, raw: fn(&T) -> u8) {
     let field = |ie: &mut T| -> Vec<usize> {
         let read = raw(ie);
@@ -2836,12 +2830,12 @@ macro_rules! named_ie {
     };
 }
 
-/// [`Decoded`] for an IE type with several typed fields: an object of
-/// `"member": getter, setter;`, and of the flags of the type after `flags`.
-/// Encoding sets the members that are written and differ from the IE, and
-/// every member that is written in an IE without octets. After `exact`, the
-/// octets that the members do not give back have no value: those of digits
-/// that are no digits.
+/// [`Decoded`] for an IE type with several typed fields. Its value is an object
+/// of `"member": getter, setter;`, and of the flags of the type after `flags`.
+///
+/// Encoding sets each member that differs from the IE, and every member of an
+/// IE without octets. After `exact`, octets that the members do not write back
+/// have no value, such as digits that are no digits.
 macro_rules! fields_ie {
     ($ie:ident $(<$life:lifetime>)? { $($key:literal: $get:expr, $set:expr;)* } $($flags:ident)?) => {
         impl $crate::common::message_tree::Fields for $ie$(<$life>)? {
@@ -3093,10 +3087,11 @@ macro_rules! fields_ie {
 }
 
 /// [`Decoded`] for an IE type that `$from` builds from the values of its
-/// getters: an object of `member: type` after the getter of that name, or
-/// `member: type = getter` for another. A member that is not written keeps
-/// the value it has, or is absent where the IE has none and its type may be,
-/// as a tree leaves out a member that a value has not.
+/// getters. Its value is an object of `member: type`, or `member: type =
+/// getter` if the getter has another name.
+///
+/// A member that is not written keeps the value of the IE. It is absent if the
+/// IE has none and its type allows it.
 macro_rules! built_ie {
     ($ie:ty, $from:expr, { $($key:ident: $ty:ty $(= $get:expr)?),+ $(,)? }) => {
         impl $crate::common::message_tree::Decoded for $ie {

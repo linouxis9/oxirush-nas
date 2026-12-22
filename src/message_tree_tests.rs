@@ -1592,10 +1592,10 @@ fn a_path_names_an_ie_however_it_is_written_and_what_is_not_there_is_nothing() {
     }
 }
 
-/// A path is the names of the tree joined: the name after an IE is a member of its
-/// value. `value` there, which no tree has, is refused with the path that the names of
-/// the tree write, without each such `value`, whether the message has the IE or not, by
-/// each function that takes a path; the tree is as it was.
+/// A path has no `/value` after the name of an IE.
+///
+/// Each function that takes a path refuses one, whether the message has the IE
+/// or not. The error has the path without it, and the tree does not change.
 #[test]
 fn a_path_is_the_names_of_the_tree() {
     use crate::paths;
@@ -1678,9 +1678,10 @@ fn a_path_is_the_names_of_the_tree() {
     }
 }
 
-/// `octets` after the name of an IE is its octets: a tree has those of an IE that its
-/// value does not write back, the message has those of each IE, and an IE that is set
-/// by its octets has them in the place of its value.
+/// `octets` after the name of an IE selects its octets, whether its tree shows
+/// them or a value.
+///
+/// An IE that is set by its octets has them in the place of its value.
 #[test]
 fn octets_after_the_name_of_an_ie_are_its_octets() {
     use crate::paths;
@@ -1827,9 +1828,9 @@ fn a_tree_is_edited_at_its_paths() {
     );
 }
 
-/// The message of a container has the paths of a tree: an optional IE that
-/// it has not is added at its path, as at the top of a message, and a name
-/// that it cannot have is refused by the name of its message.
+/// The message of a container has the paths of a tree. An optional IE that it
+/// does not have is added at its path, and an unknown name is refused with the
+/// name of its message.
 #[test]
 fn a_path_into_the_message_of_a_container_adds_an_ie_that_it_has_not() {
     use crate::paths;
@@ -2672,14 +2673,14 @@ fn each_unit_of_the_configuration_options_has_its_name() {
     assert_eq!(options, &tree!({"octets": "80000a00"}));
 }
 
-/// TS 24.008 Table 10.5.154 and TS 23.502 §4.11.1.5: in a PDN connection that
-/// a PDU session can move to, the UE gives the identity of the session that it
-/// allocated (001AH) and a 5GSM cause (0022H), and the network gives the
-/// parameters of the session: the S-NSSAI with its PLMN (001BH), the QoS rules
-/// (001CH), the session AMBR (001DH) and the QoS flow descriptions (001FH), each
-/// the value part of the IE of TS 24.501 of its name. Each unit is read and
-/// written by its name in the direction of its message, as the IE of that name
-/// is.
+/// The units of a PDN connection that a PDU session can move to (TS 24.008
+/// table 10.5.154, TS 23.502 §4.11.1.5).
+///
+/// The UE sends the identity of the session (001AH) and a 5GSM cause (0022H).
+/// The network sends the S-NSSAI with its PLMN (001BH), the QoS rules (001CH),
+/// the session AMBR (001DH) and the QoS flow descriptions (001FH). Each has the
+/// value part of the IE of TS 24.501 of its name, and is read and written as
+/// that IE.
 #[test]
 fn the_units_of_a_pdu_session_in_a_pdn_connection_have_their_names() {
     // PDN CONNECTIVITY REQUEST, and its options of a PDU session: identity 5,
@@ -2923,10 +2924,9 @@ fn a_container_that_a_constructor_builds_is_written() {
     assert_eq!(edited.unwrap(), wire.replace("7a000500", "7a000501"));
 }
 
-/// A unit that the direction of the message does not have is refused with
-/// its own direction, and with the unit that this direction has for the
-/// same identifier, as a name that is written wrong is refused with those
-/// that exist.
+/// A unit of the other direction is refused. The error names its direction, and
+/// the unit that this direction has for the same identifier. A name that does
+/// not exist is refused with those that do.
 #[test]
 fn a_unit_of_the_other_direction_is_refused_with_the_unit_of_this_one() {
     // PDU SESSION ESTABLISHMENT REQUEST, UE to network: the address of a DNS
@@ -3230,11 +3230,11 @@ fn emptied(tree: &Value, written: &mut Vec<(String, Value)>) {
     }
 }
 
-/// A tree is refused, or it writes a message that has octets which are
-/// read: a value that says nothing wrote an IE without octets, which the
-/// receiver of the message refuses. Every value of every fixture is
-/// replaced in turn by one that says nothing. The `octets` of an IE are
-/// what they are written as, and are not a value.
+/// A tree is refused, or it writes a message that a receiver reads.
+///
+/// The test replaces every value of every fixture in turn by one that says
+/// nothing. Such a value once wrote an IE without octets, which a receiver
+/// refuses.
 #[test]
 fn a_value_that_says_nothing_writes_no_message() {
     let mut trees = 0;
@@ -3527,11 +3527,12 @@ fn nothing_that_is_written_is_cut_or_made_up() {
     );
 }
 
-/// A tree gives a message that has octets, with two exceptions that are
-/// named here so that there is no third: a plain message under a security
-/// header whose type says that it is ciphered, and an EMM TRANSPORT with
-/// its data container. Both are what a security context deciphered, and a
-/// tree of them is written back as it is; a context ciphers them again.
+/// A tree gives a message that has octets, with two exceptions: a plain message
+/// under a security header that says that it is ciphered, and an EMM TRANSPORT
+/// with its data container.
+///
+/// Both are what a security context deciphered. Their tree writes them back,
+/// and a context encrypts them again.
 #[test]
 fn the_trees_without_octets_are_what_a_context_deciphered() {
     /// What a tree writes: a message with octets, one without, or nothing.

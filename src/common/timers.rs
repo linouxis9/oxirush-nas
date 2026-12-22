@@ -19,31 +19,17 @@
 //! The rows themselves are `TIMERS` of [`crate::nas_5gs`] and of
 //! [`crate::nas_eps`].
 
-/// The side that runs a timer: the UE, or the network (the AMF or the SMF in
-/// 5GS, the MME in EPS). Each table of clause 10 has the timers of one side.
+/// The side that runs a timer.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum TimerSide {
-    /// The UE: tables 10.2.1 and 10.3.1.
+    /// The UE.
     Ue,
-    /// The network: tables 10.2.2 and 10.3.2.
+    /// The network: the AMF or the SMF in 5G, the MME in 4G.
     Network,
 }
 
-/// A timer of mobility or session management, as a row of its table in
-/// clause 10 of TS 24.501 or TS 24.301 gives it: its name, its side and its
+/// A timer of clause 10 of TS 24.501 or TS 24.301: its name, its side and its
 /// value.
-///
-/// The value of a row is in seconds, as the table gives it outside the cases
-/// that it names. It is `None` where the value is the network's (T3513 is
-/// network dependent, T3584 is provided by the network), where a note
-/// derives it from another timer (the mobile reachable timer is 4 minutes
-/// more than T3512, TS 24.501 table 10.2.2 NOTE 1), and where the table gives
-/// none (the back-off timer). Where the value column names a note, the value
-/// of the note is the row's: 12 hours for T3444 and T3445, outside the case
-/// of a UE that keeps the time left on a timer of TS 24.008 (TS 24.301 table
-/// 10.2.1 NOTE 11 and NOTE 12). The values that a clause computes in NB-N1
-/// and NB-S1 mode, and a range that a note allows to an implementation, are
-/// neither the value nor a case.
 ///
 /// ```
 /// use oxirush_nas::nas_5gs::{TIMERS, TimerCase, TimerSide};
@@ -60,38 +46,35 @@ pub enum TimerSide {
 /// ```
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Timer {
-    /// The name of the timer, "T3510", or the words of its row where it has
-    /// no T number: "Mobile reachable timer".
+    /// The name, such as "T3510". A timer without a number has the words of the
+    /// table, such as "Mobile reachable timer".
     pub name: &'static str,
-    /// The side that runs it.
+    /// The side that runs the timer.
     pub side: TimerSide,
-    /// Its value, in seconds, outside the cases of [`Timer::cases`]; `None`
-    /// where the network provides it or the table gives no number.
+    /// The value in seconds.
+    ///
+    /// It is `None` if the network chooses the value, if the value depends on
+    /// another timer, or if the table has none. The mobile reachable timer
+    /// depends on T3512: it is 4 minutes longer. The values of NB-N1 and NB-S1
+    /// mode are not here, because a clause computes them.
     pub seconds: Option<u32>,
-    /// Whether the table gives the value as a default: one that the network
-    /// may replace, as T3512, or the UE by a value of its own, as T3525.
+    /// Whether the network or the UE can use another value.
     pub default: bool,
-    /// The other values that the row names, each with its case.
+    /// Other values, for special cases.
     pub cases: &'static [TimerCase],
-    /// The table of the row: "TS 24.501 table 10.2.1".
+    /// The table that lists the timer, such as "TS 24.501 table 10.2.1".
     pub table: &'static str,
 }
 
-/// A value that a row of a table of timers gives for a case of its own: a
-/// mode of the UE, an access, or a case of a clause.
+/// The value of a timer in a special case.
 ///
-/// `when` has the words of the table: "WB-N1/CE mode", "access via a
-/// satellite NG-RAN cell", "case h) in clause 5.6.1.1". A value of a
-/// satellite NG-RAN cell is for an NR(MEO) or NR(GEO) cell alone (TS 24.501
-/// table 10.2.1 NOTE 12). In EPS, a satellite E-UTRAN access of a MEO or GEO
-/// type takes the value of WB-S1/CE mode (TS 24.301 table 10.2.1 NOTE 17). A
-/// case is a default where its row is one, and the value of T3540 for a
-/// satellite NG-RAN cell is one too.
+/// A value for a satellite NG-RAN cell holds for medium and geostationary
+/// orbits only.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct TimerCase {
-    /// The case, in the words of the table.
+    /// The case, in the words of the table, such as "WB-N1/CE mode".
     pub when: &'static str,
-    /// The value in that case, in seconds.
+    /// The value in seconds.
     pub seconds: u32,
 }
 

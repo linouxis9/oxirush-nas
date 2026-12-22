@@ -15,22 +15,8 @@
    limitations under the License.
 */
 
-//! Structural validation helpers for EPS NAS messages against TS 24.301.
-//!
-//! The [`Validate`] trait returns [`ValidationError`] findings with a
-//! [`Severity`] of Error or Warning. Checks cover the byte lengths and spare
-//! half octets specified by the chapter 8 message tables, plus sender-side
-//! value rules. The decoder still accepts values with specified receiver
-//! fallback behavior; these can yield validation findings.
-//! An empty list means these implemented checks passed; it does not imply
-//! complete procedure validation.
-//!
-//! The lengths are those of the message tables in
-//! [`crate::nas_eps::messages`], and the rules of an IE type apply to every
-//! message field of that type. This module lists the IE types that have
-//! such rules and adds the rules of single messages.
-//!
-//! # Example
+//! The rules of [`Validate`] for the 4G messages: the rules of each IE type,
+//! and those of single messages.
 //!
 //! ```rust
 //! use oxirush_nas::Validate;
@@ -1214,8 +1200,8 @@ impl Validate for EmmTransport<'_> {
 }
 
 impl EmmTransport<'_> {
-    /// [`Validate::validate`] with the direction-dependent rule of Table
-    /// 9.9.3.74.1: from the network, the DDX bits are spare and zero.
+    /// Checks the message for a direction. In a message from the network, the
+    /// DDX bits are spare (table 9.9.3.74.1).
     pub fn validate_with_direction(
         &self,
         direction: crate::common::Direction,

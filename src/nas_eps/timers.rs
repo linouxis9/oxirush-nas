@@ -113,17 +113,13 @@ const T3486: Timer = sm_network("T3486", seconds(8), &[case(WB_S1, 16)]);
 const T3489: Timer = sm_network("T3489", seconds(4), &[case(WB_S1, 12)]);
 const T3495: Timer = sm_network("T3495", seconds(8), &[case(WB_S1, 16)]);
 
-/// The timers of EPS mobility and session management: every row of TS
-/// 24.301 tables 10.2.1 (EMM, the UE), 10.2.2 (EMM, the network), 10.3.1
-/// (ESM, the UE) and 10.3.2 (ESM, the network), in their order. T3447 is in
-/// the tables of both sides. The timers of TS 24.008 and TS 23.122 that the
-/// notes of clause 10 name, as T3346 and T3396, are not in it.
+/// The timers of EMM and ESM: every row of tables 10.2.1, 10.2.2, 10.3.1 and
+/// 10.3.2 of TS 24.301, in this order. T3447 is there twice, because both sides
+/// run it.
 ///
-/// A timer has one row where its table writes it over several rows with one
-/// name and one value: T3440, of two causes of start. The table says when
-/// each starts and stops, and what its expiry does;
-/// [`EmmMessageType::timers`] and [`EsmMessageType::timers`] give those that
-/// a message starts when it is sent.
+/// Timers that other specifications define, such as T3346 and T3396, are not in
+/// the list. [`EmmMessageType::timers`] and [`EsmMessageType::timers`] return
+/// the timers that a message starts.
 ///
 /// ```
 /// use oxirush_nas::nas_eps::{TIMERS, TimerSide};
@@ -183,19 +179,16 @@ pub const TIMERS: &[Timer] = &[
 ];
 
 impl EmmMessageType {
-    /// The timers of `sender` that the transmission of a message of this type
-    /// starts, as the column "cause of start" of TS 24.301 tables 10.2.1 and
-    /// 10.2.2 has them, in the order of the table. A message type that its
-    /// sender does not send, and one that starts no timer, give none. A DETACH
-    /// REQUEST has one type for both directions, and a timer of each.
+    /// Returns the timers that `sender` starts when it sends a message of this
+    /// type (tables 10.2.1 and 10.2.2).
     ///
-    /// | Message type | Sender | Timers | Where the table starts them |
+    /// | Message type | Sender | Timers | Condition |
     /// | --- | --- | --- | --- |
     /// | `AttachRequest` | UE | T3410 | |
-    /// | `ExtendedServiceRequest` | UE | T3417, T3417ext, T3417ext-mt | by the case of §5.6.1.1: T3417ext in case d, T3417ext-mt in case e when the UE accepts the CS fallback, T3417 in the others that the table names |
+    /// | `ExtendedServiceRequest` | UE | T3417, T3417ext, T3417ext-mt | by the case of §5.6.1.1: T3417ext in case d, T3417ext-mt in case e if the UE accepts the CS fallback, else T3417 |
     /// | `ControlPlaneServiceRequest` | UE | T3417 | |
-    /// | `AuthenticationFailure` | UE | T3418, T3420 | T3418 with the EMM cause #20 or #26, T3420 with #21 |
-    /// | `DetachRequest` | UE | T3421 | when it is not for a switch off |
+    /// | `AuthenticationFailure` | UE | T3418, T3420 | T3418 with cause #20 or #26, T3420 with cause #21 |
+    /// | `DetachRequest` | UE | T3421 | if the UE is not switched off |
     /// | `TrackingAreaUpdateRequest` | UE | T3430 | |
     /// | `DetachRequest` | network | T3422 | |
     /// | `AttachAccept`, `GutiReallocationCommand` | network | T3450 | |
@@ -203,13 +196,10 @@ impl EmmMessageType {
     /// | `AuthenticationRequest`, `SecurityModeCommand` | network | T3460 | |
     /// | `IdentityRequest` | network | T3470 | |
     ///
-    /// The message type does not say what the last column asks: every timer
-    /// of a row is given, and the caller who knows the message chooses. A
-    /// SERVICE REQUEST starts T3417 too, and has no message type:
-    /// [`ServiceRequest::timers`] gives its timers. A timer that starts at something else than a transmission (T3416, at
-    /// a challenge that the UE keeps; T3440, at a message received; the
-    /// paging timer T3413) is in [`TIMERS`](crate::nas_eps::TIMERS) and in no
-    /// result of this.
+    /// The result contains a timer even if it has a condition. A SERVICE
+    /// REQUEST has no message type: use [`ServiceRequest::timers`]. The other
+    /// timers, such as T3413 and T3440, are only in
+    /// [`TIMERS`](crate::nas_eps::TIMERS), because no transmission starts them.
     ///
     /// ```
     /// use oxirush_nas::nas_eps::{EmmMessageType, TimerSide};
@@ -247,13 +237,9 @@ impl EmmMessageType {
 }
 
 impl ServiceRequest {
-    /// The timers of `sender` that the transmission of a SERVICE REQUEST
-    /// starts, as the column "cause of start" of TS 24.301 tables 10.2.1 and
-    /// 10.2.2 has them: T3417 of the UE, in the cases of §5.6.1.1 that the
-    /// table names; none of the network, which does not send it. The message
-    /// has no message type, which [`EmmMessageType::timers`] is of: its
-    /// security header type names it, and it decodes as
-    /// [`Message::ServiceRequest`](crate::nas_eps::Message::ServiceRequest).
+    /// Returns the timers that `sender` starts when it sends a SERVICE REQUEST:
+    /// T3417 for the UE, in the cases of §5.6.1.1 that table 10.2.1 names, and
+    /// none for the network.
     ///
     /// ```
     /// use oxirush_nas::nas_eps::{ServiceRequest, TimerSide};
@@ -271,10 +257,8 @@ impl ServiceRequest {
 }
 
 impl EsmMessageType {
-    /// The timers of `sender` that the transmission of a message of this type
-    /// starts, as the column "cause of start" of TS 24.301 tables 10.3.1 and
-    /// 10.3.2 has them. A message type that its sender does not send, and one
-    /// that starts no timer, give none.
+    /// Returns the timers that `sender` starts when it sends a message of this
+    /// type (tables 10.3.1 and 10.3.2).
     ///
     /// | Message type | Sender | Timers |
     /// | --- | --- | --- |
@@ -288,9 +272,8 @@ impl EsmMessageType {
     /// | `EsmInformationRequest` | network | T3489 |
     /// | `DeactivateEpsBearerContextRequest` | network | T3495 |
     ///
-    /// T3482 starts when "an additional PDN connection is requested by the UE
-    /// which is not combined in attach procedure": the PDN CONNECTIVITY
-    /// REQUEST that an ATTACH REQUEST carries starts none (§6.5.1.2).
+    /// A PDN CONNECTIVITY REQUEST inside an ATTACH REQUEST does not start T3482
+    /// (§6.5.1.2).
     ///
     /// ```
     /// use oxirush_nas::nas_eps::{EsmMessageType, TimerSide};

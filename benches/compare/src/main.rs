@@ -15,19 +15,20 @@
    limitations under the License.
 */
 
-//! oxirush-nas and packet-dissector, as `compare.sh` runs each program:
+//! Runs oxirush-nas and packet-dissector for `compare.sh`:
 //!
 //! ```text
 //! oxirush-nas-compare <oxirush-nas|packet-dissector> check <5gs|eps> <fixtures>
 //! oxirush-nas-compare <oxirush-nas|packet-dissector> run <decode|encode> <5gs|eps> <messages> <passes>
 //! ```
 //!
-//! `check` prints, for each message of a file of the fixtures, its name,
-//! whether the implementation decodes it (1 or 0), and whether it encodes
-//! what it decoded to the same octets (1, 0, or `-` without an encoder).
-//! `run` does the operation on each message of the file, `passes` times,
-//! and prints the nanoseconds, the allocations and the octets allocated per
-//! message, and the peak memory of the program in KiB.
+//! `check` prints a line for each message of a file of fixtures: its name,
+//! whether the implementation decodes it (1 or 0), and whether it encodes the
+//! result to the same octets (1, 0, or `-` without an encoder).
+//!
+//! `run` decodes or encodes each message of the file `passes` times. It prints
+//! the nanoseconds, the allocations and the allocated octets per message, and
+//! the peak memory of the program in KiB.
 
 use oxirush_nas::{DecodeOptions, Direction, nas_5gs, nas_eps};
 use packet_dissector_core::dissector::Dissector;

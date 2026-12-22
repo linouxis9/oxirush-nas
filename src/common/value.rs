@@ -19,9 +19,7 @@
 
 use core::fmt;
 
-/// Why a constructor or a setter of a typed value refuses what it was
-/// given: the member, by the name that the specification and a tree give
-/// it, what it was given, and the limit that this breaks.
+/// Why a constructor or a setter refused a value.
 ///
 /// ```
 /// use oxirush_nas::nas_5gs::TimeZone;
@@ -36,10 +34,9 @@ use core::fmt;
 #[non_exhaustive]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ValueError {
-    /// The member that is refused, by the name that a tree gives it.
+    /// The part of the IE that was refused, by its name in a tree.
     pub member: &'static str,
-    /// The entry of a list that the member is in, counted from zero as a
-    /// path counts it.
+    /// The index of the list entry that contains the member, if there is one.
     pub entry: Option<usize>,
     /// What is wrong with the member.
     pub fault: ValueFault,
@@ -49,65 +46,62 @@ pub struct ValueError {
 #[non_exhaustive]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ValueFault {
-    /// A number outside its range.
+    /// The number is out of range.
     Range {
         /// The number that was given.
         given: i128,
-        /// The least that the member is.
+        /// The smallest number that is allowed.
         min: i128,
-        /// The most that the member is.
+        /// The largest number that is allowed.
         max: i128,
     },
-    /// Octets, digits or characters whose number is outside its limits.
+    /// There are too few or too many octets, digits or characters.
     Length {
-        /// How many were given.
+        /// The number that was given.
         given: usize,
-        /// The fewest that the member has.
+        /// The smallest number that is allowed.
         min: usize,
-        /// The most that the member has: `usize::MAX` where only the IE
-        /// that carries it limits them.
+        /// The largest number that is allowed. `usize::MAX` if only the length
+        /// of the IE limits it.
         max: usize,
-        /// What is counted, in the plural: `"octets"`, `"digits"`,
-        /// `"octets in a label"`.
+        /// What is counted, such as `"octets"` or `"digits"`.
         unit: &'static str,
     },
-    /// Entries of a list whose number is outside its limits.
+    /// The list has too few or too many entries.
     Count {
-        /// How many were given.
+        /// The number of entries that was given.
         given: usize,
-        /// The fewest that the member has.
+        /// The smallest number of entries that is allowed.
         min: usize,
-        /// The most that the member has: `usize::MAX` where only the IE
-        /// that carries them limits them.
+        /// The largest number of entries that is allowed. `usize::MAX` if only
+        /// the length of the IE limits it.
         max: usize,
     },
-    /// A value that is there twice, where each is there once.
+    /// The list contains a value twice.
     Repeated {
-        /// The value that is there twice.
+        /// The value.
         given: i128,
     },
-    /// A character that the member does not have.
+    /// A character is not allowed.
     Character {
         /// The character that was given.
         given: char,
-        /// The characters that the member has.
+        /// The characters that are allowed.
         expected: &'static str,
     },
-    /// A number that the member cannot be.
+    /// The number is not one of the allowed numbers.
     Value {
         /// The number that was given.
         given: i128,
-        /// What the member is, after "is".
+        /// What is allowed.
         expected: &'static str,
     },
-    /// Members that do not go together.
+    /// The members do not go together.
     Combination {
-        /// How they go together, after the name of the member.
+        /// The rule that they break.
         rule: &'static str,
     },
-    /// An identity that is refused for a fault that the others do not say:
-    /// the error of oxirush-utils, which names the same member and says why,
-    /// such as a half octet that is no digit.
+    /// The identity is not valid. The error of oxirush-utils says why.
     Identity(oxirush_utils::identity::Error),
 }
 
@@ -194,9 +188,8 @@ impl ValueError {
     }
 }
 
-/// The refusal of an identity of oxirush-utils with the fault of this crate
-/// that says the same, where it has one: a length, a range, a number or a
-/// character. Another, such as a half octet that is no digit, is kept whole.
+/// Converts the error of an identity to the fault of this crate that says the
+/// same, if there is one.
 impl From<oxirush_utils::identity::Error> for ValueError {
     fn from(error: oxirush_utils::identity::Error) -> Self {
         use oxirush_utils::identity::Fault;

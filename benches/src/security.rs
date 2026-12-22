@@ -15,18 +15,17 @@
    limitations under the License.
 */
 
-//! `protect` and `unprotect` of the security contexts, on the plain messages
-//! of an input that a context protects.
+//! `protect` and `unprotect` of the security contexts, on the plain messages of
+//! an input.
 //!
-//! A message is protected in the direction and under the security header
-//! type that its type allows, with a COUNT of zero. A call has a context of
-//! its own, made before the call: a context counts the messages that it
-//! protects. `protect` and `unprotect` are with 128-NIA2 and 128-NEA2, which
-//! are AES; on the inputs of one message of a given size they are also
-//! measured with SNOW 3G (`protect-snow3g`) and with ZUC (`protect-zuc`).
-//! `protect-into` is `protect_into` with AES into a buffer made before the
-//! call, as long as the message, as one that a program uses again for each
-//! message.
+//! Each message has a direction and a security header type that its type
+//! allows, and the COUNT is zero. Each call has a context of its own, made
+//! before the call, because a context counts its messages.
+//!
+//! `protect` and `unprotect` use 128-NIA2 and 128-NEA2, which are AES. The
+//! inputs of one message are also measured with SNOW 3G (`protect-snow3g`) and
+//! with ZUC (`protect-zuc`). `protect-into` is `protect_into` with AES, into a
+//! buffer that is already large enough.
 
 use crate::{Messages, Operation, done, prepared};
 use oxirush_nas::Direction;

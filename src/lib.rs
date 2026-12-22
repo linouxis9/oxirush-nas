@@ -20,9 +20,11 @@
 #![deny(unsafe_code)]
 #![deny(missing_docs)]
 
-//! The NAS messages of 5GS and EPS in Rust, per 3GPP TS 24.501 and TS 24.301
-//! (Release 19): decode, build, validate and encode them, edit them as JSON,
-//! and protect them.
+//! The NAS messages of 5G and 4G: decode, build, check, encode and protect
+//! them, or edit them as JSON.
+//!
+//! NAS is the protocol between a phone (UE) and the core network. The
+//! messages are those of 3GPP TS 24.501 (5G) and TS 24.301 (4G), Release 19.
 //!
 //! ```rust
 //! use oxirush_nas::Validate;
@@ -54,13 +56,12 @@
 //!         assert_eq!((plmn.mcc(), plmn.mnc()), ("208", "93"));
 //!     }
 //!
-//!     // It passes every check that can be made on a single message, and encodes
-//!     // to the octets that were decoded
+//!     // Check it, and encode it again
 //!     assert!(msg.validate().is_empty());
 //!     assert_eq!(bytes, msg.encode()?);
 //!
-//!     // Build the answer, a REGISTRATION REJECT with cause #22 and a T3346 value
-//!     // of ten minutes: `new()` takes the mandatory IEs, `with_*()` adds the others
+//!     // Build the answer: REGISTRATION REJECT, cause #22, T3346 of ten minutes.
+//!     // `new()` takes the mandatory IEs, `with_*()` adds the others
 //!     let cause = GmmCause::from_cause(GmmCauseValue::Congestion);
 //!     let t3346 = GprsTimer2::from_seconds(600)?;
 //!     let reject = RegistrationReject::new(cause).with_t3346_value(t3346);
@@ -76,49 +77,28 @@
 //! }
 //! ```
 //!
-//! Each example shows what it gives with `assert_eq!`, and runs as a test of
-//! the crate.
+//! The [README](https://github.com/linouxis9/oxirush-nas#readme) explains the
+//! terms of NAS, and has an example of each task.
 //!
-//! [`nas_eps::Message`] has the same interface for EPS:
-//! `Message::decode(&octets)`, `message.encode()`. The octets of a
-//! 5GS message start with `7e` (5GMM) or `2e` (5GSM), and the first octet
-//! of an EPS message ends with `7` (EMM) or `2` (ESM): an error of the
-//! decoder of the other system says so.
+//! # Modules
 //!
-//! # Tasks
+//! | Module | Contents | Feature |
+//! |--------|----------|---------|
+//! | [`nas_5gs`] | The 5GMM and 5GSM messages of 5G: registration, authentication, PDU sessions | none |
+//! | [`nas_eps`] | The EMM and ESM messages of 4G: attach, authentication, PDN connections and bearers | none |
+//! | [`identity`] | PLMN, IMSI, SUCI, GUTI and the other identities | none |
+//! | [`paths`] | Messages as JSON trees, and paths to their values | `tree` |
+//! | [`tree`](mod@tree) | The type of a JSON tree, and the macro [`tree!`](macro@tree) | `tree` |
 //!
-//! The [README](https://github.com/linouxis9/oxirush-nas#readme) has an
-//! example of each, with what it gives.
+//! [`nas_5gs::Message`] and [`nas_eps::Message`] have the same functions. A 5G
+//! message starts with `7e` or `2e`. The first octet of a 4G message ends with
+//! `7` or `2`.
 //!
-//! | Task | Items |
-//! |------|-------|
-//! | Register a UE, from its REGISTRATION REQUEST to the ACCEPT | [`nas_5gs::Message`], [`nas_5gs::AuthenticationRequest`], [`nas_5gs::SecurityModeCommand`], [`nas_5gs::SecurityContext`], [`nas_5gs::RegistrationAccept`] |
-//! | Attach a UE to EPS | [`nas_eps::Message`], [`nas_eps::AuthenticationRequest`], [`nas_eps::SecurityContext`] |
-//! | Change a decoded message | the `set_*`, `with_*` and `clear_*` of a message, as [`nas_5gs::RegistrationReject::with_t3346_value`] |
-//! | Read a message's IE table and an IE's fields | [`nas_5gs::GmmMessageType::ies`], [`IeRow`], [`nas_5gs::GmmMessageType::cleartext_ies`], [`nas_5gs::GmmMessageType::timers`], [`nas_5gs::RegistrationType::set_registration_type`] |
-//! | Carry a 5GSM message in UL NAS TRANSPORT | [`nas_5gs::UlNasTransport`], [`nas_5gs::PayloadContainer`] |
-//! | Validate a message, and answer one that is faulty | [`Validate`], [`nas_5gs::Message::answer_to`], [`nas_5gs::Message::decode_lenient`], [`nas_5gs::Message::read_incomplete`], [`nas_5gs::Message::write_incomplete`] |
-//! | Edit a message as JSON, and read and edit by path | [`paths`], [`Message::to_tree`], [`Message::with_tree`] |
+//! # Messages and their IEs
 //!
-//! The four protocols:
-//!
-//! | Protocol | What it does | Module |
-//! |----------|--------------|--------|
-//! | 5GMM | 5GS mobility management: registration, authentication, security mode | [`nas_5gs`] |
-//! | 5GSM | 5GS session management: PDU sessions | [`nas_5gs`] |
-//! | EMM | EPS mobility management: attach, tracking area update | [`nas_eps`] |
-//! | ESM | EPS session management: PDN connections and bearers | [`nas_eps`] |
-//!
-//! A message is a header and its information elements (IEs): the mandatory
-//! ones in the order of the message, then the optional ones, each after its
-//! identifier (IEI). A message struct has a field for each IE, and an IE
-//! struct has the octets of its value and typed accessors for what they
-//! mean.
-//!
-//! # Build a message, and read it
-//!
-//! A REGISTRATION ACCEPT with a 5G-GUTI, a list of tracking areas and the
-//! slices that the UE may use, and what its receiver reads of them:
+//! The fields of a message are its information elements (IEs). A message struct
+//! has a field for each IE. An IE struct has the octets of its value in `value`,
+//! and methods that read and write their meaning.
 //!
 //! ```rust
 //! use oxirush_nas::identity::{Guti5g, Plmn};
@@ -163,12 +143,18 @@
 //! assert_eq!((slices[1].sst, slices[1].sd), (1, Some([1, 2, 3])));
 //! ```
 //!
-//! # Protect and unprotect
+//! The specification gives some undefined codes a meaning for the receiver. A
+//! getter returns that meaning. Where there is a second getter that ends in
+//! `_raw`, it returns the code.
 //!
-//! With the `security` feature, a security context has the NAS keys, the
-//! algorithms and the NAS COUNTs of one UE, and puts a message under its
-//! security header: integrity protection with a message authentication
-//! code (MAC), and ciphering.
+//! A constructor or a setter returns a [`ValueError`] if the IE cannot hold the
+//! value.
+//!
+//! # Security
+//!
+//! With the feature `security`, a [`nas_5gs::SecurityContext`] or
+//! [`nas_eps::SecurityContext`] holds the keys, the algorithms and the NAS COUNTs
+//! of one UE.
 //!
 //! ```rust
 //! # #[cfg(feature = "security")] {
@@ -196,10 +182,10 @@
 //! # }
 //! ```
 //!
-//! # Read and write a message as JSON
+//! # JSON
 //!
-//! With the `tree` feature, a message is a tree of JSON by the names of
-//! the specification, which is also how one is written:
+//! With the feature `tree`, a message converts to a JSON tree and back. The names
+//! are those of the specification.
 //!
 //! ```rust
 //! # #[cfg(feature = "tree")] {
@@ -218,211 +204,83 @@
 //! # }
 //! ```
 //!
-//! [A message as a tree](#a-message-as-a-tree) below says more.
+//! See [`paths`] for the rules of the tree and for edits by path.
 //!
 //! # Errors
 //!
-//! Decoding and encoding return a [`Error`], whose variants are
-//! what a receiver answers differently (TS 24.501 and TS 24.301 chapter 7):
-//! a message that is too short or of an unknown protocol is ignored, an
-//! unknown message type is answered with a STATUS message, and a mandatory
-//! IE that is missing or wrong with cause #96, with the field of the IE and
-//! what is wrong with it in the error. An optional IE that is wrong does
-//! not fail the message: it is kept with the unknown IEs, and `validate()`
-//! reports it.
+//! Decoding returns an [`Error`] that tells what a receiver must do, by chapter 7
+//! of TS 24.501 and TS 24.301:
 //!
-//! # Architecture
+//! | Error | The receiver |
+//! |-------|--------------|
+//! | [`Error::MessageTooShort`], [`Error::UnknownProtocolDiscriminator`] | ignores the message |
+//! | [`Error::UnknownMessageType`], [`Error::UnknownSessionMessageType`] | answers with a STATUS message, cause #97 |
+//! | [`Error::InvalidMandatoryIe`], [`Error::UnknownIeCutShort`] | answers with a STATUS message or a reject, cause #96 |
+//! | [`Error::ReservedPduSessionIdentity`] | rejects a request of a UE with cause #43, and ignores any other message |
 //!
-//! Each system is one module, [`nas_5gs`] and [`nas_eps`], with its messages,
-//! its IEs and their typed values, and with the feature `security` its
-//! security context. An IE struct has the value of its IE in a `pub value`
-//! field and implements [`Encode`]/[`Decode`] for the value and its length
-//! indicator (the formats V, LV and LV-E of TS 24.007 §11.2); the identifier
-//! of an optional IE is that of its message, which writes it. A message
-//! struct takes its mandatory IEs in its constructor, and has `set_*()` and
-//! `with_*()` for each IE and `clear_*()` for an optional one.
+//! `Message::answer_to` returns the answer. It also covers the faults that are
+//! no error of `decode`, such as a message of the wrong direction.
 //!
-//! The crate root has what the two systems share: the traits, the errors,
-//! [`Direction`], the validation types and the unknown IEs. [`identity`] has
-//! the identities that the OxiRush crates share: the PLMN, the GUTIs, the
-//! TAIs, the SUCI.
+//! # What decoding accepts
 //!
-//! # Receiving and sending
+//! | Received | Result |
+//! |----------|--------|
+//! | Spare bits that are set, or octets after the end of a value | Ignored |
+//! | An unknown IE | Skipped |
+//! | An unknown IE that the receiver must understand ("comprehension required") | Skipped. `validate()` reports it. It is an error if the message ends inside the IE |
+//! | An IE that is there twice | The first one counts |
+//! | An optional IE that is malformed or out of sequence | The message is read as if the IE was absent |
+//! | A mandatory IE that is missing or malformed | An error. `decode_lenient` and `read_incomplete` read the message |
+//! | A DETACH REQUEST in 4G | Both directions use one message type. `decode` guesses the direction from the contents. Give the direction to [`nas_eps::Message::decode_with`] |
 //!
-//! Decoding follows the receiver rules of TS 24.007 §11 and of the two
-//! protocol specifications. `validate()` and `is_well_formed()` check what a
-//! sender must produce.
+//! `unknown_ies()` returns every IE that was skipped. A message that you did not
+//! change encodes to the octets that were received.
 //!
-//! | Case | Rule |
-//! |------|------|
-//! | Spare bits, octets beyond the defined value | Ignored: they do not stop decoding. |
-//! | Unknown IE | Skipped by its format, and kept in raw form for inspection and round-trip encoding. |
-//! | Repeated IE | The first is taken; the others are kept in raw form. |
-//! | Optional IE that is syntactically incorrect or out of sequence | Treated as absent, and kept in raw form. |
-//! | Mandatory IE that is missing, cut short, shorter than its message allows or syntactically incorrect | [`Error::InvalidMandatoryIe`], with the field and the fault. `decode_lenient` reads a message whose faulty IE has its octets, and `read_incomplete` one that ends before a mandatory IE, which `write_incomplete` writes. |
-//! | Unknown IE encoded as "comprehension required" | Kept when it is well framed, so that a tool can inspect the message: `unknown_ies()` returns it, [`UnknownIe::is_comprehension_required`] flags it, `validate()` reports it. The answer that §7.5.1 of TS 24.501 or TS 24.301 requires of a receiver is the caller's. One that is cut short is [`Error::UnknownIeCutShort`]. |
-//! | EPS DETACH REQUEST | One message type for the two directions (TS 24.301 §8.2.11). [`nas_eps::Message::decode`] tells them apart by their contents, which do not decide every case; [`nas_eps::Message::decode_with`] takes the direction in its [`DecodeOptions`]. |
-//! | Typed getters | The value a receiver must act on, with the receive fallbacks of the IE tables: `IdentityType::Imsi` for an undefined identity type of EPS, for example. `*_strict` and `*_raw` variants give the exact code. |
-//! | `validate()` | The value and conditional rules of TS 24.501 and TS 24.301, repeated IEs and out-of-sequence IEs, as errors or warnings. `is_well_formed()` checks a single IE. |
-//! | Encoding | Accepts every value a type can represent, so a test tool can emit invalid values. |
-//! | Builders | A `from_*`, `with_*` or `set_*` that refuses what it is given returns a [`ValueError`]: the member, what it was given and the limit that this breaks. No public function panics on its arguments. |
-//! | IMEI over NAS | `from_imei_tac_snr` of `nas_5gs::MobileIdentity` and `nas_eps::{EpsMobileIdentity, MobileIdentity}` takes the 14 TAC and serial-number digits and adds the transmitted zero spare digit. `from_imei` keeps all 15 supplied digits. |
-//! | Message structs | Built with `new()` and `with_*()`. They keep the decoded order of the optional IEs, so struct literals are not supported. |
+//! # Limits
 //!
-//! # What the crate covers
-//!
-//! | Area | Contents |
-//! |------|----------|
-//! | 5GS messages | All 5GMM and 5GSM messages of TS 24.501 |
-//! | EPS messages | All EMM and ESM messages of TS 24.301 clause 8, with the short SERVICE REQUEST header, EMM TRANSPORT and security-protected envelopes |
-//! | IEs | 169 5GS and 153 EPS types, each the value of its IE, which a message has in the V, LV, LV-E, TV, TLV and TLV-E formats of TS 24.007 §11.2 |
-//! | Typed accessors | Enums, value structs and `set_*`/`with_*` builders instead of bit manipulation. One implementation for the IEs that both specifications code alike: UE network capability, KSI, NAS security algorithms, GPRS timers, PCO/ePCO units, APN/DNN, PLMN lists, network name, time zone, eDRX and emergency numbers, for example |
-//! | Errors | `Error` separates the classes of clause 7: too-short messages, unknown protocol discriminators and message types, reserved security header types, invalid mandatory IEs |
-//! | Display | `fmt::Display` for every message: its name, then each IE that it has by its name, `5gmm-cause: #22 (Congestion)`, as the type of the IE shows it, or else as its tree on one line, `{registration-type: initial-registration, follow-on-request: true}` (its octets without the feature `tree`). An IE type shows a cause by its number and its name, a timer with its unit, an identity whole as the service based interfaces write it, the message of a container, and a key never: RES, RES\*, the ciphering keys of positioning, an MSK, K_NR_ProSe and the key of an AUN3 device by their length. `Debug` prints no key either, and of an EAP message its header |
-//! | Round trip | Decoding then encoding keeps unknown IEs, ignored repetitions, the order of the optional IEs and the spare half octet of a header |
-//! | `security` | Integrity and ciphering with NAS COUNT tracking and replay protection per TS 33.501 and TS 33.401, the EPS short MAC, partial ciphering of CONTROL PLANE SERVICE REQUEST containers and 5GS↔EPS mapped contexts |
-//! | `tree` | Each message as a tree: every IE by its name, with its value in the usual notation, or its octets; `Serialize` and `Deserialize` through the tree |
-//!
-//! # What the crate does not cover
-//!
-//! | Subject | Limit |
-//! |---------|-------|
-//! | Procedures | It is a codec: no NAS procedure, no running timer and no transport. Its only state is that of a security context. The timers are the rows of their tables, [`nas_5gs::TIMERS`] and [`nas_eps::TIMERS`], with those that a message type starts. |
-//! | Validity | `validate()` sees one message, not the state of a procedure. Encoding accepts every value a type can represent, so a message that encodes is not thereby valid. |
-//! | Security state | A context does not persist itself: the caller keeps the next COUNT values and restores it from them. |
-//! | JSON | 11 5GS and 19 EPS IE types have octets alone ([which][ie types with a value]). A tree computes no message authentication code. |
-//! | Serde form | It is the tree: a message read from it means what the message means, with its octets where its values decide them (183 of the 202 fixtures), and the order of its optional IEs is that of the table. |
-//! | Release 19 | Two items follow Release 20 and differ from V19.8.0 on the wire ([Specification versions](#specification-versions)). |
-//! | Evidence | The tests of the crate itself ([Tests](#tests)), and 170 messages that two open-source cores and one UE simulator sent in a lab, with their source: no commercial UE, RAN or core, and no conformance test suite. The provenance of the 15 legacy 5GS wire values was not recorded. |
+//! - The crate runs no procedure, no timer and no transport.
+//!   [`nas_5gs::TIMERS`] and [`nas_eps::TIMERS`] have the timer values.
+//! - `validate()` checks one message. It does not know which messages came before.
+//! - `encode()` accepts values that the specification does not allow, so that a
+//!   test tool can send them. `validate()` reports them.
+//! - A security context is not saved. Save the keys and the next NAS COUNTs, and
+//!   restore the context from them.
+//! - Some IE types have only octets in a tree ([list][ie types with a value]).
 //!
 //! # Specification versions
 //!
-//! | Specification | Version | For |
-//! |---------------|---------|-----|
-//! | TS 24.501 | V19.8.0 (Release 19) | 5G NAS protocol: message definitions, IE formats, procedures |
-//! | TS 24.301 | V19.8.0 (Release 19) | EPS NAS protocol: EMM and ESM messages and IE tables |
-//! | TS 24.007 | | IE encoding formats (V, LV, TLV, etc.) and receiver rules |
-//! | TS 24.008 | | IEs that TS 24.301 and TS 24.501 delegate: PCO, TFT, QoS, timers, identities |
-//! | TS 23.003 | | identity formats: IMSI, IMEI, GUTI, APN |
-//! | TS 23.038 | | GSM 7-bit default alphabet: network names, emergency number sub-services |
-//! | TS 33.501 | | 5G security architecture: NAS security, key derivation, algorithms |
-//! | TS 33.401 | | EPS security architecture: key derivation, NAS security, algorithms |
+//! The messages follow TS 24.501 V19.8.0 and TS 24.301 V19.8.0. Two IEs of 5G
+//! follow Release 20 (TS 24.501 V20.1.0) instead:
 //!
-//! Two items follow TS 24.501 V20.1.0 (Release 20) instead, and differ from
-//! V19.8.0 on the wire: the 12-bit VLAN ID of
-//! [`nas_5gs::Non3GppDeviceConnectionInformation::Ethernet`] (§9.11.4.41),
-//! and bits 2 and 3 of 5GMM capability octet 13,
-//! [`nas_5gs::GmmCapability::nssaa_epc`] and
-//! [`nas_5gs::GmmCapability::aiot_ue_reader`] (§9.11.3.1).
+//! | IE | This crate | Release 19 |
+//! |----|------------|------------|
+//! | VLAN ID of [`nas_5gs::Non3GppDeviceConnectionInformation::Ethernet`] (§9.11.4.41) | 12 bits, then 4 spare bits: VLAN 100 is `0640` | 16 bits: VLAN 100 is `0064`, which this crate reads as VLAN 6 |
+//! | Bits 2 and 3 of octet 13 of the 5GMM capability (§9.11.3.1) | [`nas_5gs::GmmCapability::nssaa_epc`] and [`nas_5gs::GmmCapability::aiot_ue_reader`] | Spare, sent as 0 |
 //!
-//! | Item | This crate, as V20.1.0 | V19.8.0 |
-//! |------|------------------------|---------|
-//! | `Non3GppDeviceConnectionInformation::Ethernet::vlan_tag_id`, §9.11.4.41 | The 12-bit VLAN ID: bit 8 of the first octet to bit 5 of the second, with bits 4 to 1 spare. 100 is sent as 0x0640. | A 16-bit VLAN tag ID in the two octets. A peer that follows it sends 100 as 0x0064, which this crate reads as VLAN 6. |
-//! | 5GMM capability octet 13, bits 2 and 3, §9.11.3.1 | NSSAA-EPC (`nssaa_epc`) and AIoTUR (`aiot_ue_reader`). `validate()` accepts them. | Spare: its sender must leave them zero. |
+//! # Features
 //!
-//! Clauses 8 and 9 of TS 24.501 code nothing else differently in
-//! V20.1.0, and clauses 8 and 9 of TS 24.301 are the same in both releases.
-//!
-//! # Tests
-//!
-//! The tests are kept with the implementation: unit tests, wire vectors, round
-//! trips, documentation tests and examples.
-//!
-//! | Vectors | What the tests hold |
-//! |---------|---------------------|
-//! | 15 legacy 5GS wire values, with cleartext inner messages | They round-trip. Their provenance was not recorded: regression vectors, not attributed packet-capture evidence. |
-//! | `tests/fixtures/captured.tsv`: 170 messages that Open5GS v2.8.0 (as AMF and as MME), free5GC v4.2.3 and PacketRusher sent in a lab run, with the source of each, the name that the dissector of the capture gives it, and for the 114 that were protected their keys and NAS COUNT | Each decodes to the message of that name and encodes to its octets, with no `validate()` finding but for one IMEISV; with `security`, a context of the crate verifies and deciphers each protected one as it was on the wire. The head of the file says how they were captured and what they are not. |
-//! | One constructed 5GS REGISTRATION REQUEST that carries a protected EPS ATTACH REQUEST | It round-trips. |
-//! | An embedded EPS corpus: the NAS PDUs of two S1AP-carried attach attempts | They round-trip octet for octet. Their envelopes use EEA0, so the inner messages are decoded too and, with `security`, the HashMME of the SECURITY MODE COMMAND is checked against the ATTACH REQUEST. |
-//! | `tests/fixtures`: 105 5GS and 97 EPS messages, at least one of each 5GMM, 5GSM, EMM and ESM message type of the codec | Each decodes, has no `validate()` error and encodes to its octets. Through its tree, which is its serde form, each is a message that means the same (`means_the_same()`), and 183 of the 202 have the same octets. |
-//! | The Rust blocks of the README, of this page and of the pages of [`paths`], [`nas_eps`] and the two `security` modules | They compile and run as documentation tests, with the `tree` and `security` features, and show what they give with `assert_eq!`. |
-//!
-//! ```sh
-//! cargo test --all-features            # everything
-//! cargo test --all-features capture_   # the EPS corpus
-//! ```
-//!
-//! Twelve fuzz targets hold what the tests hold, six for each system:
-//!
-//! | Targets | What they hold |
-//! |---------|----------------|
-//! | `decode_5gs`, `decode_eps` | Of any octets: a message that decodes encodes to those octets, and decodes again to the same message. `decode_lenient` reads what `decode` reads, and a faulty mandatory IE as it came; the answer of `answer_to` encodes, decodes to itself and has no `validate()` error but for the identities that it copies. |
-//! | `tree_5gs`, `tree_eps` | Of any octets: the tree of a message writes a message with the same tree that means the same, IE by IE and after it is decoded again, and the tree edits the message into itself. Of a message with an IE set or taken out, a receiver reads the IEs that it has. |
-//! | `edit_5gs`, `edit_eps` | A message of the fixtures edited by the paths of its tree: an edit is refused or changes only what it edits, and a message that `validate()` finds nothing wrong with is the one that a receiver reads. |
-//! | `build_5gs`, `build_eps` | A message written from a tree whose IEs the fuzzer chooses, with values of the fixtures or of its own, deep in each IE: the same. |
-//! | `security_5gs`, `security_eps` | Two security contexts of one link, at any NAS COUNT and with any replay window, and messages protected, delivered, replayed, reordered, changed or cut short: each COUNT, code and refusal is the one that TS 24.501 and TS 24.301 §4.4.3 give, as a model of them written apart and oxirush-security compute it. |
-//! | `paths_5gs`, `paths_eps` | A path that the fuzzer writes on the tree of a message of the fixtures: no path and no value makes `select`, `set`, `insert`, `remove` or `paths` panic, an edit is done whole or not at all, and a tree that an edit changed writes a message that the crate wrote or is refused. |
-//!
-//! The continuous integration runs each for a minute at each commit, an hour
-//! each day but Sunday and four hours on Tuesday, when it also minimizes each
-//! corpus and keeps the coverage of the crate by it.
-//!
-//! ```sh
-//! ./fuzz/seed.sh                 # a corpus from tests/fixtures and fuzz/seeds-*.tsv
-//! cargo +nightly fuzz run decode_5gs -- -max_total_time=60 -max_len=512 -dict=fuzz/nas-5gs.dict
-//! cargo +nightly fuzz run security_5gs -- -max_total_time=60 -len_control=0
-//! ```
-//!
-//! # Examples
-//!
-//! Each example has a 5GS and an EPS counterpart, `<name>_nas_5gs` and
-//! `<name>_nas_eps`, for the same procedure.
-//!
-//! | Example | 5GS | EPS | Feature |
-//! |---------|-----|-----|---------|
-//! | `build_message` | REGISTRATION REJECT | ATTACH REJECT | |
-//! | `build_mobility_request` | mobility registration update REGISTRATION REQUEST | TRACKING AREA UPDATE REQUEST | |
-//! | `decode_message` | REGISTRATION REQUEST with typed accessors | ATTACH REQUEST with typed accessors | |
-//! | `validate_message` | registration, authentication, and security mode messages | attach, authentication, and security mode messages | |
-//! | `security` | protect and unprotect with keys from KAMF | protect and unprotect with keys from KASME | `security` |
-//! | `tree_message` | REGISTRATION REQUEST read and edited through its tree, by the paths of its IEs | ATTACH REQUEST read and edited through its tree, by the paths of its IEs | `tree` |
-//!
-//! # Feature flags
-//!
-//! `std` (the default), `security`, `tree` and `idna`: the
-//! [README](https://github.com/linouxis9/oxirush-nas#installation) says what
-//! each adds and brings.
-//!
-//! # A message as a tree
-//!
-//! With the `tree` feature, [`Message::to_tree`] and
-//! [`nas_eps::Message::to_tree`] give a message as a reader names it: its
-//! `message-type` and each IE that it has by the name the specification
-//! gives it, in lower case with hyphens, with its value in the usual
-//! notation (the name of a coded value, `"208-93"` for a PLMN identity,
-//! digits for an IMSI, a number for a TMSI or a TAC, text for a DNN or an IP
-//! address, the tree of the message in a container), or `{"octets": "…"}`
-//! where it has no readable value: `{"message-type": "5gmm-status",
-//! "5gmm-cause": "congestion"}`. `from_tree` writes the message of a tree,
-//! and [`Message::with_tree`] edits a message: an IE that the tree leaves
-//! as it was keeps its octets, one that it changes is encoded from its new
-//! value or takes its octets, an optional IE is added or taken out, and
-//! what the message cannot keep is an error. The [`paths`] module reads and
-//! edits a tree by paths such as `/nas/5g-guti/guti/plmn`.
-//!
-//! An IE type is a [`tree::Tree`]: one IE alone, as an NGAP or S1AP IE
-//! carries the value of a NAS IE, has the tree that the tree of a message
-//! shows of it, and [`tree::from_value`] writes it back
-//! ([One IE alone](crate::paths#one-ie-alone)).
+//! - `std` (default): the standard library. Without it, the crate needs an
+//!   allocator.
+//! - `security`: `SecurityContext`. It needs oxirush-security.
+//! - `tree`: JSON trees, paths and serde. It needs `std`.
+//! - `idna`: checks of internationalized names in a SUCI. It adds about forty
+//!   dependencies.
 //!
 //! # The OxiRush family
 //!
-//! - [oxirush-utils](https://docs.rs/oxirush-utils): the 3GPP identities, the JSON tree with its paths, and the fields and tables that the codecs are laid out on.
-//! - [oxirush-aper](https://docs.rs/oxirush-aper): aligned PER, the runtime of the NGAP and S1AP codecs.
-//! - [oxirush-nas](https://docs.rs/oxirush-nas): the NAS messages of 5GS and EPS.
-//! - [oxirush-security](https://docs.rs/oxirush-security): NAS security, AKA and the derivation of keys.
+//! - [oxirush-utils](https://docs.rs/oxirush-utils): 3GPP identities and JSON trees.
+//! - [oxirush-aper](https://docs.rs/oxirush-aper): the aligned PER codec of NGAP and S1AP.
+//! - [oxirush-nas](https://docs.rs/oxirush-nas): the NAS messages of 5G and 4G.
+//! - [oxirush-security](https://docs.rs/oxirush-security): NAS security, AKA and key derivation.
 //! - [oxirush-ngap](https://docs.rs/oxirush-ngap): NGAP, between a gNB and an AMF.
 //! - [oxirush-s1ap](https://docs.rs/oxirush-s1ap): S1AP, between an eNB and an MME.
-//! - [oxirush-gtp-u](https://docs.rs/oxirush-gtp-u): GTP-U tunnels, with a user-plane test peer.
-//! - [oxirush-pfcp](https://docs.rs/oxirush-pfcp): PFCP, between the control plane and the user plane.
-//! - [oxirush-sctp](https://docs.rs/oxirush-sctp): SCTP sockets, which carry NGAP and S1AP.
+//! - [oxirush-gtp-u](https://docs.rs/oxirush-gtp-u): GTP-U tunnels and a test UPF.
+//! - [oxirush-pfcp](https://docs.rs/oxirush-pfcp): PFCP, between an SMF and a UPF.
+//! - [oxirush-sctp](https://docs.rs/oxirush-sctp): SCTP sockets for NGAP and S1AP.
 //!
 //! [`nas_5gs::SecurityContext`]: crate::nas_5gs::SecurityContext
 //! [`nas_eps::SecurityContext`]: crate::nas_eps::SecurityContext
 //! [`paths`]: crate::paths
-//! [`Message::to_tree`]: crate::nas_5gs::Message::to_tree
-//! [`Message::with_tree`]: crate::nas_5gs::Message::with_tree
-//! [`nas_eps::Message::to_tree`]: crate::nas_eps::Message::to_tree
 //! [ie types with a value]: crate::paths#ie-types-that-have-a-value
 // What the features `security` and `tree` have is a link where the build
 // has them: the links are checked in the build of every feature, which

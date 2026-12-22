@@ -15,13 +15,10 @@
    limitations under the License.
 */
 
-//! Value grammars defined in TS 24.008 and delegated to by both NAS protocols.
+//! The IEs of TS 24.008 that TS 24.301 and TS 24.501 refer to.
 //!
-//! TS 24.301 and TS 24.501 refer several IEs to the same TS 24.008 clause.
-//! The macros here add the grammar of such a clause to its IE type, which
-//! is one type for both protocols (`common::types`), or to each type of a
-//! protocol that uses the grammar. Typed getters follow the receiver rules
-//! of TS 24.007 §11.1.4 and §11.4.2; `is_well_formed()` checks sender rules.
+//! Getters follow the rules for a receiver (TS 24.007 §11.1.4 and §11.4.2).
+//! `is_well_formed()` checks the rules for a sender.
 
 use crate::common::field_table::field_row;
 use crate::common::types::AuthenticationFailureParameter;
@@ -47,14 +44,14 @@ use crate::prelude::*;
 
 /// Authentication parameter RAND (TS 24.008 §10.5.3.1): a 128-bit value.
 impl AuthenticationParameterRand<'_> {
-    /// The 16 octets of RAND, which a `Rand` of oxirush-security takes,
-    /// or `None` for a value of another length, which only a program
-    /// writes: a decoded IE has 16.
+    /// Returns the 16 octets of RAND, for a `Rand` of oxirush-security.
+    ///
+    /// A decoded IE always has 16 octets.
     pub fn rand(&self) -> Option<&[u8; 16]> {
         self.value.as_slice().try_into().ok()
     }
 
-    /// Build from a 16-octet RAND.
+    /// Creates the IE from a 16-octet RAND.
     pub fn from_rand(rand: [u8; 16]) -> Self {
         Self::new(rand)
     }
@@ -63,35 +60,34 @@ impl AuthenticationParameterRand<'_> {
 /// Authentication parameter AUTN (TS 24.008 §10.5.3.1.1):
 /// SQN ⊕ AK (6 octets) ‖ AMF (2 octets) ‖ MAC (8 octets).
 impl AuthenticationParameterAutn<'_> {
-    /// The 16 octets of AUTN, which an `Autn` of oxirush-security
-    /// takes: octets beyond 16 are ignored, and a value of fewer is
-    /// `None`.
+    /// Returns the 16 octets of AUTN, for an `Autn` of oxirush-security, or
+    /// `None` if there are fewer. It ignores more octets.
     pub fn autn(&self) -> Option<&[u8; 16]> {
         self.value.get(..16)?.try_into().ok()
     }
 
-    /// SQN ⊕ AK (AUTN octets 1 to 6).
+    /// Returns the SQN ⊕ AK (AUTN octets 1 to 6).
     pub fn sqn_xor_ak(&self) -> Option<&[u8]> {
         self.value.get(..6)
     }
 
-    /// Authentication management field (AUTN octets 7 and 8).
+    /// Returns the authentication management field (AUTN octets 7 and 8).
     pub fn amf_field(&self) -> Option<[u8; 2]> {
         self.value.get(6..8)?.try_into().ok()
     }
 
-    /// AMF separation bit (bit 8 of AUTN octet 7, TS 33.401 §6.1.1),
-    /// set for authentication vectors computed for E-UTRAN and 5GS.
+    /// Returns the AMF separation bit (bit 8 of AUTN octet 7, TS 33.401
+    /// §6.1.1). The bit is set in a vector for E-UTRAN or 5GS.
     pub fn amf_separation_bit(&self) -> Option<bool> {
         self.value.get(6).map(|octet| octet & 0x80 != 0)
     }
 
-    /// MAC (AUTN octets 9 to 16).
+    /// Returns the MAC (AUTN octets 9 to 16).
     pub fn mac_a(&self) -> Option<&[u8]> {
         self.value.get(8..16)
     }
 
-    /// Build from a 16-octet AUTN.
+    /// Creates the IE from a 16-octet AUTN.
     pub fn from_autn(autn: [u8; 16]) -> Self {
         Self::new(autn)
     }
@@ -100,24 +96,23 @@ impl AuthenticationParameterAutn<'_> {
 /// Authentication failure parameter (TS 24.008 §10.5.3.2.2):
 /// AUTS = SQN_MS ⊕ AK (6 octets) ‖ MAC-S (8 octets).
 impl AuthenticationFailureParameter<'_> {
-    /// The 14 octets of AUTS, which an `Auts` of oxirush-security
-    /// takes: octets beyond 14 are ignored, and a value of fewer is
-    /// `None`.
+    /// Returns the 14 octets of AUTS, for an `Auts` of oxirush-security, or
+    /// `None` if there are fewer. It ignores more octets.
     pub fn auts(&self) -> Option<&[u8; 14]> {
         self.value.get(..14)?.try_into().ok()
     }
 
-    /// SQN_MS ⊕ AK (AUTS octets 1 to 6).
+    /// Returns the SQN_MS ⊕ AK (AUTS octets 1 to 6).
     pub fn sqn_xor_aks(&self) -> Option<&[u8]> {
         self.value.get(..6)
     }
 
-    /// MAC-S (AUTS octets 7 to 14).
+    /// Returns the MAC-S (AUTS octets 7 to 14).
     pub fn mac_s(&self) -> Option<&[u8]> {
         self.value.get(6..14)
     }
 
-    /// Build from a 14-octet AUTS.
+    /// Creates the IE from a 14-octet AUTS.
     pub fn from_auts(auts: [u8; 14]) -> Self {
         Self::new(auts)
     }
@@ -137,7 +132,8 @@ oxirush_utils::named_values! {
 crate::common::enums::values_readable!(GprsTimerUnit);
 
 impl GprsTimerUnit {
-    /// Seconds per timer value step; zero when deactivated.
+    /// Returns the number of seconds of one step, or zero for a deactivated
+    /// timer.
     pub fn seconds_multiplier(self) -> u64 {
         match self {
             Self::TwoSeconds => 2,
@@ -166,7 +162,8 @@ oxirush_utils::named_values! {
 crate::common::enums::values_readable!(GprsTimer3Unit);
 
 impl GprsTimer3Unit {
-    /// Seconds per timer value step; zero when deactivated.
+    /// Returns the number of seconds of one step, or zero for a deactivated
+    /// timer.
     pub fn seconds_multiplier(self) -> u64 {
         match self {
             Self::TwoSeconds => 2,
@@ -259,28 +256,29 @@ crate::common::readable::serde_by_readable!(GprsTimerValue);
 macro_rules! gprs_timer_ie {
     ($name:ident, $zero_deactivated:expr) => {
         impl $name {
-            /// Timer unit with the receiver rule applied (bits 8-6).
+            /// Returns the timer unit with the receiver rule applied (bits
+            /// 8-6).
             pub fn unit(&self) -> Option<crate::common::ts24008::GprsTimerUnit> {
                 Some(crate::common::ts24008::GprsTimerUnit::from_value(self.value >> 5).effective())
             }
 
-            /// Raw timer unit code.
+            /// Returns the raw timer unit code.
             pub fn unit_raw(&self) -> u8 {
                 self.value >> 5
             }
 
-            /// Timer value in bits 5-1.
+            /// Returns the timer value in bits 5-1.
             pub fn timer_value(&self) -> u8 {
                 self.value & 0x1f
             }
 
-            /// Whether the timer is deactivated.
+            /// Returns whether the timer is deactivated.
             pub fn is_deactivated(&self) -> bool {
                 self.unit() == Some(crate::common::ts24008::GprsTimerUnit::Deactivated)
                     || ($zero_deactivated && self.timer_value() == 0)
             }
 
-            /// Decoded timer value.
+            /// Returns the timer value.
             pub fn value(&self) -> crate::common::ts24008::GprsTimerValue {
                 if self.is_deactivated() {
                     return crate::common::ts24008::GprsTimerValue::Deactivated;
@@ -293,7 +291,7 @@ macro_rules! gprs_timer_ie {
                 )
             }
 
-            /// Duration in seconds, or `None` when deactivated.
+            /// Returns the duration in seconds, or `None` when deactivated.
             pub fn to_seconds(&self) -> Option<u64> {
                 match self.value() {
                     crate::common::ts24008::GprsTimerValue::Seconds(seconds) => Some(seconds),
@@ -301,10 +299,7 @@ macro_rules! gprs_timer_ie {
                 }
             }
 
-            /// Build from a unit and a timer value of 0 to 31, as
-            /// [`Self::unit`] and [`Self::timer_value`] read them. The
-            /// value of a timer whose unit is "deactivated" is kept as it
-            /// is given: the clause gives those bits no meaning.
+            /// Creates the IE from a unit and a timer value of 0 to 31.
             pub fn from_unit_value(
                 unit: crate::common::ts24008::GprsTimerUnit,
                 value: u8,
@@ -313,7 +308,7 @@ macro_rules! gprs_timer_ie {
                 Ok(Self::new((u8::from(unit)) << 5 | value))
             }
 
-            /// Build the smallest exact encoding of a duration.
+            /// Creates the smallest exact encoding of a duration.
             pub fn from_seconds(
                 seconds: u64,
             ) -> core::result::Result<Self, crate::common::ValueError> {
@@ -322,7 +317,7 @@ macro_rules! gprs_timer_ie {
                 ))
             }
 
-            /// Build a deactivated timer.
+            /// Creates a deactivated timer.
             pub fn deactivated() -> Self {
                 Self::new((u8::from(crate::common::ts24008::GprsTimerUnit::Deactivated)) << 5)
             }
@@ -330,9 +325,9 @@ macro_rules! gprs_timer_ie {
     };
 }
 
-/// GPRS timer 2 IEs (TS 24.008 §10.5.7.4), whose value is one GPRS timer octet.
+/// GPRS timer 2 IE (TS 24.008 §10.5.7.4).
 impl GprsTimer2<'_> {
-    /// Unit and value of the first value octet; extra octets are ignored.
+    /// Returns the unit and the value. It ignores octets after the first.
     pub fn timer(&self) -> Option<(crate::common::ts24008::GprsTimerUnit, u8)> {
         let octet = *self.value.first()?;
         Some((
@@ -341,27 +336,27 @@ impl GprsTimer2<'_> {
         ))
     }
 
-    /// Timer unit with the receiver rule applied.
+    /// Returns the timer unit with the receiver rule applied.
     pub fn unit(&self) -> Option<crate::common::ts24008::GprsTimerUnit> {
         self.timer().map(|(unit, _)| unit)
     }
 
-    /// Raw timer unit code.
+    /// Returns the raw timer unit code.
     pub fn unit_raw(&self) -> Option<u8> {
         self.value.first().map(|octet| octet >> 5)
     }
 
-    /// Timer value in bits 5-1.
+    /// Returns the timer value in bits 5-1.
     pub fn timer_value(&self) -> Option<u8> {
         self.value.first().map(|octet| octet & 0x1f)
     }
 
-    /// Whether the timer is deactivated.
+    /// Returns whether the timer is deactivated.
     pub fn is_deactivated(&self) -> bool {
         self.unit() == Some(crate::common::ts24008::GprsTimerUnit::Deactivated)
     }
 
-    /// Decoded timer value; `None` when the value octet is missing.
+    /// Returns the timer value, or `None` if the value octet is missing.
     pub fn value(&self) -> Option<crate::common::ts24008::GprsTimerValue> {
         let (unit, value) = self.timer()?;
         Some(
@@ -375,7 +370,7 @@ impl GprsTimer2<'_> {
         )
     }
 
-    /// Duration in seconds, or `None` when deactivated or missing.
+    /// Returns the duration in seconds, or `None` when deactivated or missing.
     pub fn to_seconds(&self) -> Option<u64> {
         match self.value()? {
             crate::common::ts24008::GprsTimerValue::Seconds(seconds) => Some(seconds),
@@ -383,10 +378,7 @@ impl GprsTimer2<'_> {
         }
     }
 
-    /// Build from a unit and a timer value of 0 to 31, as
-    /// [`Self::timer`] reads them. The value of a timer whose unit
-    /// is "deactivated" is kept as it is given: the clause gives
-    /// those bits no meaning.
+    /// Creates the IE from a unit and a timer value of 0 to 31.
     pub fn from_unit_value(
         unit: crate::common::ts24008::GprsTimerUnit,
         value: u8,
@@ -395,31 +387,32 @@ impl GprsTimer2<'_> {
         Ok(Self::new([(u8::from(unit)) << 5 | value]))
     }
 
-    /// Build the smallest exact encoding of a duration.
+    /// Creates the smallest exact encoding of a duration.
     pub fn from_seconds(seconds: u64) -> core::result::Result<Self, crate::common::ValueError> {
         Ok(Self::new([
             crate::common::ts24008::gprs_timer_octet_from_seconds("seconds", seconds)?,
         ]))
     }
 
-    /// Build a deactivated timer.
+    /// Creates a deactivated timer.
     pub fn deactivated() -> Self {
         Self::new([(u8::from(crate::common::ts24008::GprsTimerUnit::Deactivated)) << 5])
     }
 
     /// The sender rule that [`Self::is_well_formed`] checks, as `validate()` says it.
     pub(crate) const SENDER_RULE: &'static str = "exactly one value octet";
-    /// Sender check: exactly one value octet.
+    /// Returns whether a sender may send this value: exactly one value octet.
     pub fn is_well_formed(&self) -> bool {
         self.value.len() == 1
     }
 }
 
-/// GPRS timer 3 IEs (TS 24.008 §10.5.7.4a). The 320-hour unit is read as
-/// undefined; the EPS T3412 extended value and the 5GS T3512 value provide
-/// their own accessors for it.
+/// GPRS timer 3 IE (TS 24.008 §10.5.7.4a).
+///
+/// The 320-hour unit is not defined for it. T3412 extended and T3512 have their
+/// own accessors for this unit.
 impl GprsTimer3<'_> {
-    /// Unit and value of the first value octet; extra octets are ignored.
+    /// Returns the unit and the value. It ignores octets after the first.
     pub fn timer(&self) -> Option<(crate::common::ts24008::GprsTimer3Unit, u8)> {
         let octet = *self.value.first()?;
         Some((
@@ -428,29 +421,28 @@ impl GprsTimer3<'_> {
         ))
     }
 
-    /// Timer unit.
+    /// Returns the timer unit.
     pub fn unit(&self) -> Option<crate::common::ts24008::GprsTimer3Unit> {
         self.timer().map(|(unit, _)| unit)
     }
 
-    /// Raw timer unit code.
+    /// Returns the raw timer unit code.
     pub fn unit_raw(&self) -> Option<u8> {
         self.value.first().map(|octet| octet >> 5)
     }
 
-    /// Timer value in bits 5-1.
+    /// Returns the timer value in bits 5-1.
     pub fn timer_value(&self) -> Option<u8> {
         self.value.first().map(|octet| octet & 0x1f)
     }
 
-    /// Whether the timer is deactivated.
+    /// Returns whether the timer is deactivated.
     pub fn is_deactivated(&self) -> bool {
         self.unit() == Some(crate::common::ts24008::GprsTimer3Unit::Deactivated)
     }
 
-    /// Decoded timer value; `None` when the value octet is missing or
-    /// uses the 320-hour unit, which TS 24.008 Table 10.5.163a NOTE 1
-    /// does not define for this timer.
+    /// Returns the timer value, or `None` if the value octet is missing or has
+    /// the 320-hour unit.
     pub fn value(&self) -> Option<crate::common::ts24008::GprsTimerValue> {
         let (unit, value) = self.timer()?;
         match unit {
@@ -464,7 +456,7 @@ impl GprsTimer3<'_> {
         }
     }
 
-    /// Duration in seconds, or `None` when deactivated, missing, or
+    /// Returns the duration in seconds, or `None` when deactivated, missing, or
     /// using the undefined 320-hour unit.
     pub fn to_seconds(&self) -> Option<u64> {
         match self.value()? {
@@ -473,10 +465,7 @@ impl GprsTimer3<'_> {
         }
     }
 
-    /// Build from a unit and a timer value of 0 to 31, as
-    /// [`Self::timer`] reads them. The value of a timer whose unit
-    /// is "deactivated" is kept as it is given: the clause gives
-    /// those bits no meaning.
+    /// Creates the IE from a unit and a timer value of 0 to 31.
     pub fn from_unit_value(
         unit: crate::common::ts24008::GprsTimer3Unit,
         value: u8,
@@ -485,14 +474,14 @@ impl GprsTimer3<'_> {
         Ok(Self::new([(u8::from(unit)) << 5 | value]))
     }
 
-    /// Build the smallest exact encoding of a duration.
+    /// Creates the smallest exact encoding of a duration.
     pub fn from_seconds(seconds: u64) -> core::result::Result<Self, crate::common::ValueError> {
         Ok(Self::new([
             crate::common::ts24008::gprs_timer3_octet_from_seconds("seconds", seconds)?,
         ]))
     }
 
-    /// Build a deactivated timer.
+    /// Creates a deactivated timer.
     pub fn deactivated() -> Self {
         Self::new([(u8::from(crate::common::ts24008::GprsTimer3Unit::Deactivated)) << 5])
     }
@@ -500,7 +489,8 @@ impl GprsTimer3<'_> {
     /// The sender rule that [`Self::is_well_formed`] checks, as `validate()` says it.
     pub(crate) const SENDER_RULE: &'static str =
         "exactly one value octet without the 320-hour unit";
-    /// Sender check: exactly one value octet without the 320-hour unit.
+    /// Returns whether a sender may send this value: exactly one value octet
+    /// without the 320-hour unit.
     pub fn is_well_formed(&self) -> bool {
         self.value.len() == 1
             && self.unit() != Some(crate::common::ts24008::GprsTimer3Unit::ThreeHundredTwentyHours)
@@ -528,17 +518,17 @@ oxirush_utils::bits! {
 crate::common::field_table::table_ie!(ImeisvRequest, octet, 1..=1, receives 1, code);
 
 impl ImeisvRequest {
-    /// Whether the IMEISV is requested.
+    /// Returns whether the IMEISV is requested.
     pub fn is_requested(&self) -> bool {
         self.request_raw() == 1
     }
 
-    /// Build from a request value.
+    /// Creates the IE from a request value.
     pub fn from_request(request: crate::common::ts24008::ImeisvRequestValue) -> Self {
         Self::new(u8::from(request))
     }
 
-    /// Build from a flag.
+    /// Creates the IE from a flag.
     pub fn from_requested(requested: bool) -> Self {
         Self::new(u8::from(requested))
     }
@@ -556,7 +546,7 @@ oxirush_utils::bits! {
 crate::common::field_table::table_ie!(Non3GppNwProvidedPolicies, octet, 1..=1, receives 1);
 
 impl Non3GppNwProvidedPolicies {
-    /// Build from the N3EN indicator with spare bits clear.
+    /// Creates the IE from the N3EN indicator with spare bits clear.
     pub fn from_n3en(n3en: bool) -> Self {
         Self::new(u8::from(n3en))
     }
@@ -596,7 +586,8 @@ oxirush_utils::bits! {
 crate::common::field_table::table_ie!(MobileStationClassmark2, octets, 3..=3, receives 0, trailing);
 
 impl MobileStationClassmark2<'_> {
-    /// Revision level (octet 3, bits 7-6) with the receiver rule applied.
+    /// Returns the revision level (octet 3, bits 7-6) with the receiver rule
+    /// applied.
     pub fn revision_level(&self) -> Option<crate::common::ts24008::MsRevisionLevel> {
         Some(
             crate::common::ts24008::MsRevisionLevel::from_value((self.value.first()? >> 5) & 0x03)
@@ -604,29 +595,30 @@ impl MobileStationClassmark2<'_> {
         )
     }
 
-    /// Raw revision level (octet 3, bits 7-6).
+    /// Returns the raw revision level (octet 3, bits 7-6).
     pub fn revision_level_raw(&self) -> Option<u8> {
         self.value.first().map(|octet| (octet >> 5) & 0x03)
     }
 
-    /// Whether A5/1 is available (octet 3, bit 4 is 0 when available).
+    /// Returns whether A5/1 is available (octet 3, bit 4 is 0 when available).
     pub fn a51_available(&self) -> Option<bool> {
         self.value.first().map(|octet| octet & 0x08 == 0)
     }
 
-    /// RF power capability (octet 3, bits 3-1).
+    /// Returns the RF power capability (octet 3, bits 3-1).
     pub fn rf_power_capability(&self) -> Option<u8> {
         self.value.first().map(|octet| octet & 0x07)
     }
 
-    /// SS screening indicator (octet 4, bits 6-5).
+    /// Returns the SS screening indicator (octet 4, bits 6-5).
     pub fn ss_screening_indicator(&self) -> Option<u8> {
         self.value.get(1).map(|octet| (octet >> 4) & 0x03)
     }
 
     /// The sender rule that [`Self::is_well_formed`] checks, as `validate()` says it.
     pub(crate) const SENDER_RULE: &'static str = "three octets with the spare bits clear";
-    /// Sender check: three octets with the spare bits clear.
+    /// Returns whether a sender may send this value: three octets with the
+    /// spare bits clear.
     pub fn is_well_formed(&self) -> bool {
         matches!(self.value.as_slice(), [octet3, octet4, octet5]
             if octet3 & 0x80 == 0 && octet4 & 0x80 == 0 && octet5 & 0x40 == 0)
@@ -635,7 +627,8 @@ impl MobileStationClassmark2<'_> {
 
 // ── Protocol configuration options (§10.5.6.3, §10.5.6.3A) ──────────────────
 
-/// Sender direction, which selects the length coding of some container IDs.
+/// The sender of the options. The length field of some containers depends on
+/// it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum PcoDirection {
     /// MS to network.
@@ -654,11 +647,11 @@ crate::common::readable::readable!(
 #[cfg(feature = "tree")]
 crate::common::readable::serde_by_readable!(PcoDirection);
 
-/// One protocol or container unit of TS 24.008 §10.5.6.3.1.
+/// A unit of the protocol configuration options: a protocol or a container (TS
+/// 24.008 §10.5.6.3.1).
 ///
-/// `Debug` prints only the length of contents that can hold a password: those
-/// of PAP, CHAP, EAP and a service-level-AA container, and those of an
-/// identifier that this crate does not know.
+/// `Debug` prints only the length of the contents if they can hold a password
+/// or if the crate does not know the identifier.
 #[derive(Clone, PartialEq, Eq)]
 pub struct PcoEntry {
     /// Protocol ID or container ID.
@@ -753,9 +746,8 @@ impl PcoEntry {
         }
     }
 
-    /// Sender check for the container-specific rules defined directly by
-    /// TS 24.008 §10.5.6.3. Unsupported and delegated protocol identifiers
-    /// remain opaque and usable.
+    /// Returns whether a sender may send this unit (TS 24.008 §10.5.6.3). A
+    /// unit with an unknown identifier is accepted.
     pub fn is_well_formed(&self, direction: PcoDirection) -> bool {
         let length = self.contents.len();
         if pco_empty_indicator(self.identifier, direction) {
@@ -816,10 +808,10 @@ impl PcoEntry {
 #[non_exhaustive]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Pco {
-    /// Configuration protocol (octet 3, bits 3-1). 0 is PPP; the receiver
-    /// interprets every other value as PPP.
+    /// The configuration protocol (octet 3, bits 3 to 1). A receiver reads
+    /// every value as PPP, which is 0.
     pub configuration_protocol: u8,
-    /// Protocol and container units in wire order.
+    /// Protocol and container units.
     pub entries: Vec<PcoEntry>,
 }
 
@@ -829,8 +821,7 @@ crate::common::readable::readable!(struct Pco { configuration_protocol, entries 
 crate::common::readable::serde_by_readable!(secret Pco);
 
 impl Pco {
-    /// The value of its members, in their order. A later version may add a
-    /// member that this leaves at its default.
+    /// Creates the options from their units.
     pub fn new(configuration_protocol: u8, entries: Vec<PcoEntry>) -> Self {
         Self {
             configuration_protocol,
@@ -889,24 +880,24 @@ impl Pco {
         })
     }
 
-    /// Parse a value sent in `direction`. The extension and spare bits of
-    /// octet 3 are ignored; a truncated unit returns `None`. A framed unit
-    /// whose container-specific length or value is invalid is skipped while
-    /// the other units remain usable, as required by TS 24.008 §10.5.6.3.
+    /// Parses the options that `direction` sends.
+    ///
+    /// It ignores the extension bit and the spare bits, and skips a container
+    /// with invalid contents. It returns `None` if a unit is cut short.
     pub fn from_bytes(value: &[u8], direction: PcoDirection) -> Option<Self> {
         Self::parse(value, direction, false)
     }
 
-    /// Parse as [`Self::from_bytes`], also requiring the extension bit set
-    /// and the spare bits clear.
+    /// Parses as [`Self::from_bytes`], also requiring the extension bit set and
+    /// the spare bits clear.
     pub fn from_bytes_strict(value: &[u8], direction: PcoDirection) -> Option<Self> {
         (value.first()? & 0xf8 == 0x80)
             .then(|| Self::parse(value, direction, true))
             .flatten()
     }
 
-    /// Encode for `direction`: the configuration protocol is PPP, and every
-    /// unit is valid for sending and fits its length field.
+    /// Encodes the options for `direction`. The configuration protocol must be
+    /// PPP, and a sender must be allowed to send each unit.
     pub fn to_bytes(
         &self,
         direction: PcoDirection,
@@ -935,7 +926,8 @@ impl Pco {
         Ok(value)
     }
 
-    /// First receiver-usable unit with the given protocol or container ID.
+    /// Returns the first receiver-usable unit with the given protocol or
+    /// container ID.
     pub fn entry(&self, identifier: u16) -> Option<&PcoEntry> {
         self.entries
             .iter()
@@ -946,12 +938,12 @@ impl Pco {
 /// Protocol configuration options (TS 24.008 §10.5.6.3), at most 251 value
 /// octets.
 impl ProtocolConfigurationOptions<'_> {
-    /// Parse the value sent in `direction` (receiver rules).
+    /// Parses the value sent in `direction` (receiver rules).
     pub fn pco(&self, direction: PcoDirection) -> Option<Pco> {
         Pco::from_bytes(&self.value, direction)
     }
 
-    /// Build from typed units, 251 octets at most.
+    /// Creates the IE from units, 251 octets at most.
     pub fn from_pco(
         pco: &Pco,
         direction: PcoDirection,
@@ -962,10 +954,11 @@ impl ProtocolConfigurationOptions<'_> {
         Ok(Self::new(value))
     }
 
-    /// Sender check for `direction`: at most 251 octets, octet 3 coded
-    /// as PPP with the extension bit set, and complete units without
-    /// a two-octet length, which needs ePCO (NOTE 2 to Table
-    /// 10.5.154).
+    /// Returns whether a sender may send this value in `direction`.
+    ///
+    /// It has at most 251 octets, PPP as its protocol, and complete units. A
+    /// container with a length of two octets needs the extended options (table
+    /// 10.5.154, NOTE 2).
     pub fn is_well_formed(&self, direction: PcoDirection) -> bool {
         self.value.len() <= 251
             && Pco::from_bytes_strict(&self.value, direction).is_some_and(|pco| {
@@ -980,12 +973,12 @@ impl ProtocolConfigurationOptions<'_> {
 /// Extended protocol configuration options (TS 24.008 §10.5.6.3A), coded
 /// as octet 3 onwards of the PCO IE.
 impl ExtendedProtocolConfigurationOptions<'_> {
-    /// Parse the value sent in `direction` (receiver rules).
+    /// Parses the value sent in `direction` (receiver rules).
     pub fn pco(&self, direction: PcoDirection) -> Option<Pco> {
         Pco::from_bytes(&self.value, direction)
     }
 
-    /// Build from typed units, 65535 octets at most.
+    /// Creates the IE from units, 65535 octets at most.
     pub fn from_pco(
         pco: &Pco,
         direction: PcoDirection,
@@ -996,8 +989,8 @@ impl ExtendedProtocolConfigurationOptions<'_> {
         Ok(Self::new(value))
     }
 
-    /// Sender check for `direction`: octet 3 coded as PPP with the
-    /// extension bit set, and complete units.
+    /// Returns whether a sender may send this value in `direction`: PPP as its
+    /// protocol, and complete units.
     pub fn is_well_formed(&self, direction: PcoDirection) -> bool {
         Pco::from_bytes_strict(&self.value, direction)
             .is_some_and(|pco| pco.configuration_protocol == 0)
@@ -1015,40 +1008,36 @@ oxirush_utils::named_values! {
 }
 crate::common::enums::values_readable!(NetworkNameCodingScheme);
 
-/// Network name (TS 24.008 §10.5.3.5a): a header octet with the coding
-/// scheme, the "Add CI" flag, and the number of spare bits in the last
-/// octet, then the text string.
+/// Network name IE (TS 24.008 §10.5.3.5a).
 impl NetworkName<'_> {
-    /// Coding scheme; reserved codes return `None`.
+    /// Returns the coding scheme, or `None` if it is reserved.
     pub fn coding_scheme(&self) -> Option<NetworkNameCodingScheme> {
         NetworkNameCodingScheme::named(self.coding_scheme_raw() & 0x07)
     }
 
-    /// Raw coding scheme (bits 7-5 of the header octet).
+    /// Returns the raw coding scheme (bits 7-5 of the header octet).
     pub fn coding_scheme_raw(&self) -> u8 {
         self.value.first().map_or(0, |octet| (octet >> 4) & 0x07)
     }
 
-    /// Whether the MS should add the country's initials (bit 4).
+    /// Returns whether the MS should add the country's initials (bit 4).
     pub fn add_ci(&self) -> bool {
         self.value.first().is_some_and(|octet| octet & 0x08 != 0)
     }
 
-    /// Number of spare bits in the last octet (bits 3-1); 0 carries
-    /// no information.
+    /// Returns the number of spare bits in the last octet (bits 3 to 1). Zero
+    /// carries no information.
     pub fn spare_bits(&self) -> u8 {
         self.value.first().map_or(0, |octet| octet & 0x07)
     }
 
-    /// Encoded text string after the header octet.
+    /// Returns the encoded text string after the header octet.
     pub fn name_data(&self) -> &[u8] {
         self.value.get(1..).unwrap_or_default()
     }
 
-    /// Decoded text. For UCS2 the spare-bit count carries no
-    /// information; for GSM 7-bit a count of 0 means the text fills
-    /// the octets, less a padding carriage return (TS 23.038
-    /// §6.1.2.3.1).
+    /// Returns the text. It drops the carriage return that fills the last octet
+    /// of a GSM 7-bit text (TS 23.038 §6.1.2.3.1).
     pub fn name(&self) -> Option<String> {
         let data = self.name_data();
         match self.coding_scheme()? {
@@ -1071,8 +1060,8 @@ impl NetworkName<'_> {
         }
     }
 
-    /// Encode text with the GSM 7-bit default alphabet when every
-    /// character is in it, otherwise as UCS2.
+    /// Encodes text with the GSM 7-bit default alphabet when every character is
+    /// in it, otherwise as UCS2.
     pub fn from_name(name: &str, add_ci: bool) -> Self {
         let ci = u8::from(add_ci) << 3;
         let value = match crate::common::gsm7::encode_septets(name) {
@@ -1099,7 +1088,7 @@ impl NetworkName<'_> {
         self
     }
 
-    /// Set the coding scheme; UCS2 also clears the spare-bit count.
+    /// Sets the coding scheme. UCS2 also clears the number of spare bits.
     pub fn set_coding_scheme(&mut self, scheme: NetworkNameCodingScheme) -> &mut Self {
         self.update_header(0x70, (u8::from(scheme)) << 4);
         if scheme == NetworkNameCodingScheme::Ucs2 {
@@ -1108,13 +1097,13 @@ impl NetworkName<'_> {
         self
     }
 
-    /// Set the "Add CI" flag.
+    /// Sets the "Add CI" flag.
     pub fn set_add_ci(&mut self, add_ci: bool) -> &mut Self {
         self.update_header(0x08, u8::from(add_ci) << 3)
     }
 
-    /// Set the number of spare bits in the last octet, 0 to 7: it
-    /// is 0 with UCS2, whose characters fill their octets.
+    /// Sets the number of spare bits in the last octet, 0 to 7. It must be 0
+    /// with UCS2.
     pub fn set_spare_bits(
         &mut self,
         count: u8,
@@ -1127,7 +1116,7 @@ impl NetworkName<'_> {
         Ok(self.update_header(0x07, count))
     }
 
-    /// Replace the encoded text string.
+    /// Replaces the encoded text string.
     pub fn set_name_data(&mut self, data: &[u8]) -> &mut Self {
         self.update_header(0, 0);
         self.value.truncate(1);
@@ -1138,7 +1127,8 @@ impl NetworkName<'_> {
     /// The sender rule that [`Self::is_well_formed`] checks, as `validate()` says it.
     pub(crate) const SENDER_RULE: &'static str =
         "the extension bit set and a defined coding scheme";
-    /// Sender check: the extension bit set and a defined coding scheme.
+    /// Returns whether a sender may send this value: the extension bit set and
+    /// a defined coding scheme.
     pub fn is_well_formed(&self) -> bool {
         self.value.first().is_some_and(|octet| octet & 0x80 != 0) && self.coding_scheme().is_some()
     }
@@ -1147,17 +1137,18 @@ impl NetworkName<'_> {
 /// Time zone (TS 24.008 §10.5.3.8): quarter hours as two swapped BCD
 /// digits, with the sign in bit 4.
 impl TimeZone {
-    /// Raw time zone octet.
+    /// Returns the raw time zone octet.
     pub fn raw(&self) -> u8 {
         self.value
     }
 
-    /// Signed offset from GMT in quarter hours.
+    /// Returns the signed offset from GMT in quarter hours.
     pub fn quarter_hours(&self) -> i8 {
         crate::common::ts24008::time_zone_quarter_hours(self.value)
     }
 
-    /// Build from a signed offset, at most 79 quarter hours either way.
+    /// Creates the IE from a signed offset, at most 79 quarter hours either
+    /// way.
     pub fn from_quarter_hours(
         quarter_hours: i8,
     ) -> core::result::Result<Self, crate::common::ValueError> {
@@ -1166,7 +1157,7 @@ impl TimeZone {
 
     /// The sender rule that [`Self::is_well_formed`] checks, as `validate()` says it.
     pub(crate) const SENDER_RULE: &'static str = "the units digit is BCD";
-    /// Sender check: the units digit is BCD.
+    /// Returns whether a sender may send this value: the units digit is BCD.
     pub fn is_well_formed(&self) -> bool {
         crate::common::ts24008::time_zone_octet_is_bcd(self.value)
     }
@@ -1209,14 +1200,14 @@ macro_rules! time_zone_and_time_ie {
                 crate::common::ts24008::time_zone_and_time_ie!(@field $name minute 4 "Minute");
                 crate::common::ts24008::time_zone_and_time_ie!(@field $name second 5 "Second");
 
-                /// Time zone in signed quarter hours.
+                /// Returns the time zone in signed quarter hours.
                 pub fn timezone_quarter_hours(&self) -> i8 {
                     crate::common::ts24008::time_zone_quarter_hours(
                         self.value.get(6).copied().unwrap_or(0),
                     )
                 }
 
-                /// Set the time zone, at most 79 quarter hours either way.
+                /// Sets the time zone, at most 79 quarter hours either way.
                 pub fn set_timezone_quarter_hours(
                     &mut self,
                     quarter_hours: i8,
@@ -1230,9 +1221,9 @@ macro_rules! time_zone_and_time_ie {
 
                 /// The sender rule that [`Self::is_well_formed`] checks, as `validate()` says it.
                 pub(crate) const SENDER_RULE: &'static str = "seven octets of BCD digits with a month of 1 to 12, a day of 1 to 31, and a time of day within range (TS 23.040 §9.2.3.11)";
-                /// Sender check: seven octets of BCD digits with a month of 1
-                /// to 12, a day of 1 to 31, and a time of day within range
-                /// (TS 23.040 §9.2.3.11).
+                /// Returns whether a sender may send this value: seven octets
+                /// that are a date, a time of day and a time zone (TS 23.040
+                /// §9.2.3.11).
                 pub fn is_well_formed(&self) -> bool {
                     let Ok(octets) = <[u8; 7]>::try_from(self.value.as_slice()) else {
                         return false;
@@ -1255,7 +1246,7 @@ macro_rules! time_zone_and_time_ie {
                 crate::common::ts24008::swapped_bcd_value(self.value.get($index).copied().unwrap_or(0))
             }
 
-            #[doc = concat!("Set [`Self::", stringify!($field), "`] from a value below 100.")]
+            #[doc = concat!("Sets [`Self::", stringify!($field), "`] from a value below 100.")]
             pub fn [<set_ $field>](&mut self, value: u8) -> &mut Self {
                 self.value.resize(self.value.len().max(7), 0);
                 self.value[$index] = crate::common::ts24008::to_swapped_bcd_value(value);
@@ -1295,7 +1286,7 @@ oxirush_utils::bits! {
 crate::common::field_table::table_ie!(DaylightSavingTime, octets, 1..=1, receives 1, name);
 
 impl DaylightSavingTime<'_> {
-    /// Build from an adjustment with the spare bits clear.
+    /// Creates the IE from an adjustment with the spare bits clear.
     pub fn from_adjustment(adjustment: DaylightSavingAdjustment) -> Self {
         Self::new([u8::from(adjustment)])
     }
@@ -1303,7 +1294,8 @@ impl DaylightSavingTime<'_> {
     /// The sender rule that [`Self::is_well_formed`] checks, as `validate()` says it.
     pub(crate) const SENDER_RULE: &'static str =
         "one octet with a defined value and spare bits clear";
-    /// Sender check: one octet with a defined value and spare bits clear.
+    /// Returns whether a sender may send this value: one octet with a defined
+    /// value and spare bits clear.
     pub fn is_well_formed(&self) -> bool {
         matches!(self.value.as_slice(), [octet] if *octet <= 2)
     }
@@ -1371,8 +1363,8 @@ pub(crate) fn number_digits_are_well_formed(octets: &[u8]) -> bool {
 
 /// Emergency number list (TS 24.008 §10.5.3.13), 3 to 48 value octets.
 impl EmergencyNumberList<'_> {
-    /// Emergency numbers in wire order; spare bits are ignored.
-    /// `None` if an entry overruns the value or is empty.
+    /// Returns the emergency numbers, or `None` if an entry is empty or cut
+    /// short.
     pub fn numbers(&self) -> Option<Vec<EmergencyNumber>> {
         let mut numbers = Vec::new();
         let mut remaining = self.value.as_slice();
@@ -1388,8 +1380,8 @@ impl EmergencyNumberList<'_> {
         Some(numbers)
     }
 
-    /// Build from emergency numbers: digits of Table 10.5.118, five
-    /// bits of categories, and 3 to 48 octets in all.
+    /// Creates the IE from emergency numbers. The value must have 3 to 48
+    /// octets.
     pub fn from_numbers(
         numbers: &[EmergencyNumber],
     ) -> core::result::Result<Self, crate::common::ValueError> {
@@ -1411,8 +1403,8 @@ impl EmergencyNumberList<'_> {
 
     /// The sender rule that [`Self::is_well_formed`] checks, as `validate()` says it.
     pub(crate) const SENDER_RULE: &'static str = "3 to 48 octets of complete entries with spare bits clear, at least one digit, and canonical digits";
-    /// Sender check: 3 to 48 octets of complete entries with spare
-    /// bits clear, at least one digit, and canonical digits.
+    /// Returns whether a sender may send this value: 3 to 48 octets of complete
+    /// entries, each with at least one digit.
     pub fn is_well_formed(&self) -> bool {
         let mut remaining = self.value.as_slice();
         if !(3..=48).contains(&remaining.len()) {
@@ -1438,8 +1430,8 @@ impl EmergencyNumberList<'_> {
 
 // ── Extended DRX parameters (§10.5.5.32) and supported codecs (§10.5.4.32) ──
 
-/// E-UTRA bandwidth mode for reading extended DRX parameters in S1 mode or
-/// in N1 mode over E-UTRA (TS 24.008 Table 10.5.5.32).
+/// The E-UTRA mode in which the extended DRX parameters are read (TS 24.008
+/// table 10.5.5.32).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum EutraMode {
     /// WB-S1 or WB-N1 mode.
@@ -1470,15 +1462,16 @@ oxirush_utils::bits! {
 crate::common::field_table::table_ie!(ExtendedDrxParameters, octets, 1..=1, receives 1);
 
 impl ExtendedDrxParameters<'_> {
-    /// Extended Paging Time Window (octet 4), used in NR.
+    /// Returns the extended Paging Time Window (octet 4), used in NR.
     pub fn extended_paging_time_window(&self) -> Option<u8> {
         self.value.get(1).copied()
     }
 
-    /// eDRX value as read in E-UTRA: 0000 and 0001 in narrowband
-    /// mean the IE is treated as absent (`None`), 0100 and 0110 to
-    /// 1000 in narrowband are read as 0010, and 1110 and 1111 in
-    /// wideband are read as 1101 (NOTES 4 to 6).
+    /// Returns the eDRX value as a UE reads it in E-UTRA (table 10.5.5.32,
+    /// NOTES 4 to 6).
+    ///
+    /// - Narrowband: 0 and 1 give `None`, and 4 and 6 to 8 give 2.
+    /// - Wideband: 14 and 15 give 13.
     pub fn effective_eutra_edrx_value(&self, mode: EutraMode) -> Option<u8> {
         let value = self.edrx_value();
         Some(match (mode, value) {
@@ -1489,7 +1482,7 @@ impl ExtendedDrxParameters<'_> {
         })
     }
 
-    /// E-UTRA eDRX cycle length in milliseconds, after
+    /// Returns the E-UTRA eDRX cycle length in milliseconds, after
     /// [`Self::effective_eutra_edrx_value`].
     pub fn eutra_edrx_cycle_ms(&self, mode: EutraMode) -> Option<u32> {
         const CYCLES_MS: [u32; 16] = [
@@ -1499,8 +1492,8 @@ impl ExtendedDrxParameters<'_> {
         Some(CYCLES_MS[usize::from(self.effective_eutra_edrx_value(mode)?)])
     }
 
-    /// E-UTRA Paging Time Window in milliseconds: (n + 1) × 1.28 s in
-    /// wideband and (n + 1) × 2.56 s in narrowband.
+    /// Returns the paging time window for E-UTRA in milliseconds. A step is
+    /// 1.28 s in wideband and 2.56 s in narrowband.
     pub fn eutra_paging_time_window_ms(&self, mode: EutraMode) -> u32 {
         let step = match mode {
             EutraMode::Wideband => 1_280,
@@ -1511,7 +1504,7 @@ impl ExtendedDrxParameters<'_> {
 
     /// The sender rule that [`Self::is_well_formed`] checks, as `validate()` says it.
     pub(crate) const SENDER_RULE: &'static str = "one or two octets";
-    /// Sender check: one or two octets.
+    /// Returns whether a sender may send this value: one or two octets.
     pub fn is_well_formed(&self) -> bool {
         matches!(self.value.len(), 1 | 2)
     }
@@ -1520,8 +1513,8 @@ impl ExtendedDrxParameters<'_> {
 /// Supported codec list (TS 24.008 §10.5.4.32): system identifications, each
 /// followed by a codec bitmap (TS 26.103).
 impl SupportedCodecList<'_> {
-    /// System identifications and codec bitmaps; `None` if an entry
-    /// overruns the value or has an empty bitmap.
+    /// Returns the system identifications and their codec bitmaps, or `None` if
+    /// an entry is cut short or has no bitmap.
     pub fn codec_bitmaps(&self) -> Option<Vec<(u8, Vec<u8>)>> {
         let mut remaining = self.value.as_slice();
         let mut bitmaps = Vec::new();
@@ -1536,8 +1529,8 @@ impl SupportedCodecList<'_> {
         Some(bitmaps)
     }
 
-    /// Build from system identifications and codec bitmaps: at least
-    /// one, each bitmap of 1 to 255 octets.
+    /// Creates the IE from system identifications and codec bitmaps. A bitmap
+    /// has 1 to 255 octets.
     pub fn from_codec_bitmaps(
         bitmaps: &[(u8, Vec<u8>)],
     ) -> core::result::Result<Self, crate::common::ValueError> {
@@ -1556,7 +1549,8 @@ impl SupportedCodecList<'_> {
 
     /// The sender rule that [`Self::is_well_formed`] checks, as `validate()` says it.
     pub(crate) const SENDER_RULE: &'static str = "at least one complete entry";
-    /// Sender check: at least one complete entry.
+    /// Returns whether a sender may send this value: at least one complete
+    /// entry.
     pub fn is_well_formed(&self) -> bool {
         self.codec_bitmaps()
             .is_some_and(|bitmaps| !bitmaps.is_empty())
@@ -1570,27 +1564,27 @@ crate::common::plmn_sequence_ie!(PlmnList, 1, 15);
 
 // ── Access point name (§10.5.6.1, TS 23.003 §9.1) ────────────────────────────
 
-/// Access point name or DNN value: length-prefixed labels of at most 100
-/// octets (TS 23.003 §9.1, TS 24.501 §9.11.2.1B).
+/// Access point name or DNN: labels with a length field, 100 octets at most (TS
+/// 23.003 §9.1, TS 24.501 §9.11.2.1B).
 macro_rules! access_point_name_ie {
     ($name:ident, $member:literal) => {
         impl $name<'_> {
-            /// Decode to a dot-separated name; `None` unless every label
+            /// Decodes to a dot-separated name, or `None` unless every label
             /// follows the TS 23.003 character rules.
             pub fn as_string(&self) -> Option<String> {
                 crate::common::decode_labels(&self.value)
             }
 
-            /// Encode a dot-separated name: labels of letters, digits and
-            /// hyphens, 100 octets at most, so that the name is never
-            /// silently truncated.
+            /// Creates the IE from a name such as `internet.example`. A label
+            /// contains letters, digits and hyphens, and the value has at most
+            /// 100 octets.
             pub fn from_string(
                 name: &str,
             ) -> core::result::Result<Self, crate::common::ValueError> {
                 Ok(Self::new(crate::common::encode_labels($member, name, 100)?))
             }
 
-            /// Split the label octets without checking their characters;
+            /// Splits the label octets without checking their characters, or
             /// `None` if a length octet overruns the value.
             pub fn labels(&self) -> Option<Vec<&[u8]>> {
                 let mut labels = Vec::new();
@@ -1606,13 +1600,14 @@ macro_rules! access_point_name_ie {
             /// The sender rule that [`Self::is_well_formed`] checks, as `validate()` says it.
             pub(crate) const SENDER_RULE: &'static str =
                 "valid labels of at most 100 octets in total";
-            /// Sender check: valid labels of at most 100 octets in total.
+            /// Returns whether a sender may send this value: valid labels of at
+            /// most 100 octets in total.
             pub fn is_well_formed(&self) -> bool {
                 crate::common::labels_are_valid(&self.value, 100)
             }
 
-            /// Receiver check: labels framed within 100 octets. The TS 23.003
-            /// character rules bind the sender only.
+            /// Returns whether a receiver accepts this value: complete labels
+            /// in at most 100 octets. It does not check the characters.
             pub fn receiver_syntax_is_valid(&self) -> bool {
                 crate::common::labels_are_framed(&self.value, 100)
             }

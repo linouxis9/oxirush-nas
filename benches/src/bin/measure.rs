@@ -15,11 +15,18 @@
    limitations under the License.
 */
 
-//! `measure WORKLOAD INPUT ROUNDS`: `decode`, `read` (`decode` then `validate`, which
-//! reads each IE), `decode-owned` (`decode_owned`), `decode-keep` (`decode` then
-//! `into_owned`), `encode` or `encode_into` (into one buffer that each round clears) of
-//! each message of a 5GS input, ROUNDS times, and the time of a round, which is a note: a
-//! program to run in turns with another build, where criterion's runs are too long.
+//! `measure WORKLOAD INPUT ROUNDS` runs an operation on each message of a 5G
+//! input ROUNDS times, and prints the time of a round.
+//!
+//! It is quicker than a run of criterion, to compare two builds in turns. The
+//! workloads are:
+//!
+//! - `decode`
+//! - `read`: `decode`, then `validate`, which reads each IE
+//! - `decode-owned`: `decode_owned`
+//! - `decode-keep`: `decode`, then `into_owned`
+//! - `encode`
+//! - `encode_into`: into one buffer that each round clears
 
 use oxirush_nas::Encode as _;
 use oxirush_nas::Validate as _;

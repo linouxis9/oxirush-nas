@@ -15,18 +15,8 @@
    limitations under the License.
 */
 
-//! EPS NAS message structs, headers, and codec functions.
-//!
-//! This is **Layer 2** of the EPS codec. Each EMM and ESM message is a struct
-//! defined by the shared `nas_message!` macro with:
-//!
-//! - **Mandatory fields** — passed to `new()` with getters and value helpers.
-//! - **Optional fields** — set through `set_*()` builder methods.
-//! - **`Encode`/`Decode` implementations** — IEI-based dispatch on the wire.
-//!
-//! [`Message`] wraps EMM, ESM, a security envelope, or a special EMM
-//! header form. [`Message::decode`] and [`Message::encode`] are
-//! the main entry points.
+//! The messages of 4G: their headers, their structs, and the functions that
+//! decode and encode them.
 
 pub(crate) use crate::common::UnknownIes;
 use crate::common::display::Hidden;
@@ -40,17 +30,17 @@ use oxirush_utils::fields::{Borrowing, Copying, MakeOctets};
 // TS 24.007 §11.2.4 assigns 0x78..=0x7f to EPS TLV-E IEs.
 pub(crate) const UNKNOWN_TLVE_START: u8 = 0x78;
 
-/// Length of an EPS security header including MAC and sequence number.
+/// The length of a security header, in octets.
 pub const EPS_SECURITY_HEADER_LEN: usize = 6;
 
-/// EPS security header. The payload following it may be encrypted.
+/// The security header of a protected message.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SecurityHeader {
     /// Security header type.
     pub security_header_type: SecurityHeaderType,
     /// Message authentication code.
     pub message_authentication_code: u32,
-    /// Sequence number (eight LSBs of the NAS COUNT).
+    /// The sequence number: the last eight bits of the NAS COUNT.
     pub sequence_number: u8,
 }
 
@@ -1149,7 +1139,7 @@ nas_message! {
 crate::common::nas_messages! {
     /// EMM message bodies (TS 24.301 §8.2).
     pub enum EmmMessage;
-    /// EMM message types (TS 24.301 Table 9.8.1).
+    /// The type of an EMM message (table 9.8.1).
     pub enum EmmMessageType;
     {
         /// Attach Request (0x41).
@@ -1262,10 +1252,12 @@ fn decode_detach_request<'i, 'a, M: MakeOctets<'i, 'a>>(
 }
 
 impl EmmMessage<'_> {
-    /// IEs the decoder did not recognize in the message body, and known IEs
-    /// it ignored. An unknown IE encoded as "comprehension required" is
-    /// flagged by [`UnknownIe::is_comprehension_required`](crate::UnknownIe::is_comprehension_required): the receiver
-    /// answers it as TS 24.301 §7.5.1 requires.
+    /// Returns the IEs that the decoder did not read: unknown, repeated,
+    /// malformed or out of sequence.
+    ///
+    /// If
+    /// [`UnknownIe::is_comprehension_required`](crate::UnknownIe::is_comprehension_required)
+    /// is true for one of them, a receiver refuses the message (§7.5.1).
     pub fn unknown_ies(&self) -> &UnknownIes {
         self.body().unknown_ies()
     }
@@ -1295,7 +1287,7 @@ impl<'a> TryFrom<(EmmMessageType, &mut &'a [u8])> for EmmMessage<'a> {
 crate::common::nas_messages! {
     /// ESM message bodies (TS 24.301 §8.3).
     pub enum EsmMessage;
-    /// ESM message types (TS 24.301 Table 9.8.2).
+    /// The type of an ESM message (table 9.8.2).
     pub enum EsmMessageType;
     {
         /// Activate Default EPS Bearer Context Request (0xC1).
@@ -1356,10 +1348,12 @@ crate::common::nas_messages! {
 }
 
 impl EsmMessage<'_> {
-    /// IEs the decoder did not recognize in the message body, and known IEs
-    /// it ignored. An unknown IE encoded as "comprehension required" is
-    /// flagged by [`UnknownIe::is_comprehension_required`](crate::UnknownIe::is_comprehension_required): the receiver
-    /// answers it as TS 24.301 §7.5.1 requires.
+    /// Returns the IEs that the decoder did not read: unknown, repeated,
+    /// malformed or out of sequence.
+    ///
+    /// If
+    /// [`UnknownIe::is_comprehension_required`](crate::UnknownIe::is_comprehension_required)
+    /// is true for one of them, a receiver refuses the message (§7.5.1).
     pub fn unknown_ies(&self) -> &UnknownIes {
         self.body().unknown_ies()
     }
@@ -1386,7 +1380,7 @@ impl<'a> TryFrom<(EsmMessageType, &mut &'a [u8])> for EsmMessage<'a> {
     }
 }
 
-/// The system and the header of a message, then the message.
+/// Formats the system, the message type and the IEs.
 impl core::fmt::Display for Message<'_> {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
@@ -2007,12 +2001,12 @@ mod table_round_trip_tests {
 
 // END TS24301 MESSAGES
 
-/// Plain EMM header (two octets).
+/// The header of a plain EMM message (2 octets).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct EmmHeader {
-    /// Protocol discriminator (0111, EMM).
+    /// The protocol discriminator, 7.
     pub protocol_discriminator: u8,
-    /// Security header type; 0 for a plain message.
+    /// The security header type. It is 0 in a plain message.
     pub security_header_type: SecurityHeaderType,
     /// Message type.
     pub message_type: EmmMessageType,
@@ -2022,7 +2016,7 @@ pub struct EmmHeader {
 crate::common::readable::readable!(struct EmmHeader { protocol_discriminator, security_header_type, message_type });
 
 impl EmmHeader {
-    /// Build a plain EMM header.
+    /// Creates a plain EMM header.
     pub fn new(message_type: EmmMessageType) -> Self {
         Self {
             protocol_discriminator: EPS_EMM_PROTOCOL_DISCRIMINATOR,
@@ -2076,14 +2070,14 @@ impl<'a> Decode<'a> for EmmHeader {
     }
 }
 
-/// ESM header (three octets), with the bearer identity in the high nibble.
+/// The header of an ESM message (3 octets).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct EsmHeader {
-    /// Protocol discriminator (0010, ESM).
+    /// The protocol discriminator, 2.
     pub protocol_discriminator: u8,
-    /// EPS bearer identity; 0 means no EPS bearer identity assigned.
+    /// The EPS bearer identity. 0 means none.
     pub eps_bearer_identity: u8,
-    /// Procedure transaction identity; 0 means none assigned, 255 is reserved.
+    /// The procedure transaction identity. 0 means none, and 255 is reserved.
     pub procedure_transaction_identity: u8,
     /// Message type.
     pub message_type: EsmMessageType,
@@ -2093,7 +2087,7 @@ pub struct EsmHeader {
 crate::common::readable::readable!(struct EsmHeader { protocol_discriminator, eps_bearer_identity, procedure_transaction_identity, message_type });
 
 impl EsmHeader {
-    /// Build an ESM header.
+    /// Creates an ESM header.
     pub fn new(
         message_type: EsmMessageType,
         eps_bearer_identity: u8,
@@ -2159,14 +2153,15 @@ impl<'a> Decode<'a> for EsmHeader {
     }
 }
 
-/// Short EPS SERVICE REQUEST header from TS 24.301 table 8.2.25.1.
+/// A SERVICE REQUEST. It is only a header (table 8.2.25.1).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ServiceRequest {
-    /// Received security header type (12..=15); newly built messages use 12.
+    /// The security header type. A receiver accepts 12 to 15. A sender uses 12.
     pub security_header_type: u8,
-    /// KSI (bits 8-6) and the five LSBs of the NAS COUNT (bits 5-1).
+    /// The key set identifier (bits 8 to 6) and the last five bits of the NAS
+    /// COUNT (bits 5 to 1).
     pub ksi_and_sequence_number: u8,
-    /// Short MAC: the two least significant octets of the NAS-MAC.
+    /// The short MAC: the last two octets of the MAC.
     pub message_authentication_code: u16,
 }
 
@@ -2174,7 +2169,7 @@ pub struct ServiceRequest {
 crate::common::readable::readable!(struct ServiceRequest { security_header_type, ksi_and_sequence_number, message_authentication_code });
 
 impl ServiceRequest {
-    /// Build a SERVICE REQUEST with security header type 12.
+    /// Creates a SERVICE REQUEST with security header type 12.
     pub fn new(ksi_and_sequence_number: u8, message_authentication_code: u16) -> Self {
         Self {
             security_header_type: 12,
@@ -2273,23 +2268,22 @@ pub(crate) fn valid_emm_data_container(data: &[u8], downlink: bool) -> bool {
     }
 }
 
-/// EMM TRANSPORT with its optional data container occupying the remaining PDU.
+/// An EMM TRANSPORT message. Its data container is the rest of the message.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct EmmTransport<'a> {
-    /// Security header with SHT 11.
+    /// The security header, of type 11.
     pub security_header: SecurityHeader,
-    /// Plain data container, for a message that is not ciphered.
+    /// The data container, if the message is not ciphered.
     pub data_container: Option<Octets<'a>>,
-    /// Bytes following the security header before deciphering, if opaque.
+    /// The octets after the security header, if the message is ciphered.
     pub protected_payload: Option<Octets<'a>>,
 }
 
-/// [`EmmTransport`] that borrows nothing; see `into_owned`.
+/// An [`EmmTransport`] that borrows nothing. See [`EmmTransport::into_owned`].
 pub type OwnedEmmTransport = EmmTransport<'static>;
 
 impl EmmTransport<'_> {
-    /// The same message, which borrows nothing: the octets of its container are
-    /// copied.
+    /// Copies the octets that the message borrows, so that you can keep it.
     pub fn into_owned(self) -> OwnedEmmTransport {
         EmmTransport {
             security_header: self.security_header,
@@ -2310,7 +2304,7 @@ impl oxirush_utils::fields::IntoOwned for EmmTransport<'_> {
 crate::common::readable::readable!(struct EmmTransport<'a> { security_header, data_container, protected_payload });
 
 impl<'a> EmmTransport<'a> {
-    /// Build an EMM TRANSPORT without a container.
+    /// Creates an EMM TRANSPORT without a container.
     pub fn new(message_authentication_code: u32, sequence_number: u8) -> Self {
         Self {
             security_header: SecurityHeader {
@@ -2323,7 +2317,7 @@ impl<'a> EmmTransport<'a> {
         }
     }
 
-    /// Attach the deciphered container for inspection after security verification.
+    /// Sets the data container.
     pub fn set_data_container(mut self, value: impl Into<Octets<'a>>) -> Self {
         self.data_container = Some(value.into());
         self.protected_payload = None;
@@ -2381,7 +2375,7 @@ impl<'a> Decode<'a> for EmmTransport<'a> {
     }
 }
 
-/// Top-level EPS NAS PDU.
+/// A 4G NAS message.
 ///
 /// ```
 /// use oxirush_nas::nas_eps::{EmmCauseValue, EmmMessage, Message};
@@ -2398,19 +2392,18 @@ impl<'a> Decode<'a> for EmmTransport<'a> {
 #[derive(Clone, PartialEq)]
 #[allow(clippy::large_enum_variant)]
 pub enum Message<'a> {
-    /// Plain EMM message.
+    /// A plain EMM message, such as an ATTACH REQUEST.
     Emm(EmmHeader, EmmMessage<'a>),
-    /// Plain ESM message.
+    /// An ESM message, such as a PDN CONNECTIVITY REQUEST.
     Esm(EsmHeader, EsmMessage<'a>),
-    /// Security-protected message (SHT 1 to 5) and its plain or opaque body.
+    /// A protected message. The message inside is plain, or
+    /// [`Opaque`](Self::Opaque) if it is ciphered.
     SecurityProtected(SecurityHeader, Box<Message<'a>>),
-    /// SERVICE REQUEST, which has its own short header (SHT 12 to 15).
+    /// A SERVICE REQUEST. It has a header of its own.
     ServiceRequest(ServiceRequest),
-    /// EMM TRANSPORT (SHT 11).
+    /// An EMM TRANSPORT message. It has a header of its own.
     EmmTransport(EmmTransport<'a>),
-    /// Encrypted or otherwise opaque body of a security-protected PDU. `Debug`
-    /// prints its length: under the null ciphering algorithm it is the plain
-    /// message.
+    /// The octets of a ciphered message. `Debug` prints only their length.
     Opaque(Octets<'a>),
 }
 
@@ -2436,12 +2429,11 @@ impl core::fmt::Debug for Message<'_> {
     }
 }
 
-/// [`Message`] that borrows nothing; see `into_owned`.
+/// A [`Message`] that borrows nothing. See [`Message::into_owned`].
 pub type OwnedMessage = Message<'static>;
 
 impl Message<'_> {
-    /// The same message, which borrows nothing: the octets of its IEs are
-    /// copied.
+    /// Copies the octets that the message borrows, so that you can keep it.
     pub fn into_owned(self) -> OwnedMessage {
         match self {
             Message::Emm(header, message) => Message::Emm(header, message.into_owned()),
@@ -2536,21 +2528,18 @@ pub(crate) fn check_protected_inner(sht: SecurityHeaderType, inner: &Message<'_>
 }
 
 impl<'a> Message<'a> {
-    /// Create a plain EMM message with the type inferred from the body.
+    /// Creates an EMM message with its header.
     pub fn new_emm(message: impl Into<EmmMessage<'a>>) -> Self {
         let message = message.into();
         Self::Emm(EmmHeader::new(message.message_type()), message)
     }
 
-    /// Decode the plain message inside a security envelope that uses EEA0.
+    /// Decodes the message inside a security header that uses the null
+    /// ciphering algorithm (EEA0).
     ///
-    /// EEA0 has the effect of an all-zero keystream (TS 33.401 §B.1.1), so
-    /// the ciphered payload is the plain EMM or ESM message. An integrity-only
-    /// envelope returns its already decoded message. The MAC is not verified.
-    /// To validate security-header/message pairing, reconstruct an envelope
-    /// with the returned message and the original header before calling
-    /// `validate()`; use `SecurityContext` (feature `security`)
-    /// when the NAS keys are known.
+    /// It does not verify the MAC. Use a
+    /// [`SecurityContext`](crate::nas_eps::SecurityContext) if you have the
+    /// keys.
     pub fn decode_null_ciphered_payload(&self) -> Result<Message<'_>> {
         let Self::SecurityProtected(_, inner) = self else {
             return Err(Error::DecodingError(
@@ -2569,7 +2558,7 @@ impl<'a> Message<'a> {
         Ok(message)
     }
 
-    /// Create a plain ESM message with the type inferred from the body.
+    /// Creates an ESM message with its header.
     pub fn new_esm(
         message: impl Into<EsmMessage<'a>>,
         eps_bearer_identity: u8,
@@ -2586,9 +2575,11 @@ impl<'a> Message<'a> {
         )
     }
 
-    /// Build a security envelope from a caller-supplied MAC and body.
-    /// Ciphered header types require already ciphered opaque body bytes;
-    /// use `SecurityContext` with the `security` feature to compute them.
+    /// Creates a protected message from its MAC and its contents.
+    ///
+    /// The contents must already be ciphered if the header type says so. Use a
+    /// [`SecurityContext`](crate::nas_eps::SecurityContext) to compute the MAC
+    /// and to cipher the message.
     pub fn protect(
         message: Message<'a>,
         security_header_type: SecurityHeaderType,
@@ -2628,9 +2619,8 @@ impl<'a> Message<'a> {
 }
 
 impl<'a> Message<'a> {
-    /// Unknown and ignored IEs of the EMM or ESM message body, read through
-    /// a security header: see [`EmmMessage::unknown_ies`]. SERVICE
-    /// REQUEST, EMM TRANSPORT and an opaque payload have none.
+    /// Returns the IEs that the decoder did not read, also of a message inside
+    /// a security header. See [`EmmMessage::unknown_ies`].
     pub fn unknown_ies(&self) -> &UnknownIes {
         match self {
             Self::Emm(_, message) => message.unknown_ies(),
@@ -2642,10 +2632,10 @@ impl<'a> Message<'a> {
         }
     }
 
-    /// The message inside the security envelopes: the plain message of an
-    /// integrity protected one, the ciphertext ([`Self::Opaque`]) of a
-    /// ciphered one, and the message itself when it has no security header
-    /// or a header of its own (SERVICE REQUEST, EMM TRANSPORT).
+    /// Returns the message inside the security header, or the message itself if
+    /// it has none.
+    ///
+    /// The message inside a ciphered one is [`Self::Opaque`].
     ///
     /// ```
     /// use oxirush_nas::nas_eps::{EmmMessage, Message};
@@ -2857,10 +2847,10 @@ impl<'a> Decode<'a> for Message<'a> {
 }
 
 impl OwnedMessage {
-    /// The message that `octets` are, as [`Message::decode`] reads it, with
-    /// the octets of its IEs copied as they are read: a message to keep,
-    /// which borrows nothing. It is the message that `decode` then
-    /// `into_owned` gives, read once.
+    /// Decodes a message and copies its octets, so that you can keep it.
+    ///
+    /// It is faster than [`decode`](Message::decode) and then `into_owned`, and
+    /// gives the same message.
     ///
     /// ```
     /// use oxirush_nas::nas_eps::{Message, OwnedMessage};
@@ -2875,7 +2865,7 @@ impl OwnedMessage {
     ///
     /// # Errors
     ///
-    /// Those of [`decode`](Message::decode).
+    /// The same as [`decode`](Message::decode).
     pub fn decode_owned(mut octets: &[u8]) -> Result<Self> {
         let message =
             Self::decode_keeping::<Copying>(&mut octets, &mut crate::common::Reading::strict())?;
@@ -2885,14 +2875,12 @@ impl OwnedMessage {
         }
     }
 
-    /// The message that `octets` are, as [`Message::decode_with`] reads it
-    /// by `options`, with the octets of its IEs copied as
-    /// [`Self::decode_owned`] copies them: the direction of a DETACH
-    /// REQUEST, in a message to keep.
+    /// Decodes a message with options and copies its octets, so that you can
+    /// keep it.
     ///
     /// # Errors
     ///
-    /// Those of [`decode_with`](Message::decode_with).
+    /// The same as [`decode_with`](Message::decode_with).
     pub fn decode_owned_with(octets: &[u8], options: crate::common::DecodeOptions) -> Result<Self> {
         Self::decode_by_with::<Copying>(octets, &mut crate::common::Reading::with(options))
     }
@@ -2959,7 +2947,7 @@ impl<'a> Message<'a> {
     }
 }
 
-/// Return true if the PDU has an EPS EMM security header.
+/// Returns whether `pdu` starts with a security header.
 pub fn is_security_protected(pdu: &[u8]) -> bool {
     if pdu
         .first()
@@ -2975,15 +2963,15 @@ pub fn is_security_protected(pdu: &[u8]) -> bool {
 }
 
 impl<'a> Message<'a> {
-    /// The message that `octets` are: one whole NAS message, as it is
-    /// carried in the NAS-PDU IE of an S1AP message.
+    /// Decodes a whole NAS message, such as the contents of the NAS-PDU IE of
+    /// S1AP.
     ///
-    /// The protocol discriminator in bits 4 to 1 of the first octet says
-    /// what is decoded: an EMM message (7), with or without a security
-    /// header, or an ESM message (2). Octets after the message are an error.
-    /// A DETACH REQUEST, which has one message type for both directions, is
-    /// read as the one that its octets fit: [`Self::decode_with`] reads it
-    /// as the one of the direction of its options.
+    /// The message can have a security header. Octets after the message are an
+    /// error.
+    ///
+    /// The UE and the network send a DETACH REQUEST with the same type, so the
+    /// decoder guesses the direction from the octets. Use [`Self::decode_with`]
+    /// to give it.
     ///
     /// ```
     /// use oxirush_nas::nas_eps::*;
@@ -3000,17 +2988,12 @@ impl<'a> Message<'a> {
     /// let reject = Message::decode(&[0x07, 0x44, 0x03]).unwrap();
     /// assert_eq!(reject.encode().unwrap(), [0x07, 0x44, 0x03]);
     /// ```
-    ///
-    /// This is [`Decode::decode`], which needs no import here.
     pub fn decode(octets: &'a [u8]) -> Result<Self> {
         <Self as Decode<'a>>::decode(octets)
     }
 
-    /// The message that `octets` are, read by `options`: as one sent in
-    /// their direction, which tells the two DETACH REQUESTs apart, and with
-    /// what a receiver takes beyond the rules of TS 24.301, as a known
-    /// optional IE out of the order of its table, which §7.6.2 has a
-    /// receiver ignore and other implementations take.
+    /// Decodes a message with options, such as its direction. See
+    /// [`DecodeOptions`](crate::DecodeOptions).
     ///
     /// ```
     /// use oxirush_nas::nas_eps::{EmmMessage, Message};
@@ -3036,41 +3019,37 @@ impl<'a> Message<'a> {
         Self::decode_by(octets, &mut crate::common::Reading::with(options))
     }
 
-    /// The octets of the message, header first.
-    ///
-    /// This is [`Encode::encode`], which needs no import here.
+    /// Encodes the message.
     pub fn encode(&self) -> Result<Vec<u8>> {
         <Self as Encode>::encode(self)
     }
 
-    /// The message that TS 24.301 clause 7 has a receiver answer with, to
-    /// `octets` that [`Self::decode`] refused with `error`. `direction` is
-    /// that of `octets`: `Uplink` for what a network received, `Downlink`
-    /// for what a UE received. The answer is plain, for the caller to
-    /// protect, and `None` where the clause has the message ignored.
+    /// Returns the answer to a message that [`Self::decode`] refused with
+    /// `error` (clause 7), or `None` if a receiver ignores the message.
+    ///
+    /// `direction` is that of the received message: `Uplink` for a network,
+    /// `Downlink` for a UE. The answer is plain. Protect it before you send it.
     ///
     /// | `error` | Answer |
     /// |---------|--------|
-    /// | `MessageTooShort` | None: the message is ignored (§7.2) |
-    /// | `UnknownMessageType`, `UnknownSessionMessageType` | EMM STATUS, or ESM STATUS with the identities of the message, with cause #97 "message type non-existent or not implemented" (§7.4) |
-    /// | `InvalidMandatoryIe`, `UnknownIeCutShort`, in a message whose type is not defined in `direction` | The same, with cause #97 (§7.4) |
-    /// | `InvalidMandatoryIe`, `UnknownIeCutShort` in any other message | Cause #96 "invalid mandatory information" (§7.5): EMM STATUS for an EMM message; for an ESM message the answer of §7.5.3 where it names one, and ESM STATUS otherwise |
-    /// | each of these errors in an ESM message whose header is at fault | That of §7.3, which [`Self::answer_to`] lists |
-    /// | `AuthenticMessageRefused` | That of the error inside, for the plain octets that it has, ciphered or not. A message whose type is not defined in `direction` has cause #97 (§7.4) |
-    /// | any other | None |
+    /// | `MessageTooShort` | None (§7.2) |
+    /// | `UnknownMessageType`, `UnknownSessionMessageType` | A STATUS message, cause #97 (§7.4) |
+    /// | `InvalidMandatoryIe`, `UnknownIeCutShort` | A STATUS message or the message of §7.5.3, cause #96. Cause #97 if the type is of the other direction (§7.4) |
+    /// | Any of these errors in an ESM message with a wrong identity | The answer of §7.3. See [`Self::answer_to`] |
+    /// | `AuthenticMessageRefused` | The answer to the error inside |
+    /// | Any other | None |
     ///
-    /// §7.5.3 has a UE answer the three requests ACTIVATE DEFAULT EPS
-    /// BEARER CONTEXT, ACTIVATE DEDICATED EPS BEARER CONTEXT and MODIFY EPS
-    /// BEARER CONTEXT with their reject and a DEACTIVATE EPS BEARER CONTEXT
-    /// REQUEST with its accept, and a network answer the four requests PDN
-    /// CONNECTIVITY, PDN DISCONNECT, BEARER RESOURCE ALLOCATION and BEARER
-    /// RESOURCE MODIFICATION with their reject.
+    /// A STATUS message is EMM STATUS or ESM STATUS. These requests have
+    /// another answer to a faulty mandatory IE (§7.5.3):
     ///
-    /// For a network the clause says "should" of a status message, lets it
-    /// try to treat a message with a faulty mandatory IE instead
-    /// ([`Self::decode_lenient`] reads one), and leaves to the
-    /// implementation a state in which no message is foreseen: whether the
-    /// answer is sent is the caller's decision.
+    /// | Message | Answer |
+    /// |---------|--------|
+    /// | ACTIVATE DEFAULT, ACTIVATE DEDICATED or MODIFY EPS BEARER CONTEXT REQUEST | Its REJECT |
+    /// | DEACTIVATE EPS BEARER CONTEXT REQUEST | Its ACCEPT |
+    /// | PDN CONNECTIVITY, PDN DISCONNECT, BEARER RESOURCE ALLOCATION or MODIFICATION REQUEST | Its REJECT |
+    ///
+    /// A UE must send the answer. A network can also ignore the message, or
+    /// process it in spite of the error ([`Self::decode_lenient`]).
     ///
     /// ```
     /// use oxirush_nas::nas_eps::Message;
@@ -3124,27 +3103,42 @@ impl<'a> Message<'a> {
         }
     }
 
-    /// The answer to a received message that is faulty (TS 24.301 clause 7).
-    /// `None` for a message that is sound or ignored.
+    /// Returns the answer to a received message with an error (clause 7), or
+    /// `None` if there is none.
     ///
-    /// `received` is what [`Self::decode`] or a security context read of
-    /// `octets`. `direction` is the direction of `octets`: `Uplink` for what a
-    /// network received, `Downlink` for what a UE received. The answer is
-    /// plain. The caller protects it.
+    /// `received` is the result of [`Self::decode`] or of a security context
+    /// for `octets`. `direction` is that of the received message: `Uplink` for
+    /// a network, `Downlink` for a UE. The answer is plain. Protect it before
+    /// you send it.
+    ///
+    /// ```
+    /// use oxirush_nas::nas_eps::Message;
+    /// use oxirush_nas::Direction;
+    ///
+    /// // ATTACH COMPLETE with an unknown IE 0x05, comprehension required,
+    /// // after its ESM message container
+    /// let octets = [0x07, 0x43, 0x00, 0x03, 0x52, 0x01, 0xc2, 0x05, 0x01, 0x00];
+    /// let received = Message::decode(&octets);
+    /// assert!(received.is_ok());
+    /// let answer = Message::answer_to(&octets, &received, Direction::Uplink).unwrap();
+    /// // EMM STATUS, cause #96
+    /// assert_eq!(answer.encode().unwrap(), [0x07, 0x60, 0x60]);
+    /// ```
     ///
     /// The first line that applies gives the answer:
     ///
     /// | `received` | Answer |
     /// |---------|--------|
-    /// | an ESM message whose header is at fault | that of the next table (§7.3) |
-    /// | an error | that of [`Self::answer_to_refused`] |
-    /// | a message whose type is not defined in `direction` | EMM STATUS or ESM STATUS, cause #97 "message type non-existent or not implemented" (§7.4) |
-    /// | a message with an unknown IE that is "comprehension required" | cause #96 "invalid mandatory information", as for a faulty mandatory IE (§7.5) |
-    /// | a message with a conditional IE error | EMM STATUS, cause #100 "conditional IE error" (§7.7.2) |
+    /// | An ESM message with a wrong identity | See the next table (§7.3) |
+    /// | An error | See [`Self::answer_to_refused`] |
+    /// | A message of the other direction | A STATUS message, cause #97 (§7.4) |
+    /// | A message with an unknown IE that the receiver must understand | The same as for a faulty mandatory IE, cause #96 (§7.5) |
+    /// | A message with a conditional IE error | EMM STATUS, cause #100 (§7.7.2) |
     ///
-    /// The PTI and the EPS bearer identity of an ESM header are at fault in
-    /// these messages (§7.3.1, §7.3.2). A PTI of 0 is none, and 255 is
-    /// reserved. An EPS bearer identity of 0 is none.
+    /// # Wrong identities
+    ///
+    /// A PTI of 0 means none, and 255 is reserved. An EPS bearer identity of 0
+    /// means none.
     ///
     /// | Receiver | Message | Fault | Answer |
     /// |---------|--------|--------|--------|
@@ -3163,40 +3157,22 @@ impl<'a> Message<'a> {
     /// | both | any other | reserved PTI | none |
     /// | UE | any other but ESM DATA TRANSPORT | no EPS bearer identity | none |
     ///
-    /// The caller has the other cases of §7.3, which need its state: a PTI
-    /// that is not in use, and an EPS bearer context that does not exist. The
-    /// PTI comes first: a UE answers a DEACTIVATE EPS BEARER CONTEXT REQUEST
-    /// that has a PTI and no EPS bearer identity with an ESM STATUS of cause
-    /// #47 where that PTI is not in use, and with an accept where it is.
+    /// Your program must check what depends on its state: a PTI that is not in
+    /// use, and an EPS bearer that does not exist. It checks the PTI first.
     ///
-    /// These messages have a conditional IE error:
+    /// A DEACTIVATE EPS BEARER CONTEXT REQUEST can have a PTI and no EPS bearer
+    /// identity. The UE then answers with the ACCEPT if the PTI is in use, and
+    /// else with ESM STATUS, cause #47.
+    ///
+    /// # Conditional IE errors
     ///
     /// | Message | Error |
     /// |---------|--------|
     /// | `ServiceReject` | no T3442 value, with cause #39 (§8.2.24.2) |
     /// | `ExtendedServiceRequest` | a CSFB response, with a service type other than mobile terminating CS fallback (§8.2.15.2) |
     ///
-    /// A T3442 value that is present and not due is no error. A receiver
-    /// reports an unexpected conditional IE only where the clause of the IE
-    /// says when it is absent (TS 24.007 §11.2.5). §8.2.15.2 does, and
-    /// §8.2.24.2 does not.
-    ///
-    /// A network may treat a message with a conditional IE error instead of
-    /// answering it (§7.7.2).
-    ///
-    /// ```
-    /// use oxirush_nas::nas_eps::Message;
-    /// use oxirush_nas::Direction;
-    ///
-    /// // ATTACH COMPLETE with an unknown IE 0x05, comprehension required,
-    /// // after its ESM message container
-    /// let octets = [0x07, 0x43, 0x00, 0x03, 0x52, 0x01, 0xc2, 0x05, 0x01, 0x00];
-    /// let received = Message::decode(&octets);
-    /// assert!(received.is_ok());
-    /// let answer = Message::answer_to(&octets, &received, Direction::Uplink).unwrap();
-    /// // EMM STATUS, cause #96
-    /// assert_eq!(answer.encode().unwrap(), [0x07, 0x60, 0x60]);
-    /// ```
+    /// A T3442 value that the message does not need is not an error. A network
+    /// can process a message with a conditional IE error (§7.7.2).
     pub fn answer_to(
         octets: &[u8],
         received: &Result<Self>,
@@ -3427,19 +3403,19 @@ impl<'a> Message<'a> {
         }
     }
 
-    /// The message that `octets` are, as [`Self::decode`] reads it, with
-    /// what `decode` refuses of a mandatory IE: an IE that has its octets
-    /// and is shorter than its message has it, or is not one of its type.
-    /// The IE is in the message as it came, and each refusal is in the
-    /// list, the [`Error::InvalidMandatoryIe`] that `decode` returns
-    /// for it. A list without an error is a message that `decode` reads.
+    /// Decodes a message, and keeps a mandatory IE that is too short or
+    /// malformed.
     ///
-    /// A receiver rejects such a message (TS 24.301 §7.5.1), and this is how
-    /// it reads what it rejects: its type, the IEs that are sound and the
-    /// octets of the one that is not, to log them and to choose its answer.
-    /// Every other error is one of `decode`: a mandatory IE that is missing
-    /// or cut short leaves no message to read, and [`Self::read_incomplete`]
-    /// reads one that the message ends before.
+    /// The IE has its octets as received. The list has an
+    /// [`Error::InvalidMandatoryIe`] for each such IE, and is empty for a valid
+    /// message. A receiver refuses such a message (§7.5.1). Use this method to
+    /// log it and to choose the answer.
+    ///
+    /// # Errors
+    ///
+    /// The same as [`decode`](Self::decode) for any other error.
+    /// [`Self::read_incomplete`] reads a message that ends before a mandatory
+    /// IE.
     ///
     /// ```
     /// use oxirush_nas::nas_eps::{EmmMessage, Message};
@@ -3474,30 +3450,17 @@ impl<'a> Message<'a> {
         Ok((message, faults))
     }
 
-    /// What a receiver reads of a plain message that ends before a mandatory
-    /// IE, which [`Self::decode_with`] refuses with [`IeFault::Missing`]: the
-    /// tree of the message as far as it reads, and the mandatory IEs that it
-    /// lacks. The mandatory IEs of a message come first, in the order of its
-    /// table and without an IEI (TS 24.007 §11.2), so those that it lacks are
-    /// all that come after its end. A receiver refuses such a message (TS
-    /// 24.301 §7.5.1), and reads its type and the IEs that it has to log
-    /// them and to choose its answer; the typed message cannot be built
-    /// without its mandatory IEs, and [`Self::decode_lenient`] gives none.
+    /// Returns the tree of a message that ends before a mandatory IE, and the
+    /// names of the missing IEs.
     ///
-    /// The tree is the tree of a message of its type without the IEs that it
-    /// lacks, and [`Self::from_tree`] refuses it, as any tree without a
-    /// mandatory IE. A DETACH REQUEST is the one of the direction of
-    /// `options`, and the network's where they give none, as `decode_with`
-    /// reads one that its octets do not tell apart. It is `None` for any
-    /// other octets: a message that `decode_with` reads, one that ends
-    /// inside an IE ([`IeFault::Truncated`]), one whose IE is wrong in
-    /// another way, one of an unknown type, one shorter than its header, one
-    /// under a security header, and a SERVICE REQUEST, which has a header
-    /// of its own. A security context verifies and deciphers a protected
-    /// message first, and gives the plain octets of one that does not decode
-    /// in [`Error::AuthenticMessageRefused`]. The message that a container
-    /// carries, as the ESM message container of an ATTACH ACCEPT, is read by
-    /// a second call.
+    /// [`Self::decode_with`] refuses such a message with [`IeFault::Missing`].
+    /// Use this method to log it and to choose the answer. A DETACH REQUEST
+    /// without a direction in `options` is read as one from the network.
+    ///
+    /// It returns `None` for any other message, including a valid one, one that
+    /// ends inside an IE ([`IeFault::Truncated`]), and one with a security
+    /// header. A security context returns the plain octets of a protected
+    /// message in [`Error::AuthenticMessageRefused`].
     ///
     /// ```
     /// use oxirush_nas::nas_eps::Message;
@@ -5010,9 +4973,8 @@ mod tests {
         assert_eq!(decoded.encode().unwrap(), interleaved);
     }
 
-    /// The length of an IE is that of the table of the message that
-    /// carries it, where four of them were compared with the tables of
-    /// TS 24.301 clause 8 and found different.
+    /// The lengths of four IEs depend on the message: each has those of the
+    /// table of its message (clause 8).
     #[test]
     fn the_lengths_of_four_ies_are_those_of_the_tables_of_their_messages() {
         let optional = |octets: &[u8]| {

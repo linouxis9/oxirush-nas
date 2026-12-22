@@ -17,14 +17,13 @@
 
 //! Shared NAS transmission direction.
 
-/// NAS transmission direction, used by the security contexts and by decoders
-/// whose message forms depend on the sending side.
+/// The direction of a message.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[repr(u8)]
 pub enum Direction {
-    /// Uplink: UE to network.
+    /// From the UE to the network.
     Uplink = 0,
-    /// Downlink: network to UE.
+    /// From the network to the UE.
     Downlink = 1,
 }
 

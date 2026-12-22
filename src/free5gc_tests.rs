@@ -15,22 +15,24 @@
    limitations under the License.
 */
 
-//! The 5GS messages of a corpus as the NAS library of free5GC reads them and as this
-//! crate reads them, compared IE by IE.
+//! Compares how free5GC's NAS library and this crate read the 5G messages of a
+//! corpus, IE by IE.
 //!
-//! The crate's reading of each message is that of the comparison with Wireshark
-//! ([`super::wireshark_tests`]), with the IEI of each optional IE of its type and the
-//! errors that `validate()` finds; the program of `tests/free5gc/` writes what free5GC's library reads of the same octets,
-//! and `tests/free5gc/compare.py` compares the two: whether each reads the message, the
-//! message type, and the value of each IE, mandatory IEs by their order and optional ones
-//! by their IEI. A difference that `tests/free5gc/known.tsv` does not explain fails the
-//! test. The library is that of free5GC v4.3.0's AMF, at the version of
-//! `tests/free5gc/go.mod`, which `go` fetches.
+//! The program of `tests/free5gc/` writes what the library of free5GC v4.3.0's
+//! AMF reads. `tests/free5gc/compare.py` compares the two: whether each reads
+//! the message, the message type, and the value of each IE. The test fails for
+//! a difference that `tests/free5gc/known.tsv` does not explain.
 //!
-//! The test needs `go` and `python3`, and runs with `--ignored`:
-//! `NAS_FREE5GC_CORPUS=<rows> NAS_FREE5GC_OUTPUT=<directory> cargo test --features tree
-//! --lib free5gc -- --ignored`, rows as `tests/wireshark/extract.py` writes them; without
-//! `NAS_FREE5GC_CORPUS`, the messages are those of `tests/wireshark/corpus.tsv`.
+//! The test needs `go` and `python3`, and is ignored by default:
+//!
+//! ```sh
+//! cargo test --features tree --lib free5gc -- --ignored
+//! ```
+//!
+//! `NAS_FREE5GC_CORPUS` names another corpus, with the rows that
+//! `tests/wireshark/extract.py` writes. The default is
+//! `tests/wireshark/corpus.tsv`. `NAS_FREE5GC_OUTPUT` names a directory for the
+//! report.
 
 use crate::prelude::*;
 use std::fmt::Write as _;
@@ -51,9 +53,9 @@ fn rows(message: &Message) -> Vec<crate::IeRow> {
     }
 }
 
-/// What the crate reads of the octets of a 5GS message, as the comparison with Wireshark
-/// writes it, with the optional IEs of its table by their IEIs and its mandatory IEs in
-/// their order.
+/// What the crate reads of a 5G message, in the form of the comparison with
+/// Wireshark. The mandatory IEs are in their order, and the optional ones have
+/// their IEIs.
 fn reading(octets: &[u8]) -> Value {
     let mut entry = super::wireshark_tests::reading("5gs", octets);
     let message = Message::decode(octets).ok().or_else(|| {

@@ -15,19 +15,8 @@
    limitations under the License.
 */
 
-//! NAS message structs, headers, and codec functions.
-//!
-//! This is **Layer 2** of the crate. Each NAS message is a struct defined by the
-//! `nas_message!` macro with:
-//!
-//! - **Mandatory fields** — passed to `new()` and exposed via explicit getters
-//!   plus `set_*_value()` / `with_*_value()` helpers.
-//! - **Optional fields** — set via `set_*()` builder methods (e.g., `set_tai_list()`).
-//! - **`Encode`/`Decode` implementations** — encode/decode with IEI-based dispatch.
-//!
-//! The top-level type is [`Message`], which wraps either a 5GMM or 5GSM message
-//! (or a security-protected envelope). [`Message::decode`] and
-//! [`Message::encode`] are the main entry points.
+//! The messages of 5G: their headers, their structs, and the functions that
+//! decode and encode them.
 
 use crate::common::display::Hidden;
 use crate::common::{Direction, Octets, Reader, Writer};
@@ -39,7 +28,7 @@ use oxirush_utils::fields::{Borrowing, Copying, MakeOctets};
 // TS 24.007 §11.2.4 assigns 0x70..=0x7f to 5GS TLV-E IEs.
 pub(crate) const UNKNOWN_TLVE_START: u8 = 0x70;
 
-/// PDU Session Identity value indicating "unassigned" (0x00).
+/// The PDU session identity of a message without a PDU session.
 pub const PDU_SESSION_IDENTITY_UNASSIGNED: u8 = 0;
 
 pub(crate) use crate::common::UnknownIes;
@@ -47,21 +36,15 @@ use crate::common::{nas_message, nas_message_empty, nas_message_impl_default};
 
 // ── Framework types ──────────────────────────────────────────────────────────
 
-/// 5GMM message header (3 bytes on the wire).
-///
-/// Contains the Extended Protocol Discriminator (always 0x7E for 5GMM),
-/// the spare half octet plus the Security Header Type (`§9.3`, Table `9.3.1`),
-/// and the message type.
+/// The header of a plain 5GMM message (3 octets).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct GmmHeader {
-    /// Extended protocol discriminator (0x7E, 5GMM).
+    /// The extended protocol discriminator, 0x7E.
     pub extended_protocol_discriminator: u8,
-    /// Security header type; plain for a plain message.
+    /// The security header type. It is plain in a plain message.
     pub security_header_type: SecurityHeaderType,
-    /// Spare half octet: bits 5 to 8 of the octet of the security header
-    /// type, which are spare bits set to zero (`§9.5`). Decoding takes any
-    /// value and keeps it: a message is encoded with the one it was received
-    /// with.
+    /// Bits 8 to 5 of the second octet. A sender sets them to zero (§9.5). The
+    /// decoder keeps the received value.
     pub spare_half_octet: u8,
     /// Message type.
     pub message_type: GmmMessageType,
@@ -73,7 +56,7 @@ crate::common::readable::readable!(struct GmmHeader { extended_protocol_discrimi
 crate::common::readable::serde_by_readable!(GmmHeader);
 
 impl GmmHeader {
-    /// Build a plain 5GMM header.
+    /// Creates a plain 5GMM header.
     pub fn new(message_type: GmmMessageType) -> Self {
         Self {
             extended_protocol_discriminator: EXTENDED_PROTOCOL_DISCRIMINATOR_5GMM,
@@ -172,13 +155,10 @@ impl<'a> Decode<'a> for GmmHeader {
     }
 }
 
-/// 5GSM message header (4 bytes on the wire).
-///
-/// Contains the Extended Protocol Discriminator (always 0x2E for 5GSM),
-/// the PDU Session Identity, Procedure Transaction Identity, and message type.
+/// The header of a 5GSM message (4 octets).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct GsmHeader {
-    /// Extended protocol discriminator (0x2E, 5GSM).
+    /// The extended protocol discriminator, 0x2E.
     pub extended_protocol_discriminator: u8,
     /// PDU session identity.
     pub pdu_session_identity: u8,
@@ -194,7 +174,7 @@ crate::common::readable::readable!(struct GsmHeader { extended_protocol_discrimi
 crate::common::readable::serde_by_readable!(GsmHeader);
 
 impl GsmHeader {
-    /// Build a 5GSM header.
+    /// Creates a 5GSM header.
     pub fn new(
         message_type: GsmMessageType,
         pdu_session_identity: u8,
@@ -282,10 +262,9 @@ impl<'a> Decode<'a> for GsmHeader {
     }
 }
 
-/// Check whether raw NAS PDU bytes are security-protected (integrity and/or ciphered).
+/// Returns whether `pdu` starts with a security header.
 ///
-/// Returns `true` if the PDU has a 5GMM EPD (0x7E) and a non-plain security header type.
-/// Returns `false` for plain 5GMM, 5GSM messages, or truncated PDUs.
+/// It is `false` for a 5GSM message and for one that is cut short.
 pub fn is_security_protected(pdu: &[u8]) -> bool {
     if pdu.len() < SECURITY_HEADER_LEN + 2 || pdu.first().copied() != Some(0x7E) {
         return false;
@@ -297,27 +276,22 @@ pub fn is_security_protected(pdu: &[u8]) -> bool {
     )
 }
 
-/// NAS security header length in bytes (EPD + SHT + MAC + SN = 7).
+/// The length of a security header, in octets.
 pub const SECURITY_HEADER_LEN: usize = 7;
 
-/// NAS security header (7 bytes on the wire).
-///
-/// Wraps a plain NAS message with integrity protection and optional ciphering.
-/// Contains the MAC (4 bytes) and sequence number (1 byte) used for NAS COUNT.
+/// The security header of a protected message (7 octets).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SecurityHeader {
-    /// Extended protocol discriminator (0x7E).
+    /// The extended protocol discriminator, 0x7E.
     pub extended_protocol_discriminator: u8,
     /// Security header type.
     pub security_header_type: SecurityHeaderType,
-    /// Spare half octet: bits 5 to 8 of the octet of the security header
-    /// type (Figure `9.1.1.2`), which are spare bits set to zero (`§9.5`)
-    /// and are not covered by the message authentication code. Decoding
-    /// takes any value and keeps it.
+    /// Bits 8 to 5 of the second octet. A sender sets them to zero (§9.5), and
+    /// the MAC does not cover them. The decoder keeps the received value.
     pub spare_half_octet: u8,
     /// Message authentication code.
     pub message_authentication_code: u32,
-    /// Sequence number: the eight least significant bits of the NAS COUNT.
+    /// The sequence number: the last eight bits of the NAS COUNT.
     pub sequence_number: u8,
 }
 
@@ -1040,7 +1014,7 @@ nas_message! {
 }
 
 impl ControlPlaneServiceRequest<'_> {
-    /// Whether the message uses the CIoT small data container without any other optional IE.
+    /// Returns whether the CIoT small data container is the only optional IE.
     pub fn ciot_small_data_container_is_exclusive(&self) -> bool {
         self.ciot_small_data_container.is_none()
             || (self.payload_container_type.is_none()
@@ -1462,10 +1436,7 @@ nas_message_empty!(
 // ── Message enums and dispatch ───────────────────────────────────────────────
 
 crate::common::nas_messages! {
-    /// Enum over all 5G Mobility Management (5GMM) message types.
-    ///
-    /// Each variant wraps a message struct defined by the `nas_message!` macro.
-    /// Pattern-match to access the inner message fields.
+    /// A 5GMM message.
     ///
     /// ```
     /// use oxirush_nas::nas_5gs::{GmmCauseValue, GmmMessage, Message};
@@ -1478,10 +1449,10 @@ crate::common::nas_messages! {
     /// assert_eq!(status.fgmm_cause.cause(), GmmCauseValue::Congestion);
     /// ```
     pub enum GmmMessage;
-    /// 5G Mobility Management (5GMM) message types per TS 24.501 §9.7.
+    /// The type of a 5GMM message (§9.7).
     ///
-    /// `u8::from` gives the message type octet, and `From<u8>` reads one: a code
-    /// that the table does not have is `Unknown`.
+    /// It converts from and to `u8`. A value that the table does not have is
+    /// `Unknown`.
     pub enum GmmMessageType;
     {
         /// Registration request (TS 24.501 §8.2.6).
@@ -1562,10 +1533,12 @@ crate::common::nas_messages! {
 }
 
 impl GmmMessage<'_> {
-    /// IEs the decoder did not recognize in the message body, and known IEs
-    /// it ignored. An unknown IE encoded as "comprehension required" is
-    /// flagged by [`UnknownIe::is_comprehension_required`](crate::UnknownIe::is_comprehension_required): the receiver
-    /// answers it as TS 24.501 §7.5.1 requires.
+    /// Returns the IEs that the decoder did not read: unknown, repeated,
+    /// malformed or out of sequence.
+    ///
+    /// If
+    /// [`UnknownIe::is_comprehension_required`](crate::UnknownIe::is_comprehension_required)
+    /// is true for one of them, a receiver refuses the message (§7.5.1).
     pub fn unknown_ies(&self) -> &UnknownIes {
         self.body().unknown_ies()
     }
@@ -1598,14 +1571,12 @@ impl<'a> TryFrom<(GmmMessageType, &mut &'a [u8])> for GmmMessage<'a> {
 }
 
 crate::common::nas_messages! {
-    /// Enum over all 5G Session Management (5GSM) message types.
-    ///
-    /// Each variant wraps a message struct defined by the `nas_message!` macro.
+    /// A 5GSM message.
     pub enum GsmMessage;
-    /// 5G Session Management (5GSM) message types per TS 24.501 §9.7.
+    /// The type of a 5GSM message (§9.7).
     ///
-    /// `u8::from` gives the message type octet, and `From<u8>` reads one: a code
-    /// that the table does not have is `Unknown`.
+    /// It converts from and to `u8`. A value that the table does not have is
+    /// `Unknown`.
     pub enum GsmMessageType;
     {
         /// PDU session establishment request (TS 24.501 §8.3.1).
@@ -1652,10 +1623,12 @@ crate::common::nas_messages! {
 }
 
 impl GsmMessage<'_> {
-    /// IEs the decoder did not recognize in the message body, and known IEs
-    /// it ignored. An unknown IE encoded as "comprehension required" is
-    /// flagged by [`UnknownIe::is_comprehension_required`](crate::UnknownIe::is_comprehension_required): the receiver
-    /// answers it as TS 24.501 §7.5.1 requires.
+    /// Returns the IEs that the decoder did not read: unknown, repeated,
+    /// malformed or out of sequence.
+    ///
+    /// If
+    /// [`UnknownIe::is_comprehension_required`](crate::UnknownIe::is_comprehension_required)
+    /// is true for one of them, a receiver refuses the message (§7.5.1).
     pub fn unknown_ies(&self) -> &UnknownIes {
         self.body().unknown_ies()
     }
@@ -1687,15 +1660,7 @@ impl<'a> TryFrom<(GsmMessageType, &mut &'a [u8])> for GsmMessage<'a> {
     }
 }
 
-/// Top-level 5G NAS message.
-///
-/// Every NAS PDU decodes into one of the following variants:
-/// - [`Gmm`](Message::Gmm) — a 5G Mobility Management message (EPD 0x7E)
-/// - [`Gsm`](Message::Gsm) — a 5G Session Management message (EPD 0x2E)
-/// - [`SecurityProtected`](Message::SecurityProtected) — a security envelope wrapping an inner message
-/// - [`Opaque`](Message::Opaque) — ciphertext inside a security envelope
-///
-/// # Examples
+/// A 5G NAS message.
 ///
 /// ```rust
 /// use oxirush_nas::nas_5gs::{GmmMessage, Message};
@@ -1713,14 +1678,14 @@ impl<'a> TryFrom<(GsmMessageType, &mut &'a [u8])> for GsmMessage<'a> {
 #[derive(Clone, PartialEq)]
 #[allow(clippy::large_enum_variant)]
 pub enum Message<'a> {
-    /// A 5G Mobility Management message (registration, authentication, security, etc.).
+    /// A plain 5GMM message, such as a REGISTRATION REQUEST.
     Gmm(GmmHeader, GmmMessage<'a>),
-    /// A 5G Session Management message (PDU session establishment, modification, release).
+    /// A 5GSM message, such as a PDU SESSION ESTABLISHMENT REQUEST.
     Gsm(GsmHeader, GsmMessage<'a>),
-    /// A security-protected envelope containing an inner plain 5GMM message.
+    /// A protected message. The message inside is plain, or
+    /// [`Opaque`](Self::Opaque) if it is ciphered.
     SecurityProtected(SecurityHeader, Box<Message<'a>>),
-    /// Ciphertext carried by a security-protected 5GMM envelope. `Debug` prints
-    /// its length: under the null ciphering algorithm it is the plain message.
+    /// The octets of a ciphered message. `Debug` prints only their length.
     Opaque(Octets<'a>),
 }
 
@@ -1742,12 +1707,11 @@ impl core::fmt::Debug for Message<'_> {
     }
 }
 
-/// [`Message`] that borrows nothing; see `into_owned`.
+/// A [`Message`] that borrows nothing. See [`Message::into_owned`].
 pub type OwnedMessage = Message<'static>;
 
 impl Message<'_> {
-    /// The same message, which borrows nothing: the octets of its IEs are
-    /// copied.
+    /// Copies the octets that the message borrows, so that you can keep it.
     pub fn into_owned(self) -> OwnedMessage {
         match self {
             Message::Gmm(header, message) => Message::Gmm(header, message.into_owned()),
@@ -1851,7 +1815,7 @@ pub(crate) fn validate_security_protected_inner_message(
 }
 
 impl<'a> Message<'a> {
-    /// Create a new 5GMM message.
+    /// Creates a 5GMM message with its header.
     ///
     /// ```
     /// use oxirush_nas::nas_5gs::*;
@@ -1867,13 +1831,12 @@ impl<'a> Message<'a> {
         Message::Gmm(header, message)
     }
 
-    /// Decode the plain 5GMM message inside a security envelope that uses NEA0.
+    /// Decodes the message inside a security header that uses the null
+    /// ciphering algorithm (NEA0).
     ///
-    /// NEA0 produces an all-zero keystream (TS 33.501 §D.2.1), so the
-    /// ciphered payload is the plain 5GMM message. An integrity-only envelope
-    /// returns its already decoded message. The MAC is not verified; use
-    /// `SecurityContext` (feature `security`) when the
-    /// NAS keys are known.
+    /// It does not verify the MAC. Use a
+    /// [`SecurityContext`](crate::nas_5gs::SecurityContext) if you have the
+    /// keys.
     pub fn decode_null_ciphered_payload(&self) -> Result<Message<'_>> {
         let Self::SecurityProtected(_, inner) = self else {
             return Err(Error::DecodingError(
@@ -1886,8 +1849,8 @@ impl<'a> Message<'a> {
         Message::decode(payload)
     }
 
-    /// Create a new 5GSM message, of a PDU session and a procedure
-    /// transaction.
+    /// Creates a 5GSM message with its header, for a PDU session and a
+    /// procedure transaction.
     ///
     /// ```
     /// use oxirush_nas::nas_5gs::*;
@@ -1910,7 +1873,8 @@ impl<'a> Message<'a> {
         Message::Gsm(header, message)
     }
 
-    /// Wrap a plain 5GMM message with security protection per TS 24.501 `§8.2.28` / `§9.9`.
+    /// Returns the wrap a plain 5GMM message with security protection per TS
+    /// 24.501 `§8.2.28` / `§9.9`.
     pub fn protect(
         message: Message<'a>,
         security_header_type: SecurityHeaderType,
@@ -1989,9 +1953,8 @@ impl<'a> Message<'a> {
 }
 
 impl<'a> Message<'a> {
-    /// Unknown and ignored IEs of the 5GMM or 5GSM message body, read
-    /// through a security header: see [`GmmMessage::unknown_ies`].
-    /// An opaque payload has none.
+    /// Returns the IEs that the decoder did not read, also of a message inside
+    /// a security header. See [`GmmMessage::unknown_ies`].
     pub fn unknown_ies(&self) -> &UnknownIes {
         match self {
             Self::Gmm(_, message) => message.unknown_ies(),
@@ -2001,9 +1964,10 @@ impl<'a> Message<'a> {
         }
     }
 
-    /// The message inside the security envelopes: the plain message of an
-    /// integrity protected one, the ciphertext ([`Self::Opaque`]) of a
-    /// ciphered one, and the message itself when it has no security header.
+    /// Returns the message inside the security header, or the message itself if
+    /// it has none.
+    ///
+    /// The message inside a ciphered one is [`Self::Opaque`].
     ///
     /// ```
     /// use oxirush_nas::nas_5gs::*;
@@ -2191,10 +2155,10 @@ impl<'a> Decode<'a> for Message<'a> {
 }
 
 impl OwnedMessage {
-    /// The message that `octets` are, as [`Message::decode`] reads it, with
-    /// the octets of its IEs copied as they are read: a message to keep,
-    /// which borrows nothing. It is the message that `decode` then
-    /// `into_owned` gives, read once.
+    /// Decodes a message and copies its octets, so that you can keep it.
+    ///
+    /// It is faster than [`decode`](Message::decode) and then `into_owned`, and
+    /// gives the same message.
     ///
     /// ```
     /// use oxirush_nas::nas_5gs::{Message, OwnedMessage};
@@ -2209,7 +2173,7 @@ impl OwnedMessage {
     ///
     /// # Errors
     ///
-    /// Those of [`decode`](Message::decode).
+    /// The same as [`decode`](Message::decode).
     pub fn decode_owned(mut octets: &[u8]) -> Result<Self> {
         let message =
             Self::decode_keeping::<Copying>(&mut octets, &mut crate::common::Reading::strict())?;
@@ -2219,13 +2183,12 @@ impl OwnedMessage {
         }
     }
 
-    /// The message that `octets` are, as [`Message::decode_with`] reads it
-    /// by `options`, with the octets of its IEs copied as
-    /// [`Self::decode_owned`] copies them.
+    /// Decodes a message with options and copies its octets, so that you can
+    /// keep it.
     ///
     /// # Errors
     ///
-    /// Those of [`decode_with`](Message::decode_with).
+    /// The same as [`decode_with`](Message::decode_with).
     pub fn decode_owned_with(
         mut octets: &[u8],
         options: crate::common::DecodeOptions,
@@ -2273,15 +2236,11 @@ impl<'a> Message<'a> {
 }
 
 impl<'a> Message<'a> {
-    /// The message that `octets` are: one whole NAS message, as it is
-    /// carried in the NAS-PDU IE of an NGAP message.
+    /// Decodes a whole NAS message, such as the contents of the NAS-PDU IE of
+    /// NGAP.
     ///
-    /// The first octet says what is decoded: the extended protocol
-    /// discriminator of a 5GMM message (0x7E), with or without a security
-    /// header, or that of a 5GSM message (0x2E). Octets after the message
-    /// are an error.
-    ///
-    /// This is [`Decode::decode`], which needs no import here.
+    /// The message can have a security header. Octets after the message are an
+    /// error.
     ///
     /// ```
     /// use oxirush_nas::nas_5gs::*;
@@ -2295,36 +2254,32 @@ impl<'a> Message<'a> {
         <Self as Decode<'a>>::decode(octets)
     }
 
-    /// The message that TS 24.501 clause 7 has a receiver answer with, to
-    /// `octets` that [`Self::decode`] refused with `error`. `direction` is
-    /// that of `octets`: `Uplink` for what a network received, `Downlink`
-    /// for what a UE received. The answer is plain, for the caller to
-    /// protect, and `None` where the clause has the message ignored.
+    /// Returns the answer to a message that [`Self::decode`] refused with
+    /// `error` (clause 7), or `None` if a receiver ignores the message.
+    ///
+    /// `direction` is that of the received message: `Uplink` for a network,
+    /// `Downlink` for a UE. The answer is plain. Protect it before you send it.
     ///
     /// | `error` | Answer |
     /// |---------|--------|
-    /// | `MessageTooShort` | None: the message is ignored (§7.2.1) |
-    /// | `UnknownMessageType`, `UnknownSessionMessageType` | 5GMM STATUS, or 5GSM STATUS with the identities of the message, with cause #97 "message type non-existent or not implemented" (§7.4) |
-    /// | `InvalidMandatoryIe`, `UnknownIeCutShort`, in a message whose type is not defined in `direction` | The same, with cause #97 (§7.4) |
-    /// | `InvalidMandatoryIe`, `UnknownIeCutShort` in any other message | Cause #96 "invalid mandatory information" (§7.5): 5GMM STATUS for a 5GMM message; for a 5GSM message the answer of §7.5.3 where it names one, and 5GSM STATUS otherwise |
-    /// | `ReservedPduSessionIdentity`, and each of these errors in a 5GSM message whose header is at fault | That of §7.3, which [`Self::answer_to`] lists |
-    /// | `AuthenticMessageRefused` | That of the error inside, for the plain octets that it has, ciphered or not. A message whose type is not defined in `direction` has cause #97 (§7.4) |
-    /// | any other | None |
+    /// | `MessageTooShort` | None (§7.2.1) |
+    /// | `UnknownMessageType`, `UnknownSessionMessageType` | A STATUS message, cause #97 (§7.4) |
+    /// | `InvalidMandatoryIe`, `UnknownIeCutShort` | A STATUS message or the message of §7.5.3, cause #96. Cause #97 if the type is of the other direction (§7.4) |
+    /// | `ReservedPduSessionIdentity`, or any of these errors in a 5GSM message with a wrong identity | The answer of §7.3. See [`Self::answer_to`] |
+    /// | `AuthenticMessageRefused` | The answer to the error inside |
+    /// | Any other | None |
     ///
-    /// §7.5.3 has a network answer a PDU SESSION ESTABLISHMENT REQUEST, a
-    /// PDU SESSION MODIFICATION REQUEST and a PDU SESSION RELEASE REQUEST
-    /// with the reject of the procedure, and a UE answer a PDU SESSION
-    /// ESTABLISHMENT ACCEPT with a PDU SESSION RELEASE REQUEST and a PDU
-    /// SESSION RELEASE COMMAND with a PDU SESSION RELEASE COMPLETE.
+    /// A STATUS message is 5GMM STATUS or 5GSM STATUS. These requests and
+    /// commands have another answer to a faulty mandatory IE (§7.5.3):
     ///
-    /// For a network the clause says "should" of a status message, lets it
-    /// try to treat a message with a faulty mandatory IE instead
-    /// ([`Self::decode_lenient`] reads one), and leaves to the
-    /// implementation a state in which no message is foreseen: whether the
-    /// answer is sent is the caller's decision. An unknown IE that is
-    /// encoded as "comprehension required" is not an error of `decode`
-    /// unless it is cut short: [`UnknownIe::is_comprehension_required`](crate::UnknownIe::is_comprehension_required)
-    /// finds one in a decoded message, and it has the same cause #96.
+    /// | Message | Answer |
+    /// |---------|--------|
+    /// | PDU SESSION ESTABLISHMENT, MODIFICATION or RELEASE REQUEST | Its REJECT |
+    /// | PDU SESSION ESTABLISHMENT ACCEPT | PDU SESSION RELEASE REQUEST |
+    /// | PDU SESSION RELEASE COMMAND | PDU SESSION RELEASE COMPLETE |
+    ///
+    /// A UE must send the answer. A network can also ignore the message, or
+    /// process it in spite of the error ([`Self::decode_lenient`]).
     ///
     /// ```
     /// use oxirush_nas::nas_5gs::Message;
@@ -2393,57 +2348,13 @@ impl<'a> Message<'a> {
         }
     }
 
-    /// The answer to a received message that is faulty (TS 24.501 clause 7).
-    /// `None` for a message that is sound or ignored.
+    /// Returns the answer to a received message with an error (clause 7), or
+    /// `None` if there is none.
     ///
-    /// `received` is what [`Self::decode`] or a security context read of
-    /// `octets`. `direction` is the direction of `octets`: `Uplink` for what a
-    /// network received, `Downlink` for what a UE received. The answer is
-    /// plain. The caller protects it.
-    ///
-    /// The first line that applies gives the answer:
-    ///
-    /// | `received` | Answer |
-    /// |---------|--------|
-    /// | a 5GSM message whose header is at fault | that of the next table (§7.3) |
-    /// | an error | that of [`Self::answer_to_refused`] |
-    /// | a message whose type is not defined in `direction` | 5GMM STATUS or 5GSM STATUS, cause #97 "message type non-existent or not implemented" (§7.4) |
-    /// | a message with an unknown IE that is "comprehension required" | cause #96 "invalid mandatory information", as for a faulty mandatory IE (§7.5) |
-    /// | a message with a conditional IE error | 5GMM STATUS, cause #100 "conditional IE error" (§7.7.2) |
-    ///
-    /// The PTI and the PDU session identity of a 5GSM header are at fault in
-    /// these messages (§7.3.1, §7.3.2). A PTI of 0 is none, and 255 is
-    /// reserved. A PDU session identity of 0 is none, and 16 to 255 are
-    /// reserved.
-    ///
-    /// | Receiver | Message | Fault | Answer |
-    /// |---------|--------|--------|--------|
-    /// | both | any | reserved PTI | none |
-    /// | network | PDU SESSION ESTABLISHMENT, MODIFICATION or RELEASE REQUEST | no PTI | 5GSM STATUS, cause #81 "invalid PTI value" |
-    /// | network | PDU SESSION or SERVICE-LEVEL AUTHENTICATION COMPLETE | a PTI | 5GSM STATUS, cause #81 |
-    /// | network | PDU SESSION MODIFICATION or RELEASE REQUEST | no PDU session identity, or a reserved one | the REJECT, cause #43 "invalid PDU session identity" |
-    /// | network | any other | reserved PDU session identity | none |
-    /// | UE | PDU SESSION AUTHENTICATION COMMAND or RESULT, SERVICE-LEVEL AUTHENTICATION COMMAND | a PTI | 5GSM STATUS, cause #81 |
-    /// | UE | PDU SESSION ESTABLISHMENT ACCEPT or REJECT, MODIFICATION REJECT, RELEASE REJECT | no PTI | none |
-    /// | UE | any | no PDU session identity, or a reserved one | none |
-    ///
-    /// The caller has the other cases of §7.3, which need its state: a PTI
-    /// that is not in use, and a PDU session that does not exist. So has it
-    /// the answer to an UL NAS TRANSPORT that is not forwarded, cause #90.
-    ///
-    /// These messages have a conditional IE error:
-    ///
-    /// | Message | Error |
-    /// |---------|--------|
-    /// | `UlNasTransport`, `DlNasTransport` | no PDU session ID, for the payload "N1 SM information" or "CIoT user data container" (§8.2.10.2, §8.2.11.2) |
-    /// | `ControlPlaneServiceRequest` | no PDU session ID, for the payload "CIoT user data container" (§8.2.30.5) |
-    ///
-    /// A PDU session ID that is present and not due is no error. A receiver
-    /// reports an unexpected conditional IE only where the clause of the IE
-    /// says when it is absent (TS 24.007 §11.2.5). These clauses do not.
-    ///
-    /// A network may treat a message with a conditional IE error instead of
-    /// answering it (§7.7.2).
+    /// `received` is the result of [`Self::decode`] or of a security context
+    /// for `octets`. `direction` is that of the received message: `Uplink` for
+    /// a network, `Downlink` for a UE. The answer is plain. Protect it before
+    /// you send it.
     ///
     /// ```
     /// use oxirush_nas::nas_5gs::Message;
@@ -2468,6 +2379,46 @@ impl<'a> Message<'a> {
     /// let answer = Message::answer_to(&sound, &Message::decode(&sound), Direction::Downlink);
     /// assert_eq!(answer.unwrap().encode().unwrap(), [0x7e, 0x00, 0x64, 0x61]);
     /// ```
+    ///
+    /// The first line that applies gives the answer:
+    ///
+    /// | `received` | Answer |
+    /// |---------|--------|
+    /// | A 5GSM message with a wrong identity | See the next table (§7.3) |
+    /// | An error | See [`Self::answer_to_refused`] |
+    /// | A message of the other direction | A STATUS message, cause #97 (§7.4) |
+    /// | A message with an unknown IE that the receiver must understand | The same as for a faulty mandatory IE, cause #96 (§7.5) |
+    /// | A message with a conditional IE error | 5GMM STATUS, cause #100 (§7.7.2) |
+    ///
+    /// # Wrong identities
+    ///
+    /// A PTI of 0 means none, and 255 is reserved. A PDU session identity of 0
+    /// means none, and 16 to 255 are reserved.
+    ///
+    /// | Receiver | Message | Fault | Answer |
+    /// |---------|--------|--------|--------|
+    /// | both | any | reserved PTI | none |
+    /// | network | PDU SESSION ESTABLISHMENT, MODIFICATION or RELEASE REQUEST | no PTI | 5GSM STATUS, cause #81 "invalid PTI value" |
+    /// | network | PDU SESSION or SERVICE-LEVEL AUTHENTICATION COMPLETE | a PTI | 5GSM STATUS, cause #81 |
+    /// | network | PDU SESSION MODIFICATION or RELEASE REQUEST | no PDU session identity, or a reserved one | the REJECT, cause #43 "invalid PDU session identity" |
+    /// | network | any other | reserved PDU session identity | none |
+    /// | UE | PDU SESSION AUTHENTICATION COMMAND or RESULT, SERVICE-LEVEL AUTHENTICATION COMMAND | a PTI | 5GSM STATUS, cause #81 |
+    /// | UE | PDU SESSION ESTABLISHMENT ACCEPT or REJECT, MODIFICATION REJECT, RELEASE REJECT | no PTI | none |
+    /// | UE | any | no PDU session identity, or a reserved one | none |
+    ///
+    /// Your program must check what depends on its state: a PTI that is not in
+    /// use, a PDU session that does not exist, and a UL NAS TRANSPORT that it
+    /// cannot forward (cause #90).
+    ///
+    /// # Conditional IE errors
+    ///
+    /// | Message | Error |
+    /// |---------|--------|
+    /// | `UlNasTransport`, `DlNasTransport` | no PDU session ID, for the payload "N1 SM information" or "CIoT user data container" (§8.2.10.2, §8.2.11.2) |
+    /// | `ControlPlaneServiceRequest` | no PDU session ID, for the payload "CIoT user data container" (§8.2.30.5) |
+    ///
+    /// A PDU session ID that the message does not need is not an error. A
+    /// network can process a message with a conditional IE error (§7.7.2).
     pub fn answer_to(
         octets: &[u8],
         received: &Result<Self>,
@@ -2676,19 +2627,19 @@ impl<'a> Message<'a> {
         }
     }
 
-    /// The message that `octets` are, as [`Self::decode`] reads it, with
-    /// what `decode` refuses of a mandatory IE: an IE that has its octets
-    /// and is shorter than its message has it, or is not one of its type.
-    /// The IE is in the message as it came, and each refusal is in the
-    /// list, the [`Error::InvalidMandatoryIe`] that `decode` returns
-    /// for it. A list without an error is a message that `decode` reads.
+    /// Decodes a message, and keeps a mandatory IE that is too short or
+    /// malformed.
     ///
-    /// A receiver rejects such a message (TS 24.501 §7.5.1), and this is how
-    /// it reads what it rejects: its type, the IEs that are sound and the
-    /// octets of the one that is not, to log them and to choose its answer.
-    /// Every other error is one of `decode`: a mandatory IE that is missing
-    /// or cut short leaves no message to read, and [`Self::read_incomplete`]
-    /// reads one that the message ends before.
+    /// The IE has its octets as received. The list has an
+    /// [`Error::InvalidMandatoryIe`] for each such IE, and is empty for a valid
+    /// message. A receiver refuses such a message (§7.5.1). Use this method to
+    /// log it and to choose the answer.
+    ///
+    /// # Errors
+    ///
+    /// The same as [`decode`](Self::decode) for any other error.
+    /// [`Self::read_incomplete`] reads a message that ends before a mandatory
+    /// IE.
     ///
     /// ```
     /// use oxirush_nas::nas_5gs::{GmmCauseValue, GmmMessage, Message, GmmCause, GmmStatus, RegistrationTypeValue};
@@ -2739,26 +2690,16 @@ impl<'a> Message<'a> {
         }
     }
 
-    /// What a receiver reads of a plain message that ends before a mandatory
-    /// IE, which [`Self::decode`] refuses with [`IeFault::Missing`]: the tree
-    /// of the message as far as it reads, and the mandatory IEs that it
-    /// lacks. The mandatory IEs of a message come first, in the order of its
-    /// table and without an IEI (TS 24.007 §11.2), so those that it lacks are
-    /// all that come after its end. A receiver refuses such a message (TS
-    /// 24.501 §7.5.1), and reads its type and the IEs that it has to log
-    /// them and to choose its answer; the typed message cannot be built
-    /// without its mandatory IEs, and [`Self::decode_lenient`] gives none.
+    /// Returns the tree of a message that ends before a mandatory IE, and the
+    /// names of the missing IEs.
     ///
-    /// The tree is the tree of a message of its type without the IEs that it
-    /// lacks, and [`Self::from_tree`] refuses it, as any tree without a
-    /// mandatory IE. It is `None` for any other octets: a message that
-    /// `decode` reads, one that ends inside an IE ([`IeFault::Truncated`]),
-    /// one whose IE is wrong in another way, one of an unknown type, one
-    /// shorter than its header, and one under a security header. A security
-    /// context verifies and deciphers a protected message first, and gives
-    /// the plain octets of one that does not decode in
-    /// [`Error::AuthenticMessageRefused`]. The message that a container
-    /// carries, as a payload container, is read by a second call.
+    /// [`Self::decode`] refuses such a message with [`IeFault::Missing`]. Use
+    /// this method to log it and to choose the answer.
+    ///
+    /// It returns `None` for any other message, including a valid one, one that
+    /// ends inside an IE ([`IeFault::Truncated`]), and one with a security
+    /// header. A security context returns the plain octets of a protected
+    /// message in [`Error::AuthenticMessageRefused`].
     ///
     /// ```
     /// use oxirush_nas::nas_5gs::Message;
@@ -2817,10 +2758,8 @@ impl<'a> Message<'a> {
         ))
     }
 
-    /// The message that `octets` are, as [`Self::decode`] reads it, with
-    /// what a receiver takes beyond the rules of TS 24.501 by `options`: a
-    /// known optional IE out of the order of its table, which §7.6.2 has a
-    /// receiver ignore and other implementations take.
+    /// Decodes a message with options, such as to accept optional IEs that are
+    /// out of sequence. See [`DecodeOptions`](crate::DecodeOptions).
     ///
     /// ```
     /// use oxirush_nas::DecodeOptions;
@@ -2857,9 +2796,7 @@ impl<'a> Message<'a> {
         }
     }
 
-    /// The octets of the message, header first.
-    ///
-    /// This is [`Encode::encode`], which needs no import here.
+    /// Encodes the message.
     ///
     /// ```
     /// use oxirush_nas::nas_5gs::*;
@@ -2876,7 +2813,8 @@ impl<'a> Message<'a> {
     }
 }
 
-/// The system and the header of a message, then the message.
+/// Formats the system, the message type and the IEs, such as `5GMM
+/// RegistrationReject (5gmm-cause: #22 (Congestion))`.
 impl core::fmt::Display for Message<'_> {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         self.show(f, false)
@@ -3644,8 +3582,8 @@ mod envelope_tests {
         );
     }
 
-    /// An IE that a message keeps among its unknown ones and that its table has a place
-    /// for is a finding, a type 1 IE by the half octet of its IEI.
+    /// A known IE in `unknown_ies` is a finding. A type 1 IE is found by the
+    /// half octet of its IEI.
     #[test]
     fn an_unknown_ie_of_an_iei_of_the_table_is_a_finding() {
         let Message::Gmm(_, GmmMessage::RegistrationAccept(mut accept)) =
@@ -3686,8 +3624,9 @@ mod envelope_tests {
         );
     }
 
-    /// An optional IE set after decoding is written at its place in the table, before
-    /// the decoded IEs that come after it, in a message that keeps the order of its IEs.
+    /// An optional IE that is set after decoding is written at its place in the
+    /// table, before the decoded IEs of a later place. The message keeps the
+    /// order of its other IEs.
     #[test]
     fn an_ie_set_after_decoding_is_written_at_its_place_in_the_table() {
         // PDU SESSION ESTABLISHMENT REQUEST with its SSC mode, then a PDU session type out

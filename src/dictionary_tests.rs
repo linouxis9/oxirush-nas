@@ -1,11 +1,12 @@
-//! The dictionaries of the fuzz targets that read octets, fuzz/nas-5gs.dict and
-//! fuzz/nas-eps.dict, written from the message tables of the crate: the header of each
-//! message type, and each optional IE of the tables whole (its IEI, the length
-//! indicator of its format and the least value of its row, of zeros, or its IEI and
-//! length indicator alone where that value is long). The fuzzer inserts them, so that
-//! it writes IEs that a decoder reads from their first octet.
+//! The dictionaries of the fuzz targets that read octets: `fuzz/nas-5gs.dict`
+//! and `fuzz/nas-eps.dict`.
 //!
-//! The test fails where a committed dictionary is not the one that the tables write;
+//! They are written from the message tables. They have the header of each
+//! message type, and each optional IE with the least value of its row, in
+//! zeros. A long value is left out: the entry is then the IEI and the length.
+//! With them the fuzzer writes IEs that a decoder accepts.
+//!
+//! The test fails if a committed dictionary is not what the tables give.
 //! `NAS_WRITE_DICTIONARIES=1 cargo test --lib dictionaries` writes them.
 
 extern crate std;

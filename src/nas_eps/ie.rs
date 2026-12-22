@@ -15,14 +15,11 @@
    limitations under the License.
 */
 
-//! Typed accessors for EPS NAS information elements.
+//! The typed contents of the EPS IEs.
 //!
-//! This module provides enums and methods over the raw IE structs in
-//! [`crate::nas_eps::types`]. The raw `.value` fields remain public; typed
-//! accessors parse bit fields and cause codes according to TS 24.301.
-//! Methods are implemented on the IE types from [`crate::nas_eps::types`].
-//!
-//! # Architecture
+//! The IE types are in `types.rs`, each with its octets in the public field
+//! `value`. This module adds methods to read these octets and constructors to
+//! write them.
 //!
 //! ```text
 //! Layer 3 — This module: typed enums and IE accessors
@@ -96,15 +93,16 @@ oxirush_utils::bits! {
 crate::common::field_table::table_ie!(EmmCause, octet, 1..=1, receives 1, code);
 
 impl EmmCause {
-    /// Build the raw IE from a typed cause.
+    /// Creates the raw IE from a typed cause.
     pub fn from_cause(cause: EmmCauseValue) -> Self {
         Self::new(u8::from(cause))
     }
-    /// Decode the cause received by the UE or the network (the table's "interpreted as" rule, `EmmCauseValue::effective`).
+    /// Decodes the cause received by the UE or the network (the table's
+    /// "interpreted as" rule, `EmmCauseValue::effective`).
     pub fn cause_received(&self) -> EmmCauseValue {
         EmmCauseValue::from_value(self.value).effective()
     }
-    /// Cause text, with the hexadecimal value for unknown codes.
+    /// Returns the cause text, with the hexadecimal value for unknown codes.
     pub fn description(&self) -> String {
         match self.cause().name() {
             Some(name) => name.to_string(),
@@ -168,13 +166,13 @@ oxirush_utils::named_values! {
 crate::common::enums::values_readable!(EsmCauseValue);
 
 impl EsmCauseValue {
-    /// Decode a cause received by the UE, applying the rule for values that
-    /// are not listed: they are treated as `ServiceOptionTemporarilyOutOfOrder`.
+    /// Decodes a cause that a UE received. An unknown value is
+    /// `ServiceOptionTemporarilyOutOfOrder`.
     pub fn from_u8_for_ue(value: u8) -> Self {
         Self::named(value).unwrap_or(Self::ServiceOptionTemporarilyOutOfOrder)
     }
-    /// Decode a cause received by the network, applying the rule for values that
-    /// are not listed: they are treated as `ProtocolErrorUnspecified`.
+    /// Decodes a cause that the network received. An unknown value is
+    /// `ProtocolErrorUnspecified`.
     pub fn from_u8_for_network(value: u8) -> Self {
         Self::named(value).unwrap_or(Self::ProtocolErrorUnspecified)
     }
@@ -189,19 +187,21 @@ oxirush_utils::bits! {
 crate::common::field_table::table_ie!(EsmCause, octet, 1..=1, receives 1, code);
 
 impl EsmCause {
-    /// Build the raw IE from a typed cause.
+    /// Creates the raw IE from a typed cause.
     pub fn from_cause(cause: EsmCauseValue) -> Self {
         Self::new(u8::from(cause))
     }
-    /// Decode the cause received by the UE (see [`EsmCauseValue::from_u8_for_ue`]).
+    /// Decodes the cause received by the UE (see
+    /// [`EsmCauseValue::from_u8_for_ue`]).
     pub fn cause_for_ue(&self) -> EsmCauseValue {
         EsmCauseValue::from_u8_for_ue(self.value)
     }
-    /// Decode the cause received by the network (see [`EsmCauseValue::from_u8_for_network`]).
+    /// Decodes the cause received by the network (see
+    /// [`EsmCauseValue::from_u8_for_network`]).
     pub fn cause_for_network(&self) -> EsmCauseValue {
         EsmCauseValue::from_u8_for_network(self.value)
     }
-    /// Cause text, with the hexadecimal value for unknown codes.
+    /// Returns the cause text, with the hexadecimal value for unknown codes.
     pub fn description(&self) -> String {
         match self.cause().name() {
             Some(name) => name.to_string(),
@@ -213,7 +213,7 @@ impl EsmCause {
 // END TS24301 IE
 
 impl EsmMessageContainer<'_> {
-    /// Decode the contained plain ESM PDU.
+    /// Decodes the contained plain ESM PDU.
     pub fn decode_as_esm_message(&self) -> crate::common::Result<crate::nas_eps::Message<'_>> {
         use crate::nas_eps::Message;
         let message = Message::decode(&self.value)?;
@@ -226,7 +226,7 @@ impl EsmMessageContainer<'_> {
         }
     }
 
-    /// Build a container from a plain ESM PDU.
+    /// Creates a container from a plain ESM PDU.
     pub fn from_esm_message(message: &crate::nas_eps::Message) -> crate::common::Result<Self> {
         use crate::nas_eps::Message;
         if !matches!(message, Message::Esm(..)) {
@@ -294,8 +294,8 @@ oxirush_utils::bits! {
 crate::common::field_table::table_ie!(DrxParameter, octets, 2..=2, receives 2);
 
 impl DrxParameter<'_> {
-    /// SPLIT PG CYCLE: code 0 is 704 (no DRX), and reserved codes are read
-    /// as 1.
+    /// Returns the SPLIT PG CYCLE: code 0 is 704 (no DRX), and reserved codes
+    /// are read as 1.
     pub fn split_pg_cycle(&self) -> Option<u16> {
         self.value.first()?;
         Some(match self.split_pg_cycle_code() {
@@ -306,7 +306,7 @@ impl DrxParameter<'_> {
         })
     }
 
-    /// Build from the fields.
+    /// Creates the IE from the fields.
     pub fn from_fields(
         split_pg_cycle_code: u8,
         s1_drx_value: S1DrxValue,
@@ -322,7 +322,7 @@ impl DrxParameter<'_> {
 
     /// The sender rule that [`Self::is_well_formed`] checks, as `validate()` says it.
     pub(crate) const SENDER_RULE: &'static str = "two octets: a split PG cycle code of at most 98, and an S1 mode DRX value of 0 or 6 to 9 (TS 24.008 §10.5.5.6)";
-    /// Check the paging cycle and S1-mode DRX value (TS 24.008 §10.5.5.6).
+    /// Checks the paging cycle and S1-mode DRX value (TS 24.008 §10.5.5.6).
     pub fn is_well_formed(&self) -> bool {
         matches!(self.value.as_slice(), [cycle, value]
             if *cycle <= 98 && matches!(value >> 4, 0 | 6 | 7 | 8 | 9))
@@ -350,7 +350,7 @@ oxirush_utils::bits! {
 crate::common::field_table::table_ie!(VoiceDomainPreferenceAndUeUsageSetting, octets, 1..=1, receives 1);
 
 impl VoiceDomainPreferenceAndUeUsageSetting<'_> {
-    /// Build with the spare bits clear.
+    /// Creates the IE with the spare bits clear.
     pub fn from_fields(preference: VoiceDomainPreference, data_centric: bool) -> Self {
         Self::new([u8::from(data_centric) << 2 | u8::from(preference)])
     }
@@ -358,7 +358,8 @@ impl VoiceDomainPreferenceAndUeUsageSetting<'_> {
     /// The sender rule that [`Self::is_well_formed`] checks, as `validate()` says it.
     pub(crate) const SENDER_RULE: &'static str =
         "one octet with bits 8 to 4 clear (TS 24.008 §10.5.5.28)";
-    /// Check the spare bits of the voice preference octet (TS 24.008 §10.5.5.28).
+    /// Checks the spare bits of the voice preference octet (TS 24.008
+    /// §10.5.5.28).
     pub fn is_well_formed(&self) -> bool {
         matches!(self.value.as_slice(), [value] if value & 0xf8 == 0)
     }
@@ -388,7 +389,8 @@ impl N1UeNetworkCapability<'_> {
     /// The sender rule that [`Self::is_well_formed`] checks, as `validate()` says it.
     pub(crate) const SENDER_RULE: &'static str =
         "1 to 13 octets with octet 3 bit 8 clear and later octets spare";
-    /// Sender check: 1 to 13 octets with octet 3 bit 8 clear and later octets spare.
+    /// Returns whether a sender may send this value: 1 to 13 octets with zero
+    /// spare bits.
     pub fn is_well_formed(&self) -> bool {
         matches!(self.value.split_first(), Some((first, rest))
             if first & 0x80 == 0 && rest.len() <= 12 && rest.iter().all(|&octet| octet == 0))
@@ -396,8 +398,8 @@ impl N1UeNetworkCapability<'_> {
 }
 
 impl NetworkResourceIdentifierContainer<'_> {
-    /// The 10-bit NRI container value: TMSI bits 23 to 14 (TS 24.008
-    /// §10.5.5.31). Spare bits and extra octets are ignored.
+    /// Returns the NRI container: bits 23 to 14 of the TMSI (TS 24.008
+    /// §10.5.5.31).
     pub fn nri(&self) -> Option<u16> {
         match self.value.as_slice() {
             [high, low, ..] => Some(u16::from(*high) << 2 | u16::from(low >> 6)),
@@ -405,7 +407,7 @@ impl NetworkResourceIdentifierContainer<'_> {
         }
     }
 
-    /// Build from a 10-bit NRI container value.
+    /// Creates the IE from a 10-bit NRI container value.
     pub fn from_nri(nri: u16) -> core::result::Result<Self, ValueError> {
         within("nri-container-value", nri, 0, 0x03ff)?;
         Ok(Self::new([(nri >> 2) as u8, ((nri & 0x03) << 6) as u8]))
@@ -414,7 +416,7 @@ impl NetworkResourceIdentifierContainer<'_> {
     /// The sender rule that [`Self::is_well_formed`] checks, as `validate()` says it.
     pub(crate) const SENDER_RULE: &'static str =
         "two octets with the six spare bits after the NRI clear (TS 24.008 §10.5.5.31)";
-    /// Check the six spare bits after the NRI (TS 24.008 §10.5.5.31).
+    /// Checks the six spare bits after the NRI (TS 24.008 §10.5.5.31).
     pub fn is_well_formed(&self) -> bool {
         matches!(self.value.as_slice(), [_, low] if low & 0x3f == 0)
     }
@@ -568,7 +570,7 @@ fn nbifom_parameter_is_well_formed(
 }
 
 impl NbifomContainer<'_> {
-    /// Parameter units in wire order; `None` if a unit overruns the value.
+    /// Returns the parameter units, or `None` if a unit overruns the value.
     pub fn parameters(&self) -> Option<Vec<NbifomParameter>> {
         let mut parameters = Vec::new();
         let mut remaining = self.value.as_slice();
@@ -584,8 +586,8 @@ impl NbifomContainer<'_> {
         Some(parameters)
     }
 
-    /// Contents of the first unit with `identifier`. Units are unordered
-    /// and unsupported identifiers are ignored (TS 24.161 §6.1.1).
+    /// Returns the contents of the first unit with `identifier`. Units are
+    /// unordered and unsupported identifiers are ignored (TS 24.161 §6.1.1).
     pub fn parameter(&self, identifier: NbifomParameterId) -> Option<Vec<u8>> {
         self.parameters()?
             .into_iter()
@@ -593,7 +595,8 @@ impl NbifomContainer<'_> {
             .map(|parameter| parameter.contents)
     }
 
-    /// NBIFOM status of the first status unit, with the receive fallback.
+    /// Returns the NBIFOM status of the first status unit, with the receive
+    /// fallback.
     pub fn status(&self) -> Option<NbifomStatus> {
         let contents = self.parameter(NbifomParameterId::Status)?;
         contents
@@ -601,8 +604,8 @@ impl NbifomContainer<'_> {
             .map(|&status| NbifomStatus::from_value(status).effective())
     }
 
-    /// Build from parameter units: a unit and the value have 255 octets at
-    /// most.
+    /// Creates the IE from its parameters. The value of a parameter has at most
+    /// 255 octets.
     pub fn from_parameters(
         parameters: &[NbifomParameter],
     ) -> core::result::Result<Self, ValueError> {
@@ -618,7 +621,8 @@ impl NbifomContainer<'_> {
         Ok(Self::new(value))
     }
 
-    /// Sender check for a particular NBIFOM message direction.
+    /// Returns whether a sender may send this value: checks a particular NBIFOM
+    /// message direction.
     pub fn is_well_formed_for(&self, direction: NbifomDirection) -> bool {
         self.parameters().is_some_and(|parameters| {
             !parameters.is_empty()
@@ -641,8 +645,8 @@ impl NbifomContainer<'_> {
     }
 }
 
-/// One ciphering data set of the ciphering key data IE (TS 24.301 §9.9.3.56).
-/// `Debug` prints the length of its ciphering key, and not the key.
+/// A ciphering data set of the ciphering key data IE (§9.9.3.56). `Debug`
+/// prints only the length of the key.
 #[non_exhaustive]
 #[derive(Clone, PartialEq, Eq)]
 pub struct CipheringDataSet {
@@ -658,7 +662,7 @@ pub struct CipheringDataSet {
     pub validity_start_time: [u8; 5],
     /// Validity duration in minutes.
     pub validity_duration: u16,
-    /// TAI list value octets; empty means the whole serving PLMN.
+    /// The value of the TAI list. Empty means the whole serving PLMN.
     pub tai_list: Vec<u8>,
 }
 
@@ -683,8 +687,7 @@ crate::common::readable::readable!(struct CipheringDataSet { set_id, ciphering_k
 crate::common::readable::serde_by_readable!(secret CipheringDataSet);
 
 impl CipheringDataSet {
-    /// The value of its members, in their order. A later version may add a
-    /// member that this leaves at its default.
+    /// Creates the value from its members.
     pub fn new(
         set_id: u16,
         ciphering_key: [u8; 16],
@@ -707,16 +710,16 @@ impl CipheringDataSet {
 }
 
 impl CipheringDataSet {
-    /// The tracking areas of the set, or `None` for the whole serving PLMN.
+    /// Returns the tracking areas of the set, or `None` for the whole serving
+    /// PLMN.
     pub fn tai_list_value(&self) -> Option<TrackingAreaIdentityList<'_>> {
         (!self.tai_list.is_empty()).then(|| TrackingAreaIdentityList::new(&self.tai_list))
     }
 }
 
 impl CipheringKeyData<'_> {
-    /// Decode the ciphering data sets. The receiver keeps the first 16 sets
-    /// and ignores the remaining octets (Table 9.9.3.56.1); decoding stops at
-    /// the first incomplete set. Spare bits of the c0 length octet are ignored.
+    /// Returns the first 16 data sets (table 9.9.3.56.1). It stops at a data
+    /// set that is cut short, and ignores the spare bits.
     pub fn data_sets(&self) -> Vec<CipheringDataSet> {
         let mut rest = self.value.as_slice();
         let mut sets = Vec::new();
@@ -754,8 +757,8 @@ impl CipheringKeyData<'_> {
         sets
     }
 
-    /// Encode 1 to 16 ciphering data sets: a c0 of 16 octets at most, and a
-    /// TAI list of 255.
+    /// Creates the IE from 1 to 16 data sets. A `c0` has at most 16 octets, and
+    /// a TAI list at most 255.
     pub fn from_data_sets(sets: &[CipheringDataSet]) -> core::result::Result<Self, ValueError> {
         counted("ciphering-data-sets", sets.len(), 1, 16)?;
         let mut value = Vec::new();
@@ -780,7 +783,8 @@ impl CipheringKeyData<'_> {
     /// The sender rule that [`Self::is_well_formed`] checks, as `validate()` says it.
     pub(crate) const SENDER_RULE: &'static str =
         "1 to 16 complete ciphering data sets with the spare bits clear (TS 24.301 §9.9.3.56)";
-    /// Check ciphering data set boundaries and spare bits (TS 24.301 §9.9.3.56).
+    /// Checks ciphering data set boundaries and spare bits (TS 24.301
+    /// §9.9.3.56).
     pub fn is_well_formed(&self) -> bool {
         let mut remaining = self.value.as_slice();
         let mut count = 0;
@@ -821,7 +825,7 @@ impl CipheringKeyData<'_> {
 #[non_exhaustive]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SAndFMonitoringList {
-    /// No list; also the reading of the unused value 11.
+    /// There is no list. A receiver also reads the unused value 11 so.
     NotPresent,
     /// No list, and the UE deletes any list received before.
     Delete,
@@ -841,7 +845,7 @@ crate::common::readable::readable!(
 crate::common::readable::serde_by_readable!(SAndFMonitoringList);
 
 impl SAndFSatelliteOperationParameters<'_> {
-    /// S&F wait time duration in seconds, when indicated.
+    /// Returns the S&F wait time duration in seconds, when indicated.
     pub fn wait_time(&self) -> Option<u16> {
         let flags = *self.value.first()?;
         if flags & 0x01 == 0 {
@@ -851,7 +855,8 @@ impl SAndFSatelliteOperationParameters<'_> {
         Some(u16::from_be_bytes([high, low]))
     }
 
-    /// Estimated S&F uplink delivery time duration in seconds, when indicated.
+    /// Returns the estimated S&F uplink delivery time duration in seconds, when
+    /// indicated.
     pub fn uplink_delivery_time(&self) -> Option<u32> {
         let flags = *self.value.first()?;
         if flags & 0x02 == 0 {
@@ -861,7 +866,8 @@ impl SAndFSatelliteOperationParameters<'_> {
         crate::common::ts24301::read_time_duration(self.value.get(offset..)?)
     }
 
-    /// S&F monitoring list handling; `None` if the list overruns the value.
+    /// Returns the S&F monitoring list handling, or `None` if the list overruns
+    /// the value.
     pub fn monitoring_list(&self) -> Option<SAndFMonitoringList> {
         let flags = *self.value.first()?;
         Some(match (flags >> 2) & 0x03 {
@@ -877,8 +883,8 @@ impl SAndFSatelliteOperationParameters<'_> {
         })
     }
 
-    /// Build from the fields; the uplink delivery time is at most 0xFFFFFF
-    /// seconds and the list holds at most 255 satellite IDs.
+    /// Creates the IE from its fields. The uplink delivery time is at most
+    /// 0xFFFFFF seconds, and the list has at most 255 satellites.
     pub fn from_fields(
         wait_time: Option<u16>,
         uplink_delivery_time: Option<u32>,
@@ -911,7 +917,8 @@ impl SAndFSatelliteOperationParameters<'_> {
 
     /// The sender rule that [`Self::is_well_formed`] checks, as `validate()` says it.
     pub(crate) const SENDER_RULE: &'static str = "a flags octet with bits 8 to 5 clear and a list mode that is not 3, then the duration, the time and the satellite list that the flags indicate, and nothing after them (TS 24.301 §9.9.3.73)";
-    /// Check flag, duration, and satellite-list lengths from TS 24.301 §9.9.3.73.
+    /// Checks flag, duration, and satellite-list lengths from TS 24.301
+    /// §9.9.3.73.
     pub fn is_well_formed(&self) -> bool {
         let Some(&flags) = self.value.first() else {
             return false;
@@ -949,8 +956,7 @@ oxirush_utils::named_values! {
 }
 crate::common::enums::values_readable!(RemoteUeIdentityType);
 
-/// One user identity of a remote UE context: octet 4 onwards of the
-/// identity, which carries digit 1, the odd/even indication, and the type.
+/// An identity of the user of a remote UE.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RemoteUeUserIdentity {
     /// Identity octets, starting with the type octet.
@@ -963,12 +969,12 @@ crate::common::readable::readable!(struct RemoteUeUserIdentity { octets });
 crate::common::readable::serde_by_readable!(RemoteUeUserIdentity);
 
 impl RemoteUeUserIdentity {
-    /// Raw type of identity (bits 3-1 of the first octet).
+    /// Returns the type of identity as a number (bits 3-1 of the first octet).
     pub fn identity_type_raw(&self) -> Option<u8> {
         self.octets.first().map(|octet| octet & 0x07)
     }
 
-    /// Typed identity type; reserved codes return `None`.
+    /// Returns the type of the identity, or `None` if it is reserved.
     pub fn identity_type(&self) -> Option<RemoteUeIdentityType> {
         match self.identity_type_raw()? {
             1 => Some(RemoteUeIdentityType::EncryptedImsi),
@@ -980,7 +986,7 @@ impl RemoteUeUserIdentity {
         }
     }
 
-    /// BCD digits of an IMSI, MSISDN, IMEI, or IMEISV.
+    /// Returns the BCD digits of an IMSI, MSISDN, IMEI, or IMEISV.
     pub fn digits(&self) -> Option<String> {
         let kind = self.identity_type_raw()?;
         let max_digits = match self.identity_type()? {
@@ -992,7 +998,8 @@ impl RemoteUeUserIdentity {
         (read == kind && (2..=max_digits).contains(&digits.len())).then_some(digits)
     }
 
-    /// The 128-bit encrypted IMSI, from the 16 octets after the type octet.
+    /// Returns the 128-bit encrypted IMSI, from the 16 octets after the type
+    /// octet.
     pub fn encrypted_imsi(&self) -> Option<[u8; 16]> {
         if self.identity_type()? != RemoteUeIdentityType::EncryptedImsi {
             return None;
@@ -1000,7 +1007,8 @@ impl RemoteUeUserIdentity {
         self.octets.get(1..17)?.try_into().ok()
     }
 
-    /// Whether this identity uses a defined type and canonical sender coding.
+    /// Returns whether this identity uses a defined type and canonical sender
+    /// coding.
     pub fn is_well_formed(&self) -> bool {
         match self.identity_type() {
             Some(RemoteUeIdentityType::EncryptedImsi) => {
@@ -1022,7 +1030,7 @@ impl RemoteUeUserIdentity {
         }
     }
 
-    /// Build a BCD identity: the encrypted IMSI is none, and has its octets.
+    /// Creates a BCD identity: the encrypted IMSI is none, and has its octets.
     pub fn from_digits(
         identity_type: RemoteUeIdentityType,
         digits: &str,
@@ -1059,7 +1067,8 @@ impl RemoteUeUserIdentity {
         Ok(Self { octets })
     }
 
-    /// Build an encrypted IMSI identity with bits 8 to 5 of the type octet clear.
+    /// Creates an encrypted IMSI identity with bits 8 to 5 of the type octet
+    /// clear.
     pub fn from_encrypted_imsi(encrypted_imsi: [u8; 16]) -> Self {
         let mut octets = vec![u8::from(RemoteUeIdentityType::EncryptedImsi)];
         octets.extend_from_slice(&encrypted_imsi);
@@ -1104,7 +1113,7 @@ crate::common::readable::serde_by_readable!(RemoteUeAddress);
 #[non_exhaustive]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RemoteUeContext {
-    /// User identities in wire order.
+    /// User identities.
     pub user_identities: Vec<RemoteUeUserIdentity>,
     /// Address information.
     pub address: RemoteUeAddress,
@@ -1116,8 +1125,7 @@ crate::common::readable::readable!(struct RemoteUeContext { user_identities, add
 crate::common::readable::serde_by_readable!(RemoteUeContext);
 
 impl RemoteUeContext {
-    /// The value of its members, in their order. A later version may add a
-    /// member that this leaves at its default.
+    /// Creates the value from its members.
     pub fn new(user_identities: Vec<RemoteUeUserIdentity>, address: RemoteUeAddress) -> Self {
         Self {
             user_identities,
@@ -1134,9 +1142,8 @@ fn read_port_range(octets: &[u8]) -> Option<(PortRange, &[u8])> {
 }
 
 impl RemoteUeContext {
-    /// Parse the octets after the context length. Spare bits are ignored;
-    /// the port-range indicators apply only to IPv4, and octets after the
-    /// address information are ignored.
+    /// Decodes the octets after the length of the context. It ignores spare
+    /// bits, and octets after the address.
     pub fn from_bytes(octets: &[u8]) -> Option<Self> {
         let (&count, mut rest) = octets.split_first()?;
         let mut user_identities = Vec::with_capacity(usize::from(count));
@@ -1185,7 +1192,8 @@ impl RemoteUeContext {
         })
     }
 
-    /// Whether every identity and the address use canonical sender coding.
+    /// Returns whether every identity and the address use canonical sender
+    /// coding.
     pub fn is_well_formed(&self) -> bool {
         self.user_identities
             .iter()
@@ -1205,8 +1213,8 @@ impl RemoteUeContext {
             }
     }
 
-    /// Encode the octets after the context length: a count and a length
-    /// fit their octet.
+    /// Encodes the octets after the length of the context. A count and a length
+    /// must fit in one octet.
     pub fn to_bytes(&self) -> core::result::Result<Vec<u8>, ValueError> {
         counted("user-identities", self.user_identities.len(), 0, 255)?;
         let mut octets = vec![self.user_identities.len() as u8];
@@ -1253,7 +1261,7 @@ impl RemoteUeContext {
 
 /// Remote UE context list (TS 24.301 §9.9.4.20).
 impl RemoteUeContextList<'_> {
-    /// Split the declared remote UE contexts without changing their bytes.
+    /// Splits the declared remote UE contexts without changing their bytes.
     pub fn context_octets(&self) -> Option<Vec<&[u8]>> {
         let count = usize::from(*self.value.first()?);
         let mut remaining = &self.value[1..];
@@ -1267,8 +1275,7 @@ impl RemoteUeContextList<'_> {
         Some(contexts)
     }
 
-    /// Typed remote UE contexts; octets after the declared contexts
-    /// are ignored.
+    /// Returns the remote UE contexts, or `None` if one is malformed.
     pub fn contexts(&self) -> Option<Vec<RemoteUeContext>> {
         self.context_octets()?
             .into_iter()
@@ -1276,8 +1283,8 @@ impl RemoteUeContextList<'_> {
             .collect()
     }
 
-    /// Build from typed contexts, at least one: each is one that
-    /// `is_well_formed()` accepts, and its length fits an octet.
+    /// Creates the IE from at least one context. `is_well_formed()` must accept
+    /// each of them.
     pub fn from_contexts(
         contexts: &[RemoteUeContext],
     ) -> core::result::Result<Self, crate::common::ValueError> {
@@ -1301,9 +1308,8 @@ impl RemoteUeContextList<'_> {
 
     /// The sender rule that [`Self::is_well_formed`] checks, as `validate()` says it.
     pub(crate) const SENDER_RULE: &'static str = "at least one context (the §9.9.4.20 minimum of 5 octets), the declared contexts fill the value exactly, and each re-encodes to the same octets";
-    /// Sender check: at least one context (the §9.9.4.20 minimum of
-    /// 5 octets), the declared contexts fill the value exactly, and
-    /// each re-encodes to the same octets.
+    /// Returns whether a sender may send this value: at least one context, and
+    /// nothing after the last (§9.9.4.20).
     pub fn is_well_formed(&self) -> bool {
         let (Some(octets), Some(contexts)) = (self.context_octets(), self.contexts()) else {
             return false;
@@ -1327,12 +1333,12 @@ oxirush_utils::named_values! {
 crate::common::enums::values_readable!(PkmfAddressType);
 
 impl PkmfAddress<'_> {
-    /// Raw address type (octet 3, bits 3-1).
+    /// Returns the address type as a number (octet 3, bits 3-1).
     pub fn address_type_raw(&self) -> Option<u8> {
         self.value.first().map(|octet| octet & 0x07)
     }
 
-    /// Typed address type; reserved codes return `None`.
+    /// Returns the type of the address, or `None` if it is reserved.
     pub fn address_type(&self) -> Option<PkmfAddressType> {
         match self.address_type_raw()? {
             1 => Some(PkmfAddressType::Ipv4),
@@ -1341,8 +1347,7 @@ impl PkmfAddress<'_> {
         }
     }
 
-    /// Read the PKMF IPv4 or IPv6 address from TS 24.301 §9.9.4.21. Spare
-    /// bits and octets after the address are ignored.
+    /// Returns the IPv4 or IPv6 address of the PKMF (§9.9.4.21).
     pub fn address(&self) -> Option<core::net::IpAddr> {
         let address = self.value.get(1..)?;
         match self.address_type()? {
@@ -1356,7 +1361,7 @@ impl PkmfAddress<'_> {
         }
     }
 
-    /// Build a PKMF address IE from an IP address.
+    /// Creates a PKMF address IE from an IP address.
     pub fn from_address(address: core::net::IpAddr) -> Self {
         let mut value = Vec::new();
         match address {
@@ -1374,7 +1379,8 @@ impl PkmfAddress<'_> {
 
     /// The sender rule that [`Self::is_well_formed`] checks, as `validate()` says it.
     pub(crate) const SENDER_RULE: &'static str = "spare bits clear and exactly one address";
-    /// Sender check: spare bits clear and exactly one address.
+    /// Returns whether a sender may send this value: spare bits clear and
+    /// exactly one address.
     pub fn is_well_formed(&self) -> bool {
         self.address()
             .is_some_and(|address| Self::from_address(address).value == self.value)
@@ -1419,7 +1425,7 @@ oxirush_utils::bits! {
 crate::common::field_table::table_ie!(EpsAttachType, octet, 1..=1, receives 1, code);
 
 impl EpsAttachType {
-    /// Build the raw IE from a typed attach type.
+    /// Creates the raw IE from a typed attach type.
     pub fn from_attach_type(value: AttachType) -> Self {
         Self::new(u8::from(value))
     }
@@ -1445,7 +1451,7 @@ oxirush_utils::bits! {
 crate::common::field_table::table_ie!(ServiceType, octet, 1..=1, receives 1, code);
 
 impl ServiceType {
-    /// Build from a typed service type.
+    /// Creates the IE from a service type.
     pub fn from_service_type(value: ServiceTypeValue) -> Self {
         Self::new(u8::from(value))
     }
@@ -1470,7 +1476,7 @@ oxirush_utils::bits! {
 crate::common::field_table::table_ie!(ControlPlaneServiceType, octet, 1..=1, receives 1);
 
 impl ControlPlaneServiceType {
-    /// Build from a service type and the "active" flag.
+    /// Creates the IE from a service type and the "active" flag.
     pub fn from_service_type(value: ControlPlaneServiceTypeValue, active: bool) -> Self {
         Self::new(u8::from(value) | ((active as u8) << 3))
     }
@@ -1497,7 +1503,7 @@ oxirush_utils::bits! {
 crate::common::field_table::table_ie!(PdnType, octet, 1..=1, receives 1, code);
 
 impl PdnType {
-    /// Build the raw IE from a typed PDN type.
+    /// Creates the raw IE from a typed PDN type.
     pub fn from_pdn_type(value: PdnTypeValue) -> Self {
         Self::new(u8::from(value))
     }
@@ -1523,7 +1529,7 @@ oxirush_utils::bits! {
 crate::common::field_table::table_ie!(EpsAttachResult, octet, 1..=1, receives 1, code);
 
 impl EpsAttachResult {
-    /// Build from a typed attach result.
+    /// Creates the IE from a attach result.
     pub fn from_attach_result(value: AttachResult) -> Self {
         Self::new(u8::from(value))
     }
@@ -1551,7 +1557,7 @@ oxirush_utils::bits! {
 crate::common::field_table::table_ie!(EpsUpdateType, octet, 1..=1, receives 1);
 
 impl EpsUpdateType {
-    /// Build from a typed update type with the "active" flag clear.
+    /// Creates the IE from a update type with the "active" flag clear.
     pub fn from_update_type(value: UpdateType) -> Self {
         Self::new(u8::from(value))
     }
@@ -1577,7 +1583,7 @@ oxirush_utils::bits! {
 crate::common::field_table::table_ie!(EpsUpdateResult, octet, 1..=1, receives 1, code);
 
 impl EpsUpdateResult {
-    /// Build from a typed update result.
+    /// Creates the IE from a update result.
     pub fn from_update_result(value: UpdateResult) -> Self {
         Self::new(u8::from(value))
     }
@@ -1604,63 +1610,63 @@ fn receiver_imsi(value: &[u8], kind: u8) -> Option<Imsi> {
 }
 
 impl MobileIdentity<'_> {
-    /// Build an IDENTITY RESPONSE mobile identity containing an IMSI.
+    /// Creates an IDENTITY RESPONSE mobile identity containing an IMSI.
     pub fn from_imsi(imsi: &str) -> core::result::Result<Self, ValueError> {
         Ok(Self::new(Imsi::new(imsi)?.to_nas_octets(1)))
     }
 
-    /// Build an IDENTITY RESPONSE mobile identity containing an IMEI.
+    /// Creates an IDENTITY RESPONSE mobile identity containing an IMEI.
     pub fn from_imei(imei: &str) -> core::result::Result<Self, ValueError> {
         Ok(Self::new(Imei::new(imei)?.to_nas_octets(2)))
     }
 
-    /// Build a transmitted IMEI from its 14 TAC and serial-number digits.
-    /// The fifteenth wire digit is the zero spare required by TS 23.003 §6.2.1.
+    /// Creates an IMEI from its first 14 digits: the TAC and the serial number.
+    ///
+    /// The fifteenth digit is zero, not the Luhn check digit (TS 23.003
+    /// §6.2.1).
     pub fn from_imei_tac_snr(tac_snr: &str) -> core::result::Result<Self, ValueError> {
         Ok(Self::new(Imei::with_spare_digit(tac_snr)?.to_nas_octets(2)))
     }
 
-    /// Build an IDENTITY RESPONSE mobile identity containing an IMEISV.
+    /// Creates an IDENTITY RESPONSE mobile identity containing an IMEISV.
     pub fn from_imeisv(imeisv: &str) -> core::result::Result<Self, ValueError> {
         Ok(Self::new(Imeisv::new(imeisv)?.to_nas_octets(3)))
     }
 
-    /// Build a TMSI mobile identity; its first value octet is 0xF4.
+    /// Creates a TMSI.
     pub fn from_tmsi(tmsi: u32) -> Self {
         let mut value = vec![0xf4];
         value.extend_from_slice(&tmsi.to_be_bytes());
         Self::new(value)
     }
 
-    /// Build the "No Identity" value an EMM IDENTITY RESPONSE uses: three
+    /// Creates the "No Identity" value an EMM IDENTITY RESPONSE uses: three
     /// zero octets (TS 24.008 Table 10.5.4).
     pub fn from_no_identity() -> Self {
         Self::new([0; 3])
     }
 
-    /// Raw type of identity (bits 3-1 of the first octet).
+    /// Returns the type of identity as a number (bits 3-1 of the first octet).
     pub fn identity_type_raw(&self) -> Option<u8> {
         self.value.first().map(|octet| octet & 0x07)
     }
 
-    /// Decode the IMSI supplied in an IDENTITY RESPONSE.
+    /// Decodes the IMSI supplied in an IDENTITY RESPONSE.
     pub fn as_imsi(&self) -> Option<Imsi> {
         receiver_imsi(&self.value, 1)
     }
 
-    /// Decode the IMEI supplied in an IDENTITY RESPONSE: 15 digits, of the
+    /// Decodes the IMEI supplied in an IDENTITY RESPONSE: 15 digits, of the
     /// first eight octets.
     pub fn as_imei(&self) -> Option<Imei> {
         (crate::common::of_type(&self.value, 2)).then_some(())?;
         Imei::from_nas_octets(2, self.value.get(..8)?).ok()
     }
 
-    /// Decode the IMEISV supplied in an IDENTITY RESPONSE: 16 digits, of the
-    /// first nine octets.
+    /// Returns the IMEISV: 16 digits in the first nine octets.
     ///
-    /// The half octet after the 16 digits is no digit, and is read whatever
-    /// it holds: a sender fills it with 1111, which [`Self::is_well_formed`]
-    /// and `validate()` hold it to.
+    /// It ignores the last half octet, which a sender sets to 1111.
+    /// [`Self::is_well_formed`] checks it.
     pub fn as_imeisv(&self) -> Option<Imeisv> {
         (crate::common::of_type(&self.value, 3)).then_some(())?;
         let octets = self.value.get(..9)?;
@@ -1668,8 +1674,7 @@ impl MobileIdentity<'_> {
         Some(imeisv)
     }
 
-    /// Decode a four-octet TMSI from an IDENTITY RESPONSE. Only the type
-    /// bits are checked, and octets after the TMSI are ignored.
+    /// Returns the TMSI. It ignores the octets after it.
     pub fn as_tmsi(&self) -> Option<u32> {
         if self.value.first().copied()? & 0x07 != 0x04 {
             return None;
@@ -1677,14 +1682,14 @@ impl MobileIdentity<'_> {
         Some(u32::from_be_bytes(self.value.get(1..5)?.try_into().ok()?))
     }
 
-    /// Whether the UE reported no available identity (type of identity 000).
+    /// Returns whether the UE reported no available identity (type of identity
+    /// 000).
     pub fn is_no_identity(&self) -> bool {
         self.identity_type_raw() == Some(0)
     }
 
-    /// Sender check: an IMSI, an IMEI with a zero spare digit (TS 23.003
-    /// §6.2.1), an IMEISV, a 0xF4-coded TMSI of four octets, or the
-    /// three-octet "No Identity" value.
+    /// Returns whether a sender may send this value: an IMSI, an IMEI whose
+    /// last digit is zero, an IMEISV, a TMSI or "no identity".
     pub fn is_well_formed(&self) -> bool {
         let of_type = |kind| crate::common::of_type(&self.value, kind);
         (of_type(1) && Imsi::from_nas_octets(1, &self.value).is_ok())
@@ -1697,20 +1702,22 @@ impl MobileIdentity<'_> {
 }
 
 impl EpsMobileIdentity<'_> {
-    /// Build an EPS mobile identity containing an IMSI.
+    /// Creates an EPS mobile identity containing an IMSI.
     pub fn from_imsi(imsi: &str) -> core::result::Result<Self, ValueError> {
         let kind = u8::from(MobileIdentityTypeEps::Imsi);
         Ok(Self::new(Imsi::new(imsi)?.to_nas_octets(kind)))
     }
 
-    /// Build an EPS mobile identity containing an IMEI of 15 digits.
+    /// Creates an EPS mobile identity containing an IMEI of 15 digits.
     pub fn from_imei(imei: &str) -> core::result::Result<Self, ValueError> {
         let kind = u8::from(MobileIdentityTypeEps::Imei);
         Ok(Self::new(Imei::new(imei)?.to_nas_octets(kind)))
     }
 
-    /// Build a transmitted IMEI from its 14 TAC and serial-number digits.
-    /// The fifteenth wire digit is the zero spare required by TS 23.003 §6.2.1.
+    /// Creates an IMEI from its first 14 digits: the TAC and the serial number.
+    ///
+    /// The fifteenth digit is zero, not the Luhn check digit (TS 23.003
+    /// §6.2.1).
     pub fn from_imei_tac_snr(tac_snr: &str) -> core::result::Result<Self, ValueError> {
         let kind = u8::from(MobileIdentityTypeEps::Imei);
         Ok(Self::new(
@@ -1718,28 +1725,28 @@ impl EpsMobileIdentity<'_> {
         ))
     }
 
-    /// Build an EPS mobile identity containing a GUTI.
+    /// Creates an EPS mobile identity containing a GUTI.
     pub fn from_guti(guti: GutiEps) -> Self {
         Self::new(guti.to_nas_octets())
     }
 
-    /// Decode an IMSI identity.
+    /// Decodes an IMSI identity.
     pub fn as_imsi(&self) -> Option<Imsi> {
         receiver_imsi(&self.value, u8::from(MobileIdentityTypeEps::Imsi))
     }
 
-    /// Decode an IMEI identity: 15 digits, of the first eight octets.
+    /// Decodes an IMEI identity: 15 digits, of the first eight octets.
     pub fn as_imei(&self) -> Option<Imei> {
         let kind = u8::from(MobileIdentityTypeEps::Imei);
         (crate::common::of_type(&self.value, kind)).then_some(())?;
         Imei::from_nas_octets(kind, self.value.get(..8)?).ok()
     }
 
-    /// Decode a GUTI identity, as a receiver reads it: of the first octet,
-    /// the type of identity alone, and not its bits 8 to 4, which are the
-    /// filler 1111 and the odd/even indication of an identity without
-    /// digits; and not the octets after the eleventh (TS 24.007 §11.4.2).
-    /// [`Self::is_well_formed`] holds a sender to `f6`.
+    /// Returns the GUTI.
+    ///
+    /// Like a receiver, it ignores the spare and filler bits of the first
+    /// octet, and the octets after the eleventh. [`Self::is_well_formed`]
+    /// checks them.
     pub fn as_guti(&self) -> Option<GutiEps> {
         let mut octets: [u8; 11] = self.value.get(..11)?.try_into().ok()?;
         (octets[0] & 0x07 == 0x06).then_some(())?;
@@ -1747,7 +1754,7 @@ impl EpsMobileIdentity<'_> {
         GutiEps::from_nas_octets(&octets).ok()
     }
 
-    /// PLMN identity of a GUTI.
+    /// Returns the PLMN identity of a GUTI.
     pub fn plmn(&self) -> Option<Plmn> {
         self.as_guti().map(|guti| guti.plmn())
     }
@@ -1775,25 +1782,25 @@ impl EpsMobileIdentity<'_> {
         Some(fault)
     }
 
-    /// Typed type of identity; reserved values return `None`.
+    /// Returns the type of the identity, or `None` if it is reserved.
     pub fn identity_type(&self) -> Option<MobileIdentityTypeEps> {
         MobileIdentityTypeEps::of(*self.value.first()?).ok()
     }
 
-    /// Raw type of identity (bits 3-1 of the first octet).
+    /// Returns the type of identity as a number (bits 3-1 of the first octet).
     pub fn identity_type_raw(&self) -> Option<u8> {
         self.value.first().map(|octet| octet & 0x07)
     }
 
-    /// Odd/even indication (bit 4 of the first octet).
+    /// Returns the odd/even indication (bit 4 of the first octet).
     pub fn is_odd_digits(&self) -> Option<bool> {
         self.value.first().map(|value| value & 0x08 != 0)
     }
 
     /// The sender rule that [`Self::is_well_formed`] checks, as `validate()` says it.
     pub(crate) const SENDER_RULE: &'static str = "an IMSI, an IMEI with a zero spare digit (TS 23.003 §6.2.1), or an eleven-octet GUTI whose first octet is 0xf6";
-    /// Sender check: an IMSI, an IMEI with a zero spare digit (TS 23.003
-    /// §6.2.1), or an eleven-octet GUTI whose first octet is 0xF6.
+    /// Returns whether a sender may send this value: an IMSI, an IMEI whose
+    /// last digit is zero, or a GUTI.
     pub fn is_well_formed(&self) -> bool {
         let (imsi, imei) = (
             u8::from(MobileIdentityTypeEps::Imsi),
@@ -1853,7 +1860,7 @@ oxirush_utils::bits! {
 crate::common::field_table::table_ie!(UeDetachType, octet, 1..=1, receives 1);
 
 impl UeDetachType {
-    /// Build from the kind of the detach, and whether the UE is switched off.
+    /// Creates the detach type of a DETACH REQUEST from the UE.
     pub fn from_ue_detach_kind(value: UeDetachKind, switch_off: bool) -> Self {
         Self::new(u8::from(value) | ((switch_off as u8) << 3))
     }
@@ -1868,7 +1875,7 @@ oxirush_utils::bits! {
 crate::common::field_table::table_ie!(NetworkDetachType, octet, 1..=1, receives 1);
 
 impl NetworkDetachType {
-    /// Build from the kind of the detach.
+    /// Creates the detach type of a DETACH REQUEST from the network.
     pub fn from_network_detach_kind(value: NetworkDetachKind) -> Self {
         Self::new(u8::from(value))
     }
@@ -1884,12 +1891,12 @@ fn tai_of(value: &[u8]) -> Option<TaiEps> {
 }
 
 impl TrackingAreaIdentity<'_> {
-    /// Build from a typed TAI.
+    /// Creates the IE from a TAI.
     pub fn from_tai(tai: TaiEps) -> Self {
         Self::new(tai.to_nas_octets())
     }
 
-    /// Typed TAI; `None` if the value is not a TAI.
+    /// Returns the TAI, or `None` if the value is not a TAI.
     pub fn tai(&self) -> Option<TaiEps> {
         tai_of(&self.value)
     }
@@ -1902,7 +1909,7 @@ crate::common::ts24301::tai_list_ie!(TrackingAreaIdentityList, TaiEps, u16, 2);
 #[non_exhaustive]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PdnAddressValue {
-    /// IPv4 address; 0.0.0.0 when the address is obtained by DHCPv4.
+    /// An IPv4 address. It is 0.0.0.0 if the UE gets its address by DHCPv4.
     Ipv4([u8; 4]),
     /// IPv6 interface identifier.
     Ipv6InterfaceId([u8; 8]),
@@ -1913,9 +1920,9 @@ pub enum PdnAddressValue {
         /// IPv4 address.
         ipv4: [u8; 4],
     },
-    /// Non-IP; the four address octets are spare.
+    /// Non-IP. The four address octets are spare.
     NonIp,
-    /// Ethernet; the four address octets are spare.
+    /// Ethernet. The four address octets are spare.
     Ethernet,
 }
 
@@ -1925,8 +1932,8 @@ crate::common::readable::readable!(enum PdnAddressValue { Ipv4([u8; 4]), Ipv6Int
 crate::common::readable::serde_by_readable!(PdnAddressValue);
 
 impl PdnAddressValue {
-    /// Parse a received value: spare bits, spare address octets, and
-    /// octets beyond the address are ignored (TS 24.007 §11.1.4, §11.4.2).
+    /// Parses a received value: spare bits, spare address octets, and octets
+    /// beyond the address are ignored (TS 24.007 §11.1.4, §11.4.2).
     pub fn from_bytes(value: &[u8]) -> Option<Self> {
         let (&kind, data) = value.split_first()?;
         let octets = |length: usize| data.get(..length);
@@ -1943,7 +1950,7 @@ impl PdnAddressValue {
         }
     }
 
-    /// Parse only an exactly sized value with spare bits and octets clear.
+    /// Parses only an exactly sized value with spare bits and octets clear.
     pub fn from_bytes_strict(value: &[u8]) -> Option<Self> {
         let (&kind, data) = value.split_first()?;
         if kind & 0xf8 != 0 {
@@ -1964,7 +1971,7 @@ impl PdnAddressValue {
         }
     }
 
-    /// Encode the PDN type octet and address information.
+    /// Encodes the PDN type octet and address information.
     pub fn to_bytes(self) -> Vec<u8> {
         match self {
             Self::Ipv4(addr) => [vec![1], addr.to_vec()].concat(),
@@ -1980,23 +1987,23 @@ impl PdnAddressValue {
 }
 
 impl PdnAddress<'_> {
-    /// Build from a typed address.
+    /// Creates the IE from a address.
     pub fn from_pdn_address(address: PdnAddressValue) -> Self {
         Self::new(address.to_bytes())
     }
 
-    /// An IPv4 PDN address, as `PduAddress::from_ipv4` of 5GS.
+    /// Creates an IPv4 PDN address.
     pub fn from_ipv4(ipv4: [u8; 4]) -> Self {
         Self::from_pdn_address(PdnAddressValue::Ipv4(ipv4))
     }
 
-    /// An IPv6 PDN address of an interface identifier, as
-    /// `PduAddress::from_ipv6_iid` of 5GS.
+    /// Creates an IPv6 PDN address from an interface identifier.
     pub fn from_ipv6_iid(iid: [u8; 8]) -> Self {
         Self::from_pdn_address(PdnAddressValue::Ipv6InterfaceId(iid))
     }
 
-    /// An IPv4v6 PDN address, as `PduAddress::from_ipv4v6` of 5GS.
+    /// Creates an IPv4v6 PDN address from an interface identifier and an IPv4
+    /// address.
     pub fn from_ipv4v6(iid: [u8; 8], ipv4: [u8; 4]) -> Self {
         Self::from_pdn_address(PdnAddressValue::Ipv4v6 {
             ipv6_interface_id: iid,
@@ -2004,17 +2011,18 @@ impl PdnAddress<'_> {
         })
     }
 
-    /// Typed address under the receiver rules of [`PdnAddressValue::from_bytes`].
+    /// Returns the address under the receiver rules of
+    /// [`PdnAddressValue::from_bytes`].
     pub fn pdn_address(&self) -> Option<PdnAddressValue> {
         PdnAddressValue::from_bytes(&self.value)
     }
 
-    /// Raw PDN type (octet 3, bits 3-1).
+    /// Returns the PDN type as a number (octet 3, bits 3-1).
     pub fn pdn_type_raw(&self) -> Option<u8> {
         self.value.first().map(|octet| octet & 0x07)
     }
 
-    /// IPv4 address of an IPv4 or IPv4v6 PDN address.
+    /// Returns the IPv4 address of an IPv4 or IPv4v6 PDN address.
     pub fn ipv4(&self) -> Option<[u8; 4]> {
         match self.pdn_address()? {
             PdnAddressValue::Ipv4(ipv4) | PdnAddressValue::Ipv4v6 { ipv4, .. } => Some(ipv4),
@@ -2022,7 +2030,7 @@ impl PdnAddress<'_> {
         }
     }
 
-    /// IPv6 interface identifier of an IPv6 or IPv4v6 PDN address.
+    /// Returns the IPv6 interface identifier of an IPv6 or IPv4v6 PDN address.
     pub fn ipv6_interface_id(&self) -> Option<[u8; 8]> {
         match self.pdn_address()? {
             PdnAddressValue::Ipv6InterfaceId(id)
@@ -2034,7 +2042,8 @@ impl PdnAddress<'_> {
         }
     }
 
-    /// Whether the IPv4 address is 0.0.0.0, meaning it is obtained by DHCPv4.
+    /// Returns whether the IPv4 address is 0.0.0.0, meaning it is obtained by
+    /// DHCPv4.
     pub fn uses_dhcpv4(&self) -> bool {
         self.ipv4() == Some([0; 4])
     }
@@ -2042,7 +2051,8 @@ impl PdnAddress<'_> {
     /// The sender rule that [`Self::is_well_formed`] checks, as `validate()` says it.
     pub(crate) const SENDER_RULE: &'static str =
         "an exactly sized value with spare bits and octets clear";
-    /// Sender check: an exactly sized value with spare bits and octets clear.
+    /// Returns whether a sender may send this value: an exactly sized value
+    /// with spare bits and octets clear.
     pub fn is_well_formed(&self) -> bool {
         PdnAddressValue::from_bytes_strict(&self.value).is_some()
     }
@@ -2068,8 +2078,7 @@ crate::common::readable::readable!(struct ApnAmbr { downlink, uplink, extension,
 crate::common::readable::serde_by_readable!(ApnAmbr);
 
 impl ApnAmbr {
-    /// The value of its members, in their order. A later version may add a
-    /// member that this leaves at its default.
+    /// Creates the value from its members.
     pub fn new(
         downlink: u8,
         uplink: u8,
@@ -2132,9 +2141,9 @@ fn apn_ambr_octets(kbps: u64) -> Option<(u8, u8, u8)> {
 }
 
 impl ApnAmbr {
-    /// Parse the coded octets as a receiver: pairs beyond the defined three
-    /// and an unpaired trailing octet are ignored; a reserved 0 base octet
-    /// makes the value invalid unless the extended octet replaces it.
+    /// Decodes the octets as a receiver does. It ignores octets after the
+    /// defined ones, and returns `None` for a reserved zero rate without its
+    /// extended octet.
     pub fn from_bytes(value: &[u8]) -> Option<Self> {
         let [downlink, uplink] = *value.get(..2)? else {
             return None;
@@ -2155,12 +2164,12 @@ impl ApnAmbr {
         })
     }
 
-    /// Parse the coded octets as a sender must encode them: 2, 4, or 6 octets.
+    /// Parses the coded octets as a sender must encode them: 2, 4, or 6 octets.
     pub fn from_bytes_strict(value: &[u8]) -> Option<Self> {
         matches!(value.len(), 2 | 4 | 6).then(|| Self::from_bytes(value))?
     }
 
-    /// Encode the coded octets.
+    /// Encodes the coded octets.
     pub fn to_bytes(self) -> core::result::Result<Vec<u8>, ValueError> {
         within("downlink", self.downlink, 1, u8::MAX)?;
         within("uplink", self.uplink, 1, u8::MAX)?;
@@ -2180,7 +2189,7 @@ impl ApnAmbr {
         Ok(value)
     }
 
-    /// Downlink APN-AMBR in kbps (Table 9.9.4.2.1).
+    /// Returns the downlink APN-AMBR in kbps (Table 9.9.4.2.1).
     pub fn downlink_kbps(self) -> Option<u64> {
         apn_ambr_kbps(
             self.downlink,
@@ -2189,7 +2198,7 @@ impl ApnAmbr {
         )
     }
 
-    /// Uplink APN-AMBR in kbps (Table 9.9.4.2.1).
+    /// Returns the uplink APN-AMBR in kbps (Table 9.9.4.2.1).
     pub fn uplink_kbps(self) -> Option<u64> {
         apn_ambr_kbps(
             self.uplink,
@@ -2198,7 +2207,7 @@ impl ApnAmbr {
         )
     }
 
-    /// Shortest exact encoding of rates up to 65280 Mbps.
+    /// Returns the shortest exact encoding of rates up to 65280 Mbps.
     pub fn from_kbps(dl_kbps: u64, ul_kbps: u64) -> core::result::Result<Self, ValueError> {
         let exact = "a rate that the IE codes exactly, up to 65280 Mbps";
         let octets =
@@ -2217,17 +2226,17 @@ impl ApnAmbr {
 }
 
 impl ApnAggregateMaximumBitRate<'_> {
-    /// Build from coded octets.
+    /// Creates the IE from coded octets.
     pub fn from_ambr(ambr: ApnAmbr) -> core::result::Result<Self, ValueError> {
         Ok(Self::new(ambr.to_bytes()?))
     }
 
-    /// Coded octets as a receiver reads them.
+    /// Returns the coded octets as a receiver reads them.
     pub fn ambr(&self) -> Option<ApnAmbr> {
         ApnAmbr::from_bytes(&self.value)
     }
 
-    /// Downlink and uplink rates in kbps.
+    /// Returns the downlink and uplink rates in kbps.
     pub fn parse(&self) -> Option<ApnAmbrValue> {
         let ambr = self.ambr()?;
         Some(ApnAmbrValue {
@@ -2236,23 +2245,23 @@ impl ApnAggregateMaximumBitRate<'_> {
         })
     }
 
-    /// Downlink rate in kbps.
+    /// Returns the downlink rate in kbps.
     pub fn downlink_kbps(&self) -> Option<u64> {
         self.ambr()?.downlink_kbps()
     }
 
-    /// Uplink rate in kbps.
+    /// Returns the uplink rate in kbps.
     pub fn uplink_kbps(&self) -> Option<u64> {
         self.ambr()?.uplink_kbps()
     }
 
-    /// Shortest exact encoding of rates up to 65280 Mbps.
+    /// Returns the shortest exact encoding of rates up to 65280 Mbps.
     pub fn from_kbps(dl_kbps: u64, ul_kbps: u64) -> core::result::Result<Self, ValueError> {
         Self::from_ambr(ApnAmbr::from_kbps(dl_kbps, ul_kbps)?)
     }
 
-    /// Rates combined with the extended APN-AMBR IE: an extended rate
-    /// replaces this IE's rate only when it exceeds 65280 Mbps (§9.9.4.29).
+    /// Returns the rates together with those of the extended APN-AMBR IE. An
+    /// extended rate counts only above 65,280 Mbps (§9.9.4.29).
     pub fn effective_kbps(
         &self,
         extended: Option<&ExtendedApnAggregateMaximumBitRate>,
@@ -2272,9 +2281,9 @@ impl ApnAggregateMaximumBitRate<'_> {
 
     /// The sender rule that [`Self::is_well_formed`] checks, as `validate()` says it.
     pub(crate) const SENDER_RULE: &'static str = "downlink and uplink rates that are not zero, with extensions within their ranges and only after a rate of 0xfe (TS 24.301 §9.9.4.2)";
-    /// Sender check (§9.9.4.2): 2, 4, or 6 octets; octet 3 or 4 is 11111110
-    /// when its extended or extended-2 octet is used, and those octets hold
-    /// defined values.
+    /// Returns whether a sender may send this value (§9.9.4.2): 2, 4 or 6
+    /// octets with defined values. The octet of a rate is 11111110 if its
+    /// extended octet is used.
     pub fn is_well_formed(&self) -> bool {
         let Some(ambr) = ApnAmbr::from_bytes_strict(&self.value) else {
             return false;
@@ -2312,7 +2321,7 @@ crate::common::readable::readable!(struct ExtendedApnAmbr { dl_unit, dl_value, u
 crate::common::readable::serde_by_readable!(ExtendedApnAmbr);
 
 impl ExtendedApnAmbr {
-    /// Parse the first six value octets; extra octets are ignored.
+    /// Decodes the first six octets. It ignores the others.
     pub fn from_bytes(value: &[u8]) -> Option<Self> {
         let value = value.get(..6)?;
         Some(Self {
@@ -2323,28 +2332,29 @@ impl ExtendedApnAmbr {
         })
     }
 
-    /// Encode the six value octets.
+    /// Encodes the six value octets.
     pub fn to_bytes(self) -> [u8; 6] {
         let [dl_high, dl_low] = self.dl_value.to_be_bytes();
         let [ul_high, ul_low] = self.ul_value.to_be_bytes();
         [self.dl_unit, dl_high, dl_low, self.ul_unit, ul_high, ul_low]
     }
 
-    /// Downlink rate in kbps; unused units 0 to 2 are read as 4 Mbps.
+    /// Returns the downlink rate in kbps. The unused units 0 to 2 are 4 Mbps.
     pub fn downlink_kbps(self) -> Option<u64> {
         u64::from(self.dl_value).checked_mul(crate::common::ts24301::extended_apn_ambr_unit_kbps(
             self.dl_unit,
         ))
     }
 
-    /// Uplink rate in kbps; unused units 0 to 2 are read as 4 Mbps.
+    /// Returns the uplink rate in kbps. The unused units 0 to 2 are 4 Mbps.
     pub fn uplink_kbps(self) -> Option<u64> {
         u64::from(self.ul_value).checked_mul(crate::common::ts24301::extended_apn_ambr_unit_kbps(
             self.ul_unit,
         ))
     }
 
-    /// Smallest exact encoding using units 4 Mbps (3) to 256 Pbps (0x15).
+    /// Returns the smallest exact encoding using units 4 Mbps (3) to 256 Pbps
+    /// (0x15).
     pub fn from_kbps(dl_kbps: u64, ul_kbps: u64) -> core::result::Result<Self, ValueError> {
         use crate::common::ts24301::{eps_extended_unit_value, extended_apn_ambr_unit_kbps};
         let exact = "up to 65535 times a unit from 4 Mbps to 256 Pbps";
@@ -2364,27 +2374,27 @@ impl ExtendedApnAmbr {
 }
 
 impl ExtendedApnAggregateMaximumBitRate<'_> {
-    /// Typed value.
+    /// Returns the value.
     pub fn ambr(&self) -> Option<ExtendedApnAmbr> {
         ExtendedApnAmbr::from_bytes(&self.value)
     }
 
-    /// Build from a typed value.
+    /// Creates the IE from a value.
     pub fn from_ambr(ambr: ExtendedApnAmbr) -> Self {
         Self::new(ambr.to_bytes())
     }
 
-    /// Downlink rate in kbps.
+    /// Returns the downlink rate in kbps.
     pub fn downlink_kbps(&self) -> Option<u64> {
         self.ambr()?.downlink_kbps()
     }
 
-    /// Uplink rate in kbps.
+    /// Returns the uplink rate in kbps.
     pub fn uplink_kbps(&self) -> Option<u64> {
         self.ambr()?.uplink_kbps()
     }
 
-    /// Smallest exact encoding of both rates.
+    /// Returns the smallest exact encoding of both rates.
     pub fn from_kbps(dl_kbps: u64, ul_kbps: u64) -> core::result::Result<Self, ValueError> {
         Ok(Self::from_ambr(ExtendedApnAmbr::from_kbps(
             dl_kbps, ul_kbps,
@@ -2393,7 +2403,8 @@ impl ExtendedApnAggregateMaximumBitRate<'_> {
 
     /// The sender rule that [`Self::is_well_formed`] checks, as `validate()` says it.
     pub(crate) const SENDER_RULE: &'static str = "six octets using defined units (3 or above)";
-    /// Sender check: six octets using defined units (3 or above).
+    /// Returns whether a sender may send this value: six octets using defined
+    /// units (3 or above).
     pub fn is_well_formed(&self) -> bool {
         matches!(self.ambr(), Some(ambr) if self.value.len() == 6 && ambr.dl_unit >= 3 && ambr.ul_unit >= 3)
     }
@@ -2424,7 +2435,7 @@ crate::common::readable::serde_by_readable!(EpsBitRate);
 pub struct EpsQos {
     /// QoS class identifier (octet 3).
     pub qci: u8,
-    /// UL-MBR, DL-MBR, UL-GBR, DL-GBR in wire order.
+    /// UL-MBR, DL-MBR, UL-GBR, DL-GBR.
     pub bit_rates: Option<[u8; 4]>,
     /// Extended bit rates in the same order.
     pub extension: Option<[u8; 4]>,
@@ -2438,8 +2449,7 @@ crate::common::readable::readable!(struct EpsQos { qci, bit_rates, extension, ex
 crate::common::readable::serde_by_readable!(EpsQos);
 
 impl EpsQos {
-    /// The value of its members, in their order. A later version may add a
-    /// member that this leaves at its default.
+    /// Creates the value from its members.
     pub fn new(
         qci: u8,
         bit_rates: Option<[u8; 4]>,
@@ -2456,19 +2466,19 @@ impl EpsQos {
 }
 
 impl EpsQos {
-    /// Whether the QCI is assigned or operator-specific for a network-to-UE IE.
-    ///
-    /// TS 24.301 §9.9.4.3 reserves the gaps between the assigned values.
+    /// Returns whether a network may send this QCI: a standard or an
+    /// operator-specific one (§9.9.4.3).
     pub fn qci_is_network_valid(&self) -> bool {
         matches!(self.qci, 1..=10 | 65..=67 | 69..=76 | 79..=80 | 82..=85 | 128..=254)
     }
 
-    /// Whether the QCI is a standardized GBR QCI (TS 23.203 Table 6.1.7).
+    /// Returns whether the QCI is a standardized GBR QCI (TS 23.203 Table
+    /// 6.1.7).
     pub fn is_gbr(&self) -> bool {
         matches!(self.qci, 1..=4 | 65..=67 | 71..=76 | 82..=85)
     }
 
-    /// Parse as a receiver: groups beyond the third and a trailing partial
+    /// Parses as a receiver: groups beyond the third and a trailing partial
     /// group are ignored.
     pub fn from_bytes(value: &[u8]) -> Option<Self> {
         let (&qci, rest) = value.split_first()?;
@@ -2485,12 +2495,12 @@ impl EpsQos {
         })
     }
 
-    /// Parse the octet lengths a sender may use: 1, 5, 9, or 13.
+    /// Parses the octet lengths a sender may use: 1, 5, 9, or 13.
     pub fn from_bytes_strict(value: &[u8]) -> Option<Self> {
         matches!(value.len(), 1 | 5 | 9 | 13).then(|| Self::from_bytes(value))?
     }
 
-    /// Encode the coded octets.
+    /// Encodes the coded octets.
     pub fn to_bytes(self) -> core::result::Result<Vec<u8>, ValueError> {
         if self.extension.is_some() && self.bit_rates.is_none() {
             return Err(ValueError::combination(
@@ -2534,28 +2544,32 @@ impl EpsQos {
         Some(eps_bit_rate_kbps(base).map_or(EpsBitRate::SubscribedOrReserved, EpsBitRate::Kbps))
     }
 
-    /// Maximum bit rate for uplink, if the bit rate group is present.
+    /// Returns the maximum bit rate for uplink, if the bit rate group is
+    /// present.
     pub fn mbr_ul(&self) -> Option<EpsBitRate> {
         self.bit_rate(0)
     }
 
-    /// Maximum bit rate for downlink, if the bit rate group is present.
+    /// Returns the maximum bit rate for downlink, if the bit rate group is
+    /// present.
     pub fn mbr_dl(&self) -> Option<EpsBitRate> {
         self.bit_rate(1)
     }
 
-    /// Guaranteed bit rate for uplink, if the bit rate group is present.
+    /// Returns the guaranteed bit rate for uplink, if the bit rate group is
+    /// present.
     pub fn gbr_ul(&self) -> Option<EpsBitRate> {
         self.bit_rate(2)
     }
 
-    /// Guaranteed bit rate for downlink, if the bit rate group is present.
+    /// Returns the guaranteed bit rate for downlink, if the bit rate group is
+    /// present.
     pub fn gbr_dl(&self) -> Option<EpsBitRate> {
         self.bit_rate(3)
     }
 
-    /// Shortest exact encoding of a QCI and four rates up to 10 Gbps, in the
-    /// order UL-MBR, DL-MBR, UL-GBR, DL-GBR.
+    /// Creates the shortest encoding of a QCI and four rates up to 10 Gbps: the
+    /// MBR uplink and downlink, then the GBR uplink and downlink.
     pub fn from_kbps(qci: u8, rates: [u64; 4]) -> core::result::Result<Self, ValueError> {
         use crate::common::ts24301::{eps_bit_rate_octets, eps_qos_extended2_bit_rate_octet};
         let mut base = [0; 4];
@@ -2584,22 +2598,21 @@ impl EpsQos {
 }
 
 impl EpsQualityOfService<'_> {
-    /// Build from coded octets.
+    /// Creates the IE from coded octets.
     pub fn from_qos(qos: EpsQos) -> core::result::Result<Self, crate::common::ValueError> {
         Ok(Self::new(qos.to_bytes()?))
     }
 
-    /// Coded octets as a receiver reads them.
+    /// Returns the coded octets as a receiver reads them.
     pub fn qos(&self) -> Option<EpsQos> {
         EpsQos::from_bytes(&self.value)
     }
 
     /// The sender rule that [`Self::is_well_formed`] checks, as `validate()` says it.
     pub(crate) const SENDER_RULE: &'static str = "bit rates with extensions within their ranges, an extension only after a rate of 0xfe and an extension 2 only after an extension of 0xfa (TS 24.301 §9.9.4.3)";
-    /// Sender check (§9.9.4.3): 1, 5, 9, or 13 octets; a bit rate
-    /// octet is 11111110 when its extended octet is used, an extended
-    /// octet is 11111010 when its extended-2 octet is used, and those
-    /// octets hold defined values.
+    /// Returns whether a sender may send this value (§9.9.4.3): 1, 5, 9 or 13
+    /// octets with defined values. The octet of a rate is 11111110 if its
+    /// extended octet is used, and that is 11111010 if its second one is.
     pub fn is_well_formed(&self) -> bool {
         let Some(qos) = EpsQos::from_bytes_strict(&self.value) else {
             return false;
@@ -2614,9 +2627,8 @@ impl EpsQualityOfService<'_> {
         })
     }
 
-    /// Whether both maximum bit rates are 0 kbps, which a sender shall
-    /// not request and a receiver treats as a syntactical error
-    /// (§9.9.4.3).
+    /// Returns whether both maximum bit rates are zero. A receiver treats this
+    /// as an error of syntax (§9.9.4.3).
     pub fn has_zero_maximum_bit_rates(&self) -> bool {
         self.qos().is_some_and(|qos| {
             qos.mbr_ul() == Some(EpsBitRate::Kbps(0)) && qos.mbr_dl() == Some(EpsBitRate::Kbps(0))
@@ -2624,15 +2636,15 @@ impl EpsQualityOfService<'_> {
     }
 }
 
-/// Quality of service of TS 24.008 §10.5.6.5, carried as Negotiated QoS and
-/// New QoS (TS 24.301 §9.9.4.12). Value octet `n` is IE octet `n + 3`.
+/// Quality of service of TS 24.008 §10.5.6.5, in the negotiated QoS and the new
+/// QoS (§9.9.4.12).
 impl QualityOfService<'_> {
     fn octet(&self, ie_octet: usize) -> Option<u8> {
         self.value.get(ie_octet - 3).copied()
     }
 
-    /// Delay class with the receiver rule: 5 and 6 are read as class 4
-    /// (best effort); 0 (subscribed or reserved) and 7 (reserved) are `None`.
+    /// Returns the delay class, or `None` for 0 and 7. A receiver reads 5 and 6
+    /// as 4, best effort.
     pub fn delay_class(&self) -> Option<u8> {
         match (self.octet(3)? >> 3) & 0x07 {
             class @ 1..=4 => Some(class),
@@ -2641,8 +2653,8 @@ impl QualityOfService<'_> {
         }
     }
 
-    /// Reliability class with the receiver rule: 1 is read as 2, and
-    /// 6 as 3; 0 and 7 are `None`.
+    /// Returns the reliability class, or `None` for 0 and 7. A receiver reads 1
+    /// as 2, and 6 as 3.
     pub fn reliability_class(&self) -> Option<u8> {
         match self.octet(3)? & 0x07 {
             1 => Some(2),
@@ -2652,8 +2664,8 @@ impl QualityOfService<'_> {
         }
     }
 
-    /// Peak throughput class with the receiver rule: undefined codes
-    /// are read as 1 (up to 1000 octet/s); 0 and 15 are `None`.
+    /// Returns the peak throughput class, or `None` for 0 and 15. A receiver
+    /// reads an undefined code as 1, up to 1000 octets per second.
     pub fn peak_throughput(&self) -> Option<u8> {
         match self.octet(4)? >> 4 {
             class @ 1..=9 => Some(class),
@@ -2662,8 +2674,8 @@ impl QualityOfService<'_> {
         }
     }
 
-    /// Precedence class with the receiver rule: 4 to 6 are read as 2
-    /// (normal priority); 0 and 7 are `None`.
+    /// Returns the precedence class, or `None` for 0 and 7. A receiver reads 4
+    /// to 6 as 2, normal priority.
     pub fn precedence_class(&self) -> Option<u8> {
         match self.octet(4)? & 0x07 {
             class @ 1..=3 => Some(class),
@@ -2672,8 +2684,8 @@ impl QualityOfService<'_> {
         }
     }
 
-    /// Mean throughput class with the receiver rule: undefined codes
-    /// are read as 31 (best effort); 0 and 30 are `None`.
+    /// Returns the mean throughput class, or `None` for 0 and 30. A receiver
+    /// reads an undefined code as 31, best effort.
     pub fn mean_throughput(&self) -> Option<u8> {
         match self.octet(5)? & 0x1f {
             class @ (1..=18 | 31) => Some(class),
@@ -2682,52 +2694,52 @@ impl QualityOfService<'_> {
         }
     }
 
-    /// Traffic class (octet 6, bits 8-6).
+    /// Returns the traffic class (octet 6, bits 8-6).
     pub fn traffic_class_raw(&self) -> Option<u8> {
         self.octet(6).map(|octet| octet >> 5)
     }
 
-    /// Delivery order (octet 6, bits 5-4).
+    /// Returns the delivery order (octet 6, bits 5-4).
     pub fn delivery_order_raw(&self) -> Option<u8> {
         self.octet(6).map(|octet| (octet >> 3) & 0x03)
     }
 
-    /// Delivery of erroneous SDUs (octet 6, bits 3-1).
+    /// Returns the delivery of erroneous SDUs (octet 6, bits 3-1).
     pub fn delivery_of_erroneous_sdu_raw(&self) -> Option<u8> {
         self.octet(6).map(|octet| octet & 0x07)
     }
 
-    /// Maximum SDU size code (octet 7).
+    /// Returns the maximum SDU size code (octet 7).
     pub fn maximum_sdu_size_raw(&self) -> Option<u8> {
         self.octet(7)
     }
 
-    /// Residual BER (octet 10, bits 8-5).
+    /// Returns the residual BER (octet 10, bits 8-5).
     pub fn residual_ber_raw(&self) -> Option<u8> {
         self.octet(10).map(|octet| octet >> 4)
     }
 
-    /// SDU error ratio (octet 10, bits 4-1).
+    /// Returns the SDU error ratio (octet 10, bits 4-1).
     pub fn sdu_error_ratio_raw(&self) -> Option<u8> {
         self.octet(10).map(|octet| octet & 0x0f)
     }
 
-    /// Transfer delay code (octet 11, bits 8-3).
+    /// Returns the transfer delay code (octet 11, bits 8-3).
     pub fn transfer_delay_raw(&self) -> Option<u8> {
         self.octet(11).map(|octet| octet >> 2)
     }
 
-    /// Traffic handling priority (octet 11, bits 2-1).
+    /// Returns the traffic handling priority (octet 11, bits 2-1).
     pub fn traffic_handling_priority_raw(&self) -> Option<u8> {
         self.octet(11).map(|octet| octet & 0x03)
     }
 
-    /// Signalling indication (octet 14, bit 5).
+    /// Returns the signalling indication (octet 14, bit 5).
     pub fn signalling_indication(&self) -> Option<bool> {
         self.octet(14).map(|octet| octet & 0x10 != 0)
     }
 
-    /// Source statistics descriptor (octet 14, bits 4-1).
+    /// Returns the source statistics descriptor (octet 14, bits 4-1).
     pub fn source_statistics_descriptor_raw(&self) -> Option<u8> {
         self.octet(14).map(|octet| octet & 0x0f)
     }
@@ -2749,41 +2761,36 @@ impl QualityOfService<'_> {
         Some(eps_bit_rate_kbps(octet).map_or(EpsBitRate::SubscribedOrReserved, EpsBitRate::Kbps))
     }
 
-    /// Maximum bit rate for uplink (octets 8, 17, 21).
+    /// Returns the maximum bit rate for uplink (octets 8, 17, 21).
     pub fn mbr_ul(&self) -> Option<EpsBitRate> {
         self.bit_rate_kbps(8, 17, 21)
     }
 
-    /// Maximum bit rate for downlink (octets 9, 15, 19).
+    /// Returns the maximum bit rate for downlink (octets 9, 15, 19).
     pub fn mbr_dl(&self) -> Option<EpsBitRate> {
         self.bit_rate_kbps(9, 15, 19)
     }
 
-    /// Guaranteed bit rate for uplink (octets 12, 18, 22).
+    /// Returns the guaranteed bit rate for uplink (octets 12, 18, 22).
     pub fn gbr_ul(&self) -> Option<EpsBitRate> {
         self.bit_rate_kbps(12, 18, 22)
     }
 
-    /// Guaranteed bit rate for downlink (octets 13, 16, 20).
+    /// Returns the guaranteed bit rate for downlink (octets 13, 16, 20).
     pub fn gbr_dl(&self) -> Option<EpsBitRate> {
         self.bit_rate_kbps(13, 16, 20)
     }
 
-    /// Receiver framing accepted by TS 24.008 §10.5.6.5.
-    ///
-    /// The three- and eleven-octet legacy values omit octets 6-22 or
-    /// 14-22 respectively. Modern values add each extension pair as a
-    /// unit. Field-code fallbacks are exposed by the typed getters and
-    /// are deliberately not sender validation.
+    /// Returns whether a receiver accepts the length of this value (TS 24.008
+    /// §10.5.6.5).
     pub fn receiver_syntax_is_valid(&self) -> bool {
         matches!(self.value.len(), 3 | 11 | 12 | 14 | 16 | 18 | 20)
     }
 
     /// The sender rule that [`Self::is_well_formed`] checks, as `validate()` says it.
     pub(crate) const SENDER_RULE: &'static str = "12 to 20 value octets in the specified pairs, with every network-assigned field using a defined code (TS 24.008 Table 10.5.156)";
-    /// Sender check: 12 to 20 value octets in the specified pairs,
-    /// with every network-assigned field using a defined code.  The
-    /// extension dependency rules are from TS 24.008 table 10.5.156.
+    /// Returns whether a sender may send this value: 12 to 20 octets with
+    /// defined codes. Extended octets come in pairs (TS 24.008 table 10.5.156).
     pub fn is_well_formed(&self) -> bool {
         if !matches!(self.value.len(), 12 | 14 | 16 | 18 | 20) {
             return false;
@@ -2854,7 +2861,7 @@ crate::common::readable::readable!(struct ExtendedEpsQos { mbr_unit, mbr_ul, mbr
 crate::common::readable::serde_by_readable!(ExtendedEpsQos);
 
 impl ExtendedEpsQos {
-    /// Parse the first ten value octets; extra octets are ignored.
+    /// Decodes the first ten octets. It ignores the others.
     pub fn from_bytes(value: &[u8]) -> Option<Self> {
         let value = value.get(..10)?;
         let word = |index: usize| u16::from_be_bytes([value[index], value[index + 1]]);
@@ -2868,7 +2875,7 @@ impl ExtendedEpsQos {
         })
     }
 
-    /// Encode the ten value octets.
+    /// Encodes the ten value octets.
     pub fn to_bytes(self) -> [u8; 10] {
         let mut value = [0; 10];
         value[0] = self.mbr_unit;
@@ -2887,28 +2894,29 @@ impl ExtendedEpsQos {
             .filter(|&kbps| kbps > 10_000_000)
     }
 
-    /// Maximum bit rate for uplink above 10 Gbps, in kbps.
+    /// Returns the maximum bit rate for uplink above 10 Gbps, in kbps.
     pub fn mbr_ul_kbps(self) -> Option<u64> {
         Self::rate(self.mbr_unit, self.mbr_ul)
     }
 
-    /// Maximum bit rate for downlink above 10 Gbps, in kbps.
+    /// Returns the maximum bit rate for downlink above 10 Gbps, in kbps.
     pub fn mbr_dl_kbps(self) -> Option<u64> {
         Self::rate(self.mbr_unit, self.mbr_dl)
     }
 
-    /// Guaranteed bit rate for uplink above 10 Gbps, in kbps.
+    /// Returns the guaranteed bit rate for uplink above 10 Gbps, in kbps.
     pub fn gbr_ul_kbps(self) -> Option<u64> {
         Self::rate(self.gbr_unit, self.gbr_ul)
     }
 
-    /// Guaranteed bit rate for downlink above 10 Gbps, in kbps.
+    /// Returns the guaranteed bit rate for downlink above 10 Gbps, in kbps.
     pub fn gbr_dl_kbps(self) -> Option<u64> {
         Self::rate(self.gbr_unit, self.gbr_dl)
     }
 
-    /// Encode rates in kbps; a rate of 10 Gbps or less is sent as 0 because
-    /// the EPS QoS IE carries it. Each pair shares the smallest common unit.
+    /// Creates the IE from rates in kbps. A rate of 10 Gbps or less becomes
+    /// zero, because the EPS QoS IE has it. The two rates of a pair share a
+    /// unit.
     pub fn from_kbps(
         mbr_ul: u64,
         mbr_dl: u64,
@@ -2944,19 +2952,20 @@ impl ExtendedEpsQos {
 }
 
 impl ExtendedQualityOfService<'_> {
-    /// Typed value.
+    /// Returns the value.
     pub fn qos(&self) -> Option<ExtendedEpsQos> {
         ExtendedEpsQos::from_bytes(&self.value)
     }
 
-    /// Build from a typed value.
+    /// Creates the IE from a value.
     pub fn from_qos(qos: ExtendedEpsQos) -> Self {
         Self::new(qos.to_bytes())
     }
 
     /// The sender rule that [`Self::is_well_formed`] checks, as `validate()` says it.
     pub(crate) const SENDER_RULE: &'static str = "ten octets using defined units (1 or above)";
-    /// Sender check: ten octets using defined units (1 or above).
+    /// Returns whether a sender may send this value: ten octets using defined
+    /// units (1 or above).
     pub fn is_well_formed(&self) -> bool {
         matches!(self.qos(), Some(qos) if self.value.len() == 10 && qos.mbr_unit >= 1 && qos.gbr_unit >= 1)
     }
@@ -2966,10 +2975,8 @@ crate::common::ts24301::ue_network_capability_ie!(UeNetworkCapability);
 crate::common::ts24301::ue_security_capability_ie!(UeSecurityCapability, UeNetworkCapability);
 
 impl UeSecurityCapability<'_> {
-    /// Add to these replayed capabilities the GPRS algorithms of the MS
-    /// network capability that the UE sent, which a SECURITY MODE COMMAND
-    /// repeats too (TS 24.301 §5.4.3.2): the octet of GEA1 to GEA7, after
-    /// the UMTS octets, zero where the UE sent none.
+    /// Adds the GPRS algorithms GEA1 to GEA7 from the MS network capability
+    /// that the UE sent. A SECURITY MODE COMMAND replays them too (§5.4.3.2).
     pub fn set_gea_of(&mut self, capability: &MsNetworkCapability) {
         let first = if capability.gea1() { 0x40 } else { 0 };
         let gea = (2..=7)
@@ -2998,8 +3005,7 @@ oxirush_utils::named_values! {
 }
 crate::common::enums::values_readable!(TftOperation);
 
-/// Class of a TFT decoding error, as distinguished by TS 24.301
-/// §6.4.2.4 and §6.4.3.4.
+/// The kind of error in a TFT (§6.4.2.4 and §6.4.3.4).
 #[non_exhaustive]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum TftError {
@@ -3015,7 +3021,7 @@ pub enum TftError {
 }
 
 impl TftError {
-    /// ESM cause the UE sends when rejecting the request.
+    /// Returns the ESM cause the UE sends when rejecting the request.
     pub fn esm_cause(self) -> EsmCauseValue {
         match self {
             Self::SyntacticalTftOperation => EsmCauseValue::SyntacticalErrorInTheTftOperation,
@@ -3216,7 +3222,7 @@ impl TftPacketFilterComponent {
         })
     }
 
-    /// Component type identifier.
+    /// Returns the component type identifier.
     pub fn type_identifier(&self) -> u8 {
         match self {
             Self::Ipv4RemoteAddress { .. } => 0x10,
@@ -3242,8 +3248,8 @@ impl TftPacketFilterComponent {
         }
     }
 
-    /// Encode the type identifier and value: a flow label has 20 bits, a VID
-    /// 12 and a PCP 3.
+    /// Encodes the type and the value. A flow label has 20 bits, a VID 12 and a
+    /// PCP 3.
     pub fn to_bytes(&self) -> core::result::Result<Vec<u8>, ValueError> {
         let mut octets = vec![self.type_identifier()];
         match *self {
@@ -3364,15 +3370,15 @@ pub struct TftPacketFilter {
     pub identifier: u8,
     /// Raw direction (bits 6-5).
     pub direction: u8,
-    /// Evaluation precedence; absent for deleted filters.
+    /// The precedence. A filter to delete has none.
     pub precedence: Option<u8>,
     /// Packet filter contents: component type identifiers and values.
     pub contents: Vec<u8>,
 }
 
-/// A packet filter as a tree shows it: its direction by its name, and its
-/// components where they write its contents back, as the packet filters of
-/// a 5GS QoS rule are; its contents in hexadecimal where they do not.
+/// The packet filter in a tree: its direction by name, and its components. If
+/// the components would not encode to the same octets, the tree has the
+/// contents in hexadecimal.
 #[cfg(feature = "tree")]
 impl crate::common::readable::Readable for TftPacketFilter {
     const TAKES: &'static oxirush_utils::tree::Takes = &oxirush_utils::tree::Takes::Members(
@@ -3473,8 +3479,7 @@ impl crate::common::readable::Readable for TftPacketFilter {
 crate::common::readable::serde_by_readable!(TftPacketFilter);
 
 impl TftPacketFilter {
-    /// The value of its members, in their order. A later version may add a
-    /// member that this leaves at its default.
+    /// Creates the value from its members.
     pub fn new(identifier: u8, direction: u8, precedence: Option<u8>, contents: Vec<u8>) -> Self {
         Self {
             identifier,
@@ -3486,7 +3491,7 @@ impl TftPacketFilter {
 }
 
 impl TftPacketFilter {
-    /// Typed direction.
+    /// Returns the direction.
     pub fn direction_value(&self) -> TftPacketFilterDirection {
         match self.direction & 0x03 {
             0 => TftPacketFilterDirection::PreRel7,
@@ -3496,7 +3501,7 @@ impl TftPacketFilter {
         }
     }
 
-    /// Typed components; `None` if the contents are not valid.
+    /// Returns the components, or `None` if the contents are not valid.
     pub fn components(&self) -> Option<Vec<TftPacketFilterComponent>> {
         if !valid_tft_filter_contents(&self.contents) {
             return None;
@@ -3511,8 +3516,8 @@ impl TftPacketFilter {
         Some(components)
     }
 
-    /// Build a packet filter from typed components: an identifier of 15 at
-    /// most, and components that Table 10.5.162 lets a filter have.
+    /// Creates a packet filter from its components. The identifier is 0 to 15,
+    /// and the filter can have only the components of table 10.5.162.
     pub fn from_components(
         identifier: u8,
         direction: TftPacketFilterDirection,
@@ -3552,7 +3557,7 @@ crate::common::readable::readable!(struct TftParameter { identifier, contents })
 #[cfg(feature = "tree")]
 crate::common::readable::serde_by_readable!(TftParameter);
 
-/// Typed TFT parameter (TS 24.008 Table 10.5.162).
+/// The value of a TFT parameter (TS 24.008 table 10.5.162).
 #[non_exhaustive]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum TftParameterValue<'a> {
@@ -3572,7 +3577,7 @@ pub enum TftParameterValue<'a> {
 }
 
 impl TftParameter {
-    /// Typed value; a malformed or unknown parameter is `Unsupported`.
+    /// Returns the value. A malformed or unknown parameter is `Unsupported`.
     pub fn value(&self) -> TftParameterValue<'_> {
         match (self.identifier, self.contents.as_slice()) {
             (1, token) => TftParameterValue::AuthorizationToken(token),
@@ -3594,9 +3599,9 @@ impl TftParameter {
 pub struct Tft {
     /// TFT operation.
     pub operation: TftOperation,
-    /// Packet filters in wire order.
+    /// Packet filters.
     pub packet_filters: Vec<TftPacketFilter>,
-    /// Parameters in wire order.
+    /// Parameters.
     pub parameters: Vec<TftParameter>,
 }
 
@@ -3606,8 +3611,7 @@ crate::common::readable::readable!(struct Tft { operation, packet_filters, param
 crate::common::readable::serde_by_readable!(Tft);
 
 impl Tft {
-    /// The value of its members, in their order. A later version may add a
-    /// member that this leaves at its default.
+    /// Creates the value from its members.
     pub fn new(
         operation: TftOperation,
         packet_filters: Vec<TftPacketFilter>,
@@ -3653,21 +3657,22 @@ fn tft_parameters_error(parameters: &[TftParameter]) -> Option<TftError> {
 }
 
 impl Tft {
-    /// Parse a TFT value under the receiver rules and classify errors as
-    /// TS 24.301 §6.4.2.4 and §6.4.3.4 do. Spare bits are ignored, "Ignore
-    /// this IE" ignores the rest of the value, "Delete packet filters" may
-    /// repeat an identifier, and unknown parameters are kept for the
-    /// caller to discard.
+    /// Decodes a TFT as a receiver does, with the errors of §6.4.2.4 and
+    /// §6.4.3.4.
+    ///
+    /// It keeps unknown parameters, and stops at the operation "Ignore this
+    /// IE".
     pub fn parse(value: &[u8]) -> core::result::Result<Self, TftError> {
         Self::parse_mode(value, false)
     }
 
-    /// Parse a TFT value; see [`Self::parse`].
+    /// Decodes a TFT, or returns `None` if it has an error. See
+    /// [`Self::parse`].
     pub fn from_bytes(value: &[u8]) -> Option<Self> {
         Self::parse(value).ok()
     }
 
-    /// Parse only a value that the sender rules would produce unchanged.
+    /// Parses only a value that the sender rules would produce unchanged.
     pub fn from_bytes_strict(value: &[u8]) -> Option<Self> {
         Self::from_bytes(value).filter(|tft| tft.to_bytes().as_deref() == Ok(value))
     }
@@ -3791,7 +3796,7 @@ impl Tft {
         })
     }
 
-    /// Encode a TFT value under the sender rules: operation, filter count,
+    /// Encodes a TFT value under the sender rules: operation, filter count,
     /// unique identifiers, record lengths, and parameters list.
     pub fn to_bytes(&self) -> core::result::Result<Vec<u8>, ValueError> {
         self.to_bytes_mode(false)
@@ -3895,17 +3900,17 @@ impl Tft {
 }
 
 impl TrafficFlowTemplate<'_> {
-    /// Parse this IE as a TFT under the receiver rules.
+    /// Parses this IE as a TFT under the receiver rules.
     pub fn tft(&self) -> Option<Tft> {
         Tft::from_bytes(&self.value)
     }
 
-    /// Parse this IE, classifying any error by ESM cause.
+    /// Parses this IE, classifying any error by ESM cause.
     pub fn parse_tft(&self) -> core::result::Result<Tft, TftError> {
         Tft::parse(&self.value)
     }
 
-    /// Build a raw IE from a typed TFT.
+    /// Creates a raw IE from a typed TFT.
     pub fn from_tft(tft: &Tft) -> core::result::Result<Self, crate::common::ValueError> {
         let value = tft.to_bytes()?;
         crate::common::sized("traffic-flow-template", "octets", value.len(), 1, 255)?;
@@ -3914,34 +3919,34 @@ impl TrafficFlowTemplate<'_> {
 
     /// The sender rule that [`Self::is_well_formed`] checks, as `validate()` says it.
     pub(crate) const SENDER_RULE: &'static str = "the value re-encodes unchanged and does not use the operation \"ignore this IE\", which only a UE uses, in a traffic flow aggregate (TS 24.008 §10.5.6.12)";
-    /// Sender check: the value re-encodes unchanged and does not use
-    /// "Ignore this IE", which only a UE uses, in a traffic flow
-    /// aggregate (TS 24.008 §10.5.6.12).
+    /// Returns whether a sender may send this value. The operation "Ignore this
+    /// IE" is only for a traffic flow aggregate (TS 24.008 §10.5.6.12).
     pub fn is_well_formed(&self) -> bool {
         Tft::from_bytes_strict(&self.value).is_some_and(|tft| tft.operation != TftOperation::Ignore)
     }
 }
 
 impl TrafficFlowAggregateDescription<'_> {
-    /// Parse a traffic flow aggregate under the receiver rules; new
-    /// filters may repeat the identifier 0.
+    /// Decodes the traffic flow aggregate as a receiver does. New filters can
+    /// all have the identifier 0.
     pub fn tft(&self) -> Option<Tft> {
         self.parse_tft().ok()
     }
 
-    /// Parse this IE, classifying any error by ESM cause.
+    /// Parses this IE, classifying any error by ESM cause.
     pub fn parse_tft(&self) -> core::result::Result<Tft, TftError> {
         Tft::parse_mode(&self.value, true)
     }
 
-    /// Build a UE traffic flow aggregate from packet filters and parameters.
+    /// Creates a UE traffic flow aggregate from packet filters and parameters.
     pub fn from_tft(tft: &Tft) -> core::result::Result<Self, ValueError> {
         let value = tft.to_bytes_mode(true)?;
         sized("traffic-flow-aggregate", "octets", value.len(), 1, 255)?;
         Ok(Self::new(value))
     }
 
-    /// The value a UE sends when the IE serves no purpose: "Ignore this IE".
+    /// Returns the value a UE sends when the IE serves no purpose: "Ignore this
+    /// IE".
     pub fn ignore() -> Self {
         Self::new([0x00])
     }
@@ -3949,7 +3954,7 @@ impl TrafficFlowAggregateDescription<'_> {
     /// The sender rule that [`Self::is_well_formed`] checks, as `validate()` says it.
     pub(crate) const SENDER_RULE: &'static str =
         "the value re-encodes unchanged, and new filters use identifier 0 (§9.9.4.15)";
-    /// Sender check: the value re-encodes unchanged, and new filters use
+    /// Returns whether a sender may send this value. New filters have the
     /// identifier 0 (§9.9.4.15).
     pub fn is_well_formed(&self) -> bool {
         self.tft()
@@ -3970,7 +3975,7 @@ gprs_timer_ie!(T3412Value, true);
 #[non_exhaustive]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum T3412ExtendedTimer {
-    /// Unit 111: the IE is treated as not included; use the T3412 value IE.
+    /// The IE counts as absent (unit 111). Use the T3412 value instead.
     NotIncluded,
     /// Timer value 0: T3412 is deactivated.
     Deactivated,
@@ -3999,7 +4004,7 @@ oxirush_utils::bits! {
 crate::common::field_table::table_ie!(T3412ExtendedValue, octets, 1..=1, receives 1);
 
 impl T3412ExtendedValue<'_> {
-    /// Unit and value of the first value octet; extra octets are ignored.
+    /// Returns the unit and the value. It ignores octets after the first.
     pub fn timer(&self) -> Option<(GprsTimer3Unit, u8)> {
         let octet = *self.value.first()?;
         Some((
@@ -4008,8 +4013,8 @@ impl T3412ExtendedValue<'_> {
         ))
     }
 
-    /// Value as interpreted by the UE: unit 110 means 320 hours when the
-    /// carrying message is integrity protected and 1 hour otherwise.
+    /// Returns the value for a UE. The unit 110 is 320 hours if the message is
+    /// integrity protected, and 1 hour if it is not.
     pub fn value_for_ue(&self, integrity_protected: bool) -> Option<T3412ExtendedTimer> {
         let (unit, value) = self.timer()?;
         Some(match unit {
@@ -4022,13 +4027,14 @@ impl T3412ExtendedValue<'_> {
         })
     }
 
-    /// Value as interpreted by the network, for which unit 110 is 320 hours.
+    /// Returns the value as interpreted by the network, for which unit 110 is
+    /// 320 hours.
     pub fn value_for_network(&self) -> Option<T3412ExtendedTimer> {
         self.value_for_ue(true)
     }
 
-    /// Duration in seconds for the UE, or `None` when deactivated, treated
-    /// as not included, or missing.
+    /// Returns the duration in seconds for the UE, or `None` when deactivated,
+    /// treated as not included, or missing.
     pub fn to_seconds_with_integrity(&self, integrity_protected: bool) -> Option<u64> {
         match self.value_for_ue(integrity_protected)? {
             T3412ExtendedTimer::Seconds(seconds) => Some(seconds),
@@ -4036,9 +4042,7 @@ impl T3412ExtendedValue<'_> {
         }
     }
 
-    /// Build from a unit and a timer value of 0 to 31. The value is kept as
-    /// it is given with any unit, the "deactivated" one too: the clause gives
-    /// those bits no meaning then.
+    /// Creates the IE from a unit and a timer value of 0 to 31.
     pub fn from_unit_value(
         unit: GprsTimer3Unit,
         value: u8,
@@ -4049,22 +4053,22 @@ impl T3412ExtendedValue<'_> {
 
     /// The sender rule that [`Self::is_well_formed`] checks, as `validate()` says it.
     pub(crate) const SENDER_RULE: &'static str = "exactly one value octet, not using the deactivated unit (TS 24.008 Table 10.5.163a, NOTE 2)";
-    /// Sender check: exactly one value octet, not using the deactivated unit
-    /// (TS 24.008 Table 10.5.163a, NOTE 2).
+    /// Returns whether a sender may send this value: exactly one value octet,
+    /// not using the deactivated unit (TS 24.008 Table 10.5.163a, NOTE 2).
     pub fn is_well_formed(&self) -> bool {
         self.value.len() == 1 && self.unit() != GprsTimer3Unit::Deactivated
     }
 }
 
 impl IdentityType2 {
-    /// The requested identity (TS 24.008 §10.5.5.9), reading the values
+    /// Returns the requested identity (TS 24.008 §10.5.5.9), reading the values
     /// that table 10.5.142 does not define as IMSI.
     pub fn identity_type(&self) -> IdentityType {
         self.identity_type_strict().unwrap_or(IdentityType::Imsi)
     }
 
-    /// The requested identity, only for a value of table 10.5.142: IMSI,
-    /// IMEI, IMEISV or TMSI.
+    /// Returns the requested identity, only for a value of table 10.5.142:
+    /// IMSI, IMEI, IMEISV or TMSI.
     pub fn identity_type_strict(&self) -> Option<IdentityType> {
         match IdentityType::try_from(self.value & 7) {
             Ok(
@@ -4077,13 +4081,12 @@ impl IdentityType2 {
         }
     }
 
-    /// Raw three-bit identity type, preserving unknown codes.
+    /// Returns the type of identity as a number, also an unknown one.
     pub fn identity_type_raw(&self) -> u8 {
         self.value & 7
     }
 
-    /// The request of the identity `identity_type`, with the spare bit
-    /// cleared: an IMSI, an IMEI, an IMEISV or a TMSI.
+    /// Creates a request for an IMSI, an IMEI, an IMEISV or a TMSI.
     pub fn from_identity_type(
         identity_type: IdentityType,
     ) -> core::result::Result<Self, ValueError> {
@@ -4122,7 +4125,7 @@ oxirush_utils::bits! {
 crate::common::field_table::table_ie!(RequestType, octet, 1..=1, receives 1, code);
 
 impl RequestType {
-    /// Whether the request is for emergency bearer services.
+    /// Returns whether the request is for emergency bearer services.
     pub fn is_emergency(&self) -> bool {
         matches!(
             self.request_type(),
@@ -4130,7 +4133,7 @@ impl RequestType {
         )
     }
 
-    /// Construct a sender value with the spare bit cleared.
+    /// Creates a sender value with the spare bit cleared.
     pub fn from_request_type(request_type: RequestTypeValue) -> Self {
         Self::new(u8::from(request_type))
     }
@@ -4145,7 +4148,7 @@ oxirush_utils::bits! {
 crate::common::field_table::table_ie!(EsmInformationTransferFlag, octet, 1..=1, receives 1);
 
 impl EsmInformationTransferFlag {
-    /// Construct the EIT value with spare bits clear.
+    /// Creates the EIT value with spare bits clear.
     pub fn from_required(required: bool) -> Self {
         Self::new(u8::from(required))
     }
@@ -4198,14 +4201,14 @@ impl Default for EpsNetworkFeatureSupport<'_> {
 }
 
 impl EpsNetworkFeatureSupport<'_> {
-    /// S1-U data transfer as interpreted by the UE: supported when control
-    /// plane CIoT EPS optimization is not indicated.
+    /// Returns whether S1-U data transfer is supported. A UE reads it as
+    /// supported if the IE does not indicate control plane CIoT optimization.
     pub fn s1u_data_supported(&self) -> bool {
         !self.cp_ciot() || self.s1u_data()
     }
 
-    /// Overhead reduction as interpreted by the UE: ignored when control
-    /// plane CIoT EPS optimization is not indicated.
+    /// Returns whether overhead reduction is supported. A UE ignores the bit if
+    /// the IE does not indicate control plane CIoT optimization.
     pub fn ohr_cp_ciot_supported(&self) -> bool {
         self.cp_ciot() && self.ohr_cp_ciot()
     }
@@ -4213,7 +4216,8 @@ impl EpsNetworkFeatureSupport<'_> {
     /// The sender rule that [`Self::is_well_formed`] checks, as `validate()` says it.
     pub(crate) const SENDER_RULE: &'static str =
         "1 to 3 octets, no reserved CS-LCS value, spare bit clear";
-    /// Sender check: 1 to 3 octets, no reserved CS-LCS value, spare bit clear.
+    /// Returns whether a sender may send this value: 1 to 3 octets with a
+    /// defined CS-LCS value and zero spare bits.
     pub fn is_well_formed(&self) -> bool {
         (1..=3).contains(&self.value.len())
             && self.cs_lcs().name().is_some()
@@ -4231,14 +4235,15 @@ oxirush_utils::bits! {
 crate::common::field_table::table_ie!(ReAttemptIndicator, octets, 1..=1, receives 0, trailing);
 
 impl ReAttemptIndicator<'_> {
-    /// Build from the two restriction flags with spare bits clear.
+    /// Creates the IE from the two restriction flags with spare bits clear.
     pub fn from_flags(eplmnc_not_allowed: bool, ratc_not_allowed: bool) -> Self {
         Self::new([(u8::from(eplmnc_not_allowed) << 1) | u8::from(ratc_not_allowed)])
     }
 
     /// The sender rule that [`Self::is_well_formed`] checks, as `validate()` says it.
     pub(crate) const SENDER_RULE: &'static str = "one octet with the spare bits clear";
-    /// Sender check: one octet with the spare bits clear.
+    /// Returns whether a sender may send this value: one octet with the spare
+    /// bits clear.
     pub fn is_well_formed(&self) -> bool {
         matches!(self.value.as_slice(), [octet] if octet & 0xfc == 0)
     }
@@ -4251,8 +4256,9 @@ pub use crate::common::ts24301::{IpHdrCompAdditionalSetupType, IpHdrCompProfiles
 crate::common::ts24301::header_compression_configuration_ie!(HeaderCompressionConfiguration);
 
 impl HeaderCompressionConfigurationStatus<'_> {
-    /// Whether the header compression configuration of EBI 1 to 15 is used
-    /// (bit clear, §9.9.4.27); `None` for other EBIs or a missing octet.
+    /// Returns whether the bearer uses its header compression configuration
+    /// (§9.9.4.27), or `None` for an identity outside 1 to 15 or a missing
+    /// octet.
     pub fn is_configuration_used(&self, ebi: u8) -> Option<bool> {
         if !(1..=15).contains(&ebi) {
             return None;
@@ -4261,15 +4267,16 @@ impl HeaderCompressionConfigurationStatus<'_> {
         Some(octet >> (ebi % 8) & 1 == 0)
     }
 
-    /// EBIs whose configuration is not used. The spare EBI(0) bit and octets
-    /// after the second are ignored.
+    /// Returns the identities of the bearers that do not use their
+    /// configuration.
     pub fn not_used_ebis(&self) -> Vec<u8> {
         (1..=15)
             .filter(|&ebi| self.is_configuration_used(ebi) == Some(false))
             .collect()
     }
 
-    /// Build from the EBIs whose configuration is not used, each 1 to 15.
+    /// Creates the IE from the EBIs whose configuration is not used, each 1 to
+    /// 15.
     pub fn from_not_used_ebis(ebis: &[u8]) -> core::result::Result<Self, ValueError> {
         let mut value = [0u8; 2];
         for (entry, &ebi) in ebis.iter().enumerate() {
@@ -4281,7 +4288,8 @@ impl HeaderCompressionConfigurationStatus<'_> {
 
     /// The sender rule that [`Self::is_well_formed`] checks, as `validate()` says it.
     pub(crate) const SENDER_RULE: &'static str = "two octets with the spare EBI(0) bit clear";
-    /// Sender check: two octets with the spare EBI(0) bit clear.
+    /// Returns whether a sender may send this value: two octets with the spare
+    /// EBI(0) bit clear.
     pub fn is_well_formed(&self) -> bool {
         self.value.len() == 2 && self.value[0] & 0x01 == 0
     }
@@ -4306,7 +4314,7 @@ oxirush_utils::bits! {
 crate::common::field_table::table_ie!(AdditionalUpdateResult, octet, 1..=1, receives 1, code);
 
 impl AdditionalUpdateResult {
-    /// Build with spare bits clear.
+    /// Creates the IE with spare bits clear.
     pub fn from_result(result: AdditionalUpdateResultValue) -> Self {
         Self::new(u8::from(result))
     }
@@ -4321,7 +4329,7 @@ oxirush_utils::bits! {
 crate::common::field_table::table_ie!(TmsiStatus, octet, 1..=1, receives 1);
 
 impl TmsiStatus {
-    /// Build with spare bits clear.
+    /// Creates the IE with spare bits clear.
     pub fn from_valid_tmsi(valid: bool) -> Self {
         Self::new(u8::from(valid))
     }
@@ -4347,7 +4355,7 @@ oxirush_utils::bits! {
 crate::common::field_table::table_ie!(RadioPriority, octet, 1..=1, receives 1, code);
 
 impl RadioPriority {
-    /// Build with spare bit clear.
+    /// Creates the IE with spare bit clear.
     pub fn from_priority_level(level: RadioPriorityLevel) -> Self {
         Self::new(u8::from(level))
     }
@@ -4408,7 +4416,7 @@ pub struct CallingPartyNumber {
     pub type_of_number: u8,
     /// Numbering plan identification (octet 3, bits 4-1).
     pub numbering_plan: u8,
-    /// Presentation and screening indicators of octet 3a; when absent, the
+    /// The presentation and screening indicators (octet 3a). Without them, a
     /// receiver assumes "presentation allowed" and "user provided, not
     /// screened".
     pub presentation_screening: Option<(u8, u8)>,
@@ -4422,8 +4430,7 @@ crate::common::readable::readable!(struct CallingPartyNumber { type_of_number, n
 crate::common::readable::serde_by_readable!(CallingPartyNumber);
 
 impl CallingPartyNumber {
-    /// The value of its members, in their order. A later version may add a
-    /// member that this leaves at its default.
+    /// Creates the value from its members.
     pub fn new(
         type_of_number: u8,
         numbering_plan: u8,
@@ -4440,17 +4447,17 @@ impl CallingPartyNumber {
 }
 
 impl CallingPartyNumber {
-    /// Typed type-of-number value.
+    /// Returns the type-of-number value.
     pub fn type_of_number_value(&self) -> Option<CallingPartyTypeOfNumber> {
         CallingPartyTypeOfNumber::named(self.type_of_number)
     }
 
-    /// Typed numbering-plan value.
+    /// Returns the numbering-plan value.
     pub fn numbering_plan_value(&self) -> Option<CallingPartyNumberingPlan> {
         CallingPartyNumberingPlan::named(self.numbering_plan)
     }
 
-    /// Typed presentation and screening values.
+    /// Returns the presentation and screening values.
     pub fn presentation_screening_values(
         &self,
     ) -> Option<(CallingPartyPresentation, CallingPartyScreening)> {
@@ -4463,7 +4470,7 @@ impl CallingPartyNumber {
 }
 
 impl Cli<'_> {
-    /// Typed calling party number; spare bits are ignored.
+    /// Returns the calling party number. It ignores spare bits.
     pub fn number(&self) -> Option<CallingPartyNumber> {
         let (&first, rest) = self.value.split_first()?;
         let (presentation_screening, digits) = match rest.split_first() {
@@ -4480,8 +4487,8 @@ impl Cli<'_> {
         })
     }
 
-    /// Receiver-side structural check for the extension chain, defined code
-    /// points, and canonical BCD endmark placement; spare bits are ignored.
+    /// Returns whether a receiver accepts this value: defined codes and valid
+    /// digits. It ignores spare bits.
     pub fn receiver_syntax_is_valid(&self) -> bool {
         let Some((&first, rest)) = self.value.split_first() else {
             return false;
@@ -4528,8 +4535,8 @@ impl Cli<'_> {
         ) || number.digits.bytes().all(|digit| digit.is_ascii_digit())
     }
 
-    /// Build from a typed number: codes of Table 10.5.118 and 10.5.120 of
-    /// TS 24.008, digits of its alphabet, and 12 value octets at most.
+    /// Creates the IE from a number (TS 24.008 tables 10.5.118 and 10.5.120),
+    /// 12 octets in total at most.
     pub fn from_number(number: &CallingPartyNumber) -> core::result::Result<Self, ValueError> {
         let defined = "a code of TS 24.008 Table 10.5.118";
         if number.type_of_number_value().is_none() {
@@ -4581,21 +4588,21 @@ impl Cli<'_> {
 }
 
 impl DcnId<'_> {
-    /// The 16-bit DCN-ID (TS 24.008 §10.5.5.35); extra octets are ignored.
+    /// Returns the DCN-ID (TS 24.008 §10.5.5.35).
     pub fn dcn_id(&self) -> Option<u16> {
         let [high, low] = *self.value.first_chunk::<2>()?;
         Some(u16::from_be_bytes([high, low]))
     }
 
-    /// Build from a DCN-ID.
+    /// Creates the IE from a DCN-ID.
     pub fn from_dcn_id(dcn_id: u16) -> Self {
         Self::new(dcn_id.to_be_bytes())
     }
 }
 
 oxirush_utils::named_values! {
-    /// NB-S1 mode DRX value, the DRX cycle parameter T (TS 24.301 Table
-    /// 9.9.3.63.1). T = 1024 is 0110 here but 0111 in the 5GS NB-N1 IE.
+    /// The DRX cycle T of NB-S1 mode (table 9.9.3.63.1). T = 1024 is 0110 here,
+    /// and 0111 in the 5G IE for NB-N1 mode.
     pub enum NbS1DrxValue "" bits 4 others as 0 {
         0 NotSpecified "not specified" tree "not-specified",
         1 T32 "t32" tree "t32",
@@ -4618,14 +4625,15 @@ oxirush_utils::bits! {
 crate::common::field_table::table_ie!(NbS1DrxParameter, octets, 1..=1, receives 1, name);
 
 impl NbS1DrxParameter<'_> {
-    /// Build from a DRX value with the spare bits clear.
+    /// Creates the IE from a DRX value with the spare bits clear.
     pub fn from_drx_value(value: NbS1DrxValue) -> Self {
         Self::new([u8::from(value)])
     }
 
     /// The sender rule that [`Self::is_well_formed`] checks, as `validate()` says it.
     pub(crate) const SENDER_RULE: &'static str = "one octet with a defined value";
-    /// Sender check: one octet with a defined value.
+    /// Returns whether a sender may send this value: one octet with a defined
+    /// value.
     pub fn is_well_formed(&self) -> bool {
         matches!(self.value.as_slice(), [octet] if *octet <= 6)
     }
@@ -4633,13 +4641,13 @@ impl NbS1DrxParameter<'_> {
 
 /// IMSI offset (TS 24.301 §9.9.3.64).
 impl ImsiOffset<'_> {
-    /// The 16-bit IMSI offset; extra octets are ignored.
+    /// Returns the IMSI offset.
     pub fn imsi_offset(&self) -> Option<u16> {
         let [high, low] = *self.value.first_chunk::<2>()?;
         Some(u16::from_be_bytes([high, low]))
     }
 
-    /// Build from an IMSI offset.
+    /// Creates the IE from an IMSI offset.
     pub fn from_imsi_offset(offset: u16) -> Self {
         Self::new(offset.to_be_bytes())
     }
@@ -4654,7 +4662,7 @@ oxirush_utils::named_values! {
 crate::common::enums::values_readable!(NotificationIndicatorValue);
 
 impl NotificationIndicator<'_> {
-    /// Typed indicator; unused and reserved values return `None`.
+    /// Returns the indicator, or `None` if the value is reserved.
     pub fn indicator(&self) -> Option<NotificationIndicatorValue> {
         match self.value.first()? {
             1 => Some(
@@ -4664,18 +4672,18 @@ impl NotificationIndicator<'_> {
         }
     }
 
-    /// Raw indicator octet.
+    /// Returns the indicator octet.
     pub fn indicator_raw(&self) -> Option<u8> {
         self.value.first().copied()
     }
 
-    /// Whether the UE ignores the value: 0x02 to 0x7F are unused.
+    /// Returns whether the UE ignores the value: 0x02 to 0x7F are unused.
     pub fn is_ignorable(&self) -> bool {
         self.indicator_raw()
             .is_some_and(|value| (0x02..=0x7f).contains(&value))
     }
 
-    /// Build from a typed indicator.
+    /// Creates the IE from a indicator.
     pub fn from_indicator(indicator: NotificationIndicatorValue) -> Self {
         Self::new([u8::from(indicator)])
     }
@@ -4711,7 +4719,7 @@ crate::common::readable::readable!(
 crate::common::readable::serde_by_readable!(PacketFlowId);
 
 impl PacketFlowId {
-    /// Decode bits 7-1; the reserved values 4 to 7 return `None`.
+    /// Decodes bits 7 to 1, or returns `None` for the reserved values 4 to 7.
     pub fn from_u8(value: u8) -> Option<Self> {
         match value & 0x7f {
             0 => Some(Self::BestEffort),
@@ -4723,7 +4731,7 @@ impl PacketFlowId {
         }
     }
 
-    /// Wire value; `None` for a dynamic value outside 8 to 127.
+    /// Returns the wire value, or `None` for a dynamic value outside 8 to 127.
     pub fn as_u8(self) -> Option<u8> {
         match self {
             Self::BestEffort => Some(0),
@@ -4736,17 +4744,17 @@ impl PacketFlowId {
 }
 
 impl PacketFlowIdentifier<'_> {
-    /// Typed PFI; the spare bit is ignored and reserved values return `None`.
+    /// Returns the PFI, or `None` if it is reserved.
     pub fn pfi(&self) -> Option<PacketFlowId> {
         PacketFlowId::from_u8(*self.value.first()?)
     }
 
-    /// Raw PFI (bits 7-1).
+    /// Returns the PFI as a number (bits 7-1).
     pub fn pfi_raw(&self) -> Option<u8> {
         self.value.first().map(|octet| octet & 0x7f)
     }
 
-    /// Build from a typed PFI: a dynamic value is 8 to 127.
+    /// Creates the IE from a PFI. A dynamic value is 8 to 127.
     pub fn from_pfi(pfi: PacketFlowId) -> core::result::Result<Self, ValueError> {
         match (pfi, pfi.as_u8()) {
             (_, Some(octet)) => Ok(Self::new([octet])),
@@ -4760,21 +4768,22 @@ impl PacketFlowIdentifier<'_> {
     /// The sender rule that [`Self::is_well_formed`] checks, as `validate()` says it.
     pub(crate) const SENDER_RULE: &'static str =
         "one octet, spare bit clear, and not a reserved value";
-    /// Sender check: one octet, spare bit clear, and not a reserved value.
+    /// Returns whether a sender may send this value: one octet, spare bit
+    /// clear, and not a reserved value.
     pub fn is_well_formed(&self) -> bool {
         matches!(self.value.as_slice(), [octet] if octet & 0x80 == 0) && self.pfi().is_some()
     }
 }
 
 impl TransactionIdentifier<'_> {
-    /// TI flag (octet 3, bit 8): set when the message is sent to the side
-    /// that originated the TI (TS 24.007 §11.2.3.1.3).
+    /// Returns the TI flag (octet 3, bit 8). It is set in a message to the side
+    /// that chose the TI (TS 24.007 §11.2.3.1.3).
     pub fn ti_flag(&self) -> Option<bool> {
         self.value.first().map(|octet| octet & 0x80 != 0)
     }
 
-    /// TI value: TIE when the extension octet is present, otherwise TIO.
-    /// `None` for TIO 7 without an extension, or a reserved TIE of 0 to 6.
+    /// Returns the TI value, or `None` if it is reserved. The value 7 and those
+    /// above are in the extension octet.
     pub fn ti_value(&self) -> Option<u8> {
         match self.value.as_slice() {
             [_, extension, ..] => Some(extension & 0x7f).filter(|&tie| tie >= 7),
@@ -4783,7 +4792,7 @@ impl TransactionIdentifier<'_> {
         }
     }
 
-    /// Build a TI; values 7 to 127 use the extension octet.
+    /// Creates the IE from a TI flag and a value of 0 to 127.
     pub fn from_ti(flag: bool, value: u8) -> core::result::Result<Self, ValueError> {
         let flag = u8::from(flag) << 7;
         match value {
@@ -4796,8 +4805,8 @@ impl TransactionIdentifier<'_> {
     /// The sender rule that [`Self::is_well_formed`] checks, as `validate()` says it.
     pub(crate) const SENDER_RULE: &'static str =
         "spare bits clear, and the extension octet used only for TI values of 7 or greater";
-    /// Sender check: spare bits clear, and the extension octet used only
-    /// for TI values of 7 or greater.
+    /// Returns whether a sender may send this value: zero spare bits, and an
+    /// extension octet only for a value of 7 or more.
     pub fn is_well_formed(&self) -> bool {
         match (self.ti_flag(), self.ti_value()) {
             (Some(flag), Some(value)) => {
@@ -4809,13 +4818,13 @@ impl TransactionIdentifier<'_> {
 }
 
 impl UeRadioCapabilityIdAvailability<'_> {
-    /// Whether a UE radio capability ID is available; values other than 1
-    /// are read as "not available" (Table 9.9.3.58.1).
+    /// Returns whether a UE radio capability ID is available. A receiver reads
+    /// any value other than 1 as "not available" (table 9.9.3.58.1).
     pub fn is_available(&self) -> Option<bool> {
         self.value.first().map(|octet| octet & 0x07 == 1)
     }
 
-    /// Build with the spare bits clear.
+    /// Creates the IE with the spare bits clear.
     pub fn from_available(available: bool) -> Self {
         Self::new([u8::from(available)])
     }
@@ -4830,7 +4839,7 @@ oxirush_utils::bits! {
 crate::common::field_table::table_ie!(UeRadioCapabilityIdRequest, octets, 1..=1, receives 1);
 
 impl UeRadioCapabilityIdRequest<'_> {
-    /// Build with the spare bits clear.
+    /// Creates the IE with the spare bits clear.
     pub fn from_requested(requested: bool) -> Self {
         Self::new([u8::from(requested)])
     }
@@ -4851,8 +4860,8 @@ crate::common::readable::readable!(struct Lai { plmn as plmn, lac });
 crate::common::readable::serde_by_readable!(Lai);
 
 impl LocationAreaIdentification<'_> {
-    /// Typed LAI; `None` for a PLMN that does not decode, which the
-    /// network treats as a deleted LAI.
+    /// Returns the LAI, or `None` if its PLMN is not valid. The network treats
+    /// such a LAI as deleted.
     pub fn lai(&self) -> Option<Lai> {
         let value = self.value.get(..5)?;
         Some(Lai {
@@ -4861,7 +4870,7 @@ impl LocationAreaIdentification<'_> {
         })
     }
 
-    /// Build from a typed LAI.
+    /// Creates the IE from a LAI.
     pub fn from_lai(lai: Lai) -> Self {
         let mut value = lai.plmn.to_nas_octets().to_vec();
         value.extend_from_slice(&lai.lac.to_be_bytes());
@@ -4872,24 +4881,24 @@ impl LocationAreaIdentification<'_> {
 // ── Nonces, signatures, and hashes (TS 24.301 §9.9.3.25, §9.9.3.26, §9.9.3.50) ──
 
 impl Nonce<'_> {
-    /// The 32-bit nonce; `None` unless four octets are present.
+    /// Returns the 32-bit nonce, or `None` unless four octets are present.
     pub fn nonce(&self) -> Option<u32> {
         Some(u32::from_be_bytes(self.value.as_slice().try_into().ok()?))
     }
 
-    /// Build from a 32-bit nonce.
+    /// Creates the IE from a 32-bit nonce.
     pub fn from_nonce(nonce: u32) -> Self {
         Self::new(nonce.to_be_bytes())
     }
 
-    /// Replace the nonce.
+    /// Replaces the nonce.
     pub fn set_nonce(&mut self, nonce: u32) {
         self.value = nonce.to_be_bytes().to_vec().into();
     }
 }
 
 impl PTmsiSignature<'_> {
-    /// The 24-bit P-TMSI signature (TS 24.008 §10.5.5.8).
+    /// Returns the 24-bit P-TMSI signature (TS 24.008 §10.5.5.8).
     pub fn p_tmsi_signature(&self) -> Option<u32> {
         match self.value.as_slice() {
             [high, middle, low] => Some(u32::from_be_bytes([0, *high, *middle, *low])),
@@ -4897,7 +4906,7 @@ impl PTmsiSignature<'_> {
         }
     }
 
-    /// Build from a signature of 24 bits.
+    /// Creates the IE from a signature of 24 bits.
     pub fn from_p_tmsi_signature(signature: u32) -> core::result::Result<Self, ValueError> {
         within("p-tmsi-signature", signature, 0, 0x00ff_ffff)?;
         Ok(Self::new(
@@ -4907,19 +4916,20 @@ impl PTmsiSignature<'_> {
 }
 
 impl HashMme<'_> {
-    /// The 64-bit HashMME (TS 24.301 §9.9.3.50); octets beyond eight are ignored.
+    /// Returns the HashMME (§9.9.3.50), or `None` if there are fewer than 8
+    /// octets.
     pub fn hash_mme(&self) -> Option<[u8; 8]> {
         self.value.get(..8)?.try_into().ok()
     }
 
-    /// Build from a 64-bit HashMME.
+    /// Creates the IE from a 64-bit HashMME.
     pub fn from_hash_mme(hash: [u8; 8]) -> Self {
         Self::new(hash)
     }
 
     /// The sender rule that [`Self::is_well_formed`] checks, as `validate()` says it.
     pub(crate) const SENDER_RULE: &'static str = "exactly eight octets";
-    /// Sender check: exactly eight octets.
+    /// Returns whether a sender may send this value: exactly eight octets.
     pub fn is_well_formed(&self) -> bool {
         self.value.len() == 8
     }
@@ -4928,17 +4938,19 @@ impl HashMme<'_> {
 // ── UE additional security capability (TS 24.301 §9.9.3.53) ─────────────────
 
 impl UeAdditionalSecurityCapability<'_> {
-    /// 5G-EA0 to 5G-EA15 as a bitmap with 5G-EA0 in the most significant bit.
+    /// Returns the 5G-EA0 to 5G-EA15 as a bitmap with 5G-EA0 in the most
+    /// significant bit.
     pub fn ea_bits(&self) -> Option<u16> {
         Some(u16::from_be_bytes(self.value.get(..2)?.try_into().ok()?))
     }
 
-    /// 5G-IA0 to 5G-IA15 as a bitmap with 5G-IA0 in the most significant bit.
+    /// Returns the 5G-IA0 to 5G-IA15 as a bitmap with 5G-IA0 in the most
+    /// significant bit.
     pub fn ia_bits(&self) -> Option<u16> {
         Some(u16::from_be_bytes(self.value.get(2..4)?.try_into().ok()?))
     }
 
-    /// Whether 5G-EA`algo` (0 to 15) is supported.
+    /// Returns whether 5G-EA`algo` (0 to 15) is supported.
     pub fn supports_ea(&self, algo: u8) -> bool {
         algo <= 15
             && self
@@ -4946,7 +4958,7 @@ impl UeAdditionalSecurityCapability<'_> {
                 .is_some_and(|bits| bits & (0x8000 >> algo) != 0)
     }
 
-    /// Whether 5G-IA`algo` (0 to 15) is supported.
+    /// Returns whether 5G-IA`algo` (0 to 15) is supported.
     pub fn supports_ia(&self, algo: u8) -> bool {
         algo <= 15
             && self
@@ -4954,14 +4966,14 @@ impl UeAdditionalSecurityCapability<'_> {
                 .is_some_and(|bits| bits & (0x8000 >> algo) != 0)
     }
 
-    /// Build from the encryption and integrity bitmaps.
+    /// Creates the IE from the encryption and integrity bitmaps.
     pub fn from_capabilities(ea_bits: u16, ia_bits: u16) -> Self {
         let mut value = ea_bits.to_be_bytes().to_vec();
         value.extend_from_slice(&ia_bits.to_be_bytes());
         Self::new(value)
     }
 
-    /// Set 5G-EA`algo` (0 to 15), extending the value to four octets.
+    /// Sets 5G-EA`algo` (0 to 15), extending the value to four octets.
     pub fn set_ea(
         &mut self,
         algo: u8,
@@ -4972,7 +4984,7 @@ impl UeAdditionalSecurityCapability<'_> {
         Ok(self)
     }
 
-    /// Set 5G-IA`algo` (0 to 15), extending the value to four octets.
+    /// Sets 5G-IA`algo` (0 to 15), extending the value to four octets.
     pub fn set_ia(
         &mut self,
         algo: u8,
@@ -4997,7 +5009,7 @@ impl UeAdditionalSecurityCapability<'_> {
 
     /// The sender rule that [`Self::is_well_formed`] checks, as `validate()` says it.
     pub(crate) const SENDER_RULE: &'static str = "exactly four octets";
-    /// Sender check: exactly four octets.
+    /// Returns whether a sender may send this value: exactly four octets.
     pub fn is_well_formed(&self) -> bool {
         self.value.len() == 4
     }
@@ -5033,12 +5045,12 @@ oxirush_utils::bits! {
 crate::common::field_table::table_ie!(MsNetworkCapability, octets, 2..=8, receives 0, trailing);
 
 impl MsNetworkCapability<'_> {
-    /// SS screening indicator (octet 3, bits 4-3).
+    /// Returns the SS screening indicator (octet 3, bits 4-3).
     pub fn ss_screening_indicator(&self) -> Option<u8> {
         self.value.first().map(|octet| (octet >> 2) & 0x03)
     }
 
-    /// Whether GEA/`algo` (2 to 7) is available (octet 4, bits 7-2).
+    /// Returns whether GEA/`algo` (2 to 7) is available (octet 4, bits 7-2).
     pub fn supports_gea(&self, algo: u8) -> bool {
         (2..=7).contains(&algo)
             && self
@@ -5047,7 +5059,7 @@ impl MsNetworkCapability<'_> {
                 .is_some_and(|octet| octet & (0x80 >> (algo - 1)) != 0)
     }
 
-    /// Whether GIA/`algo` (4 to 7) is available (octet 6, bits 7-4).
+    /// Returns whether GIA/`algo` (4 to 7) is available (octet 6, bits 7-4).
     pub fn supports_gia(&self, algo: u8) -> bool {
         (4..=7).contains(&algo)
             && self
@@ -5059,7 +5071,8 @@ impl MsNetworkCapability<'_> {
     /// The sender rule that [`Self::is_well_formed`] checks, as `validate()` says it.
     pub(crate) const SENDER_RULE: &'static str =
         "2 to 8 octets with GEA/1 clear and trailing spare octets zero";
-    /// Sender check: 2 to 8 octets with GEA/1 clear and trailing spare octets zero.
+    /// Returns whether a sender may send this value: 2 to 8 octets where GEA/1
+    /// and the spare octets are zero.
     pub fn is_well_formed(&self) -> bool {
         (2..=8).contains(&self.value.len())
             && !self.gea1()
@@ -5073,7 +5086,8 @@ impl MsNetworkCapability<'_> {
 impl MobileStationClassmark3<'_> {
     /// The sender rule that [`Self::is_well_formed`] checks, as `validate()` says it.
     pub(crate) const SENDER_RULE: &'static str = "at most 32 octets";
-    /// Sender check: at most 32 octets. The CSN.1 content is not decoded.
+    /// Returns whether a sender may send this value: at most 32 octets. The
+    /// CSN.1 content is not decoded.
     pub fn is_well_formed(&self) -> bool {
         self.value.len() <= 32
     }
@@ -5082,8 +5096,8 @@ impl MobileStationClassmark3<'_> {
 // ── Replayed NAS message container (TS 24.301 §9.9.3.51) ────────────────────
 
 impl ReplayedNasMessageContainer<'_> {
-    /// Decode the replayed ATTACH REQUEST or TRACKING AREA UPDATE REQUEST,
-    /// which is carried without a NAS security header.
+    /// Decodes the replayed message: an ATTACH REQUEST or a TRACKING AREA
+    /// UPDATE REQUEST without a security header.
     pub fn decode_as_emm_message(&self) -> crate::common::Result<crate::nas_eps::Message<'_>> {
         use crate::nas_eps::{EmmMessage, Message};
         let message = Message::decode(&self.value)?;
@@ -5102,7 +5116,8 @@ impl ReplayedNasMessageContainer<'_> {
         }
     }
 
-    /// Build the container from a plain ATTACH REQUEST or TRACKING AREA UPDATE REQUEST.
+    /// Creates the container from a plain ATTACH REQUEST or TRACKING AREA
+    /// UPDATE REQUEST.
     pub fn from_emm_message(message: &crate::nas_eps::Message) -> crate::common::Result<Self> {
         use crate::nas_eps::{EmmMessage, Message};
         if !matches!(
@@ -5129,12 +5144,13 @@ oxirush_utils::bits! {
 crate::common::field_table::table_ie!(AdditionalInformationRequested, octet, 1..=1, receives 1);
 
 impl AdditionalInformationRequested {
-    /// Build with spare bits clear.
+    /// Creates the IE with spare bits clear.
     pub fn from_cipher_key_data_requested(requested: bool) -> Self {
         Self::new(u8::from(requested))
     }
 
-    /// Sender check: bits 8 to 2 spare and clear.
+    /// Returns whether a sender may send this value: bits 8 to 2 spare and
+    /// clear.
     pub fn is_well_formed(&self) -> bool {
         self.value & 0xfe == 0
     }
@@ -5153,7 +5169,7 @@ oxirush_utils::bits! {
 crate::common::field_table::table_ie!(AdditionalUpdateType, octet, 1..=1, receives 1);
 
 impl AdditionalUpdateType {
-    /// Build all three fields in one half octet.
+    /// Creates all three fields in one half octet.
     pub fn from_fields(
         sms_only: bool,
         signalling_active: bool,
@@ -5166,8 +5182,8 @@ impl AdditionalUpdateType {
 crate::common::ts24301::control_plane_only_indication_ie!(ControlPlaneOnlyIndication);
 
 impl CsfbResponse {
-    /// Whether the UE accepted CS fallback paging (§9.9.3.5).
-    /// Reserved three-bit values return `None`.
+    /// Returns whether the UE accepted CS fallback paging (§9.9.3.5). Reserved
+    /// three-bit values return `None`.
     pub fn accepted(&self) -> Option<bool> {
         match self.value & 0x07 {
             0 => Some(false),
@@ -5176,30 +5192,30 @@ impl CsfbResponse {
         }
     }
 
-    /// Raw three-bit response value for exact wire preservation.
+    /// Returns the response value as a number, also an unknown one.
     pub fn accepted_raw(&self) -> u8 {
         self.value & 0x07
     }
 
-    /// Build a response with spare bits clear.
+    /// Creates a response with spare bits clear.
     pub fn from_accepted(accepted: bool) -> Self {
         Self::new(u8::from(accepted))
     }
 }
 
 impl ConnectivityType {
-    /// Whether the PDN connection is LIPA (TS 24.008 §10.5.6.19).
-    /// Other received values indicate that no connection type was supplied.
+    /// Returns whether the PDN connection is LIPA (TS 24.008 §10.5.6.19). Other
+    /// received values indicate that no connection type was supplied.
     pub fn is_lipa(&self) -> bool {
         self.value & 0x0f == 1
     }
 
-    /// Build the LIPA or unspecified connection type.
+    /// Creates the LIPA or unspecified connection type.
     pub fn from_lipa(lipa: bool) -> Self {
         Self::new(u8::from(lipa))
     }
 
-    /// Raw connectivity type (bits 4-1).
+    /// Returns the connectivity type as a number (bits 4-1).
     pub fn connectivity_type_raw(&self) -> u8 {
         self.value & 0x0f
     }
@@ -5214,7 +5230,7 @@ oxirush_utils::bits! {
 crate::common::field_table::table_ie!(DeviceProperties, octet, 1..=1, receives 1);
 
 impl DeviceProperties {
-    /// Build with spare bits clear.
+    /// Creates the IE with spare bits clear.
     pub fn from_low_priority(low_priority: bool) -> Self {
         Self::new(u8::from(low_priority))
     }
@@ -5230,30 +5246,31 @@ oxirush_utils::bits! {
 crate::common::field_table::table_ie!(WlanOffloadAcceptability, octet, 1..=1, receives 1);
 
 impl WlanOffloadAcceptability {
-    /// Build from the two access-mode flags with spare bits clear.
+    /// Creates the IE from the two access-mode flags with spare bits clear.
     pub fn from_acceptability(s1: bool, iu: bool) -> Self {
         Self::new(u8::from(s1) | (u8::from(iu) << 1))
     }
 }
 
 impl LinkedEpsBearerIdentity {
-    /// Raw linked EPS bearer identity in bits 1–4 (§9.9.4.6).
+    /// Returns the linked EPS bearer identity as a number (§9.9.4.6).
     pub fn bearer_identity(&self) -> u8 {
         self.value & 0x0f
     }
 
-    /// EPS bearer identity 1 to 15, or `None` for the reserved value 0.
+    /// Returns the EPS bearer identity 1 to 15, or `None` for the reserved
+    /// value 0.
     pub fn ebi(&self) -> Option<u8> {
         Some(self.bearer_identity()).filter(|&ebi| ebi != 0)
     }
 
-    /// Build a linked bearer identity from 1 through 15.
+    /// Creates a linked bearer identity from 1 through 15.
     pub fn from_bearer_identity(identity: u8) -> core::result::Result<Self, ValueError> {
         within("linked-eps-bearer-identity", identity, 1, 15)?;
         Ok(Self::new(identity))
     }
 
-    /// Set an identity from 1 through 15; an error leaves the IE unchanged.
+    /// Sets the EPS bearer identity, 1 to 15.
     pub fn set_bearer_identity(
         &mut self,
         identity: u8,
@@ -5275,7 +5292,7 @@ oxirush_utils::bits! {
 crate::common::field_table::table_ie!(ExtendedEmmCause, octet, 1..=1, receives 1);
 
 impl ExtendedEmmCause {
-    /// Build all four specified flags.
+    /// Creates all four specified flags.
     pub fn from_flags(eutran: bool, eps_optimization: bool, nb_iot: bool, satellite: bool) -> Self {
         Self::new(
             u8::from(eutran)
@@ -5304,24 +5321,26 @@ oxirush_utils::bits! {
 crate::common::field_table::table_ie!(GenericMessageContainerType, octet, 1..=1, receives 1, code);
 
 impl GenericMessageContainerType {
-    /// Whether the value is reserved (0 or 128 to 255) rather than unused.
+    /// Returns whether the value is reserved (0 or 128 to 255) rather than
+    /// unused.
     pub fn is_reserved(&self) -> bool {
         self.value == 0 || self.value >= 128
     }
 
-    /// Build a defined container type.
+    /// Creates a defined container type.
     pub fn from_container_type(kind: GenericMessageContainerTypeValue) -> Self {
         Self::new(u8::from(kind))
     }
 }
 
 impl LcsIndicator {
-    /// Whether the message originated from a mobile-terminated location request (§9.9.3.40).
+    /// Returns whether the message originated from a mobile-terminated location
+    /// request (§9.9.3.40).
     pub fn is_mt_lr(&self) -> bool {
         self.value == 1
     }
 
-    /// Build the mobile-terminated location request indication.
+    /// Creates the mobile-terminated location request indication.
     pub fn mt_lr() -> Self {
         Self::new(1)
     }
@@ -5336,7 +5355,7 @@ oxirush_utils::bits! {
 crate::common::field_table::table_ie!(NetworkPolicy, octet, 1..=1, receives 1);
 
 impl NetworkPolicy {
-    /// Build with spare bits clear.
+    /// Creates the IE with spare bits clear.
     pub fn from_unsecured_redirection_forbidden(forbidden: bool) -> Self {
         Self::new(u8::from(forbidden))
     }
@@ -5351,7 +5370,7 @@ oxirush_utils::bits! {
 crate::common::field_table::table_ie!(GutiType, octet, 1..=1, receives 1);
 
 impl GutiType {
-    /// Build with spare bits clear.
+    /// Creates the IE with spare bits clear.
     pub fn from_mapped(mapped: bool) -> Self {
         Self::new(u8::from(mapped))
     }
@@ -5376,7 +5395,7 @@ oxirush_utils::bits! {
 crate::common::field_table::table_ie!(PagingIdentity, octet, 1..=1, receives 1, name);
 
 impl PagingIdentity {
-    /// The IE of a paging identity, with the spare bits zero.
+    /// Returns the IE of a paging identity, with the spare bits zero.
     pub fn from_paging_identity(identity: PagingIdentityValue) -> Self {
         Self::new(u8::from(identity))
     }
@@ -5402,7 +5421,7 @@ oxirush_utils::bits! {
 crate::common::field_table::table_ie!(SmsServicesStatus, octet, 1..=1, receives 1, code);
 
 impl SmsServicesStatus {
-    /// Build a defined status with spare bit clear.
+    /// Creates a defined status with spare bit clear.
     pub fn from_status(status: SmsServicesStatusValue) -> Self {
         Self::new(u8::from(status))
     }
@@ -5417,7 +5436,7 @@ oxirush_utils::bits! {
 crate::common::field_table::table_ie!(UeInformationRequest, octet, 1..=1, receives 1);
 
 impl UeInformationRequest {
-    /// Build with spare bits clear.
+    /// Creates the IE with spare bits clear.
     pub fn from_requested(requested: bool) -> Self {
         Self::new(u8::from(requested))
     }
@@ -5432,7 +5451,7 @@ oxirush_utils::bits! {
 crate::common::field_table::table_ie!(UeRadioCapabilityInformationUpdateNeeded, octet, 1..=1, receives 1);
 
 impl UeRadioCapabilityInformationUpdateNeeded {
-    /// Build with spare bits clear.
+    /// Creates the IE with spare bits clear.
     pub fn from_update_needed(needed: bool) -> Self {
         Self::new(u8::from(needed))
     }
@@ -5446,35 +5465,36 @@ impl Default for CipheringKeySequenceNumber {
 }
 
 impl CipheringKeySequenceNumber {
-    /// Key sequence number in bits 1–3 (TS 24.008 §10.5.1.2).
-    /// Value 7 means no key is available in UE-to-network messages.
+    /// Returns the key sequence number (bits 3 to 1, TS 24.008 §10.5.1.2). From
+    /// a UE, 7 means that no key is available.
     pub fn key_sequence_number(&self) -> u8 {
         self.value & 0x07
     }
 
-    /// Key sequence number 0 to 6, or `None` when no key is available.
+    /// Returns the key sequence number 0 to 6, or `None` when no key is
+    /// available.
     pub fn key_sequence_number_strict(&self) -> Option<u8> {
         let value = self.key_sequence_number();
         (value != 7).then_some(value)
     }
 
-    /// Whether no key is available (value 111).
+    /// Returns whether no key is available (value 111).
     pub fn no_key_available(&self) -> bool {
         self.key_sequence_number() == 7
     }
 
-    /// Build a three-bit key sequence number with the spare bit clear.
+    /// Creates a three-bit key sequence number with the spare bit clear.
     pub fn from_key_sequence_number(sequence: u8) -> core::result::Result<Self, ValueError> {
         within("key-sequence", sequence, 0, 7)?;
         Ok(Self::new(sequence))
     }
 
-    /// Build the "no key is available" value.
+    /// Creates the "no key is available" value.
     pub fn from_no_key() -> Self {
         Self::new(7)
     }
 
-    /// Set the key sequence number, which has three bits.
+    /// Sets the key sequence number, 0 to 7.
     pub fn set_key_sequence_number(
         &mut self,
         sequence: u8,
@@ -5494,7 +5514,7 @@ oxirush_utils::bits! {
 crate::common::field_table::table_ie!(MsNetworkFeatureSupport, octet, 1..=1, receives 1);
 
 impl MsNetworkFeatureSupport {
-    /// Build with spare bits clear.
+    /// Creates the IE with spare bits clear.
     pub fn from_extended_periodic_timers_supported(supported: bool) -> Self {
         Self::new(u8::from(supported))
     }
@@ -5513,22 +5533,22 @@ oxirush_utils::named_values! {
 crate::common::enums::values_readable!(LlcSapi);
 
 impl LlcServiceAccessPointIdentifier {
-    /// LLC SAPI in bits 1–4 (TS 24.008 §10.5.6.9).
+    /// Returns the LLC SAPI in bits 1–4 (TS 24.008 §10.5.6.9).
     pub fn sapi(&self) -> Option<u8> {
         self.llc_sapi().map(u8::from)
     }
 
-    /// Typed LLC SAPI; reserved codes return `None`.
+    /// Returns the LLC SAPI, or `None` if it is reserved.
     pub fn llc_sapi(&self) -> Option<LlcSapi> {
         LlcSapi::named(self.value & 0x0f)
     }
 
-    /// Raw LLC SAPI (bits 4-1).
+    /// Returns the LLC SAPI as a number (bits 4-1).
     pub fn sapi_raw(&self) -> u8 {
         self.value & 0x0f
     }
 
-    /// Build an assigned LLC SAPI, or zero for an unassigned SAPI.
+    /// Creates an assigned LLC SAPI, or zero for an unassigned SAPI.
     pub fn from_sapi(sapi: u8) -> core::result::Result<Self, ValueError> {
         LlcSapi::named(sapi & 0x0f)
             .filter(|_| sapi <= 0x0f)
@@ -5540,19 +5560,19 @@ impl LlcServiceAccessPointIdentifier {
             ))
     }
 
-    /// Build from a typed LLC SAPI with the spare bits clear.
+    /// Creates the IE from a LLC SAPI with the spare bits clear.
     pub fn from_llc_sapi(sapi: LlcSapi) -> Self {
         Self::new(u8::from(sapi))
     }
 }
 
 impl SsCode {
-    /// Supplementary service code (TS 24.301 §9.9.3.39).
+    /// Returns the supplementary service code (TS 24.301 §9.9.3.39).
     pub fn code(&self) -> u8 {
         self.value
     }
 
-    /// Build from the TS 29.002 service code byte.
+    /// Creates the IE from the TS 29.002 service code byte.
     pub fn from_code(code: u8) -> Self {
         Self::new(code)
     }
@@ -5560,11 +5580,13 @@ impl SsCode {
 
 // Raw value access for IEs whose counterpart in the other protocol has it.
 
-/// The `Display` of the IEs that have one of their own, which the `Display` of
-/// a message shows: a cause by its number and its name, `#22 (Congestion)`; a
-/// timer with its unit; RAND, AUTN and AUTS whole, as they travel in clear, and
-/// a key by its length alone; an identity whole, as the service based
-/// interfaces write it; the message that a container carries.
+/// The `Display` of the IEs that have one of their own. The `Display` of a
+/// message shows them.
+///
+/// A cause has its number and its name, `#22 (Congestion)`. A timer has its
+/// unit. RAND, AUTN and AUTS are whole, because they are sent in clear. A key
+/// is only its length. An identity is whole, as the service based interfaces
+/// write it.
 mod shown {
     use crate::common::display;
     use crate::nas_eps::*;
@@ -5624,9 +5646,10 @@ mod shown {
         }
     }
 
-    /// An EPS mobile identity, whole, as the service based interfaces write
-    /// it: `4g-guti-...`, `imsi-...` or `imei-...`. One whose octets do not
-    /// read as its type shows them.
+    /// Formats the identity as the service based interfaces write it:
+    /// `4g-guti-...`, `imsi-...` or `imei-...`.
+    ///
+    /// It prints the octets of an identity that does not decode.
     impl fmt::Display for EpsMobileIdentity<'_> {
         fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
             if let Some(guti) = self.as_guti() {
@@ -5647,9 +5670,10 @@ mod shown {
         }
     }
 
-    /// A mobile identity of TS 24.008, whole: `imsi-...`, `imei-...`,
-    /// `imeisv-...`, `tmsi-c0000001` or `no identity`. One of another type, as
-    /// a TMGI, shows its octets.
+    /// Formats the identity: `imsi-...`, `imei-...`, `imeisv-...`,
+    /// `tmsi-c0000001` or `no identity`.
+    ///
+    /// It prints the octets of an identity of another type, such as a TMGI.
     impl fmt::Display for MobileIdentity<'_> {
         fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
             if let Some(imsi) = self.as_imsi() {
@@ -5706,8 +5730,7 @@ mod shown {
         }
     }
 
-    /// A T3412 extended value, as a UE reads it in an integrity protected
-    /// message: `54 min`, `deactivated`, or `not included` for unit 111.
+    /// Formats the timer as `54 min`, `deactivated` or `not included`.
     impl fmt::Display for T3412ExtendedValue<'_> {
         fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
             match self.value_for_ue(true) {
@@ -5826,8 +5849,8 @@ mod shown {
         }
     }
 
-    /// What a replayed NAS message container carries: the ATTACH REQUEST or
-    /// the TRACKING AREA UPDATE REQUEST, or its length.
+    /// Formats the message in the container. If it does not decode, prints the
+    /// length.
     impl fmt::Display for ReplayedNasMessageContainer<'_> {
         fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
             match self.decode_as_emm_message() {

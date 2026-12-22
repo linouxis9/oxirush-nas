@@ -24,13 +24,10 @@ use crate::prelude::*;
 use core::fmt;
 use oxirush_utils::fields::{Borrowing, MakeOctets};
 
-/// Errors that can occur during NAS message encoding or decoding.
+/// Why a message or an IE does not decode, encode or verify.
 ///
-/// The structured variants map to the receiver actions of TS 24.301 and
-/// TS 24.501 chapter 7: a message that is too short or has an unknown
-/// protocol discriminator is ignored (§7.2, TS 24.007 §11.2.3.1.1), an
-/// unknown message type is answered with a STATUS message carrying cause #97
-/// (§7.4), and an invalid mandatory IE with cause #96 (§7.5).
+/// Chapter 7 of TS 24.501 and TS 24.301 says what a receiver does for each
+/// error. `Message::answer_to` returns its answer.
 ///
 /// ```
 /// use oxirush_nas::Error;
@@ -48,115 +45,103 @@ use oxirush_utils::fields::{Borrowing, MakeOctets};
 #[non_exhaustive]
 #[derive(Clone, PartialEq, Eq)]
 pub enum Error {
-    /// The octets end before the value that is read from them does: an IE
-    /// or a part of one that is decoded alone is cut short.
+    /// The octets end inside a value. This is the error of an IE that is
+    /// decoded alone.
     BufferTooShort,
 
-    /// The message type octet is not that of a message of the sublayer
-    /// (§7.4).
+    /// The message type does not exist. A receiver answers with a STATUS
+    /// message, cause
+    /// #97 (§7.4).
     UnknownMessageType(u8),
 
-    /// What is to be encoded has no octets: a value that its field cannot
-    /// hold, a header that is not that of its message, or a tree
-    /// that does not describe a message.
+    /// The message or the tree cannot be encoded. The text says why.
     EncodingError(String),
 
-    /// The octets are not those of what is decoded.
+    /// The octets are not what was expected. The text says why.
     DecodingError(String),
 
-    /// The message is shorter than its header (§7.2).
+    /// The message ends inside its header. A receiver ignores it (§7.2).
     MessageTooShort,
 
-    /// The first octet of the message does not have a protocol discriminator
-    /// that the decoder handles: an extended protocol discriminator of 5GMM
-    /// (0x7e) or 5GSM (0x2e) for `nas_5gs`, a protocol discriminator of EMM
-    /// (7) or ESM (2) in bits 4 to 1 for `nas_eps`. The octet is kept.
+    /// The first octet is not that of a message of this system. A receiver
+    /// ignores the message.
+    ///
+    /// A 5G message starts with `7e` or `2e`. The first octet of a 4G message
+    /// ends with `7` or `2`.
     UnknownProtocolDiscriminator(u8),
 
-    /// The security header type is reserved (Table 9.3.1).
+    /// The security header type is reserved (table 9.3.1).
     ReservedSecurityHeaderType(u8),
 
-    /// The session management message type is unknown. The header
-    /// identities are kept for the STATUS message (§7.4): the EPS bearer
-    /// identity or PDU session identity, and the PTI.
+    /// The type of a 5GSM or ESM message does not exist. A receiver answers
+    /// with a STATUS message, cause #97 (§7.4).
     UnknownSessionMessageType {
-        /// EPS bearer identity or PDU session identity.
+        /// The PDU session identity or the EPS bearer identity.
         identity: u8,
-        /// Procedure transaction identity.
+        /// The procedure transaction identity.
         pti: u8,
-        /// Message type octet.
+        /// The message type.
         message_type: u8,
     },
 
-    /// The PDU session identity of a 5GSM message is reserved (16 to 255,
-    /// TS 24.501 §9.4). The header identities and message type are kept: the
-    /// network answers a PDU SESSION MODIFICATION REQUEST or PDU SESSION
-    /// RELEASE REQUEST with a reject carrying cause #43 and that PTI, and
-    /// ignores other messages; the UE ignores the message (§7.3.2).
+    /// The PDU session identity of a 5GSM message is above 15 (TS 24.501
+    /// §7.3.2).
+    ///
+    /// A network rejects a request to modify or release this session with cause
+    /// #43. It ignores any other message, and so does a UE.
     ReservedPduSessionIdentity {
-        /// PDU session identity.
+        /// The PDU session identity.
         identity: u8,
-        /// Procedure transaction identity.
+        /// The procedure transaction identity.
         pti: u8,
-        /// Message type octet.
+        /// The message type.
         message_type: u8,
     },
 
-    /// A mandatory IE is missing or syntactically incorrect (§7.5.1). `ie`
-    /// is the IE, `fault` what is wrong with it, and `reason` why a value
-    /// that is syntactically incorrect is not one of its type, where the
-    /// value says it: the error of oxirush-utils for an identity.
+    /// A mandatory IE is missing or malformed. A receiver answers with cause
+    /// #96 (§7.5).
     InvalidMandatoryIe {
-        /// The IE, by the name of its table.
+        /// The IE.
         ie: IeName,
         /// What is wrong with the IE.
         fault: IeFault,
-        /// Why its value is not one of its type, when it says it. It is
-        /// boxed, so that an error stays four words.
+        /// More about a value that is malformed, if there is more to say.
         reason: Option<Box<String>>,
     },
 
-    /// An unknown IE that is encoded as "comprehension required" is cut
-    /// short: the message ends inside it, and nothing tells where it ends.
-    /// It is answered as an invalid mandatory IE is (§7.5.1 and §7.6.1).
+    /// The message ends inside an unknown IE that the receiver must understand.
+    /// A receiver answers with cause #96 (§7.5.1 and §7.6.1).
     UnknownIeCutShort {
         /// The IEI of the IE.
         iei: u8,
-        /// The octets from the IEI to the end of the message.
+        /// The number of octets from the IEI to the end of the message.
         octets: usize,
     },
 
-    /// Every NAS COUNT of the direction was used with the keys of the
-    /// security context: it protects and verifies nothing more in that
-    /// direction, and the network activates new keys before this happens
-    /// (TS 24.501 and TS 24.301 §4.4.3.5).
+    /// Every NAS COUNT of this direction was used. The context needs new keys
+    /// (§4.4.3.5).
     NasCountExhausted,
 
-    /// The message authentication code is right, and the message under it
-    /// is refused for the reason `error`: it does not decode, or it is not
-    /// one that its security header type or its direction protects. Its NAS
-    /// COUNT is used, as that of every message whose code is right
-    /// (TS 24.501 and TS 24.301 §4.4.3.3). `plain` is the message under the
-    /// security header, deciphered, which a receiver answers:
-    /// `answer_to_refused` reads it. `Debug` prints its length: it can hold a
-    /// password.
+    /// The MAC is right, but the message does not decode or is not allowed. Its
+    /// NAS COUNT was used.
+    ///
+    /// `Message::answer_to_refused` returns the answer.
     AuthenticMessageRefused {
-        /// Why the plain message is refused.
+        /// What is wrong with the message.
         error: Box<Error>,
-        /// The octets of the plain message.
+        /// The plain octets of the message. `Debug` prints only their length,
+        /// because they can contain a password.
         plain: Box<[u8]>,
     },
 
-    /// A security context is asked for what it does not do: an algorithm
-    /// that the specification reserves, NIA0 or EIA0 with another
-    /// ciphering algorithm than the null one (TS 33.501 §5.5.2, TS 33.401
-    /// §5.1.4.1), or a header type that does not protect a message as it is
-    /// asked to.
+    /// The security context does not do this. The text says why, such as a
+    /// reserved algorithm or a header type that protects nothing.
     SecurityRefused(String),
-    /// The NAS MAC does not match. The COUNTs are unchanged. TS 24.301 and
-    /// TS 24.501 §4.4.4.3 still let a receiver process some messages, such
-    /// as ATTACH REQUEST, from an integrity-only envelope: decode the PDU
-    /// without the security context to do so.
+    /// The MAC is wrong, or the message is a replay. The security context did
+    /// not change.
+    ///
+    /// A receiver still processes some messages in this case, such as an ATTACH
+    /// REQUEST (§4.4.4.3). Read them with `Message::decode`.
     IntegrityCheckFailed,
 }
 
@@ -284,8 +269,8 @@ impl core::error::Error for Error {
     }
 }
 
-/// A function that builds the IEs of a message and encodes it has one
-/// error: `?` takes what a constructor refuses as what is not encoded.
+/// `?` converts the error of a constructor, so that a function that builds and
+/// encodes a message needs one error type.
 ///
 /// ```
 /// use oxirush_nas::nas_5gs::*;
@@ -308,10 +293,9 @@ impl From<crate::common::ValueError> for Error {
     }
 }
 
-/// An IE of a message, which an error names: `Display` and `Debug` print
-/// its name in the table of the message, `5gs-mobile-identity`, and
-/// [`IeName::field`] is the field of the message struct that it is decoded
-/// into, `fgs_mobile_identity`.
+/// The name of an IE in an error.
+///
+/// It prints as the specification writes it, such as `5gs-mobile-identity`.
 ///
 /// ```
 /// use oxirush_nas::IeName;
@@ -325,12 +309,12 @@ impl From<crate::common::ValueError> for Error {
 pub struct IeName(&'static str);
 
 impl IeName {
-    /// The IE of the field `field` of a message struct.
+    /// Creates the name of the IE in the field `field` of a message struct.
     pub const fn of(field: &'static str) -> Self {
         Self(field)
     }
 
-    /// The field of the message struct that the IE is decoded into.
+    /// Returns the field of the message struct, such as `fgs_mobile_identity`.
     pub const fn field(&self) -> &'static str {
         self.0
     }
@@ -348,8 +332,7 @@ impl fmt::Debug for IeName {
     }
 }
 
-/// What is wrong with a mandatory IE that a message cannot be decoded
-/// without.
+/// What is wrong with a mandatory IE.
 #[non_exhaustive]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum IeFault {
@@ -357,9 +340,9 @@ pub enum IeFault {
     Missing,
     /// The message ends inside the IE.
     Truncated,
-    /// The IE is shorter than the message table lets it be.
+    /// The IE is shorter than the message allows.
     TooShort,
-    /// The value of the IE is syntactically incorrect.
+    /// The value of the IE is malformed.
     Syntax,
 }
 
@@ -374,8 +357,8 @@ impl fmt::Display for IeFault {
     }
 }
 
-/// The text of [`Error::UnknownProtocolDiscriminator`]: an octet that
-/// starts a message of the other system says which decoder reads it.
+/// The text of [`Error::UnknownProtocolDiscriminator`]. It names the other
+/// decoder for an octet that starts a message of the other system.
 fn unknown_protocol_discriminator(octet: u8) -> String {
     let other = match (octet, octet & 0x0f) {
         (0x7e, _) => " of a 5GMM message: decode it with `nas_5gs`",
@@ -396,15 +379,13 @@ fn unknown_protocol_discriminator(octet: u8) -> String {
     }
 }
 
-/// Result type for NAS operations
+/// A [`Result`](core::result::Result) with the [`Error`] of this crate.
 pub type Result<T> = core::result::Result<T, Error>;
 
-/// Encode a NAS IE or message.
+/// Encodes a message or an IE.
 ///
-/// A message encodes to its octets, header first. An IE encodes as it is in
-/// a message without its IEI: its length indicator, if its format has one,
-/// and its value (TS 24.007 §11.2.1.1). The IEI of an optional IE is that of
-/// the message table, which the message writes.
+/// A message is its header and its IEs. An IE is its value, after its length if
+/// it has one. The message writes the IEI before an optional IE.
 ///
 /// ```
 /// use oxirush_nas::{Decode, Encode};
@@ -417,24 +398,21 @@ pub type Result<T> = core::result::Result<T, Error>;
 /// assert_eq!(Dnn::decode(&octets).unwrap(), dnn);
 /// ```
 pub trait Encode {
-    /// Append the octets of `self` to `out`.
+    /// Appends the encoding to `out`.
     fn encode_into(&self, out: &mut Vec<u8>) -> Result<()>;
 
-    /// How many octets [`encode_into`](Self::encode_into) appends, when it succeeds.
+    /// Returns the length of the encoding.
     fn encoded_len(&self) -> usize;
 
-    /// The octets that [`encode`](Self::encode) reserves: [`encoded_len`](Self::encoded_len),
-    /// or a bound that costs less to find. A message reads its mandatory IEs and each
-    /// optional IE that its table allows more than 257 octets, and counts the others at the
-    /// longest that its table allows, present or not, up to 128 octets in all: a message of
-    /// the most common kinds has no IE read but a few, and encodes in one allocation unless
-    /// its shorter IEs take more than 128 octets.
+    /// Returns the capacity that [`encode`](Self::encode) reserves.
+    ///
+    /// It is [`encoded_len`](Self::encoded_len), or an estimate that is faster
+    /// to compute.
     fn encoded_capacity(&self) -> usize {
         self.encoded_len()
     }
 
-    /// The octets of `self`, in one allocation while they fit
-    /// [`encoded_capacity`](Self::encoded_capacity).
+    /// Returns the encoding.
     fn encode(&self) -> Result<Vec<u8>> {
         let mut out = Vec::with_capacity(self.encoded_capacity());
         self.encode_into(&mut out)?;
@@ -442,11 +420,10 @@ pub trait Encode {
     }
 }
 
-/// Decode a NAS IE or message: what [`Encode`] writes.
+/// Decodes a message or an IE.
 ///
-/// A value of octets borrows them from the input: `decode` copies none, but
-/// those of the IEs that a message keeps unread in its `unknown_ies`, and
-/// `into_owned()` of the value copies them when it is to be kept.
+/// The value borrows the octets that it was decoded from. Call
+/// [`into_owned()`](crate::IntoOwned::into_owned) to keep it.
 ///
 /// ```
 /// use oxirush_nas::Decode;
@@ -461,20 +438,18 @@ pub trait Encode {
 /// assert!(Dnn::decode(&octets).is_err());
 /// ```
 pub trait Decode<'a>: Sized {
-    /// Read `Self` from the front of `input`, which is left at the octets
-    /// that follow it, with each value of octets made by `M`: borrowed from
-    /// `input` ([`Borrowing`]) or copied ([`Copying`](crate::Copying), for a value of
-    /// `'static`).
+    /// Decodes a value from the start of `input`, and moves `input` past it.
+    ///
+    /// `M` says whether the value borrows its octets ([`Borrowing`]) or copies
+    /// them ([`Copying`](crate::Copying)).
     fn decode_from_with<'i, M: MakeOctets<'i, 'a>>(input: &mut &'i [u8]) -> Result<Self>;
 
-    /// Read `Self` from the front of `input`, which is left at the octets
-    /// that follow it.
+    /// Decodes a value from the start of `input`, and moves `input` past it.
     fn decode_from(input: &mut &'a [u8]) -> Result<Self> {
         Self::decode_from_with::<Borrowing>(input)
     }
 
-    /// The value that `octets` are, all of them: octets that follow it are
-    /// an error.
+    /// Decodes `octets`. Octets after the end of the value are an error.
     fn decode(mut octets: &'a [u8]) -> Result<Self> {
         let value = Self::decode_from(&mut octets)?;
         match octets.len() {
@@ -483,13 +458,8 @@ pub trait Decode<'a>: Sized {
         }
     }
 
-    /// Read `Self` from the front of `input` as [`Self::decode_from_with`]
-    /// does, and keep what it refuses of a mandatory IE that has its octets:
-    /// the IE comes back as it is, and the refusal is added to `faults`, the
-    /// [`Error::InvalidMandatoryIe`] that `decode_from` returns for it.
-    /// A message does this for its mandatory IEs, so that a receiver can
-    /// read the rest of a message that it is to reject (TS 24.501 and
-    /// TS 24.301 §7.5); a type that has none decodes as `decode_from`.
+    /// [`Self::decode_from_with`] that keeps a malformed mandatory IE, and adds
+    /// its error to `faults`.
     fn decode_lenient_from_with<'i, M: MakeOctets<'i, 'a>>(
         input: &mut &'i [u8],
         faults: &mut Vec<Error>,
@@ -498,40 +468,38 @@ pub trait Decode<'a>: Sized {
         Self::decode_from_with::<M>(input)
     }
 
-    /// [`Self::decode_lenient_from_with`], borrowing the octets.
+    /// [`Self::decode_lenient_from_with`] that borrows the octets.
     fn decode_lenient_from(input: &mut &'a [u8], faults: &mut Vec<Error>) -> Result<Self> {
         Self::decode_lenient_from_with::<Borrowing>(input, faults)
     }
 }
 
-/// How a message is read beyond what its octets say: who sent it, and what
-/// a receiver takes beyond the rules of TS 24.501 and TS 24.301 from a peer
-/// that does not follow them. `decode_with` and `decode_lenient` of
-/// [`nas_5gs::Message`](crate::nas_5gs::Message) and
-/// [`nas_eps::Message`](crate::nas_eps::Message) read a message by them.
+/// How to read a message: its direction, and what to accept from a sender that
+/// does not follow the specification.
+///
+/// [`nas_5gs::Message::decode_with`](crate::nas_5gs::Message::decode_with) and
+/// [`nas_eps::Message::decode_with`](crate::nas_eps::Message::decode_with) take
+/// it.
 #[non_exhaustive]
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct DecodeOptions {
-    /// Take a known optional IE that comes after one that the message
-    /// table places after it, where §7.6.2 has a receiver ignore it, as
-    /// other implementations do: `validate()` reports each one as out of the
-    /// order of the table, and the message is encoded in the order it came.
+    /// Accepts an optional IE that is out of sequence. By default, a receiver
+    /// ignores it (§7.6.2). `validate()` reports it in both cases.
     pub out_of_sequence: bool,
-    /// The direction the message was sent in, where its octets do not say
-    /// it: TS 24.301 has one message type for the DETACH REQUEST of the UE
-    /// and for that of the network. `None` reads the one that the octets
-    /// fit. A 5GS message says its direction by its type, and needs none.
+    /// The direction of the message. Only a DETACH REQUEST of 4G needs it: the
+    /// UE and the network send this message with the same type. With `None`,
+    /// the decoder guesses the direction from the contents.
     pub direction: Option<Direction>,
 }
 
 impl DecodeOptions {
-    /// The rules of the specifications, which [`Decode::decode`] follows.
+    /// The rules of the specification, as [`Decode::decode`] applies them.
     pub const STRICT: Self = Self {
         out_of_sequence: false,
         direction: None,
     };
 
-    /// These options, taking the known optional IEs out of sequence too.
+    /// Accepts optional IEs that are out of sequence.
     pub const fn with_out_of_sequence(self) -> Self {
         Self {
             out_of_sequence: true,
@@ -539,7 +507,7 @@ impl DecodeOptions {
         }
     }
 
-    /// These options, for a message sent in `direction`.
+    /// Sets the direction of the message.
     pub const fn with_direction(self, direction: Direction) -> Self {
         Self {
             direction: Some(direction),
@@ -548,10 +516,9 @@ impl DecodeOptions {
     }
 }
 
-/// How a decoder reads a message: what it does with a mandatory IE that has
-/// its octets and is not one of its type (without a list it refuses the
-/// message, and with one it keeps the IE and adds the refusal to the list),
-/// and the options of a receiver.
+/// How a decoder reads a message: its options, and what it does with a
+/// malformed mandatory IE. With a list of faults, it keeps the IE and adds the
+/// error to the list. Without one, it refuses the message.
 pub(crate) struct Reading<'b> {
     pub(crate) faults: Option<&'b mut Vec<Error>>,
     pub(crate) options: DecodeOptions,
@@ -628,9 +595,8 @@ pub(crate) fn decode_boxed<'i, 'a, T: Keeping<'a>, M: MakeOctets<'i, 'a>>(
     Ok(message)
 }
 
-/// [`Error::BufferTooShort`], for `ok_or_else`: the error is made when
-/// it is returned. `ok_or` makes it on every call and drops it, and the drop
-/// of a `Error` is a call, as one error keeps another.
+/// [`Error::BufferTooShort`], for `ok_or_else`: `ok_or` would make and drop an
+/// error on every call.
 pub(crate) fn too_short() -> Error {
     Error::BufferTooShort
 }
@@ -641,16 +607,13 @@ pub(crate) fn trailing(count: usize) -> Error {
     Error::DecodingError(format!("{count} octet{plural} after the end"))
 }
 
-/// Maximum allowed IE value length in bytes.
-///
-/// The length indicator of a type 6 IE has two octets (TS 24.007 §11.2.1.1).
+/// The largest length of the value of an IE, in octets.
 pub const MAX_IE_VALUE_LENGTH: usize = 65535;
 
-/// Reading from the front of octets: a slice that shrinks as it is read.
+/// Reading from the front of octets.
 ///
-/// The methods that return a value take as many octets as it has, and panic
-/// when there are fewer, as an index out of a slice does: each is called
-/// after `remaining()` was checked, or through [`Reader::take`].
+/// The methods that return a value panic if there are too few octets. Check
+/// `remaining()` first, or use [`Reader::take`].
 pub(crate) trait Reader<'a> {
     /// How many octets are left.
     fn remaining(&self) -> usize;

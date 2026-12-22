@@ -15,8 +15,7 @@
    limitations under the License.
 */
 
-//! The IE types that one NAS specification defines and the other reuses:
-//! one type for both protocols, which `nas_5gs` and `nas_eps` re-export.
+//! The IE types that 5G and 4G share. `nas_5gs` and `nas_eps` re-export them.
 
 use crate::common::{
     Decode, Encode, Error, Reader, Result, nas_ie_lv, nas_ie_lve, nas_ie_v, nas_ie_v_fixed,
@@ -139,8 +138,8 @@ nas_ie_lv!(
 nas_ie_lv!(
     /// Authentication response parameter (TS 24.301 §9.9.3.4; TS 24.501 §9.11.3.17). LV format.
     ///
-    /// RES of EPS, or RES\* of 5GS. Both are keys of the challenge: `Debug`
-    /// and the `Display` of a message print their length alone.
+    /// It contains RES in 4G and RES\* in 5G. `Debug` and `Display` print only
+    /// the length.
     ///
     /// ```
     /// use oxirush_nas::nas_5gs::AuthenticationResponseParameter;
@@ -152,7 +151,7 @@ nas_ie_lv!(
     /// assert_eq!(res.res(), [1, 2, 3, 4, 5, 6, 7, 8]);
     /// assert!(AuthenticationResponseParameter::from_res(&[1, 2, 3]).is_err());
     ///
-    /// // `{:?}` shows how long it is, and not what it is
+    /// // `{:?}` hides the value
     /// assert_eq!(
     ///     format!("{parameter:?}"),
     ///     "AuthenticationResponseParameter { value: hidden (16 octets) }"
@@ -231,24 +230,24 @@ nas_ie_lv!(
 // ── Methods beyond the grammars ──
 
 impl RegistrationWaitRange<'_> {
-    /// Minimum registration wait time as a GPRS timer.
+    /// Returns the minimum registration wait time as a GPRS timer.
     pub fn min_timer(&self) -> Option<GprsTimer> {
         self.value.first().copied().map(GprsTimer::new)
     }
 
-    /// Maximum registration wait time as a GPRS timer.
+    /// Returns the maximum registration wait time as a GPRS timer.
     pub fn max_timer(&self) -> Option<GprsTimer> {
         self.value.get(1).copied().map(GprsTimer::new)
     }
 
-    /// Build from minimum and maximum GPRS timers.
+    /// Creates the IE from minimum and maximum GPRS timers.
     pub fn from_timers(min_timer: GprsTimer, max_timer: GprsTimer) -> Self {
         Self::new([min_timer.value, max_timer.value])
     }
 }
 
 impl Default for TimeZoneAndTime<'_> {
-    /// Default: all-zero 7-byte payload (year=0, month=0, ... tz=0).
+    /// Returns an IE of seven zero octets.
     fn default() -> Self {
         Self::new([0u8; 7])
     }
@@ -261,7 +260,7 @@ impl Default for ExtendedDrxParameters<'_> {
 }
 
 impl Default for NetworkName<'_> {
-    /// Default: extension bit set, GSM 7-bit coding, no Add CI, no spare bits, empty name.
+    /// Returns an empty name in the GSM 7-bit alphabet.
     fn default() -> Self {
         Self::new([0x80])
     }

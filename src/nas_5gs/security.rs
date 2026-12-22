@@ -15,74 +15,7 @@
    limitations under the License.
 */
 
-//! NAS security envelope — integrity protection and ciphering.
-//!
-//! This module provides [`SecurityContext`] which wraps NAS keys and algorithms
-//! to protect outbound messages and unprotect (verify + decipher) inbound messages
-//! per TS 33.501 &sect;6.4.3.
-//!
-//! Requires the `security` feature flag:
-//! ```toml
-//! oxirush-nas = { version = "0.8", features = ["security"] }
-//! ```
-//!
-//! A protected message is under a security header with a message
-//! authentication code (MAC), and may be ciphered. A context has the NAS
-//! keys, the algorithms and the next NAS COUNT of each direction, and in 5GS
-//! of each access: the COUNT numbers the messages of a direction, and goes
-//! into each code so that a message is not accepted twice. The keys come
-//! from KAMF in 5GS and from KASME in EPS, the key that the UE and the
-//! network share after authentication.
-//!
-//! `from_fresh_*` starts every COUNT at zero, so it is only for keys that were
-//! just established (TS 33.501 §6.4.5, TS 33.401 §6.5). After a restart,
-//! `restore_from_*` takes the next COUNT values, which the caller persisted.
-//! Under an existing KAMF or KASME, `reselect_algorithms` changes the algorithms
-//! and keeps the COUNTs. A context is not `Clone`: the two below are the two
-//! ends of one link.
-//!
-//! A context is made of algorithms that exist: a reserved code, and the null
-//! integrity algorithm with another cipher than the null one, are errors. A
-//! key is a type of its own that is wiped when it is dropped ([`KAmf`],
-//! [`KNasInt`], [`KNasEnc`]), a COUNT is a [`NasCount`] and a 5GS access a
-//! [`NasConnection`]: they are those of
-//! [oxirush-security](https://github.com/linouxis9/oxirush-security), and
-//! [`nas_5gs`](crate::nas_5gs) exports them beside the context. The next
-//! COUNT of a direction is `None` once all its COUNTs were used, and the
-//! context then protects and verifies nothing more in it
-//! ([`Error::NasCountExhausted`]).
-//!
-//! # Example
-//!
-//! ```rust
-//! use oxirush_nas::identity::Algorithm;
-//! use oxirush_nas::nas_5gs::{KAmf, Message, NasConnection, SecurityHeaderType, SecurityContext};
-//! use oxirush_nas::{Direction, NasCount};
-//!
-//! // REGISTRATION REJECT, cause #3
-//! let msg = Message::decode(&[0x7e, 0x00, 0x44, 0x03]).unwrap();
-//!
-//! // The two ends of one link: the same KAMF and the same algorithms
-//! let kamf = KAmf::new(&[0x11; 32]);
-//! let (nia, nea) = (Algorithm::Aes, Algorithm::Aes);
-//! let mut tx = SecurityContext::from_fresh_kamf(&kamf, nia, nea).unwrap();
-//! let mut rx = SecurityContext::from_fresh_kamf(&kamf, nia, nea).unwrap();
-//!
-//! // Protect outbound, over 3GPP access: integrity and ciphering
-//! let sht = SecurityHeaderType::IntegrityProtectedAndCiphered;
-//! let access = NasConnection::ThreeGpp;
-//! let protected = tx.protect(&msg, sht, Direction::Downlink, access).unwrap();
-//!
-//! // Unprotect inbound: MAC check, deciphering and decoding
-//! let verified = rx.unprotect(&protected, Direction::Downlink, access).unwrap();
-//! assert_eq!(verified.message, msg);
-//! assert_eq!(verified.security_header_type, sht);
-//! assert_eq!(verified.count, NasCount::ZERO);
-//! ```
-//!
-//! `protect` validates the inner message. For negative tests,
-//! `protect_opaque_payload` ciphers and integrity-protects any inner octets
-//! under security header types 1 to 4.
+//! The NAS security contexts of 5GS (TS 33.501 §6.4, TS 24.501 §4.4).
 
 use crate::common::{Core, Direction, Keys, NextCount, System};
 use crate::nas_5gs::AccessTypeValue;
@@ -110,39 +43,36 @@ use oxirush_security::nas_eps::{KAsme, Nh};
 use oxirush_utils::fields::Octets;
 use oxirush_utils::identity::Algorithm;
 
-/// A message that a security context verified, and what it was verified
-/// with. `Debug` prints the length of plain octets: they can hold a password.
+/// A message that a security context verified.
+///
+/// `Debug` prints the length of the plain octets, because they can contain a
+/// password.
 #[non_exhaustive]
 #[derive(Clone, PartialEq)]
 pub struct Verified<M, P = Vec<u8>> {
-    /// The message to act on: decoded, or its plain octets from
-    /// `unprotect_raw`. It is the message under the security header, or
-    /// the complete initial NAS message that this one carries ciphered
-    /// (TS 24.501 §4.4.6): see [`SecurityContext::unprotect`].
+    /// The message, decoded. [`SecurityContext::unprotect_raw`] returns its
+    /// plain octets here.
+    ///
+    /// For an initial message whose other IEs were ciphered, this is the
+    /// complete message. See [`SecurityContext::unprotect`].
     pub message: M,
-    /// The security header type that the message came under.
+    /// The security header type of the message.
     pub security_header_type: SecurityHeaderType,
-    /// The NAS COUNT that the message authentication code was verified
-    /// with: the uplink NAS COUNT of the message that K_gNB and K_N3IWF are
-    /// derived with (TS 33.501 Annex A.9), for a message that starts the
-    /// access stratum security.
+    /// The NAS COUNT of the message. Use the COUNT of a SERVICE REQUEST, a
+    /// SECURITY MODE COMPLETE or another message that starts access security to
+    /// derive K_gNB or K_N3IWF.
     pub count: NasCount,
-    /// The message as it was sent, when `message` is the complete initial
-    /// NAS message that it carries: its cleartext IEs and the NAS message
-    /// container, or the CIoT small data container, as they were received,
-    /// ciphered. `None` for every other message.
+    /// The message as it was sent, if `message` is the complete form of an
+    /// initial message. `None` for every other message.
     pub sent: Option<M>,
-    /// The plain octets that `message` was read from, deciphered, so that a
-    /// receiver that decodes the message has its octets too, from the one NAS
-    /// COUNT that the message takes. [`SecurityContext::unprotect_raw`] gives
-    /// them as its `message`, and has `()` here.
+    /// The plain octets of `message`. It is `()` after
+    /// [`SecurityContext::unprotect_raw`], which returns them as `message`.
     pub plain: P,
 }
 
 crate::common::display::debug_verified!(sent);
 
-/// What `error` of the plain message `plain` is once the code of the
-/// message was verified.
+/// The error for an authentic message whose plain octets are `plain`.
 fn refused(error: Error, plain: &[u8]) -> Error {
     Error::AuthenticMessageRefused {
         error: Box::new(error),
@@ -150,8 +80,8 @@ fn refused(error: Error, plain: &[u8]) -> Error {
     }
 }
 
-/// [`refused`] for an error of the checks of a received message, which are
-/// those of a sender: a message that is not one to receive does not decode.
+/// [`refused`] for an error of the checks that the sender shares: a received
+/// message does not decode.
 fn refused_received(error: Error, plain: &[u8]) -> Error {
     match error {
         Error::EncodingError(message) => refused(Error::DecodingError(message), plain),
@@ -159,8 +89,7 @@ fn refused_received(error: Error, plain: &[u8]) -> Error {
     }
 }
 
-/// The message `plain` that came under the security header type `sht`, as
-/// `decode` reads it: one that this type and `direction` protect.
+/// Decodes `plain`, and checks that `sht` and `direction` allow the message.
 fn received<'i, 'm>(
     plain: &'i [u8],
     sht: SecurityHeaderType,
@@ -174,23 +103,21 @@ fn received<'i, 'm>(
     Ok(message)
 }
 
-/// How a UE that has a security context sends an initial NAS message
-/// (TS 24.501 §4.4.6).
+/// How a UE with a security context sends an initial message (TS 24.501
+/// §4.4.6).
 enum InitialForm {
-    /// As it is: it has cleartext IEs alone.
+    /// As it is: it has cleartext IEs only.
     Cleartext,
-    /// With its cleartext IEs alone, as this message has them, and the
-    /// complete message ciphered in a NAS message container.
+    /// With its cleartext IEs only, and the complete message ciphered in a NAS
+    /// message container.
     Contained(OwnedGmmMessage),
-    /// As it is, with the value of its CIoT small data container ciphered:
-    /// a CONTROL PLANE SERVICE REQUEST that has no other IE to cipher.
+    /// As it is, with the value of its CIoT small data container ciphered.
     SmallData,
 }
 
-/// The octets of a CONTROL PLANE SERVICE REQUEST before its optional IEs:
-/// its header and the octet of its control plane service type and ngKSI,
-/// which are its cleartext IEs. Its NAS message container has the IEs after
-/// them, its non-cleartext IEs (TS 24.501 §4.4.6 b) 2) ii), §9.11.3.33).
+/// The octets of a CONTROL PLANE SERVICE REQUEST before its optional IEs. Its
+/// NAS message container has the IEs after them (TS 24.501 §4.4.6 and
+/// §9.11.3.33).
 const CPSR_CLEARTEXT: usize = 4;
 
 /// The octets of a protected message before the plain one: the extended
@@ -198,9 +125,8 @@ const CPSR_CLEARTEXT: usize = 4;
 /// sequence number.
 const PROTECTED_HEADER: usize = 7;
 
-/// How the initial NAS message `message` is sent. The cleartext IEs are
-/// those that the clause lists for each of the four messages; every other
-/// IE, and an IE that the message table does not have, is ciphered.
+/// How the initial message `message` is sent. Every IE that is no cleartext IE
+/// of its message is ciphered.
 fn initial_form(message: &GmmMessage) -> Result<InitialForm> {
     let contained = |with_container: bool, cleartext: GmmMessage| match with_container {
         true => Err(Error::EncodingError(
@@ -275,9 +201,7 @@ fn contain<'a>(message: &mut GmmMessage<'a>, container: MessageContainer<'a>) {
     *place = Some(container);
 }
 
-/// Whether `message` is one that a context protects under `sht` in
-/// `direction`: a plain message of that direction, under a header type that
-/// protects it.
+/// Checks that `message` is plain, and that `sht` and `direction` allow it.
 fn check_protected(message: &Message, sht: SecurityHeaderType, direction: Direction) -> Result<()> {
     if sht == SecurityHeaderType::PlainFiveGsNasMessageNotSecurityProtected {
         return Err(Error::SecurityRefused(format!(
@@ -304,9 +228,8 @@ fn validate_message_direction(message: &Message, direction: Direction) -> Result
 impl TryFrom<AccessTypeValue> for NasConnection {
     type Error = AccessTypeValue;
 
-    /// The NAS connection of an access type: a security context keeps a
-    /// pair of NAS COUNTs for each (TS 24.501 §4.4.3). An access type that
-    /// the table does not name has none.
+    /// The NAS connection of an access type. An access type without a name in
+    /// the table has none.
     fn try_from(value: AccessTypeValue) -> core::result::Result<Self, AccessTypeValue> {
         match value {
             AccessTypeValue::ThreeGppAccess => Ok(Self::ThreeGpp),
@@ -316,21 +239,25 @@ impl TryFrom<AccessTypeValue> for NasConnection {
     }
 }
 
-/// NAS security context for protect/unprotect operations.
+/// The NAS security of one UE in 5G: its keys, its algorithms and its NAS
+/// COUNTs.
 ///
-/// Tracks separate uplink and downlink NAS COUNT values for 3GPP and
-/// non-3GPP access. Use separate instances for transmitting and receiving
-/// when testing a message round trip.
+/// The UE and the network each have one. [`Self::protect`] sends a message, and
+/// [`Self::unprotect`] verifies and deciphers one. Each access, 3GPP and
+/// non-3GPP, has its own COUNTs.
 ///
-/// Every COUNT holds the next value to use or to expect. TS 24.501
-/// §4.4.3.1 stores the sending-side COUNT (uplink in the UE, downlink in
-/// the AMF) the same way, but the receiving-side COUNT as the largest value
-/// received: add one to that value when importing it and subtract one when
-/// exporting it. Adjusting a sending-side COUNT would reuse a COUNT with the
-/// same key.
+/// | Create it with | When |
+/// |----------------|------|
+/// | [`Self::from_fresh_kamf`] | After an authentication |
+/// | [`Self::restore_from_kamf`] | After a restart, from the COUNTs that you saved |
+/// | [`Self::reselect_algorithms`] | To change the algorithms and keep the KAMF |
+/// | [`Self::from_mapped_kamf_idle`], [`Self::from_mapped_kamf_handover`] | When the UE moves from 4G |
 ///
-/// The keys are wiped when the context is dropped, by their own types, and
-/// `Debug` shows the algorithms and the COUNTs without them.
+/// Never start again at COUNT zero with the same KAMF: two messages with the
+/// same key and COUNT break the ciphering.
+///
+/// The context is not `Clone`. Its keys are wiped when it is dropped, and
+/// `Debug` does not print them.
 ///
 /// ```
 /// use oxirush_nas::identity::Algorithm;
@@ -410,12 +337,15 @@ impl fmt::Debug for SecurityContext {
 }
 
 impl SecurityContext {
-    /// Create a context for genuinely fresh NAS keys with COUNT values at zero.
+    /// Creates a context from the NAS keys, with every COUNT at zero.
     ///
-    /// Reusing the same keys with this constructor violates TS 33.501 §6.4.5;
-    /// use [`Self::reselect_algorithms`] for an existing KAMF. A reserved
-    /// algorithm (the codes 4 to 7) and NIA0 with another cipher than NEA0
-    /// are errors.
+    /// Call it once for a pair of keys. See [`Self::reselect_algorithms`] for
+    /// an existing KAMF.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::SecurityRefused`] if an algorithm is reserved, or if
+    /// `integrity` is NIA0 and `ciphering` is not NEA0.
     pub fn from_fresh_keys(
         knas_int: &KNasInt,
         knas_enc: &KNasEnc,
@@ -430,11 +360,15 @@ impl SecurityContext {
         Ok(Self { core })
     }
 
-    /// Derive a fresh 5GS NAS context from a newly established KAMF.
+    /// Creates a context from a new KAMF, with every COUNT at zero.
     ///
-    /// COUNT starts at zero. Calling this again for the same KAMF would violate
-    /// TS 33.501 §6.4.5; use [`Self::reselect_algorithms`] instead. The
-    /// algorithms are checked as [`Self::from_fresh_keys`] checks them.
+    /// Call it once for a KAMF. After that, use [`Self::reselect_algorithms`]
+    /// or [`Self::restore_from_kamf`].
+    ///
+    /// # Errors
+    ///
+    /// [`Error::SecurityRefused`] if an algorithm is reserved, or if
+    /// `integrity` is NIA0 and `ciphering` is not NEA0.
     ///
     /// ```
     /// use oxirush_nas::identity::Algorithm;
@@ -464,34 +398,35 @@ impl SecurityContext {
         Ok(Self { core })
     }
 
-    /// Selected integrity algorithm.
+    /// Returns the integrity algorithm.
     pub fn integrity_algorithm(&self) -> Algorithm {
         self.core.integrity
     }
 
-    /// Selected ciphering algorithm.
+    /// Returns the ciphering algorithm.
     pub fn ciphering_algorithm(&self) -> Algorithm {
         self.core.ciphering
     }
 
-    /// Both algorithms, as the IE of the SECURITY MODE COMMAND that takes the
-    /// context into use.
+    /// Returns both algorithms, as the IE of a SECURITY MODE COMMAND.
     pub fn selected_algorithms(&self) -> SecurityAlgorithms {
         SecurityAlgorithms::from_algorithms(self.core.ciphering, self.core.integrity)
     }
 
-    /// Next NAS COUNT to use or expect for a direction and access type:
-    /// `None` when every COUNT of the direction was used, after which the
-    /// context protects nothing more in it.
+    /// Returns the next NAS COUNT of a direction and access.
+    ///
+    /// It is the next COUNT to send, or the lowest COUNT to accept. It is
+    /// `None` when every COUNT was used. The context then protects and accepts
+    /// no more messages in this direction.
     pub fn nas_count(&self, direction: Direction, connection: NasConnection) -> Option<NasCount> {
         self.core.count(direction, connection).get()
     }
 
-    /// Set the next NAS COUNT of a direction and access type, as
-    /// [`Self::restore_from_kamf`] does for a context that it derives anew:
-    /// `None` when every COUNT of the direction was used. The keys, the
-    /// other COUNTs and the replay window of the other direction stay;
-    /// the window of this one takes the COUNTs below as accepted.
+    /// Sets the next NAS COUNT of a direction and access. `None` says that
+    /// every COUNT was used.
+    ///
+    /// The keys and the other COUNTs do not change. Messages with a lower COUNT
+    /// are replays from now on.
     ///
     /// ```
     /// use oxirush_nas::identity::Algorithm;
@@ -513,26 +448,25 @@ impl SecurityContext {
         *self.core.count_mut(direction, connection) = NextCount::of(count);
     }
 
-    /// How many COUNTs below the highest that the context accepted in a
-    /// direction its replay window holds: 0, the default, for none.
+    /// Returns the size of the replay window. See [`Self::set_replay_window`].
     pub fn replay_window(&self) -> u8 {
         self.core.window()
     }
 
-    /// Take a received message whose NAS COUNT is below the highest that the
-    /// context accepted in its direction, once. A receiver that can guarantee
-    /// that a message was not accepted before may estimate its COUNT below
-    /// the stored one (TS 24.501 §4.4.3.1), as a message that the sender
-    /// protected first can come after the next one. With a window of `size`,
-    /// the context takes a message of one of the `size` COUNTs below the
-    /// highest that it accepted, if it has not accepted it and its code
-    /// verifies with that COUNT; the next COUNT stays the one after the
-    /// highest. A COUNT that it accepted, and one below the window, are
-    /// refused as replays (§4.4.3.2). The COUNTs below the next one when the
-    /// window is set, and below one that is set or restored, are taken as
-    /// accepted. A window of 0, the default, takes none; one of more than
-    /// [`MAX_REPLAY_WINDOW`](crate::MAX_REPLAY_WINDOW) is an error.
-    /// The null integrity algorithm has no replay protection and no window.
+    /// Accepts messages that arrive out of order.
+    ///
+    /// By default, a message must have a higher COUNT than the messages before
+    /// it. With a window of `size`, the context also accepts a COUNT that is up
+    /// to `size` lower than the highest one, but each COUNT only once.
+    ///
+    /// Messages with a lower COUNT than the next one, at the time of this call,
+    /// stay replays. With NIA0 there is no replay protection, and the window
+    /// has no effect.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::SecurityRefused`] if `size` is more than
+    /// [`MAX_REPLAY_WINDOW`](crate::MAX_REPLAY_WINDOW).
     ///
     /// ```
     /// use oxirush_nas::identity::Algorithm;
@@ -563,12 +497,15 @@ impl SecurityContext {
         self.core.set_window(size)
     }
 
-    /// Restore a 5GS context and its next COUNT values from persistent state.
+    /// Creates a context from a KAMF that was used before, and its next COUNTs.
     ///
-    /// The caller must supply the counts stored for this exact KAMF, as
-    /// [`Self::nas_count`] gave them: the uplink then the downlink COUNT of
-    /// each access, `None` for one that is exhausted. Passing zero for a KAMF
-    /// that has already protected traffic violates TS 33.501 §6.4.5.
+    /// Each access takes its uplink COUNT, then its downlink COUNT, as
+    /// [`Self::nas_count`] returned them. `None` is a direction whose COUNTs
+    /// were all used.
+    ///
+    /// TS 24.501 §4.4.3.1 stores the highest COUNT that was received. If your
+    /// COUNTs come from another program, add one to those of the receiving
+    /// direction.
     ///
     /// ```
     /// use oxirush_nas::identity::Algorithm;
@@ -602,10 +539,8 @@ impl SecurityContext {
         Ok(context)
     }
 
-    /// Re-derive NAS keys for a new algorithm selection under the same KAMF.
-    ///
-    /// All four access-specific COUNTs are preserved as required by TS 33.501
-    /// §6.4.5.
+    /// Derives the NAS keys of other algorithms from the same KAMF. The COUNTs
+    /// do not change.
     ///
     /// ```
     /// use oxirush_nas::identity::Algorithm;
@@ -646,11 +581,11 @@ impl SecurityContext {
         self.core.reselect(integrity, ciphering, derive)
     }
 
-    /// Map an EPS KASME to a 5GS context for idle mobility.
+    /// Derives the 5G context of a UE that moves from 4G in idle mode.
     ///
-    /// `tau_ul_nas_count` protects the EPS mobility-triggering message. The
-    /// mapped 5GS NAS COUNT values start at zero. The mapped ngKSI is handled
-    /// by the enclosing mobility procedure.
+    /// `tau_ul_nas_count` is the 4G uplink COUNT of the TRACKING AREA UPDATE
+    /// REQUEST that the REGISTRATION REQUEST of the UE contains. Every COUNT of
+    /// the new context starts at zero.
     pub fn from_mapped_kamf_idle(
         kasme: &KAsme,
         tau_ul_nas_count: NasCount,
@@ -663,9 +598,8 @@ impl SecurityContext {
         })
     }
 
-    /// Map an EPS KASME to a 5GS context for connected handover using NH.
-    /// The mapped 5GS NAS COUNT values start at zero. This derivation has no
-    /// COUNT input.
+    /// Derives the 5G context of a UE that is handed over from 4G. `nh` is the
+    /// NH of the handover. Every COUNT of the new context starts at zero.
     pub fn from_mapped_kamf_handover(
         kasme: &KAsme,
         nh: &Nh,
@@ -678,14 +612,20 @@ impl SecurityContext {
         })
     }
 
-    /// Protect an outbound NAS message (uplink or downlink).
+    /// Encodes a message, ciphers it if `security_header_type` says so, and
+    /// adds the security header with the MAC.
     ///
-    /// 1. Encodes the inner message to bytes
-    /// 2. Optionally ciphers the payload (for SHT 0x02 and 0x04)
-    /// 3. Computes MAC over [SN || payload]
-    /// 4. Assembles the security header: [EPD | SHT | MAC(4) | SN | payload]
+    /// The COUNT of the direction advances by one.
     ///
-    /// The appropriate COUNT is incremented after each call.
+    /// # Errors
+    ///
+    /// The COUNT does not advance after an error. Such errors are:
+    ///
+    /// - [`Error::EncodingError`]: the message does not encode, or the header
+    ///   type or the direction does not allow it.
+    /// - [`Error::SecurityRefused`]: the header type is that of a plain
+    ///   message.
+    /// - [`Error::NasCountExhausted`]: every COUNT of the direction was used.
     ///
     /// ```
     /// use oxirush_nas::identity::Algorithm;
@@ -720,11 +660,10 @@ impl SecurityContext {
         Ok(out)
     }
 
-    /// Append the message that [`Self::protect`] returns to `out`, which
-    /// allocates nothing once a buffer that is used again for each message
-    /// is long enough. The message is encoded in its place, and ciphered
-    /// there. After an error, `out` is as it was and the COUNT has not
-    /// advanced.
+    /// [`Self::protect`], at the end of `out`.
+    ///
+    /// Reuse `out` to save an allocation for each message. After an error,
+    /// `out` is as it was before.
     ///
     /// ```
     /// use oxirush_nas::identity::Algorithm;
@@ -760,27 +699,25 @@ impl SecurityContext {
         self.protect_envelope(out, write, sht, direction, connection)
     }
 
-    /// Protect an initial NAS message as a UE that has this security
-    /// context sends it (TS 24.501 §4.4.6, TS 33.501 §6.4.6), over 3GPP
-    /// access: a REGISTRATION REQUEST, a DEREGISTRATION REQUEST from the UE,
-    /// a SERVICE REQUEST or a CONTROL PLANE SERVICE REQUEST, given complete
-    /// and plain, with every IE that it is to carry and no NAS message
-    /// container.
+    /// Protects an initial message of a UE that already has a security context
+    /// (TS 24.501 §4.4.6).
     ///
-    /// The message goes out integrity protected, with its cleartext IEs
-    /// alone and the complete message in a NAS message container, whose
-    /// value is ciphered with the uplink NAS COUNT of the message. A message
-    /// that has cleartext IEs alone goes out as it is, without a container.
-    /// A CONTROL PLANE SERVICE REQUEST whose only other IE is the CIoT small
-    /// data container keeps it, with its value ciphered; with other IEs,
-    /// its container has those IEs, its non-cleartext IEs, and not the
-    /// complete message (§4.4.6 b) 2) ii), §9.11.3.33). With the null
-    /// ciphering algorithm the value is as it is, which the clause counts as
-    /// ciphered.
+    /// `message` is a complete, plain REGISTRATION REQUEST, DEREGISTRATION
+    /// REQUEST, SERVICE REQUEST or CONTROL PLANE SERVICE REQUEST, without a NAS
+    /// message container. The network must be able to read such a message
+    /// before it knows the UE. So the UE sends a few cleartext IEs, and the
+    /// complete message ciphered in a NAS message container.
     ///
-    /// The receiving end is [`Self::unprotect`], which gives the complete
-    /// message back. [`Self::protect`] with "integrity protected" sends a
-    /// message as it is given, with all its IEs in clear.
+    /// | Message | Is sent |
+    /// |---------|---------|
+    /// | Has cleartext IEs only | As it is |
+    /// | CONTROL PLANE SERVICE REQUEST with only a CIoT small data container | With the value of the container ciphered |
+    /// | CONTROL PLANE SERVICE REQUEST with other IEs | With these IEs in the container |
+    /// | Any other | With the complete message in the container |
+    ///
+    /// [`Self::unprotect`] returns the complete message. To send every IE in
+    /// clear, use [`Self::protect`] with
+    /// [`SecurityHeaderType::IntegrityProtected`].
     ///
     /// ```rust
     /// use oxirush_nas::identity::Algorithm;
@@ -869,11 +806,8 @@ impl SecurityContext {
         self.protect(&sent, integrity_protected, Direction::Uplink, connection)
     }
 
-    /// The complete initial NAS message that `received` carries ciphered
-    /// (TS 24.501 §4.4.6), and its octets: the message of its NAS message
-    /// container, or the CONTROL PLANE SERVICE REQUEST itself with the value
-    /// of its CIoT small data container deciphered. `None` for a message
-    /// that carries none.
+    /// The complete initial message that `received` carries ciphered, and its
+    /// octets. `None` if it carries none.
     fn initial(
         &self,
         received: &Message,
@@ -949,14 +883,12 @@ impl SecurityContext {
         }
     }
 
-    /// Protect explicitly opaque or malformed inner bytes without codec checks.
+    /// Protects any octets, also those that are no valid message. It is for
+    /// tests.
     ///
-    /// Only regular security headers 1 through 4 are supported. The payload is
-    /// not decoded or re-encoded, so its message direction and header pairing
-    /// are deliberately unchecked. Existing keys and COUNT are used even for
-    /// a new-context header; no keys are installed and no COUNT is reset.
-    /// COUNT advances once after successful composition. Checked receivers may
-    /// reject the authenticated inner payload.
+    /// The octets are not checked. The security header type is 1 to 4. A type
+    /// that announces a new context changes nothing in this context. The COUNT
+    /// advances by one.
     ///
     /// ```
     /// use oxirush_nas::identity::Algorithm;
@@ -1010,8 +942,8 @@ impl SecurityContext {
         Ok(out)
     }
 
-    /// The message under its security header `[EPD | SHT | MAC | SN]`,
-    /// ciphered for the header types that cipher (TS 33.501 §6.4.3.1).
+    /// The message under its security header, ciphered if the header type says
+    /// so.
     fn protect_envelope(
         &mut self,
         out: &mut Vec<u8>,
@@ -1035,51 +967,38 @@ impl SecurityContext {
         (self.core).seal(out, &header, write, direction, connection, cipher)
     }
 
-    /// Unprotect an inbound security-protected NAS message.
+    /// Verifies the MAC of a received message, deciphers it and decodes it.
     ///
-    /// 1. Parses the security header (EPD, SHT, MAC, SN)
-    /// 2. Verifies the MAC
-    /// 3. Deciphers if needed
-    /// 4. Decodes the inner NAS message
+    /// The COUNT of the direction advances if the MAC is right, even if the
+    /// message is then refused.
     ///
-    /// On success, returns the message, its security header type and the
-    /// NAS COUNT that it was verified with. The COUNT of the direction
-    /// advances as soon as the MAC is verified: a message that is then
-    /// refused for what it is, is [`Error::AuthenticMessageRefused`],
-    /// with its COUNT used and its plain octets, deciphered, which
-    /// [`Message::answer_to_refused`] answers.
+    /// A UE that already has a security context sends its first message with
+    /// few IEs in clear, and the complete message ciphered in a container
+    /// ([`Self::protect_initial`]). `unprotect` returns the complete message,
+    /// and the message as it came in [`Verified::sent`].
     ///
-    /// An initial NAS message from a UE that has a security context comes
-    /// integrity protected, with its cleartext IEs alone and the complete
-    /// message ciphered in its NAS message container (TS 24.501 §4.4.6,
-    /// [`Self::protect_initial`]). The container is deciphered with the
-    /// NAS COUNT of the message, and `message` is then the complete
-    /// message, which the AMF is to take as the one that started the
-    /// procedure; `sent` has the message as it came. This is so for an
-    /// uplink REGISTRATION REQUEST, DEREGISTRATION REQUEST, SERVICE REQUEST
-    /// and CONTROL PLANE SERVICE REQUEST under "integrity protected", the
-    /// last one also with the value of its CIoT small data container. The
-    /// container of a CONTROL PLANE SERVICE REQUEST has its non-cleartext
-    /// IEs (§9.11.3.33), which `message` has after its cleartext IEs, or the
-    /// complete message, which is read too. A container that is not such a
-    /// message of the type that carries it is
-    /// refused as an authentic message is: the AMF then asks for the
-    /// message again in the SECURITY MODE COMMAND (§5.4.2.2), with the
-    /// cleartext IEs that `Message::decode` reads in the same octets.
+    /// Verify a SECURITY MODE COMMAND with the context that it takes into use:
+    /// one of [`Self::from_fresh_kamf`] after an authentication, or one of
+    /// [`Self::restore_from_kamf`] for new algorithms. With NIA0, no MAC is
+    /// checked and no message is a replay.
     ///
-    /// A MAC mismatch returns [`Error::IntegrityCheckFailed`]. A receiver
-    /// that must still process the message (TS 24.501 §4.4.4.3) can decode
-    /// the PDU with
-    /// [`Message::decode`],
-    /// which returns the unverified inner message when it is not ciphered.
+    /// # Errors
     ///
-    /// With NIA0 no MAC is checked and no message is refused as a replay
-    /// (§4.4.3.2, TS 33.501 annex D.1): a message received again is taken
-    /// with a COUNT higher than the stored one (§4.4.3.1). A SECURITY MODE
-    /// COMMAND is verified by the context that it takes into use, which the
-    /// caller makes (§5.4.2.3): the context in use, with its COUNTs, one of
-    /// [`Self::restore_from_kamf`] for new algorithms under its KAMF, or one
-    /// of [`Self::from_fresh_kamf`] after an authentication.
+    /// - [`Error::IntegrityCheckFailed`]: the MAC is wrong, or the message is a
+    ///   replay. [`Message::decode`] still reads a message that is not
+    ///   ciphered. TS 24.501 §4.4.4.3 lists the messages that a receiver
+    ///   processes in that case.
+    /// - [`Error::AuthenticMessageRefused`]: the MAC is right, but the message
+    ///   does not decode or is not allowed. [`Message::answer_to_refused`]
+    ///   returns the answer.
+    /// - [`Error::NasCountExhausted`]: every COUNT of the direction was used.
+    /// - [`Error::BufferTooShort`], [`Error::DecodingError`] and
+    ///   [`Error::ReservedSecurityHeaderType`]: this is no protected 5GMM
+    ///   message.
+    ///
+    /// If the container of an initial message has another message than the one
+    /// around it, the message is refused too. The AMF then asks for it again in
+    /// the SECURITY MODE COMMAND (§5.4.2.2).
     ///
     /// ```
     /// use oxirush_nas::identity::Algorithm;
@@ -1130,10 +1049,11 @@ impl SecurityContext {
         })
     }
 
-    /// [`Self::unprotect`] in the buffer of the received message: `data` is
-    /// deciphered in place, and the message borrows its octets. An initial
-    /// NAS message that comes ciphered in a container is a copy, as
-    /// `unprotect` gives it. After an error, `data` may be deciphered.
+    /// [`Self::unprotect`] in the buffer of the received message.
+    ///
+    /// `data` is deciphered in place, and the message borrows from it. The
+    /// complete form of an initial message is a copy. After an error, `data`
+    /// may be deciphered.
     ///
     /// ```
     /// use oxirush_nas::identity::Algorithm;
@@ -1177,14 +1097,9 @@ impl SecurityContext {
         })
     }
 
-    /// Verify and decipher a received 5GMM message, and return its plain
-    /// octets.
+    /// [`Self::unprotect`] that returns the plain octets of the message.
     ///
-    /// The message has the checks of [`Self::unprotect`], which decode it: one
-    /// that does not decode, or that its security header type or its direction
-    /// does not allow, is [`Error::AuthenticMessageRefused`], which has its
-    /// plain octets. The octets of an initial NAS message whose container is
-    /// ciphered are those of the complete message.
+    /// The checks and the errors are the same.
     pub fn unprotect_raw(
         &mut self,
         data: &[u8],
@@ -1208,8 +1123,8 @@ impl SecurityContext {
         })
     }
 
-    /// Verify the code of the protected message `data`, and use its NAS
-    /// COUNT: the security header type and the COUNT of the message.
+    /// Checks the MAC of `data` and uses its COUNT. Returns the security header
+    /// type and the COUNT.
     fn verify(
         &mut self,
         data: &[u8],
@@ -1246,8 +1161,8 @@ impl SecurityContext {
         Ok((sht, count))
     }
 
-    /// Decipher the octets `plain` that were under a security header, where
-    /// its type `sht` says that they are ciphered.
+    /// Deciphers `plain` if the security header type `sht` says that it is
+    /// ciphered.
     fn decipher(
         &self,
         plain: &mut [u8],
@@ -1265,14 +1180,11 @@ impl SecurityContext {
         }
     }
 
-    /// Integrity protect a plain EPS ATTACH REQUEST or TRACKING AREA UPDATE
-    /// REQUEST with this 5G NAS security context, as a UE does when it moves
-    /// from 5GS to EPS (TS 33.501 §8.5.2 step 1, TS 24.301 §4.4.2.3). The
-    /// PDU has the EPS security header with SHT 0001; the MAC uses KNASint,
-    /// the 5G uplink NAS COUNT, and the 3GPP NAS connection identifier. The
-    /// uplink COUNT advances. Returns the PDU and the NAS COUNT that it is
-    /// protected with, which the mapped EPS security context is derived
-    /// with (TS 33.501 §8.6.1).
+    /// Protects a plain ATTACH REQUEST or TRACKING AREA UPDATE REQUEST of 4G
+    /// with this context, for a UE that moves from 5G to 4G (TS 33.501 §8.5.2).
+    ///
+    /// Returns the protected message and its COUNT, the input of the 4G keys.
+    /// The uplink COUNT of 3GPP access advances by one.
     pub fn protect_eps_message(&mut self, eps_plain: &[u8]) -> Result<(Vec<u8>, NasCount)> {
         check_eps_mobility_request(eps_plain)?;
         let (uplink, three_gpp) = (Direction::Uplink, NasConnection::ThreeGpp);
@@ -1289,12 +1201,10 @@ impl SecurityContext {
         Ok((out, count))
     }
 
-    /// Verify an EPS ATTACH REQUEST or TRACKING AREA UPDATE REQUEST that the
-    /// UE protected with this 5G context, "as if it was a 5G NAS message
-    /// received over 3GPP access" (TS 33.501 §8.5.2 step 4). Returns the plain
-    /// EPS message and the NAS COUNT that it was verified with, which the
-    /// mapped EPS security context is derived with; the uplink COUNT
-    /// advances.
+    /// Verifies a message of [`Self::protect_eps_message`], in the AMF.
+    ///
+    /// Returns the plain message and its COUNT, the input of the 4G keys. The
+    /// uplink COUNT of 3GPP access advances.
     pub fn unprotect_eps_message(&mut self, pdu: &[u8]) -> Result<(Vec<u8>, NasCount)> {
         let [first, _, _, _, _, _, plain @ ..] = pdu else {
             return Err(Error::MessageTooShort);
@@ -1311,18 +1221,19 @@ impl SecurityContext {
     }
 }
 
-/// The NAS transparent containers of a handover between 5GS and EPS
-/// (TS 24.501 §4.4.2.2, §4.4.2.4, §9.11.2.7 and §9.11.2.9). Each goes to the
-/// UE in the handover command of the radio, and counts as a downlink message
-/// of 3GPP access of the context of the AMF (§4.4.3.1).
+/// The NAS transparent containers of a handover between 5G and 4G. The UE
+/// receives them in the handover command. Each uses a downlink COUNT of 3GPP
+/// access.
 impl SecurityContext {
-    /// The N1 mode to S1 mode NAS transparent container of a handover from
-    /// 5GS to EPS, as the AMF makes it (TS 24.501 §4.4.2.4, TS 33.501 §8.3.2
-    /// step 2): the sequence number of the current downlink NAS COUNT of
-    /// 3GPP access, and that COUNT, from which the AMF derives KASME'
-    /// (`derive_mapped_kasme_handover` of oxirush-security). The downlink
-    /// COUNT then advances by one. With every downlink COUNT used, it is
-    /// [`Error::NasCountExhausted`], and nothing changes.
+    /// Creates the container of a handover from 5G to 4G, in the AMF.
+    ///
+    /// Also returns the COUNT to derive KASME' with, with
+    /// `derive_mapped_kasme_handover` of oxirush-security. The downlink COUNT
+    /// advances by one.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::NasCountExhausted`] if every downlink COUNT was used.
     ///
     /// ```
     /// use oxirush_nas::identity::Algorithm;
@@ -1353,15 +1264,14 @@ impl SecurityContext {
         Ok((container, count))
     }
 
-    /// The downlink NAS COUNT that the N1 mode to S1 mode NAS transparent
-    /// container of a handover command gives the UE (TS 24.501 §4.4.2.4,
-    /// TS 33.501 §8.3.2 step 8): the least COUNT above the largest downlink
-    /// COUNT of 3GPP access that the UE received whose 8 low bits are the
-    /// sequence number of the container (TS 24.501 §4.4.3.1). The UE derives
-    /// KASME' with it, and the COUNT after it is the next downlink COUNT. A
-    /// container has no code: its COUNT is never one that the UE received,
-    /// and one above the last COUNT is [`Error::NasCountExhausted`], which
-    /// changes nothing.
+    /// Reads the container of a handover from 5G to 4G, in the UE.
+    ///
+    /// Returns the downlink COUNT to derive KASME' with. The next downlink
+    /// COUNT is the one after it. The container has no MAC.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::NasCountExhausted`] if the COUNT is above the last one.
     pub fn verify_n1_to_s1_container(
         &mut self,
         container: &N1ModeToS1ModeNasTransparentContainer,
@@ -1374,18 +1284,17 @@ impl SecurityContext {
         Ok(count)
     }
 
-    /// The S1 mode to N1 mode NAS transparent container of a handover from
-    /// EPS to 5GS, as the AMF makes it with the mapped context that it
-    /// derived (TS 24.501 §4.4.2.2, TS 33.501 §8.4.2 step 3): the algorithms
-    /// of the context, `ncc` the NCC of the NH that KAMF' was derived from,
-    /// `ngksi` the ngKSI of the context, whose type is mapped, and the spare
-    /// octets at zero. Its code is that of octets 7 to 10 (TS 24.501
-    /// §4.4.3.3 b)) with KNASint, the COUNT 2^32 - 1, the downlink direction
-    /// and the bearer of 3GPP access (TS 33.501 §6.9.2.3.3). The downlink
-    /// COUNT of 3GPP access then advances by one, as after an initial
-    /// SECURITY MODE COMMAND (TS 24.501 §4.4.3.1). An `ncc` above 7 is
-    /// [`Error::EncodingError`], and with every downlink COUNT used it is
-    /// [`Error::NasCountExhausted`]; nothing changes then.
+    /// Creates the container of a handover from 4G to 5G, in the AMF. This
+    /// context is the one that the AMF derived for the handover.
+    ///
+    /// `ncc` is the NCC of the NH that the context was derived from. `ngksi` is
+    /// the mapped ngKSI of the context. The downlink COUNT of 3GPP access
+    /// advances by one.
+    ///
+    /// # Errors
+    ///
+    /// - [`Error::EncodingError`]: `ncc` is above 7.
+    /// - [`Error::NasCountExhausted`]: every downlink COUNT was used.
     ///
     /// ```
     /// use oxirush_nas::identity::Algorithm;
@@ -1422,21 +1331,21 @@ impl SecurityContext {
         Ok(container)
     }
 
-    /// Verify the S1 mode to N1 mode NAS transparent container of a handover
-    /// command with the mapped context that the UE derived from it: KAMF'
-    /// of its KASME and of the NH of the NCC of the container, with the
-    /// algorithms of the container (TS 24.501 §4.4.2.2, TS 33.501 §8.4.2
-    /// step 8). The code is of every octet of the value from octet 7 on, as a
-    /// UE of every release reads it (TS 24.501 §4.4.3.3 b) and its note), at
-    /// the COUNT 2^32 - 1. Once it verifies, the downlink COUNT of 3GPP access
-    /// advances by one, as the AMF's did.
+    /// Verifies the container of a handover from 4G to 5G, in the UE.
     ///
-    /// A value shorter than the 8 octets of §9.11.2.9 is
-    /// [`Error::BufferTooShort`]; algorithms that are not those of the
-    /// context, a reserved one among them, are [`Error::SecurityRefused`];
-    /// a code that does not match is [`Error::IntegrityCheckFailed`]; with
-    /// every downlink COUNT used it is [`Error::NasCountExhausted`].
-    /// Nothing changes then.
+    /// This context is the one that the UE derived with the NCC and the
+    /// algorithms of the container. The downlink COUNT of 3GPP access advances
+    /// by one.
+    ///
+    /// # Errors
+    ///
+    /// The context does not change after an error.
+    ///
+    /// - [`Error::BufferTooShort`]: the container has fewer than 8 octets.
+    /// - [`Error::SecurityRefused`]: the algorithms are not those of the
+    ///   context.
+    /// - [`Error::IntegrityCheckFailed`]: the MAC is wrong.
+    /// - [`Error::NasCountExhausted`]: every downlink COUNT was used.
     pub fn verify_s1_to_n1_container(
         &mut self,
         container: &S1ModeToN1ModeNasTransparentContainer,
@@ -1462,9 +1371,8 @@ impl SecurityContext {
         Ok(())
     }
 
-    /// The code of the octets of a NAS transparent container from octet 7
-    /// on: KNASint, the COUNT 2^32 - 1, the downlink direction and the bearer
-    /// of 3GPP access (TS 33.501 §6.9.2.3.3).
+    /// The MAC of a NAS transparent container, from octet 7 on (TS 33.501
+    /// §6.9.2.3.3).
     fn container_code(&self, octets: &[u8]) -> u32 {
         (self.core).mac(
             u32::MAX,
@@ -1475,8 +1383,8 @@ impl SecurityContext {
     }
 }
 
-/// Only a plain EPS ATTACH REQUEST or TRACKING AREA UPDATE REQUEST is sent
-/// under the 5G context (TS 33.501 §8.5.2, TS 24.301 §4.4.2.3).
+/// Checks that `eps_plain` is a plain ATTACH REQUEST or TRACKING AREA UPDATE
+/// REQUEST.
 fn check_eps_mobility_request(eps_plain: &[u8]) -> Result<()> {
     if matches!(eps_plain, [0x07, 0x41 | 0x48, ..]) {
         Ok(())

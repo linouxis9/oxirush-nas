@@ -61,12 +61,12 @@ fn place_of(index: &IeiIndex, iei: u8) -> Option<usize> {
         .map(usize::from)
 }
 
-/// Decode a mandatory IE. One that is missing, cut short or syntactically
-/// incorrect is reported as such (TS 24.301 and TS 24.501 §7.5.1).
+/// Decodes a mandatory IE. It returns an error for an IE that is missing, cut
+/// short or malformed (§7.5.1 of TS 24.301 and TS 24.501).
 ///
-/// With a list in `faults`, an IE that has its octets and is too short for
-/// the table or syntactically incorrect is kept as it is, and reported in
-/// the list: the receiver reads the rest of the message that it rejects.
+/// With a list in `faults`, it keeps an IE that has octets and is too short or
+/// malformed, and adds the error to the list. So a receiver can read the rest
+/// of a message that it refuses.
 #[inline]
 pub(crate) fn decode_mandatory_ie<'i, T>(
     buffer: &mut &'i [u8],
@@ -138,17 +138,16 @@ fn kept_so_far(table: IeiTable, kept: u64, order: &mut IeOrder) {
 /// keep the value in its field, and it returns whether it did.
 pub(crate) type DecodeKnown<'a, 'i> = dyn FnMut(u8, &mut &'i [u8], bool) -> Result<bool> + 'a;
 
-/// Decode the optional part of a message into the fields `known` assigns,
+/// Decodes the optional part of a message into the fields that `known` assigns,
 /// `unknown_ies` and `order`.
 ///
-/// `known` decodes the IE at a place of the table. It may keep the first IE of
-/// its kind, in sequence unless `options` takes the others.
+/// `known` decodes the IE at a place of the table. It keeps the first IE of its
+/// kind, if it is in sequence or `options` accepts it out of sequence.
 ///
-/// `order` stays empty for a message whose optional IEs are all kept, in the
-/// order of the table and with the first IEI of their place: encoding the
-/// fields in the order of the table gives the octets back, and nothing has
-/// to be remembered. The order is written from the first IE that is unknown,
-/// ignored, or under another IEI of its place.
+/// `order` stays empty if the message has its optional IEs in the order of the
+/// table, each with the first IEI of its place. The fields then write the
+/// octets back without it. It is filled from the first IE that is unknown,
+/// ignored, or under another IEI.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn decode_optional_ies<'i>(
     buffer: &mut &'i [u8],
@@ -267,18 +266,20 @@ pub(crate) enum OptionalIe<'m> {
 }
 
 impl<'m> OptionalPart<'m> {
-    /// Give `visit` each IE that the message writes, in the order in which it writes them.
+    /// Calls `visit` with each IE that the message writes, in the order in
+    /// which it writes them.
     ///
-    /// A message that nobody changed since it was decoded writes the IEs as they came. In
-    /// one that was changed, a receiver reads each IE that the message has, and no other:
+    /// A message that nobody changed since it was decoded writes the IEs as
+    /// they came. If one was changed, a receiver reads each IE that the message
+    /// has, and no other:
     ///
-    /// - an IE that was added comes before the first IE of a later place of the table
-    ///   (§8.1), and before an ignored one of its own place, which would be read in its
-    ///   stead (§7.6.3);
-    /// - the last IE may be one that is cut short, which takes all that follows it: the IEs
-    ///   that were added come before it;
-    /// - an IE that was ignored as a repetition, or as out of sequence, is left out where
-    ///   the message no longer has the IE that made it one.
+    /// - An added IE comes before the first IE of a later place of the table
+    ///   (§8.1). It also comes before an ignored IE of its own place, which a
+    ///   receiver would read instead (§7.6.3).
+    /// - An added IE comes before a last IE that is cut short, which takes all
+    ///   the octets that follow.
+    /// - An IE that was ignored as a repetition or as out of sequence is left
+    ///   out if the message no longer has the IE that made it one.
     pub(crate) fn visit(&self, mut visit: impl FnMut(OptionalIe<'m>) -> Result<()>) -> Result<()> {
         // The places of the table that the order has an IE of, and its last entry.
         let (mut ordered, mut last) = (0_u64, 0);
@@ -486,13 +487,12 @@ impl SenderFindings {
         }
     }
 
-    /// Check the IE `ie` of the field `field` against the rules of its type,
-    /// then against its least and its greatest length in the message table,
-    /// where the table gives them. `length` is its length in the message, or
-    /// `None` where it does not encode.
+    /// Checks the IE `ie` of the field `field` against the rules of its type,
+    /// then against its lengths in the message table.
     ///
-    /// The table has the same length as the rule, with the octets of the IEI
-    /// and of the length: an IE that breaks the rule has one finding.
+    /// `length` is its length in the message, or `None` if it does not encode.
+    /// The lengths of the table have the IEI and the length octets. An IE that
+    /// breaks both rules has one finding.
     #[inline]
     pub(crate) fn ie(
         &mut self,
@@ -636,25 +636,23 @@ macro_rules! nas_message {
         pub struct $name<'a> {
             $(
                 #[doc = concat!(
-                    "Mandatory IE `", stringify!($mfield), "` of the message table: a [`",
-                    stringify!($mtype), "`]."
-                    $(, " Its length in the message is `", stringify!($mmin), "..=",
-                        stringify!($mmax), "` octets.")?
+                    "A mandatory [`", stringify!($mtype), "`]."
+                    $(, " It has `", stringify!($mmin), "..=", stringify!($mmax),
+                        "` octets in the message.")?
                 )]
                 pub $mfield: $mtype,
             )*
             $(
                 #[doc = concat!(
-                    "Optional IE `", stringify!($ofield), "` of the message table, IEI `",
-                    stringify!($($iei)|+), "`: a [`", stringify!($otype), "`]."
-                    $(, " Its length in the message, with its IEI, is `", stringify!($omin),
-                        "..=", stringify!($omax), "` octets.")?
+                    "An optional [`", stringify!($otype), "`], IEI `",
+                    stringify!($($iei)|+), "`."
+                    $(, " It has `", stringify!($omin), "..=", stringify!($omax),
+                        "` octets in the message, with the IEI.")?
                 )]
                 pub $ofield: Option<$otype>,
             )*
-            /// IEs not recognized by this version of the codec, and ignored
-            /// repetitions of known IEs (TS 24.301 and TS 24.501 §7.6.3).
-            /// Preserved during decode and re-emitted during encode.
+            /// The IEs that the decoder did not read: unknown, repeated,
+            /// malformed or out of sequence. `encode` writes them back.
             pub unknown_ies: UnknownIes,
             optional_ie_order: crate::common::IeOrder,
             // The lifetime of the octets that the IEs borrow, for a message of
@@ -663,13 +661,13 @@ macro_rules! nas_message {
         }
 
         pastey::paste! {
-            #[doc = concat!("[`", stringify!($name), "`] that borrows nothing; see `into_owned`.")]
+            #[doc = concat!("A [`", stringify!($name), "`] that borrows nothing. See `into_owned`.")]
             pub type [<Owned $name>] = $name<'static>;
         }
 
         impl $name<'_> {
-            /// The same message, which borrows nothing: the octets of its IEs
-            /// are copied.
+            /// Copies the octets that the message borrows, so that you can keep
+            /// it.
             pub fn into_owned(self) -> $name<'static> {
                 $name {
                     $( $mfield: oxirush_utils::fields::IntoOwned::into_owned(self.$mfield), )*
@@ -709,7 +707,8 @@ macro_rules! nas_message {
         }
 
         impl<'a> $name<'a> {
-            /// Build the message from its mandatory IEs, in table order.
+            /// Creates the message from its mandatory IEs, in the order of the
+            /// message table.
             pub fn new( $($mfield: $mtype),* ) -> Self {
                 Self {
                     $( $mfield, )*
@@ -722,13 +721,13 @@ macro_rules! nas_message {
 
             pastey::paste! {
                 $(
-                    #[doc = concat!("Give the mandatory IE `", stringify!($mfield), "` the value `value`.")]
+                    #[doc = concat!("Sets the mandatory IE `", stringify!($mfield), "`.")]
                     pub fn [< set_ $mfield >](&mut self, value: $mtype) -> &mut Self {
                         self.$mfield = value;
                         self
                     }
 
-                    #[doc = concat!("This message with the mandatory IE `", stringify!($mfield), "` of the value `value`.")]
+                    #[doc = concat!("Returns the message with the mandatory IE `", stringify!($mfield), "` set.")]
                     pub fn [< with_ $mfield >](mut self, value: $mtype) -> Self {
                         self.$mfield = value;
                         self
@@ -736,19 +735,19 @@ macro_rules! nas_message {
                 )*
 
                 $(
-                    #[doc = concat!("Give the message the optional IE `", stringify!($ofield), "`, of the value `value`.")]
+                    #[doc = concat!("Sets the optional IE `", stringify!($ofield), "`.")]
                     pub fn [< set_ $ofield >](&mut self, value: $otype) -> &mut Self {
                         self.$ofield = Some(value);
                         self
                     }
 
-                    #[doc = concat!("This message with the optional IE `", stringify!($ofield), "`, of the value `value`.")]
+                    #[doc = concat!("Returns the message with the optional IE `", stringify!($ofield), "` set.")]
                     pub fn [< with_ $ofield >](mut self, value: $otype) -> Self {
                         self.$ofield = Some(value);
                         self
                     }
 
-                    #[doc = concat!("Take the optional IE `", stringify!($ofield), "` out of the message, and return it.")]
+                    #[doc = concat!("Removes the optional IE `", stringify!($ofield), "` and returns it.")]
                     pub fn [< clear_ $ofield >](&mut self) -> Option<$otype> {
                         self.$ofield.take()
                     }
@@ -871,11 +870,12 @@ macro_rules! nas_message {
                 Self::new($(<$mtype>::blank()),*)
             }
 
-            /// The message of `buffer` where it ends before a mandatory IE,
-            /// with a blank IE in the place of each mandatory IE that it ends
-            /// before, and those IEs, in the order of the table. `None` where
-            /// it has every mandatory IE, and where one that it has is cut
-            /// short or is not one of its type.
+            /// Decodes a message that ends before a mandatory IE. The missing
+            /// IEs are blank in the message. Their names follow in the order of
+            /// the table.
+            ///
+            /// It returns `None` if no mandatory IE is missing, or if one is
+            /// cut short or malformed.
             // `M` makes no octets for a message without IEs.
             #[allow(unused_variables, unused_mut, clippy::extra_unused_type_parameters)]
             pub(crate) fn decode_incomplete<'i, M: oxirush_utils::fields::MakeOctets<'i, 'a>>(
@@ -1357,17 +1357,15 @@ macro_rules! nas_message_empty {
     };
 }
 
-/// The messages of a sublayer, from the table of their types: each message
-/// type with its code and the struct of its message.
+/// The messages of a sublayer, from the table of their types: each type with
+/// its code and the struct of its message.
 ///
-/// It writes the enum of the messages, each in a box, and the enum of their
-/// types, with `Unknown` for a code that the table does not have, `From`
-/// between a type and its code, `From` each struct to the enum, the type of
-/// a message, its struct, and the decoding of the struct of a type. The
-/// names of the JSON forms of both enums are their variants.
+/// The macro writes the enum of the messages, each in a box, and the enum of
+/// the types, with `Unknown` for another code. It also writes the conversions
+/// between them and the function that decodes the struct of a type.
 ///
-/// A type that several messages share follows the table: its code, the
-/// function that decodes one of its messages, and those messages.
+/// A type that several messages share follows the table: its code, the function
+/// that decodes one of its messages, and those messages.
 macro_rules! nas_messages {
     (
         $(#[$message_meta:meta])*
@@ -1394,13 +1392,13 @@ macro_rules! nas_messages {
         }
 
         pastey::paste! {
-            #[doc = concat!("[`", stringify!($message), "`] that borrows nothing; see `into_owned`.")]
+            #[doc = concat!("A [`", stringify!($message), "`] that borrows nothing. See `into_owned`.")]
             $vis type [<Owned $message>] = $message<'static>;
         }
 
         impl $message<'_> {
-            /// The same message, which borrows nothing: the octets of its IEs
-            /// are copied.
+            /// Copies the octets that the message borrows, so that you can keep
+            /// it.
             pub fn into_owned(self) -> $message<'static> {
                 match self {
                     $(Self::$variant(message) => $message::$variant(Box::new(message.into_owned())),)+
@@ -1474,14 +1472,14 @@ macro_rules! nas_messages {
             }
         )+)*
 
-        /// The message of the variant.
+        /// Formats the message: its name and its IEs.
         impl core::fmt::Display for $message<'_> {
             fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
                 self.body().show(f, false)
             }
         }
 
-        /// The name of the type.
+        /// Formats the name of the type.
         impl core::fmt::Display for $kind {
             fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
                 write!(f, "{self:?}")
@@ -1489,7 +1487,7 @@ macro_rules! nas_messages {
         }
 
         impl<'a> $message<'a> {
-            /// The type of the message.
+            /// Returns the type of the message.
             pub fn message_type(&self) -> $kind {
                 match self {
                     $(Self::$variant(_) => $kind::$variant,)+
@@ -1497,11 +1495,10 @@ macro_rules! nas_messages {
                 }
             }
 
-            /// The IEs that the message has, by the names that its tree prints
-            /// them with, in the order of its table: each mandatory IE, then
-            /// each optional IE that it has. An IE that the codec does not
-            /// know is not among them: the message keeps it in its
-            /// `unknown_ies`.
+            /// Returns the names of the IEs of the message, as its tree has
+            /// them, in the order of the message table.
+            ///
+            /// The IEs in `unknown_ies` are not in the list.
             #[cfg(feature = "tree")]
             pub fn present_ies(&self) -> Vec<&'static str> {
                 let mut names = Vec::new();

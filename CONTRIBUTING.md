@@ -1,5 +1,11 @@
 # Contributing to oxirush-nas
 
+## Pull requests
+
+Add a test for what you change. Sign off your commits with `git commit -s`: this
+means that you agree to the
+[Developer Certificate of Origin](https://developercertificate.org/).
+
 ## Tests
 
 ```sh
@@ -8,43 +14,52 @@ cargo test --no-default-features --features security
 cargo test --release --features security --test key_wiping
 ```
 
-`key_wiping` searches the memory of its own process for the keys of a
-dropped security context, in an optimized build. `examples/` has six
-programs, each for 5GS and for EPS, such as
-`cargo run --example decode_message_nas_5gs`.
+`key_wiping` searches the memory of its process for the keys of a dropped
+`SecurityContext`. It needs an optimized build.
 
-## free5GC beside the crate
+| File | Tests |
+|------|-------|
+| `tests/encoded_messages.rs` | A message of every type |
+| `tests/captured.rs` | 170 messages that Open5GS, free5GC and PacketRusher sent |
+| `tests/clauses.rs`, `tests/eps_ies.rs` | The values of the IEs, against the clauses |
+| `tests/checks.rs` | `validate()`, and the IEs that a receiver ignores |
+| `tests/edited.rs` | Received messages that are changed and encoded again |
+| `tests/trees.rs` | The JSON tree of each fixture |
+| `tests/depth.rs` | Containers inside each other, on a small stack |
+| `tests/secrets.rs`, `tests/keys.rs` | No password and no key in `Debug`, `Display` and the errors |
 
-`src/free5gc_tests.rs` writes what the crate reads of each 5GS message of a
-corpus, the program of `tests/free5gc/` writes what the NAS library of free5GC
-reads of the same octets, and `tests/free5gc/compare.py` compares the two:
-whether each reads the message, the message type, and the value of each IE, the
-mandatory IEs by their order and the optional ones by their IEI. The library is
-github.com/free5gc/nas v1.3.0, that of the AMF of free5GC v4.3.0, which
-`tests/free5gc/go.mod` pins; it has no EPS. Each difference is a row of
-`tests/free5gc/known.tsv`, with its clause and whether it is free5GC's, both's,
-or a part of TS 24.501 that free5GC does not implement; one without a row fails
-the test. A panic of the library is caught, and counted as a refusal. The
-workflow `free5gc` runs it each week on the messages of the comparison with
-Wireshark and the corpora of the fuzz targets decode_5gs and tree_5gs:
+The messages are in `tests/fixtures/`.
+
+## Comparison with Wireshark
+
+```sh
+cargo test --features tree wireshark
+```
+
+The test compares each field with what `tshark` reads. It is skipped if `tshark` or
+Python 3 is missing. `tests/wireshark/known.tsv` explains each known difference, and any
+other fails the test. CI runs it every day with tshark 4.6.4.
+
+## Comparison with free5GC
+
+```sh
+cargo test --release --features tree --lib free5gc -- --ignored
+```
+
+The test compares each IE with what the NAS library of free5GC reads, in the version
+that `tests/free5gc/go.mod` names. It needs `go` and `python3`. free5GC has no 4G
+messages. `tests/free5gc/known.tsv` explains each known difference. CI runs it every
+week.
+
+`tests/wireshark/extract.py` makes a larger corpus for both tests, such as one from
+fuzzing:
 
 ```sh
 python3 -I tests/wireshark/extract.py --tsv auto tests/wireshark/corpus.tsv \
-    --tsv 5gs tests/fixtures/nas-5gs.tsv --raw 5gs fuzz/corpus/decode_5gs --output /tmp/messages.tsv
-NAS_FREE5GC_CORPUS=/tmp/messages.tsv NAS_FREE5GC_OUTPUT=/tmp/free5gc \
+    --raw 5gs fuzz/corpus/decode_5gs --output target/messages.tsv
+NAS_FREE5GC_CORPUS=$PWD/target/messages.tsv \
     cargo test --release --features tree --lib free5gc -- --ignored
 ```
-
-On 23227 messages here, the fixtures and the corpora of 15 minutes of fuzzing,
-59 of them ciphered, the 42 rows of `known.tsv` explain every difference. Those
-of free5GC: it refuses a message for an IEI that it does not know and that is
-not "comprehension required" (§7.6.1), and for an optional IE that it finds
-incorrect (§7.7.1); it reads the maximum number of supported packet filters from
-three bits of one octet (§9.11.4.9); and it writes back a list of TAIs with a
-PLMN before each TAC, and an IMEI that ends in 0 as one of 14 digits. The others
-are IEs and messages of TS 24.501 V19.8.0 that free5GC v1.3.0 has not
-implemented, spare bits that it writes as zero, and messages that the crate
-refuses by the clause.
 
 ## Fuzzing
 
@@ -53,20 +68,21 @@ refuses by the clause.
 cargo +nightly fuzz run decode_5gs -- -max_total_time=60 -max_len=512 -dict=fuzz/nas-5gs.dict
 ```
 
-`fuzz/` has fourteen [cargo-fuzz](https://crates.io/crates/cargo-fuzz) targets,
-seven for each system: they decode, edit and build messages, take any path of
-their trees, and protect them, and they compare `decode_owned` with `decode`
-then `into_owned`. `seed.sh` writes their seeds from the
-fixtures and the lab captures. CI runs each for a minute at a push, an hour
-each day but Tuesday and Sunday, and four hours on Tuesday.
+`seed.sh` writes the first inputs from the fixtures. Each target exists for `5gs` and
+`eps`:
+
+| Target | Tests |
+|--------|-------|
+| `decode_5gs` | Decoding, and encoding to the same octets |
+| `owned_5gs` | `decode_owned`, against `decode` and `into_owned` |
+| `tree_5gs` | The tree of a decoded message, and a message with one IE changed |
+| `edit_5gs` | Edits of the tree of a fixture |
+| `build_5gs` | Messages that are written from a tree |
+| `paths_5gs` | Paths in the tree of a fixture |
+| `security_5gs` | Protected messages that are repeated, reordered, changed or cut short |
+
+CI runs each target for a minute on every push, and for longer on most days.
 
 ## Benchmarks
 
-[`benches/README.md`](benches/README.md) has the figures and the commands.
-
-## Pull requests
-
-A pull request comes with a test for what it changes. Sign off your commits
-(`git commit -s`): by contributing you agree to the [Developer Certificate
-of Origin](https://developercertificate.org/). [SECURITY.md](SECURITY.md)
-says how to report a vulnerability.
+See [`benches/README.md`](benches/README.md).

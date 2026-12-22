@@ -15,18 +15,8 @@
    limitations under the License.
 */
 
-//! Structural validation helpers for NAS messages against a common TS 24.501 subset.
-//!
-//! Byte-level IE invariants live on the IE helpers in [`crate::nas_5gs::ie`]. This module
-//! validates message/procedure structure and composes those IE-local strict
-//! validators for fields that carry stricter TS 24.501 rules.
-//!
-//! The [`Validate`] trait returns a list of [`ValidationError`]s, each tagged with
-//! a [`Severity`] (Error or Warning). An empty list means the message passed the
-//! checks currently implemented by the crate; it does not imply full clause-by-clause
-//! TS 24.501 validation for every message type.
-//!
-//! # Example
+//! The rules of [`Validate`] for the 5G messages: the rules of each IE type,
+//! and those of single messages.
 //!
 //! ```rust
 //! use oxirush_nas::Validate;

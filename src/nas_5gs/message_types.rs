@@ -15,18 +15,14 @@
    limitations under the License.
 */
 
-//! The security header type of a 5GS message (TS 24.501 table 9.3.1), and
-//! the direction and the answers of each message type. The message types are
-//! those of the tables of the messages.
+//! The security header types of 5G, and what the crate knows about each message
+//! type.
 
 use crate::common::Direction;
 use crate::nas_5gs::*;
 use core::convert::TryFrom;
 
-/// NAS Security Header Type per TS 24.501 &sect;9.3.1.
-///
-/// Indicates the level of security protection applied to the NAS message.
-/// Used in the security header to select the protect/unprotect mode.
+/// The security header type of a 5GMM message (§9.3.1).
 ///
 /// ```
 /// use oxirush_nas::nas_5gs::SecurityHeaderType;
@@ -84,11 +80,8 @@ impl TryFrom<u8> for SecurityHeaderType {
 }
 
 impl GmmMessageType {
-    /// The message types that a message of this type answers: those that its
-    /// procedure makes it the reply to, as a response, an accept, a reject, a
-    /// complete or a failure (TS 24.501 clause 5). Each is of the other
-    /// direction. A message that starts a procedure answers none, and so does
-    /// 5GMM STATUS, which reports an error in a message of any type (§5.4.6.1).
+    /// Returns the message types that a message of this type answers (clause
+    /// 5).
     ///
     /// | Message type | Answers | TS 24.501 |
     /// | --- | --- | --- |
@@ -113,10 +106,8 @@ impl GmmMessageType {
     /// | `RelayKeyAccept` | `RelayKeyRequest` | §5.5.4.4 |
     /// | `RelayKeyReject` | `RelayKeyRequest`, `RelayAuthenticationResponse` | §5.5.4.5 |
     ///
-    /// AUTHENTICATION RESULT and NETWORK SLICE-SPECIFIC AUTHENTICATION RESULT
-    /// start a procedure of their own, the transport of an EAP result
-    /// (§5.4.1.2.5, §5.4.7.3), and answer none. An AUTHENTICATION REJECT that
-    /// carries an EAP-failure starts that procedure too.
+    /// The other types, such as 5GMM STATUS, start a procedure or report an
+    /// error, and answer none.
     ///
     /// ```
     /// use oxirush_nas::nas_5gs::GmmMessageType;
@@ -176,11 +167,10 @@ impl GmmMessageType {
         }
     }
 
-    /// Whether the message type is defined in this direction (TS 24.501
-    /// §8.2).
+    /// Returns whether a message of this type is sent in this direction (§8.2).
     ///
-    /// A receiver treats a type of the other direction as an unknown type
-    /// (§7.4). An unknown type is defined in no direction.
+    /// A receiver treats a type of the other direction as unknown (§7.4). An
+    /// unknown type returns `false`.
     ///
     /// ```
     /// use oxirush_nas::Direction::{Downlink, Uplink};
@@ -235,13 +225,8 @@ impl GmmMessageType {
 }
 
 impl GsmMessageType {
-    /// The message types that a message of this type answers: those that its
-    /// procedure makes it the reply to, as a response, an accept, a reject or
-    /// a complete (TS 24.501 clause 6). Each is of the other direction. A
-    /// command of the network answers the request of the UE that it accepts,
-    /// and is answered in turn. A message that starts a procedure answers
-    /// none, and so does 5GSM STATUS, which reports an error in a message of
-    /// any type (§6.5.1).
+    /// Returns the message types that a message of this type answers (clause
+    /// 6).
     ///
     /// | Message type | Answers | TS 24.501 |
     /// | --- | --- | --- |
@@ -258,8 +243,8 @@ impl GsmMessageType {
     /// | `ServiceLevelAuthenticationComplete` | `ServiceLevelAuthenticationCommand` | §6.3.1A.3 |
     /// | `RemoteUeReportResponse` | `RemoteUeReport` | §6.6.2.3 |
     ///
-    /// PDU SESSION AUTHENTICATION RESULT starts a procedure of its own, the
-    /// transport of an EAP result (§6.3.1.3), and answers none.
+    /// The other types, such as 5GSM STATUS, start a procedure or report an
+    /// error, and answer none.
     ///
     /// ```
     /// use oxirush_nas::nas_5gs::GsmMessageType;
@@ -301,11 +286,10 @@ impl GsmMessageType {
         }
     }
 
-    /// Whether the message type is defined in this direction (TS 24.501
-    /// §8.3).
+    /// Returns whether a message of this type is sent in this direction (§8.3).
     ///
-    /// A receiver treats a type of the other direction as an unknown type
-    /// (§7.4). An unknown type is defined in no direction.
+    /// A receiver treats a type of the other direction as unknown (§7.4). An
+    /// unknown type returns `false`.
     ///
     /// ```
     /// use oxirush_nas::Direction::{Downlink, Uplink};

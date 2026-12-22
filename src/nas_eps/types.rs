@@ -15,31 +15,19 @@
    limitations under the License.
 */
 
-//! Raw wire-format EPS NAS Information Element types and codec traits.
+//! The IE types of 4G.
 //!
-//! This is **Layer 1** of the EPS codec. An information element (IE) struct
-//! holds the value of its IE in a public `value` field, and implements
-//! [`Encode`]/[`Decode`] for the format that 3GPP TS 24.007 &sect;11.2 gives
-//! the IE without its information element identifier (IEI). The IEI is that
-//! of the place the IE has in a message: the message writes and reads it.
-//! The IE inventory follows TS 24.301 chapter 9.
+//! An IE type holds the octets of its value in the field `value`. It does not
+//! have the IEI, which belongs to the message.
 //!
-//! For typed access to bit fields and cause codes, see [`crate::nas_eps::ie`]
-//! (Layer 3).
+//! | Format | Length field | `value` | Example |
+//! |--------|--------------|---------|---------|
+//! | V | none | `u8`, or [`Octets`] of a fixed length | [`EmmCause`] |
+//! | Half octet | none | `u8`, four bits | [`AdditionalUpdateType`] |
+//! | LV | one octet | [`Octets`] | [`EpsMobileIdentity`], [`UeAdditionalSecurityCapability`] |
+//! | LV-E | two octets | [`Octets`] | [`EsmMessageContainer`], [`CipheringKeyData`] |
 //!
-//! A type is named after the IE type of its clause 9.9 (`GprsTimer2` for
-//! every GPRS timer 2 of the message tables), and the member of a message
-//! after the IE of the message's table (`t3346_value`); the message
-//! definitions supply the IEI.
-//!
-//! # IE format summary
-//!
-//! | Format | Length indicator | `value` | Example |
-//! |--------|------------------|---------|---------|
-//! | V      | none             | `u8`, or [`Octets`] of a fixed length | [`EmmCause`] |
-//! | Half octet | none         | `u8`, four bits | [`AdditionalUpdateType`] |
-//! | LV     | one octet        | [`Octets`] | [`EpsMobileIdentity`], [`UeAdditionalSecurityCapability`] |
-//! | LV-E   | two octets       | [`Octets`] | [`EsmMessageContainer`], [`CipheringKeyData`] |
+//! The methods and constructors of the types are in [`crate::nas_eps::ie`].
 
 // `Result` is not re-exported: `use oxirush_nas::nas_eps::*` would replace the
 // `Result` of the standard library with an alias that takes one type.
@@ -103,8 +91,7 @@ nas_ie_lv!(
 nas_ie_lve!(
     /// Ciphering key data (TS 24.301 §9.9.3.56). LV-E format.
     ///
-    /// Its sets hold the ciphering keys of the positioning SIBs: `Debug`
-    /// prints the length of its octets alone.
+    /// It contains keys: `Debug` prints only the length.
     CipheringKeyData, secret
 );
 /// A key by its length alone: `hidden (16 octets)`.
@@ -280,9 +267,8 @@ nas_ie_lv!(
 nas_ie_lv!(
     /// Mobile identity (TS 24.301 §9.9.2.3). LV format.
     ///
-    /// The identity of TS 24.008 §10.5.1.4 that an IDENTITY RESPONSE and a
-    /// SECURITY MODE COMPLETE of EPS carry: an IMSI, an IMEI, an IMEISV or a
-    /// TMSI.
+    /// An IDENTITY RESPONSE and a SECURITY MODE COMPLETE contain it: an IMSI,
+    /// an IMEI, an IMEISV or a TMSI.
     ///
     /// ```
     /// use oxirush_nas::nas_eps::MobileIdentity;

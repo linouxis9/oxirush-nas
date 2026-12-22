@@ -48,10 +48,11 @@ const EXTENSION: [(u8, char); 10] = [
     (0x65, '€'),
 ];
 
-/// Decode septets as text. An escape followed by a code missing from the
-/// extension table is read as the main table character, and an escape
-/// followed by another escape as a space (TS 23.038 §6.2.1.1); a trailing
-/// escape is dropped.
+/// Decodes septets as text (TS 23.038 §6.2.1.1).
+///
+/// An escape before a code that the extension table does not have is dropped,
+/// and the code is a character of the main table. An escape before another
+/// escape is a space. An escape at the end is dropped.
 pub(crate) fn decode_septets(septets: &[u8]) -> String {
     let mut text = String::with_capacity(septets.len());
     let mut escaped = false;

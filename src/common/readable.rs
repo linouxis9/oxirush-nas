@@ -17,14 +17,17 @@
 
 //! The readable form of the typed values, for the tree of a message.
 //!
-//! It is the form that [`Readable`] gives a value, with the names and the
-//! notations a reader expects: a name is in lower case with hyphens, a PLMN identity is
-//! `"208-93"`, an IP address is its text, a tracking area code is a number
-//! and other octets are hexadecimal. Reading takes a name by its letters and
-//! its digits, whatever their case and whatever is between them, a number
-//! also as a `"0x…"` string, and
-//! octets also as a list of numbers. A member or a name that a value does
-//! not have is an error.
+//! [`Readable`] gives a value the names and the notations that a reader
+//! expects:
+//!
+//! - a name in lower case with hyphens
+//! - a PLMN identity as `"208-93"`, and an IP address as its text
+//! - a tracking area code as a number
+//! - other octets in hexadecimal
+//!
+//! Reading accepts a name in any case and with any separator, a number also as
+//! a `"0x…"` string, and octets also as a list of numbers. An unknown name is
+//! an error.
 
 use crate::prelude::*;
 use core::net::{Ipv4Addr, Ipv6Addr};
@@ -178,14 +181,15 @@ pub(crate) fn none_of(name: &str, names: &[&str], what: &str) -> String {
 /// more, it gives the nearest.
 const LISTED: usize = 12;
 
-/// A value as a tree shows it, and as one that a tree writes is read: the
-/// readable form. A struct is an object of its members by their names as
-/// they print, an enum the name of its variant or an object of that name
-/// with what the variant holds, an option `null` or its value, and a list
-/// of octets their hexadecimal, or the notation of what they are.
+/// The readable form of a value: how a tree shows it, and how it is read from a
+/// tree.
 ///
-/// [`readable!`](crate::common::readable) writes it for a struct or an enum
-/// of the crate from the names of its members or variants.
+/// A struct is an object of its members. An enum is the name of its variant, or
+/// an object of that name with what the variant holds. An option is `null` or
+/// its value. A list of octets is their hexadecimal, or their notation.
+///
+/// [`readable!`](crate::common::readable) writes it for a struct or an enum of
+/// the crate.
 pub(crate) trait Readable: Sized {
     /// The readable form of the value, which the member or the variant
     /// `held` holds: that name says how octets are shown.

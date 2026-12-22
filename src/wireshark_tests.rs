@@ -15,22 +15,21 @@
    limitations under the License.
 */
 
-//! The messages of `tests/wireshark/corpus.tsv` as Wireshark reads them and
-//! as this crate reads them, compared field by field.
+//! Compares how Wireshark and this crate read the messages of
+//! `tests/wireshark/corpus.tsv`, field by field.
 //!
-//! The crate's reading of each message has the octets of each IE beside
-//! the value that the crate decodes from them, whether its tree shows that
-//! value or the octets, written here as one line of JSON; `tests/wireshark/compare.py` has tshark dissect the same
-//! octets and compares the two along `tests/wireshark/mapping.tsv`. A
-//! difference that `tests/wireshark/known.tsv` does not explain fails the
-//! test. Without tshark, or without Python 3, the test says that it is
-//! skipped and passes; with a tshark other than the one that known.tsv was
-//! triaged with, compare.py says so and passes.
+//! The test writes the octets and the decoded value of each IE as JSON.
+//! `tests/wireshark/compare.py` has tshark dissect the same octets, and
+//! compares the two with `tests/wireshark/mapping.tsv`. The test fails for a
+//! difference that `tests/wireshark/known.tsv` does not explain.
 //!
-//! Other messages are compared with `NAS_WIRESHARK_CORPUS=<rows>`, rows as
-//! those of the corpus (`tests/wireshark/extract.py` collects them from
-//! captures and other files), and `NAS_WIRESHARK_OUTPUT=<directory>` keeps
-//! the report: `cargo test --features tree wireshark`.
+//! Without tshark or Python 3, the test passes and says that it was skipped.
+//! With another version of tshark than that of `known.tsv`, `compare.py` passes
+//! and says so.
+//!
+//! `cargo test --features tree wireshark` runs it. `NAS_WIRESHARK_CORPUS` names
+//! another corpus, with the rows that `tests/wireshark/extract.py` writes.
+//! `NAS_WIRESHARK_OUTPUT` names a directory for the report.
 
 use crate::prelude::*;
 use std::eprintln;
