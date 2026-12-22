@@ -271,7 +271,7 @@ mod tree {
             let Some(bare) = self.bare else {
                 let mut members = Map::new();
                 for row in self.rows {
-                    members.push(row.member.into(), row.tree(octets));
+                    members.push(row.member, row.tree(octets));
                 }
                 return Some(members.into());
             };

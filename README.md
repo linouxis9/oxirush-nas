@@ -50,11 +50,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 ## Installation
 
+Version 0.9 is not released yet. Until then, take it from Git:
+
 ```toml
 [dependencies]
-oxirush-nas = { version = "0.8", features = ["security", "tree"] }
-oxirush-security = "0.5" # for the keys of the registration below
-hex = "0.4" # for the examples of this page
+oxirush-nas = { git = "https://github.com/linouxis9/oxirush-nas", features = ["security", "tree"] }
+# For the examples of this page
+oxirush-security = { git = "https://github.com/linouxis9/oxirush-security", rev = "d3c3fed8414dfac9acb6780748cf259867c66820" }
+hex = "0.4"
 ```
 
 | Feature | Adds | Needs |
@@ -376,7 +379,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let refused = kind.set_registration_type(RegistrationTypeValue::Other(8)).unwrap_err();
     assert_eq!(
         refused.to_string(),
-        "5GS registration type value: 8 is more than 7, the most that its bits hold"
+        "invalid 5GS registration type value: expected at most 7, found 8"
     );
     assert_eq!(kind.value, 0x00);
     Ok(())
@@ -520,7 +523,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     assert_eq!(
         error.to_string(),
         "mandatory IE `5gs-mobile-identity` has a value that is syntactically incorrect: \
-         `5g-guti` has 10 octets, and must have 11"
+         invalid 5g-guti: expected 11 octets, found 10"
     );
 
     // What a network answers: 5GMM STATUS with cause #96
@@ -667,11 +670,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let error = |path| paths::select(&accept.to_tree(), path).map(|_| ()).unwrap_err().to_string();
     assert_eq!(
         error("/nas/t3512"),
-        "`t3512` is no IE of a message `registration-accept`, at /nas/t3512"
+        "`t3512` is no IE of a message `registration-accept` at /nas/t3512"
     );
     assert_eq!(
         error("/nas/5g-guti/value/guti/tmsi"),
-        "a path is the tree's names joined: write `/nas/5g-guti/guti/tmsi`, \
+        "a path is the tree's names joined: write `/nas/5g-guti/guti/tmsi` \
          at /nas/5g-guti/value/guti/tmsi"
     );
     Ok(())

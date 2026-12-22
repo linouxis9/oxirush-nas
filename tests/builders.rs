@@ -251,7 +251,7 @@ fn nothing_keeps_the_low_bits_of_what_it_is_given() {
             .map(|_| ())
             .unwrap_err()
             .to_string(),
-        "EMC: 7 is more than 3, the most that its bits hold"
+        "invalid EMC: expected at most 3, found 7"
     );
     assert!(support.set_emf(EmergencyFallbackSupport::Other(4)).is_err());
     assert!((support.set_restrict_ec(RestrictionOnEnhancedCoverage::Other(5))).is_err());
@@ -279,7 +279,7 @@ fn nothing_keeps_the_low_bits_of_what_it_is_given() {
     let mut drx = ExtendedDrxParameters::new(vec![0]);
     assert_eq!(
         drx.set_paging_time_window(20).unwrap_err().to_string(),
-        "Paging Time Window: 20 is more than 15, the most that its bits hold"
+        "invalid Paging Time Window: expected at most 15, found 20"
     );
     assert!(drx.set_edrx_value(16).is_err());
     assert_eq!(drx.value, [0x00]);

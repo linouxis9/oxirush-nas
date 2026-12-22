@@ -1223,7 +1223,7 @@ pub(crate) fn typed_members<M: TreeMessage>(
     let kind = written_type(&members)?.map(type_named::<M>).transpose()?;
     for (field, value) in given {
         if !members.keys().any(|name| same_name(name, field)) {
-            members.insert(field.into(), value);
+            members.insert(field, value);
         }
     }
     Ok((members, kind))
@@ -1396,10 +1396,10 @@ pub(crate) fn tree_of<M: TreeMessage>(message: &M, scope: Scope, wanted: Option<
     let mut tree = Map::new();
     if let Some((header, ciphered)) = message.protection() {
         let header = undecided::<M>(header, Some(SECURITY_HEADER));
-        tree.insert(SECURITY_HEADER.into(), header.into());
+        tree.insert(SECURITY_HEADER, header);
         if let Some(octets) = ciphered {
             let octets = Map::from_iter([("octets".into(), octets)]);
-            tree.insert(CIPHERED.into(), octets.into());
+            tree.insert(CIPHERED, octets);
         }
     }
     let Some(header) = message.header() else {
@@ -1416,13 +1416,13 @@ pub(crate) fn tree_of<M: TreeMessage>(message: &M, scope: Scope, wanted: Option<
                 || Map::from_iter([("octets".into(), field.octets.hex().into())]).into(),
                 without_absent,
             );
-        tree.insert(field.printed.into(), value);
+        tree.insert(field.printed, value);
     });
     let body = (message.body()).filter(|body| !body.unknown_ies().is_empty());
     if let Some(body) = body.filter(|_| wants(UNKNOWN_IES)) {
         let (unknown, _) = body.kept();
         if !unknown.is_empty() {
-            tree.insert(UNKNOWN_IES.into(), unknown_text(&unknown).into());
+            tree.insert(UNKNOWN_IES, unknown_text(&unknown));
         }
     }
     tree.into()
@@ -1504,7 +1504,7 @@ pub(crate) fn security_header<H: Readable>(
     if let Value::Object(fields) = &mut header {
         for (field, value) in given {
             if !fields.keys().any(|name| same_name(name, field)) {
-                fields.insert((*field).into(), value.clone());
+                fields.insert(*field, value.clone());
             }
         }
     }
@@ -1527,13 +1527,13 @@ pub(crate) fn with_member(tree: &Value, name: &str, value: Option<Value>) -> Val
             .map(|key| key.to_string());
         match (known, value) {
             (Some(known), Some(value)) => {
-                members.insert(known.into(), value);
+                members.insert(known, value);
             }
             (Some(known), None) => {
                 members.shift_remove(&known);
             }
             (None, Some(value)) => {
-                members.insert(name.to_string().into(), value);
+                members.insert(name.to_string(), value);
             }
             (None, None) => {}
         }
@@ -1572,7 +1572,7 @@ pub(crate) fn edits<M: TreeMessage>(
         if let (true, Value::Object(fields)) = (same_name(&name, SECURITY_HEADER), &mut written) {
             for (field, value) in M::decided(Some(SECURITY_HEADER), None)? {
                 if !fields.keys().any(|name| same_name(name, field)) {
-                    fields.insert(field.into(), value);
+                    fields.insert(field, value);
                 }
             }
         }
@@ -2892,7 +2892,7 @@ macro_rules! fields_ie {
                 $(
                     let get: fn(&Self) -> _ = $get;
                     let member = $crate::common::readable::to_value(&get(self)).ok()?;
-                    members.insert($key.into(), member);
+                    members.insert($key, member);
                 )*
                 $crate::common::message_tree::fields_ie!(@flags self, members $(, $flags)?);
                 let members: oxirush_utils::tree::Value = members.into();
@@ -3040,7 +3040,7 @@ macro_rules! fields_ie {
     (@flags $ie:ident, $members:ident, exact) => {};
     (@flags $ie:ident, $members:ident, flags) => {
         for (flag, value) in $crate::common::message_tree::Flags::flags($ie) {
-            $members.insert(flag.into(), value.into());
+            $members.insert(flag, value);
         }
     };
     (@shown $ie:ident, $members:ident) => {
@@ -3116,7 +3116,7 @@ macro_rules! built_ie {
                         let $key: $ty = $crate::common::message_tree::built_ie!(@get ie, $key $(, $get)?)?;
                         let member = $crate::common::readable::to_value(&$key).ok()?;
                         let name = $crate::common::names::name!(stringify!($key));
-                        members.push(name.into(), member);
+                        members.push(name, member);
                     )+
                     let from: fn(
                         $($ty),+
@@ -3162,7 +3162,7 @@ macro_rules! built_ie {
                             .ok_or(concat!(stringify!($key), " is not written"))?,
                     };
                     let name = $crate::common::names::name!(stringify!($key));
-                    members.push(name.into(), to_value(&$key)?);
+                    members.push(name, to_value(&$key)?);
                 )+
                 let from: fn(
                     $($ty),+

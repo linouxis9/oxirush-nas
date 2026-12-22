@@ -1,6 +1,6 @@
 [package]
 name = "oxirush-nas"
-version = "0.8.0"
+version = "0.9.0"
 edition = "2024"
 description = "5G (5GS) and 4G LTE (EPS) NAS messages in Rust (3GPP TS 24.501 and TS 24.301, Release 19): decode, build, validate and encode every message, edit it as JSON, and protect it with NAS security. no_std."
 license = "Apache-2.0"
@@ -35,12 +35,13 @@ tree = ["std", "oxirush-utils/tree"]
 
 [dependencies]
 pastey = "0.2"
-# The identities of the OxiRush crates: PLMN, digits, GUTI, TAI, SUPI, SUCI
-oxirush-utils = { version = "0.6", default-features = false, features = ["alloc", "fields"] }
+# The identities of the OxiRush crates: PLMN, digits, GUTI, TAI, SUPI, SUCI.
+# From Git until 0.6 is on crates.io.
+oxirush-utils = { version = "0.6", git = "https://github.com/linouxis9/oxirush-utils", rev = "27d9527eef6a486a600e595d1dbe307e7a7aab97", default-features = false, features = ["alloc", "fields"] }
 
-# Optional: NAS security envelope (integrity + ciphering). `alloc` for
-# `build_s`, which returns a `Vec`.
-oxirush-security = { version = "0.5.0", default-features = false, features = ["alloc"], optional = true }
+# Optional: NAS security envelope (integrity + ciphering). From Git until 0.6
+# is on crates.io.
+oxirush-security = { version = "0.6", git = "https://github.com/linouxis9/oxirush-security", rev = "d3c3fed8414dfac9acb6780748cf259867c66820", default-features = false, optional = true }
 
 [dev-dependencies]
 serde_json = "1.0.154"
@@ -75,9 +76,3 @@ required-features = ["tree"]
 [package.metadata.docs.rs]
 all-features = true
 rustdoc-args = ["--cfg", "docsrs"]
-
-[patch.crates-io]
-# oxirush-utils 0.6, until its release.
-oxirush-utils = { git = "https://github.com/linouxis9/oxirush-utils", rev = "25c07d4b27d1cc88da3ae8cc1b1e28f416c5f34a" }
-# oxirush-security at the revision that takes oxirush-utils 0.6, until its release.
-oxirush-security = { git = "https://github.com/linouxis9/oxirush-security", rev = "5a177678cbf86869168add214c3b11cc6738b210" }

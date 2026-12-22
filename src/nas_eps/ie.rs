@@ -1753,7 +1753,7 @@ impl EpsMobileIdentity<'_> {
     }
 
     /// Why a receiver does not read the identity as one of its type, in the
-    /// words of oxirush-utils: "`guti` has 10 octets, and must have 11".
+    /// words of oxirush-utils: "invalid guti: expected 11 octets, found 10".
     pub(crate) fn receiver_fault(&self) -> Option<String> {
         let value = &self.value[..];
         let first = *value.first()?;

@@ -589,7 +589,6 @@ impl SecurityContext {
         let mac = eps::service_request_short_mac(
             &self.core.keys.integrity,
             count,
-            Direction::Uplink.into(),
             // The security header type 12 of a SERVICE REQUEST, as `new` writes it
             (12 << 4) | EPS_EMM_PROTOCOL_DISCRIMINATOR,
             ksi_and_sequence_number,
@@ -620,7 +619,6 @@ impl SecurityContext {
         let mac = eps::service_request_short_mac(
             &self.core.keys.integrity,
             count,
-            Direction::Uplink.into(),
             (request.security_header_type << 4) | EPS_EMM_PROTOCOL_DISCRIMINATOR,
             request.ksi_and_sequence_number,
             self.core.integrity,
@@ -648,7 +646,7 @@ impl SecurityContext {
         )
         .map_err(|_| Error::EncodingError("E-UTRAN Cell Identifier must be 28 bits".into()))?;
         self.core.advance(Direction::Uplink, (), count);
-        Ok(mac)
+        Ok((mac.ul_nas_mac, mac.dl_nas_mac))
     }
 
     /// Verify a re-establishment request and return the downlink NAS MAC.
@@ -673,17 +671,17 @@ impl SecurityContext {
         }
         let lowest = self.core.count(Direction::Uplink, ());
         let count = lowest.received(count_lsb, 5, self.core.wraps())?;
-        let (expected_ul_nas_mac, dl_nas_mac) = eps::re_establishment_nas_mac(
+        let mac = eps::re_establishment_nas_mac(
             &self.core.keys.integrity,
             count,
             target_cell_id,
             self.core.integrity,
         )
         .map_err(|_| Error::DecodingError("E-UTRAN Cell Identifier must be 28 bits".into()))?;
-        let (received, expected) = (ul_nas_mac.to_be_bytes(), expected_ul_nas_mac.to_be_bytes());
+        let (received, expected) = (ul_nas_mac.to_be_bytes(), mac.ul_nas_mac.to_be_bytes());
         self.core.check(&received, &expected)?;
         self.core.advance(Direction::Uplink, (), count);
-        Ok(dl_nas_mac)
+        Ok(mac.dl_nas_mac)
     }
 
     /// Protect a plain EMM or ESM message.
@@ -1726,11 +1724,9 @@ mod tests {
         // TS 33.401 Annex A.7: FC 0x15, the algorithm type distinguisher (1
         // for NAS ciphering, 2 for NAS integrity) and the algorithm identity;
         // the key is the 128 least significant bits.
-        use oxirush_security::kdf::{build_s, kdf};
-        let derived = |kind: u8, identity: u8| {
-            let s = build_s(0x15, &[&[kind], &[identity]]).unwrap();
-            *oxirush_security::kdf::extract_128(&kdf(kasme.as_octets(), &s))
-        };
+        use oxirush_security::kdf::derive_algorithm_key;
+        let derived =
+            |kind: u8, identity: u8| *derive_algorithm_key(kasme.as_octets(), 0x15, kind, identity);
         assert_eq!(context.core.keys.integrity, derived(2, 2));
         assert_eq!(context.core.keys.ciphering, derived(1, 1));
     }
@@ -1804,7 +1800,6 @@ mod tests {
             eps::service_request_short_mac(
                 &KNasInt::new(&[0x11; 16]),
                 count(31),
-                Direction::Uplink.into(),
                 0xc7,
                 0x7f,
                 Algorithm::Aes
@@ -1840,7 +1835,7 @@ mod tests {
         .unwrap();
         assert_eq!(
             context.protect_re_establishment(0x0123_4567).unwrap(),
-            expected
+            (expected.ul_nas_mac, expected.dl_nas_mac)
         );
         assert_eq!(context.count_ref(Direction::Uplink), 8);
         assert!(context.protect_re_establishment(0x1000_0000).is_err());
@@ -1864,7 +1859,10 @@ mod tests {
     fn re_establishment_verification_estimates_count_and_commits_atomically() {
         let mut receiver = context();
         *receiver.count_mut(Direction::Uplink) = (7).into();
-        let (ul_nas_mac, dl_nas_mac) = eps::re_establishment_nas_mac(
+        let eps::ReEstablishmentNasMac {
+            ul_nas_mac,
+            dl_nas_mac,
+        } = eps::re_establishment_nas_mac(
             &receiver.core.keys.integrity,
             count(7),
             0x0123_4567,
@@ -1894,7 +1892,10 @@ mod tests {
 
         let mut after_gap = context();
         *after_gap.count_mut(Direction::Uplink) = (8).into();
-        let (ul_nas_mac, dl_nas_mac) = eps::re_establishment_nas_mac(
+        let eps::ReEstablishmentNasMac {
+            ul_nas_mac,
+            dl_nas_mac,
+        } = eps::re_establishment_nas_mac(
             &after_gap.core.keys.integrity,
             count(39),
             0x0123_4567,
@@ -1922,7 +1923,10 @@ mod tests {
         // the code is looked at
         let mut receiver = context();
         *receiver.count_mut(Direction::Uplink) = (31).into();
-        let (ul_nas_mac, dl_nas_mac) = eps::re_establishment_nas_mac(
+        let eps::ReEstablishmentNasMac {
+            ul_nas_mac,
+            dl_nas_mac,
+        } = eps::re_establishment_nas_mac(
             &receiver.core.keys.integrity,
             count(31),
             0x0123_4567,
@@ -1949,7 +1953,6 @@ mod tests {
         let mac = eps::service_request_short_mac(
             &receiver.core.keys.integrity,
             count(0),
-            Direction::Uplink.into(),
             0xc7,
             ksi_and_sequence_number,
             Algorithm::Aes,
@@ -1964,7 +1967,6 @@ mod tests {
         let mac = eps::service_request_short_mac(
             &receiver.core.keys.integrity,
             count(0),
-            Direction::Uplink.into(),
             0xc7,
             ksi_and_sequence_number,
             Algorithm::Aes,
@@ -2298,7 +2300,6 @@ mod tests {
         request.message_authentication_code = eps::service_request_short_mac(
             &KNasInt::new(&[0x11; 16]),
             NasCount::ZERO,
-            Direction::Uplink.into(),
             0xd7,
             request.ksi_and_sequence_number,
             Algorithm::Aes,

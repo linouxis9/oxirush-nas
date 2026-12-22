@@ -92,9 +92,9 @@ fn a_receiver_reads_a_mac_address_and_an_eui_64() {
 #[test]
 fn a_receiver_says_why_an_identity_is_not_one_of_its_type() {
     for (value, reason) in [
-        ("f4 0102", "`5g-s-tmsi` has 3 octets, and must have 7"),
-        ("4b 09", "`imei` has 3 digits, and must have 15"),
-        ("45 09", "`imeisv` has 2 digits, and must have 16"),
+        ("f4 0102", "invalid 5g-s-tmsi: expected 7 octets, found 3"),
+        ("4b 09", "invalid imei: expected 15 digits, found 3"),
+        ("45 09", "invalid imeisv: expected 16 digits, found 2"),
         (
             "06 aabb",
             "`mac-address` has 3 octets, and must have 7 at least",

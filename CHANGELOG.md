@@ -2,7 +2,7 @@
 
 All notable changes to `oxirush-nas` are recorded here.
 
-## Unreleased
+## 0.9.0 - unreleased
 
 ### Security
 
@@ -164,14 +164,14 @@ All notable changes to `oxirush-nas` are recorded here.
 - A receiver checks a SUCI of an IMSI without an allocation, with
   `check_nas_octets_tolerant` of oxirush-utils 0.6: the decode of an initial
   REGISTRATION REQUEST allocates once, in place of three times.
-- Built on oxirush-utils 0.6: the identities, fields and trees that the crate
-  takes and gives are those of oxirush-utils 0.6.0, whose identities and trees are
-  those of 0.3, and whose `bits!` also writes `fields::Read` for the values of the
-  crate that it writes. It needs an oxirush-security on oxirush-utils 0.6.
+- Breaking: the crate needs oxirush-utils 0.6 and oxirush-security 0.6. A program that uses
+  one of them too updates it together with this crate: types of two versions do not mix.
+  Their changelogs have what changes for it.
+- `oxirush-nas = { git = "https://github.com/linouxis9/oxirush-nas" }` resolves: the two
+  crates are dependencies from Git until they are on crates.io.
 - A context made from keys clears the stack and the registers after its keys
   are in their place with `wiped` of oxirush-security, rather than with a
-  clearing of the stack of its own, which left the registers. It needs an
-  oxirush-security that has `wiped`.
+  clearing of the stack of its own, which left the registers.
 - `validate()` allocates nothing for most messages that have no finding: it encodes a
   message only for a rule about its octets or for a finding. A SECURITY MODE COMMAND takes
   400 instructions in place of 1,697, and a REGISTRATION REQUEST with a 5G-GUTI 816 in

@@ -20,7 +20,9 @@
 
 use crate::common::{Direction, Error};
 use crate::prelude::*;
-use oxirush_security::{Bearer, CipheringContext, IntegrityContext, NasCount, constant_time_eq};
+use oxirush_security::{
+    Bearer, CipheringContext, Count, IntegrityContext, NasCount, constant_time_eq,
+};
 use oxirush_utils::identity::Algorithm;
 
 /// The two NAS keys of a context.
@@ -437,7 +439,7 @@ impl<S: System> Core<S> {
     /// NAS transparent container (TS 33.501 §6.9.2.3.3).
     pub(crate) fn mac(
         &self,
-        count: impl Into<u32>,
+        count: impl Into<Count>,
         connection: S::Connection,
         direction: Direction,
         octets: &[u8],

@@ -91,11 +91,11 @@ pub fn build<M: Message>(input: Build) {
             Choice::Leaf(leaf) => leaf.value::<M>(),
             Choice::Octets(octets) => {
                 let mut entry = oxirush_nas::tree::Map::new();
-                entry.insert("octets".into(), Value::from(hex(octets)));
+                entry.insert("octets", hex(octets));
                 Value::Object(entry)
             }
         };
-        members.insert(name.clone().into(), value);
+        members.insert(name.clone(), value);
     }
     if let Ok(written_message) = M::from_tree(tree) {
         written(&written_message);

@@ -411,7 +411,7 @@
 //! [`nas_eps::Message::select`](crate::nas_eps::Message::select)) gives them.
 //! `value` after the name of an IE, which no tree has, is an error that says the
 //! path without it: ``a path is the tree's names joined: write
-//! `/nas/5g-guti/guti/tmsi`, at /nas/5g-guti/value/guti/tmsi``.
+//! `/nas/5g-guti/guti/tmsi` at /nas/5g-guti/value/guti/tmsi``.
 //!
 //! An optional IE that the message does not have selects nothing, and so does
 //! anything under it; [`set`] adds it. Inside a value, a path names what the
@@ -825,6 +825,9 @@ pub fn select<'a>(tree: &'a Value, path: &str) -> Result<Vec<&'a Value>, Error> 
 /// string, a boolean, `null` or an empty object or list.
 pub fn paths(tree: &Value) -> Vec<(String, Value)> {
     tree::paths_in(&Trees::default(), tree)
+        .into_iter()
+        .map(|(path, value)| (path, value.clone()))
+        .collect()
 }
 
 /// Set the value at `path` in the tree of a message to `value`, adding an optional IE

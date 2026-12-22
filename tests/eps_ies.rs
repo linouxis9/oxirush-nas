@@ -816,20 +816,20 @@ fn an_eps_mobile_identity_that_a_receiver_refuses_says_why() {
     assert_eq!(
         attach_request_error("082980390a00000010"),
         "mandatory IE `eps-mobile-identity` has a value that is syntactically incorrect: \
-         `imsi` has the half octet 0xa where a digit is, and a digit is 0 to 9"
+         invalid imsi: expected a digit from 0 to 9, found 0xa"
     );
     // An IMSI of 16 digits, which no beginning of it reads as one of 15 at
     // most (TS 23.003 §2.2)
     assert_eq!(
         attach_request_error("09218039000000000000f1"),
         "mandatory IE `eps-mobile-identity` has a value that is syntactically incorrect: \
-         `imsi` has 16 digits, and must have 6 to 15"
+         invalid imsi: expected 6 to 15 digits, found 16"
     );
     // An IMEI of 13 digits
     assert_eq!(
         attach_request_error("074b095124303257"),
         "mandatory IE `eps-mobile-identity` has a value that is syntactically incorrect: \
-         `imei` has 13 digits, and must have 15"
+         invalid imei: expected 15 digits, found 13"
     );
 }
 

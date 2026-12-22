@@ -125,9 +125,9 @@ pub(crate) fn read<M: crate::common::message_tree::TreeMessage>(
     };
     let mut read = Map::new();
     if let Some((header, ciphered)) = message.protection() {
-        read.insert("security-header".into(), entry("value", header));
+        read.insert("security-header", entry("value", header));
         if let Some(octets) = ciphered {
-            read.insert("ciphered-message".into(), entry("octets", octets));
+            read.insert("ciphered-message", entry("octets", octets));
         }
     }
     let Some(Value::Object(header)) = message.header() else {
@@ -139,19 +139,16 @@ pub(crate) fn read<M: crate::common::message_tree::TreeMessage>(
     message.ies(scope, &mut |field| {
         let mut ie = Map::new();
         if let Some(value) = field.ie.and_then(|ie| ie.reading(field.scope)) {
-            ie.insert("value".into(), value);
+            ie.insert("value", value);
         }
-        ie.insert("octets".into(), field.octets.hex().into());
-        read.insert(field.printed.into(), ie.into());
+        ie.insert("octets", field.octets.hex());
+        read.insert(field.printed, ie);
     });
     if let Some(body) = message.body() {
-        body.absent(&mut |name, _| drop(read.insert(name.into(), Value::Null)));
+        body.absent(&mut |name, _| drop(read.insert(name, Value::Null)));
         if !body.unknown_ies().is_empty() {
             let tree = crate::common::message_tree::tree(message, scope);
-            read.insert(
-                "unknown-ies".into(),
-                entry("value", tree["unknown-ies"].clone()),
-            );
+            read.insert("unknown-ies", entry("value", tree["unknown-ies"].clone()));
         }
     }
     read.into()

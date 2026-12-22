@@ -223,9 +223,7 @@ const REALM_OF_ONE_LABEL: &str = "7e004179002a1174797065312e7269643637382e736368
 
 /// Why the realm of a NAI of one label is no realm, in the words of
 /// oxirush-utils.
-const REALM: &str = "`realm` is written as a domain name of two labels at least, of letters, \
-                     digits and hyphens, with no hyphen at either end and 63 octets at most \
-                     each, as example.com";
+const REALM: &str = "invalid realm: expected at least two labels, such as example.com";
 
 /// A mandatory IE that has its octets and is not one of its type refuses
 /// the message, and `decode_lenient` gives the message with the refusal:
@@ -1054,12 +1052,12 @@ fn an_ie_has_one_name_and_its_value_the_reason_it_is_refused() {
     assert_eq!(
         error.to_string(),
         "mandatory IE `5gs-mobile-identity` has a value that is syntactically incorrect: \
-         `5g-guti` has 10 octets, and must have 11"
+         invalid 5g-guti: expected 11 octets, found 10"
     );
     assert_eq!(
         format!("{error:?}"),
         "InvalidMandatoryIe { ie: \"5gs-mobile-identity\", fault: Syntax, reason: \
-         Some(\"`5g-guti` has 10 octets, and must have 11\") }"
+         Some(\"invalid 5g-guti: expected 11 octets, found 10\") }"
     );
     let Error::InvalidMandatoryIe { ie, .. } = error else {
         unreachable!()
@@ -1071,7 +1069,7 @@ fn an_ie_has_one_name_and_its_value_the_reason_it_is_refused() {
     assert_eq!(
         e::Message::decode(&octets).unwrap_err().to_string(),
         "mandatory IE `eps-mobile-identity` has a value that is syntactically incorrect: \
-         `guti` has 10 octets, and must have 11"
+         invalid guti: expected 11 octets, found 10"
     );
 }
 

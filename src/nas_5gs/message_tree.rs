@@ -1099,7 +1099,7 @@ impl MultiplePayloads<'_> {
                 .then(|| N1SmContainer(&PayloadContainer::new(entry.contents)).value(scope))
                 .flatten();
             let contents = message.unwrap_or_else(|| oxirush_utils::tree!({ "octets": octets }));
-            members.insert("contents".into(), contents);
+            members.insert("contents", contents);
             entries.push(oxirush_utils::tree::Value::from(members));
         }
         Some(oxirush_utils::tree!({ "entries": entries }))
@@ -1154,9 +1154,9 @@ impl MultiplePayloads<'_> {
             .map(str::to_owned)
             .ok_or("`contents` is not written")?;
         let contents = members.shift_remove(&name).unwrap_or_default();
-        members.insert("contents".into(), Value::Array(Vec::new()));
+        members.insert("contents", Value::Array(Vec::new()));
         if !(members.keys()).any(|name| readable::same_name(name, "optional-ies")) {
-            members.insert("optional-ies".into(), Value::Array(Vec::new()));
+            members.insert("optional-ies", Value::Array(Vec::new()));
         }
         let mut entry: MultiplePayloadEntry = readable::from_value(&members.into())?;
         let octets = contents.as_object().filter(|contents| contents.len() == 1);
@@ -1604,7 +1604,7 @@ impl SuciForm {
 
     fn suci(self) -> core::result::Result<Suci, ValueError> {
         Ok(match self {
-            Self::Nai(nai) => Suci::Nai(NaiSuci::parse(&nai)?),
+            Self::Nai(nai) => Suci::Nai(nai.parse()?),
             Self::Imsi {
                 plmn,
                 routing_indicator,

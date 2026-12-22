@@ -1422,7 +1422,7 @@ fn set_ie_writes_what_with_tree_writes() {
                 let edited_members = edited.as_object_mut().unwrap();
                 match &written {
                     Some(written) => {
-                        edited_members.insert(ie.to_string().into(), written.clone());
+                        edited_members.insert(ie.to_string(), written.clone());
                     }
                     None => {
                         edited_members.shift_remove(ie);
@@ -1563,20 +1563,28 @@ fn a_path_names_an_ie_however_it_is_written_and_what_is_not_there_is_nothing() {
         (
             "/nas/requested-nssai/0/misspelled",
             NoSuchMember,
-            "\"misspelled\" is not a member of this value",
+            "unknown member \"misspelled\", expected sst",
         ),
         (
             "/nas/requested-nssai/first",
             NotAList,
-            "\"first\" is no position in a list",
+            "expected an index or \"*\", found \"first\"",
         ),
         (
             "/nas/requested-nssai/0/sst/deeper",
             Scalar,
-            "\"deeper\" is not a member of this value, which has none",
+            "expected an object or a list, found ",
         ),
-        ("/message/requested_nssai", Path, "it starts with /nas"),
-        ("nas/requested-nssai", Path, "a path starts with \"/\""),
+        (
+            "/message/requested_nssai",
+            Path,
+            "expected a path that starts with /nas",
+        ),
+        (
+            "nas/requested-nssai",
+            Path,
+            "expected a path that starts with \"/\"",
+        ),
     ] {
         let error = paths::select(&tree, path).unwrap_err();
         assert_eq!(error.kind(), kind, "{path}: {error}");
@@ -1592,7 +1600,7 @@ fn a_path_names_an_ie_however_it_is_written_and_what_is_not_there_is_nothing() {
 fn a_path_is_the_names_of_the_tree() {
     use crate::paths;
     let joined = |written: &str, path: &str| {
-        format!("a path is the tree's names joined: write `{written}`, at {path}")
+        format!("a path is the tree's names joined: write `{written}` at {path}")
     };
     // REGISTRATION ACCEPT with a 5G-GUTI and an allowed NSSAI
     let accept = fgs("7e0042010177000bf202f8390100421122334415020101").to_tree();
@@ -1694,7 +1702,7 @@ fn octets_after_the_name_of_an_ie_are_its_octets() {
     assert_eq!(error.kind(), tree::ErrorKind::NoSuchMember);
     assert_eq!(
         error.to_string(),
-        "the tree has the value of this IE and not its octets, which the message has, at \
+        "the tree has the value of this IE and not its octets, which the message has at \
          /nas/5g-guti/octets"
     );
     assert_eq!(paths::select(&tree, "/nas/t3512-value/octets"), Ok(vec![]));
@@ -1804,7 +1812,7 @@ fn a_tree_is_edited_at_its_paths() {
         ),
         (
             paths::insert(&mut tree, "/nas/requested-nssai", tree!(1)),
-            "insert adds to a list",
+            "expected a path that ends at a place in a list",
         ),
     ] {
         let error = edit.unwrap_err().to_string();

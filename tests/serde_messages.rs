@@ -64,10 +64,7 @@ fn a_document_that_is_no_message_is_refused() {
     let error = serde_json::from_value::<f::Message>(serde_json::json!({"message-type": "nope"}))
         .unwrap_err()
         .to_string();
-    assert!(
-        error.starts_with("this is not a value of Message: "),
-        "{error}"
-    );
+    assert!(error.starts_with("invalid Message: "), "{error}");
     assert!(error.contains("no message `nope`"), "{error}");
 }
 
@@ -104,10 +101,7 @@ fn the_serde_form_of_an_ie_is_its_value_in_a_tree() {
     let error = from_value::<f::GmmCause>(serde_json::json!({"octets": "1617"}))
         .unwrap_err()
         .to_string();
-    assert!(
-        error.starts_with("this is not a value of GmmCause: "),
-        "{error}"
-    );
+    assert!(error.starts_with("invalid GmmCause: "), "{error}");
     // A value of the types of the IEs is its form in a tree too.
     assert_eq!(
         Value::from(serde_json::to_value(f::GmmCauseValue::Congestion).unwrap()),

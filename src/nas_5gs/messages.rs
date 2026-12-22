@@ -2705,10 +2705,7 @@ impl<'a> Message<'a> {
     ///     ie: IeName::of("fgs_mobile_identity"),
     ///     fault: IeFault::Syntax,
     ///     reason: Some(Box::new(
-    ///         "`realm` is written as a domain name of two labels at least, of letters, digits \
-    ///          and hyphens, with no hyphen at either end and 63 octets at most each, as \
-    ///          example.com"
-    ///             .into(),
+    ///         "invalid realm: expected at least two labels, such as example.com".into(),
     ///     )),
     /// };
     /// assert_eq!(Message::decode(&octets), Err(refusal.clone()));

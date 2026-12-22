@@ -248,7 +248,6 @@ impl Ends {
         oxirush_security::nas_eps::service_request_short_mac(
             &self.knas_int,
             NasCount::new(count).unwrap(),
-            oxirush_security::Direction::Uplink,
             first,
             ksi_and_sequence_number,
             self.integrity,

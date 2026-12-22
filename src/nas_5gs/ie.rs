@@ -59,7 +59,7 @@ pub(crate) use oxirush_utils::identity::{
 impl MobileIdentity<'_> {
     /// The type of identity: bits 3 to 1 of the first octet.
     pub fn identity_type(&self) -> Option<MobileIdentityType5gs> {
-        MobileIdentityType5gs::of(*self.value.first()?).ok()
+        Some(MobileIdentityType5gs::of(*self.value.first()?))
     }
 
     /// The 5G-GUTI (figure 9.11.3.4.1), as a receiver reads it: of the first
@@ -254,7 +254,7 @@ impl MobileIdentity<'_> {
     /// The mobile identity of the SUCI that the NAI `nai` writes
     /// (TS 23.003 §28.7.3), whose type says its SUPI format.
     pub fn from_suci_nai(nai: &str) -> core::result::Result<Self, ValueError> {
-        Self::from_suci(&Suci::Nai(NaiSuci::parse(nai)?))
+        Self::from_suci(&Suci::Nai(nai.parse()?))
     }
 
     /// Build an IMEI mobile identity of 15 decimal digits.
@@ -332,7 +332,7 @@ impl MobileIdentity<'_> {
     }
 
     /// Why a receiver does not read the identity as one of its type, in the
-    /// words of oxirush-utils: "`5g-guti` has 10 octets, and must have 11".
+    /// words of oxirush-utils: "invalid 5g-guti: expected 11 octets, found 10".
     pub(crate) fn receiver_fault(&self) -> Option<String> {
         let value = &self.value[..];
         let first = *value.first()?;
@@ -344,7 +344,7 @@ impl MobileIdentity<'_> {
             octets[0] = octet;
             octets
         };
-        let fault = match MobileIdentityType5gs::of(first).ok()? {
+        let fault = match MobileIdentityType5gs::of(first) {
             MobileIdentityType5gs::Suci => match (first >> 4) & 0x07 {
                 1..=3 => NaiSuci::from_nas_octets_tolerant(value).err()?.to_string(),
                 _ => ImsiSuci::from_nas_octets_tolerant(value).err()?.to_string(),
@@ -17098,8 +17098,8 @@ mod tests {
                 ie: IeName::of("fgs_mobile_identity"),
                 fault: crate::common::IeFault::Syntax,
                 reason: Some(Box::new(
-                    "`home-network-public-key-identifier` is 0, and must be 1 to 254 for a scheme \
-                     that conceals"
+                    "invalid home-network-public-key-identifier: expected 1 to 254 for a scheme \
+                     that conceals, found 0"
                         .into()
                 )),
             }
@@ -17430,7 +17430,7 @@ mod tests {
             Plmn::from_digits([16, 0, 8], &[9, 3])
                 .unwrap_err()
                 .to_string(),
-            "`mcc` has the half octet 0x10 where a digit is, and a digit is 0 to 9"
+            "invalid mcc: expected a digit from 0 to 9, found 0x10"
         );
 
         let plmn = Plmn::from_digits([2, 0, 8], &[9, 3]).unwrap();

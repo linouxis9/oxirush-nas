@@ -229,6 +229,7 @@ macro_rules! nas_security_algorithms_ie {
                 &self,
             ) -> core::result::Result<oxirush_utils::identity::Algorithm, u8> {
                 oxirush_utils::identity::Algorithm::try_from(self.ciphering_raw())
+                    .map_err(|_| self.ciphering_raw())
             }
 
             /// The integrity protection algorithm; its code where it is a
@@ -237,6 +238,7 @@ macro_rules! nas_security_algorithms_ie {
                 &self,
             ) -> core::result::Result<oxirush_utils::identity::Algorithm, u8> {
                 oxirush_utils::identity::Algorithm::try_from(self.integrity_raw())
+                    .map_err(|_| self.integrity_raw())
             }
 
             /// Raw ciphering algorithm identifier.

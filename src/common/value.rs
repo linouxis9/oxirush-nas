@@ -436,7 +436,7 @@ mod tests {
             value.fault,
             ValueFault::Value {
                 given: 5,
-                expected: "0, 1, 2 or 12 to 15: 3 to 11 are reserved"
+                expected: "0 to 2 or 12 to 15"
             }
         );
     }
