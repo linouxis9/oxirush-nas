@@ -167,6 +167,8 @@ All notable changes to `oxirush-nas` are recorded here.
 - Breaking: the crate needs oxirush-utils 0.6 and oxirush-security 0.6. A program that uses
   one of them too updates it together with this crate: types of two versions do not mix.
   Their changelogs have what changes for it.
+- Breaking: `protect_re_establishment()` returns a `ReEstablishmentNasMac`, whose fields are
+  `ul_nas_mac` and `dl_nas_mac`, in place of a pair of numbers.
 - `oxirush-nas = { git = "https://github.com/linouxis9/oxirush-nas" }` resolves: the two
   crates are dependencies from Git until they are on crates.io.
 - A context made from keys clears the stack and the registers after its keys

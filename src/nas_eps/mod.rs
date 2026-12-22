@@ -81,7 +81,7 @@ pub use ie::*;
 pub use message_types::*;
 pub use messages::*;
 #[cfg(feature = "security")]
-pub use oxirush_security::nas_eps::{KAsme, KNasEnc, KNasInt, Nh};
+pub use oxirush_security::nas_eps::{KAsme, KNasEnc, KNasInt, Nh, ReEstablishmentNasMac};
 #[cfg(feature = "security")]
 pub use security::{SecurityContext, Verified};
 pub use timers::*;

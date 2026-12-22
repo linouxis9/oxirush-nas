@@ -78,7 +78,7 @@ use crate::nas_eps::{
 use oxirush_security::NasCount;
 use oxirush_security::nas_5gs::{KAmf, derive_mapped_kasme_handover, derive_mapped_kasme_idle};
 use oxirush_security::nas_eps as eps;
-use oxirush_security::nas_eps::{KAsme, KNasEnc, KNasInt};
+use oxirush_security::nas_eps::{KAsme, KNasEnc, KNasInt, ReEstablishmentNasMac};
 
 /// A message that a security context verified, and what it was verified
 /// with. `Debug` prints the length of plain octets: they can hold a password.
@@ -636,7 +636,10 @@ impl SecurityContext {
     /// TS 33.401 §7.4.4 requires the UE to increment UL COUNT as though it
     /// had sent a NAS message. Keeping the calculation and advancement in one
     /// context operation prevents accidental COUNT reuse.
-    pub fn protect_re_establishment(&mut self, target_cell_id: u32) -> Result<(u16, u16)> {
+    pub fn protect_re_establishment(
+        &mut self,
+        target_cell_id: u32,
+    ) -> Result<ReEstablishmentNasMac> {
         let count = self.core.count(Direction::Uplink, ()).to_send()?;
         let mac = eps::re_establishment_nas_mac(
             &self.core.keys.integrity,
@@ -646,7 +649,7 @@ impl SecurityContext {
         )
         .map_err(|_| Error::EncodingError("E-UTRAN Cell Identifier must be 28 bits".into()))?;
         self.core.advance(Direction::Uplink, (), count);
-        Ok((mac.ul_nas_mac, mac.dl_nas_mac))
+        Ok(mac)
     }
 
     /// Verify a re-establishment request and return the downlink NAS MAC.
@@ -1835,7 +1838,7 @@ mod tests {
         .unwrap();
         assert_eq!(
             context.protect_re_establishment(0x0123_4567).unwrap(),
-            (expected.ul_nas_mac, expected.dl_nas_mac)
+            expected
         );
         assert_eq!(context.count_ref(Direction::Uplink), 8);
         assert!(context.protect_re_establishment(0x1000_0000).is_err());
@@ -1859,7 +1862,7 @@ mod tests {
     fn re_establishment_verification_estimates_count_and_commits_atomically() {
         let mut receiver = context();
         *receiver.count_mut(Direction::Uplink) = (7).into();
-        let eps::ReEstablishmentNasMac {
+        let ReEstablishmentNasMac {
             ul_nas_mac,
             dl_nas_mac,
         } = eps::re_establishment_nas_mac(
@@ -1892,7 +1895,7 @@ mod tests {
 
         let mut after_gap = context();
         *after_gap.count_mut(Direction::Uplink) = (8).into();
-        let eps::ReEstablishmentNasMac {
+        let ReEstablishmentNasMac {
             ul_nas_mac,
             dl_nas_mac,
         } = eps::re_establishment_nas_mac(
@@ -1923,7 +1926,7 @@ mod tests {
         // the code is looked at
         let mut receiver = context();
         *receiver.count_mut(Direction::Uplink) = (31).into();
-        let eps::ReEstablishmentNasMac {
+        let ReEstablishmentNasMac {
             ul_nas_mac,
             dl_nas_mac,
         } = eps::re_establishment_nas_mac(
