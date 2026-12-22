@@ -353,6 +353,36 @@ fn a_transport_has_a_pdu_session_identity_that_is_assigned() {
 }
 
 #[test]
+fn an_iei_of_an_earlier_version_is_read_and_not_sent() {
+    // The forbidden TAIs of a REGISTRATION REJECT, a SERVICE REJECT and a DEREGISTRATION
+    // REQUEST have the IEIs 1D and 1E (Tables 8.2.9.1.1, 8.2.18.1.1 and 8.2.14.1.1)
+    for message in ["7e004416", "7e004d16", "7e004709"] {
+        for (iei, current) in [
+            ("1d", None),
+            ("1e", None),
+            ("3b", Some("1d")),
+            ("3c", Some("1e")),
+        ] {
+            let octets = hex::decode(format!("{message}{iei}070002f839000001")).unwrap();
+            let received = Message::decode(&octets).unwrap();
+            assert!(received.unknown_ies().is_empty());
+            let findings = received.validate();
+            let expected = current.map(|current| {
+                format!(
+                    "expected IEI 0x{current}, found 0x{iei} of an earlier version of the \
+                     specification"
+                )
+            });
+            let found = findings
+                .iter()
+                .find(|finding| finding.field == "optional_ies");
+            assert_eq!(found.map(|finding| &finding.message), expected.as_ref());
+            assert_eq!(received.encode().unwrap(), octets);
+        }
+    }
+}
+
+#[test]
 fn a_deregistration_request_has_an_access_type() {
     // §9.11.3.20: access types 01, 10 and 11
     let originating = |value| {

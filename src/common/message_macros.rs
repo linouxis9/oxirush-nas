@@ -429,6 +429,15 @@ impl<'m> OptionalPart<'m> {
             match ie {
                 OptionalIe::Known(iei) => {
                     let at = place_of(self.index, iei).unwrap_or(0);
+                    let current = self.table[at][0];
+                    if iei != current {
+                        findings.error("optional_ies", || {
+                            format!(
+                                "expected IEI 0x{current:02x}, found 0x{iei:02x} of an earlier \
+                                 version of the specification"
+                            )
+                        });
+                    }
                     if at < furthest {
                         findings.error("optional_ies", || {
                             format!("IEI 0x{iei:02x} is out of the message table order")

@@ -230,6 +230,10 @@ All notable changes to `oxirush-nas` are recorded here.
 - `validate()` reports a PDU session identity of an UL or DL NAS TRANSPORT that is not from 1
   to 15: 0 is no identity, and 16 to 255 are reserved (TS 24.007 §11.2.3.1b).
   `is_well_formed()` of `PduSessionIdentity2` tells it.
+- `validate()` reports an IE that a message has under an IEI of an earlier version of the
+  specification, which a receiver reads and a sender does not send: IEI 3B for the forbidden
+  TAIs of a REGISTRATION REJECT, whose IEI is 1D. `encode()` writes the IEI that the message
+  was received with.
 
 ### Migration from 0.8
 
