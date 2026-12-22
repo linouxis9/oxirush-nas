@@ -28,7 +28,7 @@
 use libfuzzer_sys::arbitrary::{self, Arbitrary};
 
 use oxirush_nas::tree::{self, Value};
-use oxirush_nas::{Error, IeRow, Severity, Validate};
+use oxirush_nas::{DecodeOptions, Direction, Error, IeRow, Severity, Validate};
 use oxirush_nas::{nas_5gs, nas_eps};
 use std::collections::BTreeMap;
 use std::fmt::{Debug, Display};
@@ -43,6 +43,10 @@ pub trait Message: Clone + PartialEq + Debug + Display + Validate + Sized + 'sta
     const SYSTEM: &'static str;
 
     fn decode(octets: &[u8]) -> Result<Self, Error>;
+    /// Decode the octets of a message that has the sender of this one.
+    fn decode_as(&self, octets: &[u8]) -> Result<Self, Error> {
+        Self::decode(octets)
+    }
     fn encode(&self) -> Result<Vec<u8>, Error>;
     fn with_tree(&self, tree: Value) -> Result<Self, Error>;
     fn set_ie(&mut self, name: &str, value: Option<Value>) -> Result<(), Error>;
@@ -137,6 +141,17 @@ impl Message for nas_eps::OwnedMessage {
 
     fn decode(octets: &[u8]) -> Result<Self, Error> {
         Self::decode_owned(octets)
+    }
+    /// A DETACH REQUEST has one message type for both directions, and some
+    /// octets are a request of either.
+    fn decode_as(&self, octets: &[u8]) -> Result<Self, Error> {
+        use nas_eps::EmmMessage::{DetachRequestUeOriginating, DetachRequestUeTerminated};
+        let direction = match self {
+            Self::Emm(_, DetachRequestUeOriginating(_)) => Direction::Uplink,
+            Self::Emm(_, DetachRequestUeTerminated(_)) => Direction::Downlink,
+            _ => return Self::decode_owned(octets),
+        };
+        Self::decode_owned_with(octets, DecodeOptions::STRICT.with_direction(direction))
     }
     fn encode(&self) -> Result<Vec<u8>, Error> {
         self.encode()
@@ -356,7 +371,7 @@ pub fn changed<M: Message>(received: &M, number: u16) {
             continue;
         }
         let octets = message.encode().unwrap();
-        let read = M::decode(&octets).unwrap();
+        let read = message.decode_as(&octets).unwrap();
         assert_eq!(
             read.to_tree(),
             message.to_tree(),
