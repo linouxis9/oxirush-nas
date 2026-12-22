@@ -200,6 +200,9 @@ All notable changes to `oxirush-nas` are recorded here.
   `Verified<Vec<u8>, ()>`. Its `plain` was a copy of them: write `message` in its place.
   `Verified<M, P = Vec<u8>>` has a second parameter, the type of `plain`, and
   `Verified<OwnedMessage>` is what it was.
+- The text of a message ends with the IEs that a receiver ignores, by their IEI:
+  `ignored: [0x5f repeated, 0x04 unknown]`. A list of more than four has the first three and
+  the number of the others.
 
 ### Fixed
 

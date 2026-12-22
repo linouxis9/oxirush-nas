@@ -538,6 +538,37 @@ fn an_ie_out_of_sequence_is_taken_with_the_option() {
     assert_eq!(taken.encode().unwrap(), octets);
 }
 
+/// The text of a message says which IEs a receiver ignored, and why.
+#[test]
+fn the_text_of_a_message_has_the_ies_that_a_receiver_ignored() {
+    let fgs = |octets: &str| {
+        let octets = hex::decode(octets).unwrap();
+        f::Message::decode(&octets).unwrap().to_string()
+    };
+    // REGISTRATION REJECT with a T3346 value of no octet, a T3502 value that comes twice and
+    // the T3346 value again
+    assert_eq!(
+        fgs("7e0044165f0016012a16012a5f012a"),
+        "5GMM RegistrationReject (5gmm-cause: #22 (Congestion), t3502-value: 10 min, \
+         ignored: [0x5f malformed, 0x16 repeated, 0x5f repeated])"
+    );
+    // REGISTRATION COMPLETE, whose table has one IE
+    assert_eq!(
+        fgs("7e00436a0100"),
+        "5GMM RegistrationComplete (ignored: [0x6a unknown])"
+    );
+    assert_eq!(
+        fgs(&format!("7e0043{}", "6a0100".repeat(1000))),
+        "5GMM RegistrationComplete (ignored: [0x6a unknown, 0x6a unknown, 0x6a unknown, \
+         997 more])"
+    );
+    let octets = hex::decode("0746c5").unwrap();
+    assert_eq!(
+        e::Message::decode(&octets).unwrap().to_string(),
+        "EMM DetachAccept (ignored: [0xc5 unknown])"
+    );
+}
+
 /// A finding of `validate()` on an IE says the sender rule that the IE
 /// breaks, where it said that the IE had an invalid value or structure.
 #[test]

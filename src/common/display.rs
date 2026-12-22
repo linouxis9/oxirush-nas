@@ -77,6 +77,15 @@ impl<'a, 'b> Items<'a, 'b> {
         }
     }
 
+    /// The IEs that a receiver ignored: `ignored: [0x5e malformed, 0x6a unknown]`.
+    pub(crate) fn ignored(&mut self, ies: &[crate::common::IgnoredIe]) -> fmt::Result {
+        if ies.is_empty() {
+            return Ok(());
+        }
+        self.separate()?;
+        write!(self.f, "ignored: {}", List(ies))
+    }
+
     /// The closing parenthesis, when there was an item.
     pub(crate) fn end(self) -> fmt::Result {
         match self.open {

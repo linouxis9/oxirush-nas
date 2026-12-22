@@ -336,6 +336,17 @@ impl IgnoredIeReason {
     }
 }
 
+/// The IEI of an IE that a receiver ignored, and why: `None` for an IE that
+/// the table of the message does not have. `0x5e malformed`.
+pub(crate) struct IgnoredIe(pub u8, pub Option<IgnoredIeReason>);
+
+impl core::fmt::Display for IgnoredIe {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        let reason = self.1.map_or("unknown", IgnoredIeReason::name);
+        write!(f, "0x{:02x} {reason}", self.0)
+    }
+}
+
 /// The IEI of an IE whose first octet is `octet`: the bits 8 to 5 of a type 1
 /// IE, whose bits 4 to 1 are its value.
 pub(crate) fn table_iei(octet: u8) -> u8 {

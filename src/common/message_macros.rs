@@ -18,8 +18,8 @@
 //! Shared NAS message struct and codec macros.
 
 use crate::common::{
-    Error, IeFault, IeOrder, IgnoredIeReason, Placed, Reader, Result, Severity, UnknownIe,
-    UnknownIes, ValidationError, generic_ie_length, table_iei,
+    Error, IeFault, IeOrder, IgnoredIe, IgnoredIeReason, Placed, Reader, Result, Severity,
+    UnknownIe, UnknownIes, ValidationError, generic_ie_length, table_iei,
 };
 use crate::prelude::*;
 
@@ -356,10 +356,22 @@ impl<'m> OptionalPart<'m> {
         Ok(())
     }
 
+    /// The IEs of `unknown_ies` that the message writes, each with why a receiver ignored it.
+    pub(crate) fn ignored(&self) -> Vec<IgnoredIe> {
+        let mut ignored = Vec::new();
+        // The visitor returns no error.
+        let _ = self.visit(|ie| {
+            if let OptionalIe::Kept(ie, reason) = ie {
+                ignored.push(IgnoredIe(ie.iei, reason));
+            }
+            Ok(())
+        });
+        ignored
+    }
+
     /// The octets of the IEs of `unknown_ies` that the message writes.
     pub(crate) fn kept_len(&self) -> usize {
         let mut length = 0;
-        // The visitor returns no error.
         let _ = self.visit(|ie| {
             if let OptionalIe::Kept(ie, _) = ie {
                 length += 1 + ie.data.len();
@@ -900,6 +912,9 @@ macro_rules! nas_message {
                         items.ie(crate::common::names::name!(stringify!($ofield)), ie)?;
                     }
                 )*
+                if !self.unknown_ies.is_empty() {
+                    items.ignored(&self.optional_part().ignored())?;
+                }
                 items.end()
             }
             fn unknown_ies(&self) -> &UnknownIes {
@@ -1025,7 +1040,8 @@ macro_rules! nas_message {
         }
 
         /// The name of the message, then each IE that it has, by its name, as
-        /// its type shows it.
+        /// its type shows it. The IEs that a receiver ignored follow by their
+        /// IEIs: `ignored: [0x5e malformed, 0x6a unknown]`.
         impl core::fmt::Display for $name<'_> {
             fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
                 crate::common::MessageBody::show(self, f, false)

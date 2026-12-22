@@ -480,6 +480,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     // that is encoded as "comprehension required"
     let bytes = hex::decode("7e0044165f012a5f012a0400")?;
     let msg = Message::decode(&bytes)?;
+    assert_eq!(
+        msg.to_string(),
+        "5GMM RegistrationReject (5gmm-cause: #22 (Congestion), t3346-value: 10 min, \
+         ignored: [0x5f repeated, 0x04 unknown])"
+    );
 
     // What `validate()` finds
     let findings: Vec<String> = msg.validate().iter().map(ToString::to_string).collect();

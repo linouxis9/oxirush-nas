@@ -79,7 +79,7 @@ pub(crate) use security::{Core, Keys, NextCount, System};
 #[cfg(feature = "security")]
 pub use security::{MAX_REPLAY_WINDOW, replayed_count};
 pub(crate) use unknown_ie::{
-    IeOrder, IgnoredIeReason, NO_UNKNOWN_IES, Placed, generic_ie_length, table_iei,
+    IeOrder, IgnoredIe, IgnoredIeReason, NO_UNKNOWN_IES, Placed, generic_ie_length, table_iei,
 };
 pub use unknown_ie::{UnknownIe, UnknownIes, UnknownIesIter};
 pub(crate) use validate::{
