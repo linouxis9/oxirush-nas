@@ -100,7 +100,7 @@ crate::common::ie_rules! {
     MappedEpsBearerContexts<'_>: lengths(4, 65535), sender, receiver;
     MappedNssai<'_>: lengths(1, 40), sender, receiver;
     MaximumNumberOfSupportedPacketFilters<'_>: sender, receiver;
-    MessageContainer<'_>: lengths(1, usize::MAX), display;
+    MessageContainer<'_>: lengths(1, usize::MAX), display, hidden_when_carried;
     MicoIndication;
     MobileIdentity<'_>: lengths(1, usize::MAX), sender, receiver, display;
     N3iwfIdentifier<'_>: lengths(5, usize::MAX);

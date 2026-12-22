@@ -1413,7 +1413,7 @@ impl core::fmt::Display for Message<'_> {
 impl core::fmt::Display for ServiceRequest {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         f.write_str("ServiceRequest")?;
-        let mut items = crate::common::display::Items::new(f);
+        let mut items = crate::common::display::Items::new(f, false);
         items.item("KSI", self.ksi_and_sequence_number >> 5)?;
         items.item("SN", self.ksi_and_sequence_number & 0x1f)?;
         let mac = self.message_authentication_code;
@@ -1425,7 +1425,7 @@ impl core::fmt::Display for ServiceRequest {
 impl core::fmt::Display for EmmTransport<'_> {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         f.write_str("Transport")?;
-        let mut items = crate::common::display::Items::new(f);
+        let mut items = crate::common::display::Items::new(f, false);
         items.item("SN", self.security_header.sequence_number)?;
         match &self.protected_payload {
             Some(opaque) => items.item("protected", crate::common::display::Octets(opaque))?,

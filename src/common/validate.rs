@@ -194,6 +194,12 @@ pub(crate) trait IeRules {
     /// or by the compact form of its tree, or of its octets without the
     /// feature `tree`.
     fn show(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result;
+
+    /// [`show`](Self::show) in a message that a container carries. A NAS message container
+    /// is then its length: containers can carry one another thousands deep.
+    fn show_carried(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        self.show(f)
+    }
 }
 
 /// [`IeRules`] for IE types, one per row, with the rules that each has:
@@ -206,7 +212,9 @@ pub(crate) trait IeRules {
 /// - `receiver`: the grammar of its [`ReceiverSyntaxCheck`];
 /// - `display`: its own `Display`, which the `Display` of a message shows; a
 ///   type without one is shown by its tree. An IE that holds a key has one,
-///   which does not show the key.
+///   which does not show the key;
+/// - `hidden_when_carried`: the length alone in a message that a container
+///   carries.
 macro_rules! ie_rules {
     ($($name:ident $(<$life:lifetime>)? $(: $($rule:ident $(($($argument:tt)*))?),+)?;)*) => {$(
         impl $crate::common::IeRules for $name$(<$life>)? {
@@ -236,6 +244,11 @@ macro_rules! ie_rules {
         }
     };
     (@display) => {};
+    (@hidden_when_carried) => {
+        fn show_carried(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+            core::fmt::Display::fmt(&$crate::common::display::Hidden(self.value.len()), f)
+        }
+    };
     (@lengths ($least:expr, $most:expr)) => {
         fn receiver_length_ok(&self) -> bool {
             self.value.len().checked_sub($least).is_some()

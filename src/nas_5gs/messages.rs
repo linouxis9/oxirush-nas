@@ -2772,26 +2772,40 @@ impl<'a> Message<'a> {
 /// The system and the header of a message, then the message.
 impl core::fmt::Display for Message<'_> {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        self.show(f, false)
+    }
+}
+
+impl Message<'_> {
+    /// Writes the text of the message. `carried` says whether a container
+    /// carries the message.
+    pub(crate) fn show(
+        &self,
+        f: &mut core::fmt::Formatter<'_>,
+        carried: bool,
+    ) -> core::fmt::Result {
         match self {
-            Message::Gmm(_hdr, msg) => {
-                write!(f, "5GMM {msg}")
+            Message::Gmm(_, message) => {
+                f.write_str("5GMM ")?;
+                message.body().show(f, carried)
             }
-            Message::Gsm(hdr, msg) => {
+            Message::Gsm(header, message) => {
                 write!(
                     f,
-                    "5GSM (PSI={}, PTI={}) {}",
-                    hdr.pdu_session_identity, hdr.procedure_transaction_identity, msg
-                )
+                    "5GSM (PSI={}, PTI={}) ",
+                    header.pdu_session_identity, header.procedure_transaction_identity
+                )?;
+                message.body().show(f, carried)
             }
-            Message::SecurityProtected(hdr, inner) => {
+            Message::SecurityProtected(header, inner) => {
                 write!(
                     f,
-                    "SecurityProtected (SHT={:?}, MAC={:#010x}, SN={}) {}",
-                    hdr.security_header_type,
-                    hdr.message_authentication_code,
-                    hdr.sequence_number,
-                    inner
-                )
+                    "SecurityProtected (SHT={:?}, MAC={:#010x}, SN={}) ",
+                    header.security_header_type,
+                    header.message_authentication_code,
+                    header.sequence_number
+                )?;
+                inner.show(f, carried)
             }
             Message::Opaque(data) => write!(f, "Opaque ({} octets)", data.len()),
         }

@@ -15954,9 +15954,10 @@ mod shown {
     /// another IE.
     impl fmt::Display for PayloadContainer<'_> {
         fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+            // A 5GSM message has no container of another message
             match self.decode_as_n1_sm_message() {
-                Ok(message) => message.fmt(f),
-                Err(_) => display::Hidden(self.value.len()).fmt(f),
+                Ok(message @ crate::nas_5gs::Message::Gsm(..)) => message.fmt(f),
+                _ => display::Hidden(self.value.len()).fmt(f),
             }
         }
     }
@@ -15984,11 +15985,12 @@ mod shown {
     }
 
     /// What a NAS message container carries: the message that it decodes to,
-    /// or its length, as that of a message that is ciphered.
+    /// or its length, as that of a message that is ciphered. A NAS message
+    /// container of the message that it carries is shown by its length.
     impl fmt::Display for MessageContainer<'_> {
         fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
             match self.decode_as_nas_message() {
-                Ok(message) => message.fmt(f),
+                Ok(message) => message.show(f, true),
                 Err(_) => display::Hidden(self.value.len()).fmt(f),
             }
         }

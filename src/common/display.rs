@@ -41,12 +41,18 @@ use core::fmt::{self, Display as _};
 pub(crate) struct Items<'a, 'b> {
     f: &'a mut fmt::Formatter<'b>,
     open: bool,
+    carried: bool,
 }
 
 impl<'a, 'b> Items<'a, 'b> {
-    /// The items that follow what `f` has.
-    pub(crate) fn new(f: &'a mut fmt::Formatter<'b>) -> Self {
-        Self { f, open: false }
+    /// The items that follow what `f` has. `carried` says whether a container
+    /// carries their message.
+    pub(crate) fn new(f: &'a mut fmt::Formatter<'b>, carried: bool) -> Self {
+        Self {
+            f,
+            open: false,
+            carried,
+        }
     }
 
     fn separate(&mut self) -> fmt::Result {
@@ -65,7 +71,10 @@ impl<'a, 'b> Items<'a, 'b> {
     pub(crate) fn ie(&mut self, label: &str, ie: &impl crate::common::IeRules) -> fmt::Result {
         self.separate()?;
         write!(self.f, "{label}: ")?;
-        ie.show(self.f)
+        match self.carried {
+            true => ie.show_carried(self.f),
+            false => ie.show(self.f),
+        }
     }
 
     /// The closing parenthesis, when there was an item.

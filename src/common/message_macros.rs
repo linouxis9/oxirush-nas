@@ -391,6 +391,9 @@ pub(crate) fn check_table_length(
 /// What the message enums use of every message struct, so that each enum
 /// lists its variants once. `nas_message!` implements it.
 pub(crate) trait MessageBody: crate::common::Encode + crate::common::Validate {
+    /// Writes the text of the message. `carried` says whether a container
+    /// carries the message.
+    fn show(&self, f: &mut core::fmt::Formatter<'_>, carried: bool) -> core::fmt::Result;
     /// Unknown IEs and ignored known IEs, as decoded.
     fn unknown_ies(&self) -> &UnknownIes;
     /// Findings on optional IEs that were ignored during decoding.
@@ -757,6 +760,18 @@ macro_rules! nas_message {
         }
 
         impl crate::common::MessageBody for $name<'_> {
+            fn show(&self, f: &mut core::fmt::Formatter<'_>, carried: bool) -> core::fmt::Result {
+                f.write_str(stringify!($name))?;
+                #[allow(unused_mut)]
+                let mut items = crate::common::display::Items::new(f, carried);
+                $( items.ie(crate::common::names::name!(stringify!($mfield)), &self.$mfield)?; )*
+                $(
+                    if let Some(ie) = &self.$ofield {
+                        items.ie(crate::common::names::name!(stringify!($ofield)), ie)?;
+                    }
+                )*
+                items.end()
+            }
             fn unknown_ies(&self) -> &UnknownIes {
                 &self.unknown_ies
             }
@@ -871,16 +886,7 @@ macro_rules! nas_message {
         /// its type shows it.
         impl core::fmt::Display for $name<'_> {
             fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-                f.write_str(stringify!($name))?;
-                #[allow(unused_mut)]
-                let mut items = crate::common::display::Items::new(f);
-                $( items.ie(crate::common::names::name!(stringify!($mfield)), &self.$mfield)?; )*
-                $(
-                    if let Some(ie) = &self.$ofield {
-                        items.ie(crate::common::names::name!(stringify!($ofield)), ie)?;
-                    }
-                )*
-                items.end()
+                crate::common::MessageBody::show(self, f, false)
             }
         }
 
@@ -1330,10 +1336,7 @@ macro_rules! nas_messages {
         /// The message of the variant.
         impl core::fmt::Display for $message<'_> {
             fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-                match self {
-                    $(Self::$variant(message) => message.fmt(f),)+
-                    $($(Self::$svariant(message) => message.fmt(f),)+)*
-                }
+                self.body().show(f, false)
             }
         }
 

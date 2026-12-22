@@ -6,6 +6,15 @@ All notable changes to `oxirush-nas` are recorded here.
 
 ### Security
 
+- `to_string()` of a received 5GS message no longer overflows the stack. The message in a
+  payload container or a NAS message container can carry another one, thousands deep, and
+  the text had each of them. The overflow stops the process, and the sender needs no
+  security context. On the 2 MiB stack of a thread, a message of 13 kilobytes is enough
+  for a release build of 0.5.0, and one of 28 kilobytes for 0.8.0; a debug build stops at
+  less than half of that. It concerns 0.5.0 to 0.8.0: a program that writes received
+  messages to its log should upgrade. The text of a payload container now has the message
+  that it carries only where that is a 5GSM message, and a NAS message container of a
+  message that is itself carried is its length: `hidden (13 octets)`.
 - `Debug` and `Display` print no password and no answer to a challenge, only the length:
   `hidden (13 octets)`. This is what they print of:
   - the protocol configuration options, which can hold the password of PAP. A `PcoEntry`
@@ -14,8 +23,8 @@ All notable changes to `oxirush-nas` are recorded here.
   - the payload of a service-level-AA container.
   - octets that can be a whole message: a payload container, a NAS message container, the
     contents of a `MultiplePayloadEntry`, `Message::Opaque`, `Verified::plain` and the
-    `plain` of `Error::AuthenticMessageRefused`. `Display` still prints the message of a
-    container that decodes.
+    `plain` of `Error::AuthenticMessageRefused`. `Display` still prints the message that a
+    container carries.
 
   `Debug` prints the passwords in 0.1.1 to 0.8.0, and `Display` in 0.6.0 to 0.8.0. If one of
   these versions wrote messages to a log, look for passwords in that log.
