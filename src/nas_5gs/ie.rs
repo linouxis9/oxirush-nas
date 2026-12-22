@@ -13953,8 +13953,6 @@ impl Type6IeContainer<'_> {
                 0x01 => Some(Type6IeContainerEntry::ExtendedLadnInformation(
                     ExtendedLadnInformation::new(contents),
                 )),
-                // TS 24.501 7.7.3.1: a malformed inner optional IE is
-                // absent, while later framed IEs remain independently readable.
                 0x02 => Some(Type6IeContainerEntry::SNssaiLocationValidityInformation(
                     SNssaiLocationValidityInformation::new(contents),
                 )),
@@ -13979,6 +13977,9 @@ impl Type6IeContainer<'_> {
                         ie.receiver_syntax_is_valid()
                     }
                 };
+                // §7.7.3.1: a malformed IE is not present in the container, and the
+                // receiver goes on with the next one. One of the same IEI is then the
+                // first, and no repetition (§7.6.4.3).
                 if !valid {
                     continue;
                 }
