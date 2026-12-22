@@ -87,7 +87,7 @@ Version 0.9 is not released yet. Until then, take it from Git:
 [dependencies]
 oxirush-nas = { git = "https://github.com/linouxis9/oxirush-nas", features = ["security", "tree"] }
 # For the examples of this page
-oxirush-security = { git = "https://github.com/linouxis9/oxirush-security", rev = "d3c3fed8414dfac9acb6780748cf259867c66820" }
+oxirush-security = { git = "https://github.com/linouxis9/oxirush-security", rev = "10b1b276af88b826e1a52ded2c43a43c624a9489" }
 hex = "0.4"
 ```
 

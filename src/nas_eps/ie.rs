@@ -1599,29 +1599,29 @@ impl EpsUpdateResult {
 // TS 24.008 are those of oxirush-utils, which the OxiRush crates share, in
 // `crate::identity`.
 pub(crate) use oxirush_utils::identity::{
-    GutiEps, IdentityType, Imei, Imeisv, Imsi, MobileIdentityTypeEps,
+    GutiEps, IdentityType, Imei, Imeisv, Imsi, MobileIdentityTypeEps, TypeOf,
 };
 
-/// The IMSI of the identity digits `value` of the type of identity `kind`,
+/// The IMSI of the identity digits `value` of the information element `E`,
 /// in its first eight octets at most: a receiver reads the octets of the
 /// identity, and not those after them. Its end mark is 1111: the odd/even
 /// indication alone says how many digits an IMSI has.
-fn receiver_imsi(value: &[u8], kind: u8) -> Option<Imsi> {
-    if !crate::common::of_type(value, kind) {
+fn receiver_imsi<E: TypeOf<Imsi>>(value: &[u8]) -> Option<Imsi> {
+    if !crate::common::of_type(value, E::TYPE.into()) {
         return None;
     }
-    crate::common::receiver_identity(value, 8, |octets| Imsi::from_nas_octets(kind, octets).ok())
+    crate::common::receiver_identity(value, 8, |octets| Imsi::from_nas_octets::<E>(octets).ok())
 }
 
 impl MobileIdentity<'_> {
     /// Creates the identity from an IMSI.
     pub fn from_imsi(imsi: &str) -> core::result::Result<Self, ValueError> {
-        Ok(Self::new(Imsi::new(imsi)?.to_nas_octets(1)))
+        Ok(Self::new(Imsi::new(imsi)?.to_nas_octets::<IdentityType>()))
     }
 
     /// Creates the identity from an IMEI of 15 digits.
     pub fn from_imei(imei: &str) -> core::result::Result<Self, ValueError> {
-        Ok(Self::new(Imei::new(imei)?.to_nas_octets(2)))
+        Ok(Self::new(Imei::new(imei)?.to_nas_octets::<IdentityType>()))
     }
 
     /// Creates an IMEI from its first 14 digits: the TAC and the serial number.
@@ -1629,12 +1629,16 @@ impl MobileIdentity<'_> {
     /// The fifteenth digit is zero, not the Luhn check digit (TS 23.003
     /// §6.2.1).
     pub fn from_imei_tac_snr(tac_snr: &str) -> core::result::Result<Self, ValueError> {
-        Ok(Self::new(Imei::with_spare_digit(tac_snr)?.to_nas_octets(2)))
+        Ok(Self::new(
+            Imei::with_spare_digit(tac_snr)?.to_nas_octets::<IdentityType>(),
+        ))
     }
 
     /// Creates the identity from an IMEISV of 16 digits.
     pub fn from_imeisv(imeisv: &str) -> core::result::Result<Self, ValueError> {
-        Ok(Self::new(Imeisv::new(imeisv)?.to_nas_octets(3)))
+        Ok(Self::new(
+            Imeisv::new(imeisv)?.to_nas_octets::<IdentityType>(),
+        ))
     }
 
     /// Creates the identity from a TMSI.
@@ -1657,13 +1661,13 @@ impl MobileIdentity<'_> {
 
     /// Returns the IMSI.
     pub fn as_imsi(&self) -> Option<Imsi> {
-        receiver_imsi(&self.value, 1)
+        receiver_imsi::<IdentityType>(&self.value)
     }
 
     /// Returns the IMEI: 15 digits, of the first eight octets.
     pub fn as_imei(&self) -> Option<Imei> {
         (crate::common::of_type(&self.value, 2)).then_some(())?;
-        Imei::from_nas_octets(2, self.value.get(..8)?).ok()
+        Imei::from_nas_octets::<IdentityType>(self.value.get(..8)?).ok()
     }
 
     /// Returns the IMEISV: 16 digits in the first nine octets.
@@ -1673,7 +1677,7 @@ impl MobileIdentity<'_> {
     pub fn as_imeisv(&self) -> Option<Imeisv> {
         (crate::common::of_type(&self.value, 3)).then_some(())?;
         let octets = self.value.get(..9)?;
-        let (imeisv, _) = Imeisv::from_nas_octets_tolerant(3, octets).ok()?;
+        let (imeisv, _) = Imeisv::from_nas_octets_tolerant::<IdentityType>(octets).ok()?;
         Some(imeisv)
     }
 
@@ -1695,11 +1699,11 @@ impl MobileIdentity<'_> {
     /// last digit is zero, an IMEISV, a TMSI or "no identity".
     pub fn is_well_formed(&self) -> bool {
         let of_type = |kind| crate::common::of_type(&self.value, kind);
-        (of_type(1) && Imsi::from_nas_octets(1, &self.value).is_ok())
+        (of_type(1) && Imsi::from_nas_octets::<IdentityType>(&self.value).is_ok())
             || (of_type(2)
-                && Imei::from_nas_octets(2, &self.value)
+                && Imei::from_nas_octets::<IdentityType>(&self.value)
                     .is_ok_and(|imei| imei.as_str().ends_with('0')))
-            || (of_type(3) && Imeisv::from_nas_octets(3, &self.value).is_ok())
+            || (of_type(3) && Imeisv::from_nas_octets::<IdentityType>(&self.value).is_ok())
             || matches!(self.value.as_slice(), [0xf4, _, _, _, _] | [0, 0, 0])
     }
 }
@@ -1707,14 +1711,16 @@ impl MobileIdentity<'_> {
 impl EpsMobileIdentity<'_> {
     /// Creates the identity from an IMSI.
     pub fn from_imsi(imsi: &str) -> core::result::Result<Self, ValueError> {
-        let kind = u8::from(MobileIdentityTypeEps::Imsi);
-        Ok(Self::new(Imsi::new(imsi)?.to_nas_octets(kind)))
+        Ok(Self::new(
+            Imsi::new(imsi)?.to_nas_octets::<MobileIdentityTypeEps>(),
+        ))
     }
 
     /// Creates the identity from an IMEI of 15 digits.
     pub fn from_imei(imei: &str) -> core::result::Result<Self, ValueError> {
-        let kind = u8::from(MobileIdentityTypeEps::Imei);
-        Ok(Self::new(Imei::new(imei)?.to_nas_octets(kind)))
+        Ok(Self::new(
+            Imei::new(imei)?.to_nas_octets::<MobileIdentityTypeEps>(),
+        ))
     }
 
     /// Creates an IMEI from its first 14 digits: the TAC and the serial number.
@@ -1722,9 +1728,8 @@ impl EpsMobileIdentity<'_> {
     /// The fifteenth digit is zero, not the Luhn check digit (TS 23.003
     /// §6.2.1).
     pub fn from_imei_tac_snr(tac_snr: &str) -> core::result::Result<Self, ValueError> {
-        let kind = u8::from(MobileIdentityTypeEps::Imei);
         Ok(Self::new(
-            Imei::with_spare_digit(tac_snr)?.to_nas_octets(kind),
+            Imei::with_spare_digit(tac_snr)?.to_nas_octets::<MobileIdentityTypeEps>(),
         ))
     }
 
@@ -1735,14 +1740,14 @@ impl EpsMobileIdentity<'_> {
 
     /// Returns the IMSI.
     pub fn as_imsi(&self) -> Option<Imsi> {
-        receiver_imsi(&self.value, u8::from(MobileIdentityTypeEps::Imsi))
+        receiver_imsi::<MobileIdentityTypeEps>(&self.value)
     }
 
     /// Returns the IMEI: 15 digits, of the first eight octets.
     pub fn as_imei(&self) -> Option<Imei> {
         let kind = u8::from(MobileIdentityTypeEps::Imei);
         (crate::common::of_type(&self.value, kind)).then_some(())?;
-        Imei::from_nas_octets(kind, self.value.get(..8)?).ok()
+        Imei::from_nas_octets::<MobileIdentityTypeEps>(self.value.get(..8)?).ok()
     }
 
     /// Returns the GUTI.
@@ -1769,12 +1774,16 @@ impl EpsMobileIdentity<'_> {
         let first = *value.first()?;
         let first_of = |length: usize| value.get(..length).unwrap_or(value);
         let fault = match MobileIdentityTypeEps::of(first).ok()? {
-            MobileIdentityTypeEps::Imsi => Imsi::from_nas_octets_tolerant(first & 0x0f, value)
-                .err()?
-                .to_string(),
-            MobileIdentityTypeEps::Imei => Imei::from_nas_octets(first & 0x0f, first_of(8))
-                .err()?
-                .to_string(),
+            MobileIdentityTypeEps::Imsi => {
+                Imsi::from_nas_octets_tolerant::<MobileIdentityTypeEps>(value)
+                    .err()?
+                    .to_string()
+            }
+            MobileIdentityTypeEps::Imei => {
+                Imei::from_nas_octets::<MobileIdentityTypeEps>(first_of(8))
+                    .err()?
+                    .to_string()
+            }
             MobileIdentityTypeEps::Guti => {
                 let mut octets = first_of(11).to_vec();
                 octets[0] = 0xf6;
@@ -1810,9 +1819,9 @@ impl EpsMobileIdentity<'_> {
             u8::from(MobileIdentityTypeEps::Imei),
         );
         let of_type = |kind| crate::common::of_type(&self.value, kind);
-        (of_type(imsi) && Imsi::from_nas_octets(imsi, &self.value).is_ok())
+        (of_type(imsi) && Imsi::from_nas_octets::<MobileIdentityTypeEps>(&self.value).is_ok())
             || (of_type(imei)
-                && Imei::from_nas_octets(imei, &self.value)
+                && Imei::from_nas_octets::<MobileIdentityTypeEps>(&self.value)
                     .is_ok_and(|imei| imei.as_str().ends_with('0')))
             || GutiEps::from_nas_octets(&self.value).is_ok()
     }

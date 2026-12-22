@@ -123,7 +123,7 @@ impl MobileIdentity<'_> {
     /// Returns the IMEI: 15 digits, of the first eight octets.
     pub fn as_imei(&self) -> Option<Imei> {
         (crate::common::of_type(&self.value, 0x03)).then_some(())?;
-        Imei::from_nas_octets(0x03, self.value.get(..8)?).ok()
+        Imei::from_nas_octets::<MobileIdentityType5gs>(self.value.get(..8)?).ok()
     }
 
     /// Returns the IMEISV: 16 digits in the first nine octets.
@@ -133,7 +133,7 @@ impl MobileIdentity<'_> {
     pub fn as_imeisv(&self) -> Option<Imeisv> {
         (crate::common::of_type(&self.value, 0x05)).then_some(())?;
         let octets = self.value.get(..9)?;
-        let (imeisv, _) = Imeisv::from_nas_octets_tolerant(0x05, octets).ok()?;
+        let (imeisv, _) = Imeisv::from_nas_octets_tolerant::<MobileIdentityType5gs>(octets).ok()?;
         Some(imeisv)
     }
 
@@ -257,7 +257,9 @@ impl MobileIdentity<'_> {
 
     /// Creates an IMEI mobile identity of 15 decimal digits.
     pub fn from_imei(imei: &str) -> core::result::Result<Self, ValueError> {
-        Ok(Self::new(Imei::new(imei)?.to_nas_octets(0x03)))
+        Ok(Self::new(
+            Imei::new(imei)?.to_nas_octets::<MobileIdentityType5gs>(),
+        ))
     }
 
     /// Creates an IMEI from its first 14 digits: the TAC and the serial number.
@@ -266,13 +268,15 @@ impl MobileIdentity<'_> {
     /// §6.2.1).
     pub fn from_imei_tac_snr(tac_snr: &str) -> core::result::Result<Self, ValueError> {
         Ok(Self::new(
-            Imei::with_spare_digit(tac_snr)?.to_nas_octets(0x03),
+            Imei::with_spare_digit(tac_snr)?.to_nas_octets::<MobileIdentityType5gs>(),
         ))
     }
 
     /// Creates an IMEISV mobile identity of 16 decimal digits.
     pub fn from_imeisv(imeisv: &str) -> core::result::Result<Self, ValueError> {
-        Ok(Self::new(Imeisv::new(imeisv)?.to_nas_octets(0x05)))
+        Ok(Self::new(
+            Imeisv::new(imeisv)?.to_nas_octets::<MobileIdentityType5gs>(),
+        ))
     }
 
     /// Creates the identity of the type "no identity".
@@ -297,10 +301,12 @@ impl MobileIdentity<'_> {
                 None => false,
             },
             Some(MobileIdentityType5gs::Guti) => Guti5g::from_nas_octets(&self.value).is_ok(),
-            Some(MobileIdentityType5gs::Imei) => Imei::from_nas_octets(0x03, &self.value).is_ok(),
+            Some(MobileIdentityType5gs::Imei) => {
+                Imei::from_nas_octets::<MobileIdentityType5gs>(&self.value).is_ok()
+            }
             Some(MobileIdentityType5gs::STmsi) => STmsi5g::from_nas_octets(&self.value).is_ok(),
             Some(MobileIdentityType5gs::Imeisv) => {
-                Imeisv::from_nas_octets(0x05, &self.value).is_ok()
+                Imeisv::from_nas_octets::<MobileIdentityType5gs>(&self.value).is_ok()
             }
             Some(MobileIdentityType5gs::MacAddress) => {
                 self.value.len() == 7
@@ -355,11 +361,15 @@ impl MobileIdentity<'_> {
                 .err()?
                 .to_string(),
             MobileIdentityType5gs::Imei => {
-                Imei::from_nas_octets(0x03, first_of(8)).err()?.to_string()
+                Imei::from_nas_octets::<MobileIdentityType5gs>(first_of(8))
+                    .err()?
+                    .to_string()
             }
-            MobileIdentityType5gs::Imeisv => Imeisv::from_nas_octets_tolerant(0x05, first_of(9))
-                .err()?
-                .to_string(),
+            MobileIdentityType5gs::Imeisv => {
+                Imeisv::from_nas_octets_tolerant::<MobileIdentityType5gs>(first_of(9))
+                    .err()?
+                    .to_string()
+            }
             MobileIdentityType5gs::MacAddress => {
                 sized("mac-address", "octets", value.len(), 7, usize::MAX)
                     .err()?
