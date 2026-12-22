@@ -214,6 +214,10 @@ All notable changes to `oxirush-nas` are recorded here.
   returns for it.
 - `protect()` and `unprotect()` tell the direction of a message by `is_defined_in()` of its
   type, which `answer_to()` reads: the two can no longer differ.
+- `rules()` of the QoS rules gives the rules that `parse_rules()` gives without an error. It
+  read the octets by itself, and gave rules that a UE refuses: one to create without its
+  precedence and QFI, or one with two packet filters of the same identifier. Use
+  `parse_rules()` to see such a rule, with its error.
 
 ### Migration from 0.8
 

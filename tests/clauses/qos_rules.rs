@@ -453,6 +453,28 @@ fn a_packet_filter_has_components_that_go_together() {
     }
 }
 
+/// `rules()` has the rules of `parse_rules()` without an error.
+#[test]
+fn a_rule_with_an_error_is_not_among_the_rules() {
+    let sound = "02 0006 21 31 01 01 ff 01";
+    for faulty in [
+        // A rule that is created without its precedence and its QFI, and one with an octet
+        // after them
+        "01 0004 21 31 01 01",
+        "01 0007 21 31 01 01 ff 01 00",
+        // A packet filter of a reserved direction, and one identifier for two filters
+        "01 0006 21 01 01 01 ff 01",
+        "01 0009 22 31 01 01 31 01 01 ff 01",
+    ] {
+        let octets: String = [faulty, sound].concat().split_whitespace().collect();
+        let received = QosRules::new(hex::decode(octets).unwrap());
+        let [Err(_), Ok(rule)] = &received.parse_rules()[..] else {
+            panic!("{faulty}: {:?}", received.parse_rules());
+        };
+        assert_eq!(received.rules(), std::slice::from_ref(rule), "{faulty}");
+    }
+}
+
 #[test]
 fn a_received_rule_has_what_its_operation_takes() {
     use oxirush_nas::nas_5gs::QosError::{SyntacticalPacketFilter, SyntacticalQosOperation};
