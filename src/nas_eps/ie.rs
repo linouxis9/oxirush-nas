@@ -29,7 +29,7 @@
 
 pub(crate) use crate::common::Plmn;
 use crate::common::field_table::field_row;
-use crate::common::{Octets, counted, sized, within};
+use crate::common::{Octets, coded, counted, sized, within};
 use crate::nas_eps::*;
 use crate::prelude::*;
 
@@ -314,9 +314,10 @@ impl DrxParameter<'_> {
         non_drx_timer: u8,
     ) -> core::result::Result<Self, ValueError> {
         within("non-drx-timer", non_drx_timer, 0, 7)?;
+        let s1_drx_value = coded("s1-drx-value", s1_drx_value, 4)?;
         Ok(Self::new([
             split_pg_cycle_code,
-            (u8::from(s1_drx_value)) << 4 | u8::from(split_on_ccch) << 3 | non_drx_timer,
+            s1_drx_value << 4 | u8::from(split_on_ccch) << 3 | non_drx_timer,
         ]))
     }
 
@@ -354,7 +355,7 @@ crate::common::field_table::table_ie!(VoiceDomainPreferenceAndUeUsageSetting, oc
 impl VoiceDomainPreferenceAndUeUsageSetting<'_> {
     /// Creates the IE with the spare bits clear.
     pub fn from_fields(preference: VoiceDomainPreference, data_centric: bool) -> Self {
-        Self::new([u8::from(data_centric) << 2 | u8::from(preference)])
+        Self::new([u8::from(data_centric) << 2 | u8::from(preference) & 0x03])
     }
 
     /// The sender rule that [`Self::is_well_formed`] checks, as `validate()` says it.
@@ -1064,7 +1065,7 @@ impl RemoteUeUserIdentity {
         if let Some(other) = digits.chars().find(|digit| !digit.is_ascii_digit()) {
             return Err(ValueError::character("digits", other, "decimal digits"));
         }
-        let kind = u8::from(identity_type);
+        let kind = coded("identity-type", identity_type, 3)?;
         let octets = oxirush_utils::identity::digits::encode(kind, digits)?;
         Ok(Self { octets })
     }
@@ -1216,7 +1217,7 @@ impl RemoteUeContext {
     }
 
     /// Encodes the octets after the length of the context. A count and a length
-    /// must fit in one octet.
+    /// must fit in one octet, and an address type in three bits.
     pub fn to_bytes(&self) -> core::result::Result<Vec<u8>, ValueError> {
         counted("user-identities", self.user_identities.len(), 0, 255)?;
         let mut octets = vec![self.user_identities.len() as u8];
@@ -1253,7 +1254,7 @@ impl RemoteUeContext {
                 address_type,
                 octets: rest,
             } => {
-                octets.push(address_type & 0x07);
+                octets.push(within("address-type", *address_type, 0, 7)?);
                 octets.extend_from_slice(rest);
             }
         }
@@ -1482,7 +1483,7 @@ crate::common::field_table::table_ie!(ControlPlaneServiceType, octet, 1..=1, rec
 impl ControlPlaneServiceType {
     /// Creates the IE from a service type and the "active" flag.
     pub fn from_service_type(value: ControlPlaneServiceTypeValue, active: bool) -> Self {
-        Self::new(u8::from(value) | ((active as u8) << 3))
+        Self::new(u8::from(value) & 0x07 | ((active as u8) << 3))
     }
 }
 
@@ -1866,7 +1867,7 @@ crate::common::field_table::table_ie!(UeDetachType, octet, 1..=1, receives 1);
 impl UeDetachType {
     /// Creates the detach type of a DETACH REQUEST from the UE.
     pub fn from_ue_detach_kind(value: UeDetachKind, switch_off: bool) -> Self {
-        Self::new(u8::from(value) | ((switch_off as u8) << 3))
+        Self::new(u8::from(value) & 0x07 | ((switch_off as u8) << 3))
     }
 }
 
@@ -3803,6 +3804,7 @@ impl Tft {
     ) -> core::result::Result<Vec<u8>, ValueError> {
         let count = self.packet_filters.len();
         counted("packet-filters", count, 0, 15)?;
+        let operation = coded("operation", self.operation, 3)?;
         let rule = match self.operation {
             TftOperation::Ignore | TftOperation::Delete
                 if count != 0 || !self.parameters.is_empty() =>
@@ -3830,11 +3832,8 @@ impl Tft {
         if let Some(rule) = rule {
             return Err(ValueError::combination("operation", rule));
         }
-        let mut value = vec![
-            (u8::from(self.operation)) << 5
-                | if !self.parameters.is_empty() { 0x10 } else { 0 }
-                | count as u8,
-        ];
+        let mut value =
+            vec![operation << 5 | if !self.parameters.is_empty() { 0x10 } else { 0 } | count as u8];
         let mut seen_filters = [false; 16];
         for (entry, filter) in self.packet_filters.iter().enumerate() {
             let entry = |error: ValueError| error.at(entry);
@@ -4052,7 +4051,8 @@ impl T3412ExtendedValue<'_> {
         value: u8,
     ) -> core::result::Result<Self, ValueError> {
         within("timer-value", value, 0, 31)?;
-        Ok(Self::new([(u8::from(unit)) << 5 | value]))
+        let unit = coded("timer-unit", unit, 3)?;
+        Ok(Self::new([unit << 5 | value]))
     }
 
     /// The sender rule that [`Self::is_well_formed`] checks, as `validate()` says it.

@@ -87,4 +87,4 @@ pub(crate) use validate::{
 };
 pub use validate::{Severity, Validate, ValidationError};
 pub use value::{ValueError, ValueFault};
-pub(crate) use value::{counted, sized, within, within_usize};
+pub(crate) use value::{coded, counted, sized, within, within_usize};

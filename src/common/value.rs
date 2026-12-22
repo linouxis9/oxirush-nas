@@ -234,6 +234,16 @@ pub(crate) fn within<T: Into<i128> + Copy + PartialOrd>(
     }
 }
 
+/// The number of a coded value for a field of `bits` bits, as the member
+/// `member`. An `Other` can hold a number that the field cannot.
+pub(crate) fn coded(
+    member: &'static str,
+    given: impl Into<u8>,
+    bits: u32,
+) -> Result<u8, ValueError> {
+    within(member, given.into(), 0, ((1u16 << bits) - 1) as u8)
+}
+
 /// `given` if it is `min` to `max`, as the member `member`: a number that
 /// is a `usize`, as that of the elements a list is said to have.
 pub(crate) fn within_usize(

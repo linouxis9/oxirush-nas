@@ -1884,9 +1884,13 @@ macro_rules! tai_list_ie {
                 let count = |member: &'static str, count: usize| {
                     counted(member, count, 1, MAX_TAI_LIST_ELEMENTS).map(|_| (count - 1) as u8)
                 };
-                let tac_octets = |tac: $tac| {
+                let push_tac = |value: &mut Vec<u8>, tac: $tac| {
+                    if u64::from(tac) > u64::from(TaiListEntry::MAX_TAC) {
+                        return Err(ValueError::value("tac", tac, "a TAC of 24 bits"));
+                    }
                     let octets = <$tac>::to_be_bytes(tac);
-                    octets[octets.len() - $tac_len..].to_vec()
+                    value.extend_from_slice(&octets[octets.len() - $tac_len..]);
+                    Ok(())
                 };
                 counted("tai-list", entries.len(), 1, usize::MAX)?;
                 let mut total = 0usize;
@@ -1898,7 +1902,7 @@ macro_rules! tai_list_ie {
                             value.push(count("tacs", tacs.len()).map_err(at)?);
                             value.extend_from_slice(&plmn.to_nas_octets());
                             for &tac in tacs {
-                                value.extend_from_slice(&tac_octets(tac));
+                                push_tac(&mut value, tac).map_err(at)?;
                             }
                             total = total.saturating_add(tacs.len());
                         }
@@ -1915,7 +1919,7 @@ macro_rules! tai_list_ie {
                             }
                             value.push(0x20 | (*tacs - 1) as u8);
                             value.extend_from_slice(&plmn.to_nas_octets());
-                            value.extend_from_slice(&tac_octets(*first_tac));
+                            push_tac(&mut value, *first_tac).map_err(at)?;
                             total = total.saturating_add(*tacs);
                         }
                         TaiListEntry::DifferentPlmns(tais) => {
@@ -1923,7 +1927,7 @@ macro_rules! tai_list_ie {
                             for tai in tais {
                                 let (plmn, tac) = tai.parts();
                                 value.extend_from_slice(&plmn.to_nas_octets());
-                                value.extend_from_slice(&tac_octets(tac as $tac));
+                                push_tac(&mut value, tac as $tac).map_err(at)?;
                             }
                             total = total.saturating_add(tais.len());
                         }
@@ -2059,7 +2063,8 @@ macro_rules! paging_restriction_ie {
                 restriction_type: $kind,
                 $ids: &[u8],
             ) -> core::result::Result<Self, crate::common::ValueError> {
-                let mut value = vec![u8::from(restriction_type)];
+                let kind = crate::common::coded("paging-restriction-type", restriction_type, 4)?;
+                let mut value = vec![kind];
                 if restriction_type.has_bitmap() {
                     value.extend([0, 0]);
                     for (entry, &id) in $ids.iter().enumerate() {

@@ -31,7 +31,7 @@ use crate::prelude::*;
 
 pub(crate) use crate::common::Plmn;
 use crate::common::field_table::field_row;
-use crate::common::{Octets, counted, sized, within};
+use crate::common::{Octets, coded, counted, sized, within};
 use crate::nas_5gs::*;
 
 /// How an S-NSSAI is made, for the refusal of one that is not.
@@ -837,7 +837,8 @@ impl T3512Value<'_> {
         value: u8,
     ) -> core::result::Result<Self, ValueError> {
         within("timer-value", value, 0, 31)?;
-        Ok(Self::new([(u8::from(unit)) << 5 | value]))
+        let unit = coded("timer-unit", unit, 3)?;
+        Ok(Self::new([unit << 5 | value]))
     }
 
     /// Creates the smallest exact encoding of a duration, of 320 hours too.
@@ -2201,8 +2202,8 @@ impl NetworkFeatureSupport<'_> {
         if ims_vops_n3gpp {
             b0 |= 0x02;
         }
-        b0 |= (u8::from(emc)) << 2;
-        b0 |= (u8::from(emf)) << 4;
+        b0 |= (u8::from(emc) & 0x03) << 2;
+        b0 |= (u8::from(emf) & 0x03) << 4;
         if iwk_n26 {
             b0 |= 0x40;
         }
@@ -3229,7 +3230,7 @@ impl GsmCapability<'_> {
         if tpmic {
             b |= 0x80;
         }
-        b |= (u8::from(atsss_st)) << 3;
+        b |= (u8::from(atsss_st) & 0x0f) << 3;
         if ept_s1 {
             b |= 0x04;
         }
@@ -4477,7 +4478,7 @@ fn qos_rule_is_semantically_valid(rule: &QosRule) -> bool {
             components,
             ..
         } = packet_filter
-            && (matches!(direction, QosPacketFilterDirection::Reserved)
+            && (!matches!(u8::from(*direction), 1..=3)
                 || !qos_packet_filter_components_are_semantically_valid(components))
         {
             return false;
@@ -5005,6 +5006,13 @@ fn qos_packet_filter_component_len(component: &QosPacketFilterComponent) -> Opti
     })
 }
 
+/// The bits 2 to 4 of a PCP and DEI component. `None` if the PCP has more
+/// than three bits.
+fn pcp_bits(pcp: u8) -> Option<u8> {
+    (pcp <= 7).then_some(pcp << 1)
+}
+
+/// Writes a component. `None` if a value has more bits than its field.
 fn encode_qos_packet_filter_component(
     out: &mut Vec<u8>,
     component: &QosPacketFilterComponent,
@@ -5069,6 +5077,9 @@ fn encode_qos_packet_filter_component(
             out.push(*mask);
         }
         QosPacketFilterComponent::FlowLabel(value) => {
+            if value[0] > 0x0f {
+                return None;
+            }
             out.push(0x80);
             out.extend_from_slice(value);
         }
@@ -5081,10 +5092,16 @@ fn encode_qos_packet_filter_component(
             out.extend_from_slice(value);
         }
         QosPacketFilterComponent::CTagVid(value) => {
+            if *value > 0x0fff {
+                return None;
+            }
             out.push(0x83);
             out.extend_from_slice(&value.to_be_bytes());
         }
         QosPacketFilterComponent::STagVid(value) => {
+            if *value > 0x0fff {
+                return None;
+            }
             out.push(0x84);
             out.extend_from_slice(&value.to_be_bytes());
         }
@@ -5095,7 +5112,7 @@ fn encode_qos_packet_filter_component(
             dei,
         } => {
             out.push(0x85);
-            out.push(((*pcp & 0x07) << 1) | u8::from(*dei));
+            out.push(pcp_bits(*pcp)? | u8::from(*dei));
         }
         QosPacketFilterComponent::STagPcpDei {
             pcp_present: _,
@@ -5104,7 +5121,7 @@ fn encode_qos_packet_filter_component(
             dei,
         } => {
             out.push(0x86);
-            out.push(((*pcp & 0x07) << 1) | u8::from(*dei));
+            out.push(pcp_bits(*pcp)? | u8::from(*dei));
         }
         QosPacketFilterComponent::ExtendedCTagPcpDei {
             pcp_present,
@@ -5116,7 +5133,7 @@ fn encode_qos_packet_filter_component(
             out.push(
                 (if *pcp_present { 0x20 } else { 0 })
                     | (if *dei_present { 0x10 } else { 0 })
-                    | (if *pcp_present { (*pcp & 0x07) << 1 } else { 0 })
+                    | (if *pcp_present { pcp_bits(*pcp)? } else { 0 })
                     | (if *dei_present { u8::from(*dei) } else { 0 }),
             );
         }
@@ -5130,7 +5147,7 @@ fn encode_qos_packet_filter_component(
             out.push(
                 (if *pcp_present { 0x20 } else { 0 })
                     | (if *dei_present { 0x10 } else { 0 })
-                    | (if *pcp_present { (*pcp & 0x07) << 1 } else { 0 })
+                    | (if *pcp_present { pcp_bits(*pcp)? } else { 0 })
                     | (if *dei_present { u8::from(*dei) } else { 0 }),
             );
         }
@@ -5784,7 +5801,7 @@ impl QosFlowDescriptions<'_> {
             within("qfi", d.qfi, 0, 0x3F).map_err(at)?;
             counted("parameters", d.params.len(), 0, 0x3F).map_err(at)?;
             let rule = match d.op_code {
-                QosFlowOpCode::Reserved => Some("a defined operation"),
+                QosFlowOpCode::Reserved | QosFlowOpCode::Other(_) => Some("a defined operation"),
                 QosFlowOpCode::Create if !d.e_flag || d.params.is_empty() => {
                     Some("the E bit and parameters with an operation that creates a description")
                 }
@@ -6408,11 +6425,8 @@ impl ServiceLevelAaContainer<'_> {
                     value.extend_from_slice(&contents);
                 }
                 ServiceLevelAaParameter::Response(response) => {
-                    if matches!(
-                        response.c2ar,
-                        ServiceLevelAaResponseC2AuthorizationResult::Reserved
-                    ) || matches!(response.slar, ServiceLevelAaResponseResult::Reserved)
-                    {
+                    let (c2ar, slar) = (u8::from(response.c2ar), u8::from(response.slar));
+                    if c2ar > 2 || slar > 2 {
                         let rule = "defined results";
                         return Err(at(ValueError::combination(
                             "service-level-aa-response",
@@ -6421,7 +6435,7 @@ impl ServiceLevelAaContainer<'_> {
                     }
                     value.push(0x30);
                     value.push(1);
-                    value.push(((u8::from(response.c2ar)) << 2) | (u8::from(response.slar)));
+                    value.push(c2ar << 2 | slar);
                 }
                 ServiceLevelAaParameter::PayloadType(payload_type) => {
                     value.push(0x40);
@@ -7887,7 +7901,9 @@ impl ReceivedMbsContainer<'_> {
                 Some(MbsServiceArea::NrCgiList(_)) => 2,
                 Some(MbsServiceArea::TaiAndNrCgi { .. }) => 3,
             };
-            let header = u8::from(record.decision) | (area_kind << 3) | ((u8::from(cause)) << 5);
+            let decision = coded("mbsdi", record.decision, 3).map_err(at)?;
+            let cause = coded("rejection-cause", cause, 3).map_err(at)?;
+            let header = decision | (area_kind << 3) | (cause << 5);
 
             let (ip_present, ip_is_v6) = match (&record.ipv4, &record.ipv6) {
                 (None, None) => (false, false),
@@ -8044,13 +8060,14 @@ impl RequestedMbsContainer<'_> {
     ) -> core::result::Result<Self, ValueError> {
         counted("mbs-sessions", records.len(), 1, usize::MAX)?;
         let mut value = Vec::new();
-        for record in records {
+        for (at, record) in records.iter().enumerate() {
+            let at = |error: ValueError| error.at(at);
             let id_type = match record.session_id {
                 RequestedMbsSessionId::Tmgi(_) => 1,
                 RequestedMbsSessionId::Ipv4 { .. } => 2,
                 RequestedMbsSessionId::Ipv6 { .. } => 3,
             };
-            value.push(id_type | (u8::from(record.operation)) << 2);
+            value.push(id_type | coded("operation", record.operation, 2).map_err(at)? << 2);
             match &record.session_id {
                 RequestedMbsSessionId::Tmgi(tmgi) => encode_mbs_tmgi(tmgi, &mut value),
                 RequestedMbsSessionId::Ipv4 {
@@ -11883,7 +11900,7 @@ impl Non3GppDeviceInformation<'_> {
             let rule = "IPv4, IPv6, IPv4v6 or Ethernet";
             return Err(ValueError::combination("pdu-session-type", rule));
         }
-        let mut value = vec![u8::from(session_type) & 0x07];
+        let mut value = vec![u8::from(session_type)];
         for (at, entry) in entries.iter().enumerate() {
             let at = |error: ValueError| error.at(at);
             let octets = entry.device_identifier.len();
@@ -12820,8 +12837,8 @@ impl Non3GppDelayBudget<'_> {
             }
             if !entry.packet_filters.is_empty() {
                 let filters = encode_qos_match_packet_filters(&entry.packet_filters);
-                let rule =
-                    "a direction and components with the widths of TS 24.501 Table 9.11.4.13.1";
+                let rule = "a direction, an identifier up to 15, and components with the widths \
+                            of TS 24.501 Table 9.11.4.13.1";
                 let refused = at(ValueError::combination("packet-filters", rule));
                 value.extend_from_slice(&filters.ok_or(refused)?);
             }
@@ -12955,7 +12972,10 @@ fn encode_qos_match_packet_filters(packet_filters: &[QosPacketFilter]) -> Option
         for component in components {
             encode_qos_packet_filter_component(&mut contents, component)?;
         }
-        out.push(((u8::from(*direction) & 0x03) << 4) | (*identifier & 0x0F));
+        if *identifier > 15 || u8::from(*direction) > 3 {
+            return None;
+        }
+        out.push((u8::from(*direction) << 4) | identifier);
         out.push(contents.len().try_into().ok()?);
         out.extend_from_slice(&contents);
     }
@@ -13567,16 +13587,15 @@ impl CiotSmallDataContainer<'_> {
                 pdu_session_id,
                 data,
             } => {
-                if matches!(
-                    downlink_data_expected,
-                    CiotSmallDataDownlinkDataExpected::Reserved
-                ) {
+                let ddx = u8::from(*downlink_data_expected);
+                if ddx > 2 {
                     return Err(ValueError::combination("ddx", reserved));
                 }
+                within("pdu-session-id", *pdu_session_id, 0, 7)?;
                 value.push(
                     ((u8::from(CiotSmallDataContainerType::ControlPlaneUserData)) << 5)
-                        | ((u8::from(*downlink_data_expected) & 0x03) << 3)
-                        | (*pdu_session_id & 0x07),
+                        | (ddx << 3)
+                        | pdu_session_id,
                 );
                 value.extend_from_slice(data);
             }
@@ -13589,15 +13608,13 @@ impl CiotSmallDataContainer<'_> {
                 additional_information,
                 data,
             } => {
-                if matches!(
-                    downlink_data_expected,
-                    CiotSmallDataDownlinkDataExpected::Reserved
-                ) {
+                let ddx = u8::from(*downlink_data_expected);
+                if ddx > 2 {
                     return Err(ValueError::combination("ddx", reserved));
                 }
                 value.push(
                     ((u8::from(CiotSmallDataContainerType::LocationServicesMessageContainer)) << 5)
-                        | ((u8::from(*downlink_data_expected) & 0x03) << 3),
+                        | (ddx << 3),
                 );
                 let octets = additional_information.len();
                 sized("additional-information", "octets", octets, 0, 255)?;
@@ -14435,7 +14452,8 @@ impl SNssaiTimeValidityInformation<'_> {
                 time_info.extend_from_slice(&time_window.start_time);
                 time_info.extend_from_slice(&time_window.stop_time);
                 if let Some(recurrence_pattern) = time_window.recurrence_pattern {
-                    time_info.push(u8::from(recurrence_pattern));
+                    let pattern = coded("recurrence-pattern", recurrence_pattern, 4);
+                    time_info.push(pattern.map_err(at)?);
                 }
                 if let Some(recurrence_end_time) = time_window.recurrence_end_time {
                     time_info.extend_from_slice(&recurrence_end_time);
@@ -14844,7 +14862,7 @@ impl Aun3DeviceSecurityKey<'_> {
     ) -> core::result::Result<Self, ValueError> {
         sized("key", "octets", key.len(), 32, 253)?;
         let mut value = Vec::with_capacity(2 + key.len());
-        value.push(u8::from(askt) & 0x03);
+        value.push(coded("askt", askt, 2)?);
         value.push(key.len() as u8);
         value.extend_from_slice(key);
         Ok(Self::new(value))

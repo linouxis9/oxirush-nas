@@ -103,6 +103,9 @@ A decoded message now borrows the received octets, so decoding copies less. See
   earlier version of the specification.
 - With a replay window, a message that `unprotect()` had accepted could be accepted again, if
   the context used NIA0 or EIA0 for a time and then took its earlier algorithms again.
+- `TrackingAreaIdentityList::from_plmn_tacs()` cut a TAC of more than 24 bits to another TAC.
+  It now returns a `ValueError`. Other constructors cut a PDU session identity, a PCP or a
+  VLAN identifier in the same way, or an `Other` code that is larger than its field.
 - `reselect_algorithms()` gave the earlier keys back after a NAS COUNT that started again from
   zero with NIA0 or EIA0. It now returns `Error::NasCountExhausted`.
 

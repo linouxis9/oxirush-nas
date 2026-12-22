@@ -305,7 +305,8 @@ macro_rules! gprs_timer_ie {
                 value: u8,
             ) -> core::result::Result<Self, crate::common::ValueError> {
                 crate::common::within("timer-value", value, 0, 31)?;
-                Ok(Self::new((u8::from(unit)) << 5 | value))
+                let unit = crate::common::coded("timer-unit", unit, 3)?;
+                Ok(Self::new(unit << 5 | value))
             }
 
             /// Creates the smallest exact encoding of a duration.
@@ -384,7 +385,8 @@ impl GprsTimer2<'_> {
         value: u8,
     ) -> core::result::Result<Self, crate::common::ValueError> {
         crate::common::within("timer-value", value, 0, 31)?;
-        Ok(Self::new([(u8::from(unit)) << 5 | value]))
+        let unit = crate::common::coded("timer-unit", unit, 3)?;
+        Ok(Self::new([unit << 5 | value]))
     }
 
     /// Creates the smallest exact encoding of a duration.
@@ -471,7 +473,8 @@ impl GprsTimer3<'_> {
         value: u8,
     ) -> core::result::Result<Self, crate::common::ValueError> {
         crate::common::within("timer-value", value, 0, 31)?;
-        Ok(Self::new([(u8::from(unit)) << 5 | value]))
+        let unit = crate::common::coded("timer-unit", unit, 3)?;
+        Ok(Self::new([unit << 5 | value]))
     }
 
     /// Creates the smallest exact encoding of a duration.

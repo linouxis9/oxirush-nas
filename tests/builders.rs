@@ -560,3 +560,160 @@ fn a_refusal_says_the_member_what_it_was_given_and_the_limit() {
     let boxed: Box<dyn core::error::Error + Send + Sync> = Box::new(error);
     assert_eq!(boxed.to_string(), error.to_string());
 }
+
+/// The text of a refusal, or "accepted".
+fn refusal<T>(built: Result<T, ValueError>) -> String {
+    match built {
+        Ok(_) => "accepted".into(),
+        Err(error) => error.to_string(),
+    }
+}
+
+/// A number with more bits than its field was cut to another number.
+#[test]
+fn a_number_that_is_wider_than_its_field_is_refused() {
+    type TaiList = TrackingAreaIdentityList<'static>;
+    let plmn = Plmn::new("208", "93").unwrap();
+    // 0x1000005 was the TAC 5
+    let refused = "invalid tac: expected a TAC of 24 bits, found 16777221";
+    assert_eq!(
+        refusal(TaiList::from_plmn_tacs(&plmn, &[1, 0x0100_0005])),
+        refused
+    );
+    let allowed = ServiceAreaListAllowedType::Allowed;
+    assert_eq!(
+        refusal(ServiceAreaList::from_plmn_tacs(
+            allowed,
+            &plmn,
+            &[1, 0x0100_0005]
+        )),
+        refused
+    );
+    assert!(TaiList::from_consecutive_tacs(&plmn, 0x0100_0000, 1).is_err());
+    assert!(TaiList::from_plmn_tacs(&plmn, &[0x00ff_ffff]).is_ok());
+
+    // The PDU session identity 9 was 1
+    let data = |pdu_session_id| CiotSmallDataContainerContents::ControlPlaneUserData {
+        downlink_data_expected: CiotSmallDataDownlinkDataExpected::NoInformationAvailable,
+        pdu_session_id,
+        data: vec![0x45],
+    };
+    assert!(CiotSmallDataContainer::from_parsed(&data(7)).is_ok());
+    assert_eq!(
+        refusal(CiotSmallDataContainer::from_parsed(&data(9))),
+        "invalid pdu-session-id: expected 0 to 7, found 9"
+    );
+
+    // Packet filters: a PCP of three bits, a VID of twelve, a flow label of
+    // twenty, an identifier of four
+    use QosPacketFilterComponent as Component;
+    let pcp = |pcp| Component::CTagPcpDei {
+        pcp_present: true,
+        dei_present: true,
+        pcp,
+        dei: false,
+    };
+    let filter = |identifier, component| QosPacketFilter::Match {
+        direction: QosPacketFilterDirection::Uplink,
+        identifier,
+        components: vec![component],
+    };
+    let rules = |filter| {
+        let rule = QosRule::new(1, QosRuleOpCode::Create)
+            .with_packet_filters(vec![filter])
+            .with_precedence(1)
+            .with_qfi(1);
+        QosRules::from_rules(&[rule])
+    };
+    let budget = |filter| {
+        let entry = Non3GppDelayBudgetEntry::new(20, vec![], vec![filter]);
+        Non3GppDelayBudget::from_entries(&[entry])
+    };
+    for (identifier, component, holds) in [
+        (15, pcp(7), true),
+        (1, pcp(8), false),
+        (16, pcp(7), false),
+        (1, Component::CTagVid(0x0fff), true),
+        (1, Component::CTagVid(0x1000), false),
+        (1, Component::STagVid(0x1000), false),
+        (1, Component::FlowLabel([0x0f, 0xff, 0xff]), true),
+        (1, Component::FlowLabel([0x10, 0, 0]), false),
+    ] {
+        let filter = filter(identifier, component);
+        assert_eq!(rules(filter.clone()).is_ok(), holds, "{filter:?}");
+        assert_eq!(budget(filter.clone()).is_ok(), holds, "{filter:?}");
+    }
+
+    // An address type of three bits
+    let context = |address_type| {
+        let address = nas_eps::RemoteUeAddress::Unknown {
+            address_type,
+            octets: vec![],
+        };
+        nas_eps::RemoteUeContext::new(vec![], address).to_bytes()
+    };
+    assert_eq!(context(7), Ok(vec![0, 7]));
+    assert_eq!(
+        refusal(context(9)),
+        "invalid address-type: expected 0 to 7, found 9"
+    );
+}
+
+/// An `Other` whose number has more bits than its field was cut, or changed the
+/// next field of the octet.
+#[test]
+fn a_coded_value_that_is_wider_than_its_field_changes_no_other_field() {
+    let refused = "invalid timer-unit: expected 0 to 7, found 9";
+    let (unit, unit_3) = (GprsTimerUnit::Other(9), GprsTimer3Unit::Other(9));
+    assert_eq!(refusal(GprsTimer::from_unit_value(unit, 1)), refused);
+    assert_eq!(refusal(GprsTimer2::from_unit_value(unit, 1)), refused);
+    assert_eq!(refusal(GprsTimer3::from_unit_value(unit_3, 1)), refused);
+    assert_eq!(
+        refusal(nas_eps::T3412ExtendedValue::from_unit_value(unit_3, 1)),
+        refused
+    );
+    let session = RequestedMbsSessionId::Ipv4 {
+        source: [192, 0, 2, 1],
+        destination: [232, 0, 0, 1],
+    };
+    let join_or_more = RequestedMbsSession::new(RequestedMbsOperation::Other(5), session);
+    assert_eq!(
+        refusal(RequestedMbsContainer::try_from_sessions(&[join_or_more])),
+        "invalid operation: expected 0 to 3, found 5 in entry 0"
+    );
+    let description = QosFlowDescription::new(
+        1,
+        QosFlowOpCode::Other(9),
+        true,
+        vec![QosFlowParameter::FiveQi(9)],
+    );
+    assert!(QosFlowDescriptions::from_descriptions(&[description]).is_err());
+    let drx = nas_eps::S1DrxValue::Other(0x16);
+    assert_eq!(
+        refusal(nas_eps::DrxParameter::from_fields(0, drx, false, 0)),
+        "invalid s1-drx-value: expected 0 to 15, found 22"
+    );
+
+    // These constructors return no error: the other fields are as they were given
+    let support = NetworkFeatureSupport::from_features(
+        false,
+        false,
+        EmergencyServiceSupport::Other(0x14),
+        EmergencyFallbackSupport::Other(0x14),
+        false,
+        false,
+        false,
+        false,
+    );
+    assert_eq!(support.value[0], 0);
+    let capability = GsmCapability::from_flags(
+        false,
+        AtsssSteeringFunctionality::Other(0x10),
+        false,
+        false,
+        false,
+    );
+    assert_eq!(capability.value, [0]);
+    let detach = nas_eps::UeDetachType::from_ue_detach_kind(nas_eps::UeDetachKind::Other(9), false);
+    assert_eq!(detach.value, 1);
+}
