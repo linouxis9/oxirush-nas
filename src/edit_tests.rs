@@ -1,9 +1,9 @@
-//! Any message that decodes, with some of its optional IEs set or taken out: a receiver
-//! reads the IEs that the message has, and no other.
+//! Any message that decodes, changed: a receiver reads the IEs that the message has, and no
+//! other, and a message in which `validate()` finds no error encodes.
 
 use crate::common::message_tree::{Scope, TreeMessage};
 use crate::prelude::*;
-use crate::{Encode, nas_5gs, nas_eps};
+use crate::{Encode, Severity, Validate, nas_5gs, nas_eps};
 
 /// Numbers that look random, the same in each run (xorshift64*).
 struct Numbers(u64);
@@ -137,6 +137,56 @@ fn a_receiver_reads_the_ies_of_an_edited_message() {
     check(
         include_str!("../tests/fixtures/nas-eps.tsv"),
         200,
+        nas_eps::OwnedMessage::decode_owned,
+    );
+}
+
+/// Checks that a message of `fixtures` whose IEs have any octets encodes where `validate()`
+/// has no error.
+fn validated<M: TreeMessage + Encode + Validate>(
+    fixtures: &str,
+    decode: impl Fn(&[u8]) -> crate::Result<M>,
+) {
+    let mut numbers = Numbers(0x9e37_79b9_7f4a_7c15);
+    let (mut sound, mut refused) = (0, 0);
+    for line in fixtures.lines().filter(|line| !line.starts_with('#')) {
+        let (fixture, octets) = line.split_once('\t').unwrap();
+        let Ok(message) = decode(&hex::decode(octets).unwrap()) else {
+            continue;
+        };
+        let mut sizes = Vec::new();
+        message.ies(Scope::NONE, &mut |field| {
+            sizes.push((field.printed, field.octets.size()));
+        });
+        for (name, size) in sizes {
+            for length in [0, 1, 2, 3, 6, 40, 255, 256, 65_535, 65_536] {
+                // A value that is a number has the octets of its type
+                if size <= 2 && length != size {
+                    continue;
+                }
+                let mut message = message.clone();
+                let octets: Vec<u8> = (0..length).map(|_| numbers.below(256) as u8).collect();
+                message.slot(name).unwrap().set_octets(&octets);
+                let error = |finding: &crate::ValidationError| finding.severity == Severity::Error;
+                let valid = !message.validate().iter().any(error);
+                let encodes = message.encode().is_ok();
+                assert!(encodes || !valid, "{fixture}: {name} of {length} octets");
+                sound += usize::from(valid);
+                refused += usize::from(!encodes);
+            }
+        }
+    }
+    assert!(sound > 100 && refused > 100, "{sound}, {refused}");
+}
+
+#[test]
+fn a_message_without_an_error_encodes() {
+    validated(
+        include_str!("../tests/fixtures/nas-5gs.tsv"),
+        nas_5gs::OwnedMessage::decode_owned,
+    );
+    validated(
+        include_str!("../tests/fixtures/nas-eps.tsv"),
         nas_eps::OwnedMessage::decode_owned,
     );
 }
