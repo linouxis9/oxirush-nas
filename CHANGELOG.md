@@ -185,6 +185,15 @@ All notable changes to `oxirush-nas` are recorded here.
   its type, which `select()`, `select_in()` and `select_at()` asked by building and
   joining the lists of the names of every type of that name.
 
+### Fixed
+
+- An optional IE that is added to a received message is read by its receiver. A message
+  keeps the IEs that `decode()` ignored, and `encode()` could write the new IE after a
+  malformed IE of the same place or of a later one, or after an IE cut short at the end of
+  the message: a receiver ignores it there, or takes it for a part of the other IE. It now
+  comes before them. A message that nothing changed still encodes to the octets that it was
+  decoded from.
+
 ### Migration from 0.8
 
 | 0.8 | 0.9 |

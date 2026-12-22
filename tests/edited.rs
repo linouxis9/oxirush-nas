@@ -1,0 +1,93 @@
+//! A received message that is changed and encoded again: its receiver reads the IEs that it
+//! has. A message keeps the IEs that decode ignored, and writes them again.
+
+use oxirush_nas::Encode;
+use oxirush_nas::nas_5gs::{self, GmmMessage, GprsTimer2, RegistrationAccept, T3512Value};
+use oxirush_nas::nas_eps::{self, EmmMessage, TrackingAreaUpdateReject};
+
+/// A REGISTRATION ACCEPT with `edit` applied, and that its receiver reads.
+fn edited_5gs(octets: &str, edit: impl Fn(&mut RegistrationAccept<'_>)) -> String {
+    let octets = hex::decode(octets).unwrap();
+    let mut message = nas_5gs::Message::decode(&octets).unwrap();
+    assert_eq!(message.encode().unwrap(), octets);
+    let nas_5gs::Message::Gmm(_, GmmMessage::RegistrationAccept(accept)) = &mut message else {
+        panic!("{message:?}");
+    };
+    edit(accept);
+    let written = message.encode().unwrap();
+    assert_eq!(message.encoded_len(), written.len());
+    let nas_5gs::Message::Gmm(_, GmmMessage::RegistrationAccept(accept)) = &message else {
+        unreachable!()
+    };
+    let received = nas_5gs::Message::decode(&written).unwrap();
+    let nas_5gs::Message::Gmm(_, GmmMessage::RegistrationAccept(received)) = received else {
+        unreachable!()
+    };
+    assert_eq!(received.t3512_value, accept.t3512_value);
+    assert_eq!(received.t3502_value, accept.t3502_value);
+    hex::encode(&written[5..])
+}
+
+/// A TRACKING AREA UPDATE REJECT with the T3346 value `value`, and that its receiver reads.
+fn edited_eps(octets: &str, value: Option<GprsTimer2<'static>>) -> String {
+    let octets = hex::decode(octets).unwrap();
+    let mut message = nas_eps::Message::decode(&octets).unwrap();
+    assert_eq!(message.encode().unwrap(), octets);
+    fn reject<'m, 'a>(
+        message: &'m mut nas_eps::Message<'a>,
+    ) -> &'m mut TrackingAreaUpdateReject<'a> {
+        match message {
+            nas_eps::Message::Emm(_, EmmMessage::TrackingAreaUpdateReject(reject)) => reject,
+            message => panic!("{message:?}"),
+        }
+    }
+    reject(&mut message).t3346_value = value.clone();
+    let written = message.encode().unwrap();
+    assert_eq!(message.encoded_len(), written.len());
+    let mut received = nas_eps::Message::decode(&written).unwrap();
+    assert_eq!(reject(&mut received).t3346_value, value);
+    hex::encode(&written[3..])
+}
+
+/// An IE that is added comes before a kept IE that would have a receiver ignore it (§7.6.2 and
+/// §7.6.3), and before one that is cut short at the end of the message, which takes all that
+/// follows it.
+#[test]
+fn an_ie_that_is_added_is_read() {
+    // The T3512 value, IEI 5E, comes before the T3502 value, IEI 16
+    let t3512 = |accept: &mut RegistrationAccept<'_>| {
+        accept.t3512_value = Some(T3512Value::new(vec![0x94]));
+    };
+    let t3502 = |accept: &mut RegistrationAccept<'_>| {
+        accept.t3502_value = Some(GprsTimer2::new(vec![0x2a]));
+    };
+    for (kept, written) in [
+        // Malformed: the same IE, and one of a later place
+        ("5e00", "5e01945e00"),
+        ("1600", "5e01941600"),
+        // The IE is there already
+        ("5e01215e0122", "5e01945e0122"),
+        // Cut short: an IE that the table has, and one that it does not have. An IE of no
+        // place that is whole stays where it was, and one of a later place comes after.
+        ("160501", "5e0194160501"),
+        ("4f0501", "5e01944f0501"),
+        ("6f01054f0501", "6f01055e01944f0501"),
+        ("6a01004f0501", "5e01946a01004f0501"),
+    ] {
+        assert_eq!(
+            edited_5gs(&format!("7e00420101{kept}"), t3512),
+            written,
+            "{kept}"
+        );
+    }
+    assert_eq!(edited_5gs("7e004201015e0501", t3502), "16012a5e0501");
+    assert_eq!(edited_5gs("7e004201015e0194", t3502), "5e019416012a");
+    assert_eq!(
+        edited_5gs("7e004201015e01945e00", t3502),
+        "5e019416012a5e00"
+    );
+
+    let value = || Some(GprsTimer2::new(vec![0x2a]));
+    assert_eq!(edited_eps("074b165f00", value()), "5f012a5f00");
+    assert_eq!(edited_eps("074b165f0121", value()), "5f012a");
+}

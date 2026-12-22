@@ -78,7 +78,9 @@ pub(crate) use plmn::{TaiParts, plmn_at, plmn_sequence_ie};
 pub(crate) use security::{Core, Keys, NextCount, System};
 #[cfg(feature = "security")]
 pub use security::{MAX_REPLAY_WINDOW, replayed_count};
-pub(crate) use unknown_ie::{IeOrder, IgnoredIeReason, NO_UNKNOWN_IES, Placed, generic_ie_length};
+pub(crate) use unknown_ie::{
+    IeOrder, IgnoredIeReason, NO_UNKNOWN_IES, Placed, generic_ie_length, table_iei,
+};
 pub use unknown_ie::{UnknownIe, UnknownIes, UnknownIesIter};
 pub(crate) use validate::{
     Bounded, IeRules, ReceiverSyntaxCheck, ie_rules, joined, with_optional_ie_checks,

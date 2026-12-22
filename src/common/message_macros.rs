@@ -19,7 +19,7 @@
 
 use crate::common::{
     Error, IeFault, IeOrder, IgnoredIeReason, Placed, Reader, Result, Severity, UnknownIes,
-    ValidationError, generic_ie_length,
+    ValidationError, generic_ie_length, table_iei,
 };
 use crate::prelude::*;
 
@@ -164,7 +164,7 @@ pub(crate) fn decode_optional_ies<'i>(
     let (mut seen, mut kept) = (0_u64, 0_u64);
     let mut in_table_order = true;
     while let Some(&peek) = buffer.first() {
-        let iei = if peek >= 0x80 { peek & 0xF0 } else { peek };
+        let iei = table_iei(peek);
         let at = index[usize::from(iei)];
         if at == NO_IE {
             if in_table_order {
@@ -247,10 +247,15 @@ fn unknown_ie_length(buffer: &[u8], peek: u8, tlve_start: u8) -> Result<usize> {
 }
 
 /// Encode the optional part of a message that keeps an order: replay the
-/// decoded IE order, and insert IEs set after decoding at their position in
-/// the message table (§8.1). `present` says which table IEs are set; `known`
-/// encodes the one of an IEI. A message without an order and without unknown
-/// IEs is encoded in the order of its table, by its own code.
+/// decoded IE order, and insert the IEs set after decoding where a receiver
+/// reads them. `present` says which table IEs are set; `known` encodes the one
+/// of an IEI. A message without an order and without unknown IEs is encoded in
+/// the order of its table, by its own code.
+///
+/// An IE that was set after decoding comes before the first IE of a later
+/// place of the table (§8.1), and before an ignored one of its own place, which
+/// would be read in its stead (§7.6.3). The last IE may be one that is cut
+/// short, which takes all that follows it: every such IE comes before it.
 pub(crate) fn encode_optional_ies(
     buffer: &mut Vec<u8>,
     table: IeiTable,
@@ -260,17 +265,18 @@ pub(crate) fn encode_optional_ies(
     decoded: &IeOrder,
     known: &dyn Fn(&mut Vec<u8>, u8) -> Result<()>,
 ) -> Result<()> {
-    // The places of the table that the decoded order has an IE of.
-    let mut ordered = 0_u64;
-    for entry in decoded.iter() {
+    // The places of the table that the decoded order has an IE of, and its
+    // last entry.
+    let (mut ordered, mut last) = (0_u64, 0);
+    for (number, entry) in decoded.iter().enumerate() {
         if let Placed::Known(iei) = entry
             && index[usize::from(iei)] != NO_IE
         {
             ordered |= 1 << index[usize::from(iei)];
         }
+        last = number;
     }
-    // The IEs that were set after decoding, each before the first decoded IE
-    // of a later place.
+    // The IEs that were set after decoding.
     let mut added = present & !ordered;
     let mut emit_added_before = |buffer: &mut Vec<u8>, place: usize| -> Result<()> {
         while added != 0 {
@@ -290,7 +296,7 @@ pub(crate) fn encode_optional_ies(
         buffer.push(ie.iei);
         buffer.extend_from_slice(ie.data);
     };
-    for entry in decoded.iter() {
+    for (number, entry) in decoded.iter().enumerate() {
         match entry {
             Placed::Known(iei) => {
                 let at = index[usize::from(iei)];
@@ -301,6 +307,11 @@ pub(crate) fn encode_optional_ies(
             }
             Placed::Unknown | Placed::Ignored(_) => {
                 if let Some(ie) = kept.next() {
+                    let before = match number == last {
+                        true => table.len(),
+                        false => place_of(index, ie.table_iei()).map_or(0, |at| at + 1),
+                    };
+                    emit_added_before(buffer, before)?;
                     write(buffer, ie);
                 }
             }
@@ -345,12 +356,7 @@ pub(crate) fn optional_ie_order_findings(
                 let Some(ie) = kept.next() else {
                     continue;
                 };
-                let iei = if ie.iei >= 0x80 {
-                    ie.iei & 0xf0
-                } else {
-                    ie.iei
-                };
-                if place_of(index, iei).is_some() {
+                if place_of(index, ie.table_iei()).is_some() {
                     findings.error("unknown_ies", || {
                         format!(
                             "IEI 0x{:02x} was ignored as malformed, repeated, or out of sequence",

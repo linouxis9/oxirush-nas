@@ -53,6 +53,12 @@ impl UnknownIe<'_> {
     pub fn is_comprehension_required(&self) -> bool {
         self.iei <= 0x0f || matches!(self.iei, 0x7e | 0x7f)
     }
+
+    /// The IEI as the table of a message has it: that of a type 1 IE is its
+    /// bits 8 to 5.
+    pub(crate) fn table_iei(&self) -> u8 {
+        table_iei(self.iei)
+    }
 }
 
 /// The IEs of a message that its table has no place for, in the order they
@@ -318,6 +324,15 @@ crate::common::readable::readable!(
         OutOfSequence,
     }
 );
+
+/// The IEI of an IE whose first octet is `octet`: the bits 8 to 5 of a type 1
+/// IE, whose bits 4 to 1 are its value.
+pub(crate) fn table_iei(octet: u8) -> u8 {
+    match octet {
+        0x80.. => octet & 0xf0,
+        iei => iei,
+    }
+}
 
 /// Total length of the IE at the start of `buffer`, from the IEI alone, by
 /// the TS 24.007 §11.2.4 format rule: bit 8 set is a one-octet type 1 or
