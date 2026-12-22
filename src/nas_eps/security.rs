@@ -83,7 +83,7 @@ use oxirush_security::nas_eps::{KAsme, KNasEnc, KNasInt};
 /// with. `Debug` prints the length of plain octets: they can hold a password.
 #[non_exhaustive]
 #[derive(Clone, PartialEq)]
-pub struct Verified<M> {
+pub struct Verified<M, P = Vec<u8>> {
     /// The message under the security header: decoded, or its plain octets
     /// from `unprotect_raw`.
     pub message: M,
@@ -94,12 +94,12 @@ pub struct Verified<M> {
     /// (TS 33.401 Annex A.3), for a message that starts the access stratum
     /// security.
     pub count: NasCount,
-    /// The plain octets that `message` was read from, deciphered: what
-    /// [`SecurityContext::unprotect_raw`] gives as its `message`, the data
-    /// container of an EMM TRANSPORT, so that a receiver that decodes the
-    /// message has its octets too, from the one NAS COUNT that the message
-    /// takes.
-    pub plain: Vec<u8>,
+    /// The plain octets that `message` was read from, deciphered, so that a
+    /// receiver that decodes the message has its octets too, from the one NAS
+    /// COUNT that the message takes: the data container of an EMM TRANSPORT.
+    /// [`SecurityContext::unprotect_raw`] gives them as its `message`, and has
+    /// `()` here.
+    pub plain: P,
 }
 
 crate::common::display::debug_verified!();
@@ -852,15 +852,21 @@ impl SecurityContext {
         })
     }
 
-    /// Verify and decipher an inbound PDU, returning its plain bytes.
+    /// Verify and decipher an inbound EPS NAS message, and return its plain
+    /// octets: the data container of an EMM TRANSPORT.
+    ///
+    /// The message has the checks of [`Self::unprotect`], which decode it: one
+    /// that does not decode, or that its security header type or its direction
+    /// does not allow, is [`Error::AuthenticMessageRefused`], which has its
+    /// plain octets.
     pub fn unprotect_raw(
         &mut self,
         data: &[u8],
         direction: Direction,
-    ) -> Result<Verified<Vec<u8>>> {
+    ) -> Result<Verified<Vec<u8>, ()>> {
         let (message, _, security_header_type, count) = self.unprotect_checked(data, direction)?;
         Ok(Verified {
-            plain: message.clone(),
+            plain: (),
             message,
             security_header_type,
             count,
@@ -1451,7 +1457,7 @@ mod tests {
         assert_eq!((&verified.message, &verified.plain), (&message, &plain));
         assert_eq!(receiver.count_ref(Direction::Downlink), 1);
         let raw = context().unprotect_raw(&wire, Direction::Downlink).unwrap();
-        assert_eq!((&raw.plain, &raw.message), (&plain, &plain));
+        assert_eq!(raw.message, plain);
 
         let transport = context()
             .protect_emm_transport(Some(&[0x01, 0xab]), Direction::Uplink)

@@ -113,7 +113,7 @@ use oxirush_utils::identity::Algorithm;
 /// with. `Debug` prints the length of plain octets: they can hold a password.
 #[non_exhaustive]
 #[derive(Clone, PartialEq)]
-pub struct Verified<M> {
+pub struct Verified<M, P = Vec<u8>> {
     /// The message to act on: decoded, or its plain octets from
     /// `unprotect_raw`. It is the message under the security header, or
     /// the complete initial NAS message that this one carries ciphered
@@ -131,11 +131,11 @@ pub struct Verified<M> {
     /// container, or the CIoT small data container, as they were received,
     /// ciphered. `None` for every other message.
     pub sent: Option<M>,
-    /// The plain octets that `message` was read from, deciphered: what
-    /// [`SecurityContext::unprotect_raw`] gives as its `message`, so that
-    /// a receiver that decodes the message has its octets too, from the one
-    /// NAS COUNT that the message takes.
-    pub plain: Vec<u8>,
+    /// The plain octets that `message` was read from, deciphered, so that a
+    /// receiver that decodes the message has its octets too, from the one NAS
+    /// COUNT that the message takes. [`SecurityContext::unprotect_raw`] gives
+    /// them as its `message`, and has `()` here.
+    pub plain: P,
 }
 
 crate::common::display::debug_verified!(sent);
@@ -1116,16 +1116,20 @@ impl SecurityContext {
         })
     }
 
-    /// Unprotect and return raw decrypted bytes without decoding.
+    /// Verify and decipher a received 5GMM message, and return its plain
+    /// octets.
     ///
-    /// Useful when you need the raw bytes for further processing (e.g.,
-    /// re-encoding into a NAS message container).
+    /// The message has the checks of [`Self::unprotect`], which decode it: one
+    /// that does not decode, or that its security header type or its direction
+    /// does not allow, is [`Error::AuthenticMessageRefused`], which has its
+    /// plain octets. The octets of an initial NAS message whose container is
+    /// ciphered are those of the complete message.
     pub fn unprotect_raw(
         &mut self,
         data: &[u8],
         direction: Direction,
         connection: NasConnection,
-    ) -> Result<Verified<Vec<u8>>> {
+    ) -> Result<Verified<Vec<u8>, ()>> {
         let (plain, security_header_type, count) =
             self.unprotect_checked(data, direction, connection)?;
         let (message, sent) = match plain.initial {
@@ -1133,7 +1137,7 @@ impl SecurityContext {
             None => (plain.octets, None),
         };
         Ok(Verified {
-            plain: message.clone(),
+            plain: (),
             message,
             security_header_type,
             count,
@@ -2281,7 +2285,7 @@ mod tests {
         // One COUNT was taken for both
         assert_eq!(ue.count_ref(downlink, access), 1);
         let raw = context().unprotect_raw(&wire, downlink, access).unwrap();
-        assert_eq!((&raw.plain, &raw.message), (&plain, &plain));
+        assert_eq!(raw.message, plain);
     }
 
     #[test]

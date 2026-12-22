@@ -316,17 +316,23 @@ pub(crate) fn hidden_octets(f: &mut fmt::Formatter<'_>, name: &str, octets: &[u8
 }
 
 /// Implements `Debug` for the `Verified` of a system, which holds a decoded
-/// message or its plain octets, and has the members `$member` besides.
+/// message and its plain octets or these octets alone, and has the members
+/// `$member` besides.
 #[cfg(feature = "security")]
 macro_rules! debug_verified {
     ($($member:ident)?) => {
-        crate::common::display::debug_verified!(@of OwnedMessage, |message| message, $($member)?);
-        crate::common::display::debug_verified!(@of Vec<u8>, |octets| {
+        crate::common::display::debug_verified!(
+            @of Verified<OwnedMessage>, OwnedMessage, |message| message, [$($member)?], [plain]
+        );
+        crate::common::display::debug_verified!(@of Verified<Vec<u8>, ()>, Vec<u8>, |octets| {
             crate::common::display::Hidden(octets.len())
-        }, $($member)?);
+        }, [$($member)?], []);
     };
-    (@of $message:ty, |$one:ident| $shown:expr, $($member:ident)?) => {
-        impl fmt::Debug for Verified<$message> {
+    (
+        @of $verified:ty, $message:ty, |$one:ident| $shown:expr, [$($member:ident)?],
+        [$($plain:ident)?]
+    ) => {
+        impl fmt::Debug for $verified {
             fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
                 #[allow(clippy::ptr_arg, reason = "the member is an Option of a Vec")]
                 fn shown($one: &$message) -> impl fmt::Debug + '_ {
@@ -337,7 +343,10 @@ macro_rules! debug_verified {
                     .field("security_header_type", &self.security_header_type)
                     .field("count", &self.count)
                     $(.field(stringify!($member), &self.$member.as_ref().map(shown)))?
-                    .field("plain", &crate::common::display::Hidden(self.plain.len()))
+                    $(.field(
+                        stringify!($plain),
+                        &crate::common::display::Hidden(self.$plain.len()),
+                    ))?
                     .finish()
             }
         }

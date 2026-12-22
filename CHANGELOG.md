@@ -196,6 +196,10 @@ All notable changes to `oxirush-nas` are recorded here.
 - `answer_to_refused()` for an ESM message gives the REJECT of a UE's request the EPS bearer
   identity 0, and the answer to a request of an EPS bearer context the PTI 0 (TS 24.301
   §6.3.2). It copied both from the message.
+- Breaking: `unprotect_raw()` gives the plain octets once, as the `message` of a
+  `Verified<Vec<u8>, ()>`. Its `plain` was a copy of them: write `message` in its place.
+  `Verified<M, P = Vec<u8>>` has a second parameter, the type of `plain`, and
+  `Verified<OwnedMessage>` is what it was.
 
 ### Fixed
 
@@ -241,6 +245,7 @@ All notable changes to `oxirush-nas` are recorded here.
 | `X::new(&slice)`, kept after `slice` | `X::new(slice.to_vec())`, or `X::new(&slice).into_owned()` |
 | `context.unprotect(&octets, direction)?.message`, a `Message` | an `OwnedMessage` |
 | a part of a received message, kept: `request.dnn.clone()` | `request.dnn.clone().map(Dnn::into_owned)`: the clone copies no octets |
+| `context.unprotect_raw(&octets, direction)?.plain` | `context.unprotect_raw(&octets, direction)?.message` |
 
 ## 0.8.0 - 2026-11-16
 
