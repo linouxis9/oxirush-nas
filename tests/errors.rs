@@ -489,8 +489,8 @@ fn a_refused_message_has_the_answer_of_clause_7() {
     // an ACTIVATE DEFAULT EPS BEARER CONTEXT REQUEST and the accept of a
     // DEACTIVATE EPS BEARER CONTEXT REQUEST
     assert_eq!(eps(&[0x02, 0x01, 0xd0], Uplink), answered("0201d160"));
-    assert_eq!(eps(&[0x52, 0x01, 0xc1], Downlink), answered("5201c360"));
-    assert_eq!(eps(&[0x52, 0x01, 0xcd], Downlink), answered("5201ce"));
+    assert_eq!(eps(&[0x52, 0x01, 0xc1], Downlink), answered("5200c360"));
+    assert_eq!(eps(&[0x52, 0x01, 0xcd], Downlink), answered("5200ce"));
     assert_eq!(eps(&[0x07], Uplink), None);
 }
 
@@ -673,6 +673,125 @@ fn a_type_of_the_other_direction_is_answered_as_an_unknown_type() {
     // DEACTIVATE EPS BEARER CONTEXT ACCEPT
     assert_eq!(eps("5201ce", Uplink), None);
     assert_eq!(eps("5201ce", Downlink).as_deref(), Some("5201e861"));
+}
+
+/// The PTI and the PDU session identity of a 5GSM header come before the type and the IEs
+/// of the message (TS 24.501 §7.1 and §7.3): the cases that the header decides.
+#[test]
+fn a_5gsm_header_at_fault_is_answered_first() {
+    use oxirush_nas::Direction::{Downlink as Ue, Uplink as Network};
+    for (clause, receiver, octets, answer) in [
+        // A request of the UE without a PTI: 5GSM STATUS #81. The first ends before its
+        // mandatory IE, and the last has a reserved PDU session identity as well.
+        ("7.3.1 c", Network, "2e0500c1", "2e0500d651"),
+        ("7.3.1 c", Network, "2e0500c1ffff", "2e0500d651"),
+        ("7.3.1 c", Network, "2e0500c9", "2e0500d651"),
+        ("7.3.1 c", Network, "2e0500d1", "2e0500d651"),
+        ("7.3.1 c", Network, "2e2000d1", "2e2000d651"),
+        // PDU SESSION and SERVICE-LEVEL AUTHENTICATION COMPLETE with a PTI, and without one
+        ("7.3.1 b", Network, "2e0501c6000402010004", "2e0501d651"),
+        ("7.3.1 b", Network, "2e0501d9000120", "2e0501d651"),
+        ("7.3.1", Network, "2e0500c6000402010004", ""),
+        // A reserved PTI: ignored, whatever the type and the identity
+        ("7.3.1 d", Network, "2e05ffc1", ""),
+        ("7.3.1 d", Network, "2e20ffc9", ""),
+        ("7.3.1 d", Network, "2e05ff01", ""),
+        ("7.3.1 f", Ue, "2e05ffc2", ""),
+        ("7.3.1 f", Ue, "2e05ff01", ""),
+        // PDU SESSION AUTHENTICATION COMMAND with a PTI
+        ("7.3.1 d", Ue, "2e0501c5000401010004", "2e0501d651"),
+        ("7.3.1", Ue, "2e0500c5000401010004", ""),
+        // PDU SESSION ESTABLISHMENT ACCEPT and REJECT without a PTI
+        ("7.3.1 e", Ue, "2e0500c2", ""),
+        ("7.3.1 e", Ue, "2e0500c3", ""),
+        // No PDU session identity, and a reserved one
+        ("7.3.2 a", Network, "2e0001c9", "2e0001ca2b"),
+        ("7.3.2 a", Network, "2e1001c9", "2e1001ca2b"),
+        ("7.3.2 b", Network, "2e0001d1", "2e0001d22b"),
+        ("7.3.2 b", Network, "2eff01d1", "2eff01d22b"),
+        ("7.3.2 d", Network, "2e1001c1", ""),
+        ("7.3.2 d", Network, "2e100101", ""),
+        ("7.3.2 a", Ue, "2e0001d3", ""),
+        ("7.3.2 a", Ue, "2e0001ff", ""),
+        ("7.3.2 a", Ue, "2e1001ff", ""),
+        // An identity of 0 is no fault of the other messages to a network
+        ("7.4", Network, "2e000101", "2e0001d661"),
+        ("7.5.3", Network, "2e0001c1", "2e0001c360"),
+    ] {
+        let octets = hex::decode(octets).unwrap();
+        let received = f::Message::decode(&octets);
+        let answered = f::Message::answer_to(&octets, &received, receiver);
+        let answered = answered.map(|answered| hex::encode(answered.encode().unwrap()));
+        let answered = answered.unwrap_or_default();
+        assert_eq!(answered, answer, "{} ({clause})", hex::encode(&octets));
+    }
+}
+
+/// The PTI and the EPS bearer identity of an ESM header, as
+/// [`a_5gsm_header_at_fault_is_answered_first`] (TS 24.301 §7.1 and §7.3). The reject of a
+/// transaction has no EPS bearer identity, and the answer to a request of an EPS bearer
+/// context no PTI (§6.3.2).
+#[test]
+fn an_esm_header_at_fault_is_answered_first() {
+    use oxirush_nas::Direction::{Downlink as Ue, Uplink as Network};
+    for (clause, receiver, octets, answer) in [
+        // The four requests of a UE, without a PTI and with a reserved one
+        ("7.3.1 a", Network, "0200d011", "0200d151"),
+        ("7.3.1 a", Network, "02ffd011", "02ffd151"),
+        ("7.3.1 a", Network, "5200d0", "0200d151"),
+        ("7.3.1 b", Network, "0200d206", "0200d351"),
+        ("7.3.1 c", Network, "0200d4", "0200d551"),
+        ("7.3.1 d", Network, "02ffd6", "02ffd751"),
+        // ESM INFORMATION RESPONSE
+        ("7.3.1 e", Network, "0200da", ""),
+        ("7.3.1 e", Network, "02ffda", ""),
+        // A reserved PTI in another message
+        ("7.3.1 f", Network, "52ffce", ""),
+        ("7.3.1 f", Network, "52ff01", ""),
+        ("7.3.1 a", Ue, "0200d11b", ""),
+        ("7.3.1 a", Ue, "02ffd1", ""),
+        ("7.3.1 d", Ue, "0200d7", ""),
+        ("7.3.1 e", Ue, "0200d9", ""),
+        ("7.3.1 e", Ue, "02ffd9", ""),
+        // NOTIFICATION
+        ("7.3.1 f", Ue, "52ffdb0101", "52ffe851"),
+        ("7.3.1 h", Ue, "5200c1", "5200c351"),
+        ("7.3.1 h", Ue, "52ffc1", "5200c351"),
+        ("7.3.1 j", Ue, "52ffc5", "5200c751"),
+        ("7.3.1 l", Ue, "52ffc9", "5200cb51"),
+        ("7.3.1 m", Ue, "52ffcd24", "52ffe82f"),
+        ("7.3.1 n", Ue, "52ff01", ""),
+        // An EPS bearer identity in a message of a transaction
+        ("7.3.2 a", Network, "5201d011", "0201d12b"),
+        ("7.3.2 b", Network, "5201d206", "0201d32b"),
+        ("7.3.2 c", Network, "5201d4", "0201d52b"),
+        ("7.3.2 d", Network, "5201d6", "0201d72b"),
+        ("7.3.2 e", Network, "5201da", ""),
+        ("7.3.2 a", Ue, "5201d1", ""),
+        ("7.3.2 b", Ue, "5201d3", ""),
+        // No EPS bearer identity in a message that has one
+        ("7.3.2 f", Ue, "0200db0101", "0200e82b"),
+        ("7.3.2 h", Ue, "0200c5", "0200c72b"),
+        ("7.3.2 i", Ue, "0200c9", "0200cb2b"),
+        ("7.3.2 j", Ue, "0200cd24", "0200ce"),
+        ("7.3.2 l", Ue, "020101", ""),
+        // The state decides: whether PTI 1 is in use
+        ("7.3.1 m", Ue, "0201cd24", ""),
+        ("7.3.1 e", Ue, "5201d9", ""),
+        // No fault of the header
+        ("7.4", Network, "020101", "0201e861"),
+        ("7.4", Ue, "520101", "5201e861"),
+        ("7.5.3", Network, "0201d0", "0201d160"),
+        ("7.5.3", Ue, "5201c1", "5200c360"),
+        ("7.5.3", Ue, "5201cd", "5200ce"),
+    ] {
+        let octets = hex::decode(octets).unwrap();
+        let received = e::Message::decode(&octets);
+        let answered = e::Message::answer_to(&octets, &received, receiver);
+        let answered = answered.map(|answered| hex::encode(answered.encode().unwrap()));
+        let answered = answered.unwrap_or_default();
+        assert_eq!(answered, answer, "{} ({clause})", hex::encode(&octets));
+    }
 }
 
 /// A message that answers another goes in the other direction.

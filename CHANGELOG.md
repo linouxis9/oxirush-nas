@@ -184,6 +184,16 @@ All notable changes to `oxirush-nas` are recorded here.
   names: whether the type of the message can have the IE is told from the tables of
   its type, which `select()`, `select_in()` and `select_at()` asked by building and
   joining the lists of the names of every type of that name.
+- `answer_to()` and `answer_to_refused()` look at the identities in the header of a 5GSM or
+  ESM message first (TS 24.501 and TS 24.301 §7.3), where the header alone decides: a
+  reserved PTI, a PTI or a PDU session identity that the type of the message must have or
+  must not have. They answer with the cause #81, #43 or #47 that the clause gives, or not at
+  all, where they gave cause #96 or #97 or no answer. The tables of `answer_to()` have each
+  case, and those that need the state of the receiver, which stay with the caller. A
+  receiver that checks these identities itself before the call sees no change.
+- `answer_to_refused()` for an ESM message gives the REJECT of a UE's request the EPS bearer
+  identity 0, and the answer to a request of an EPS bearer context the PTI 0 (TS 24.301
+  §6.3.2). It copied both from the message.
 
 ### Fixed
 

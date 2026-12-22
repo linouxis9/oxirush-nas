@@ -2307,7 +2307,7 @@ impl<'a> Message<'a> {
     /// | `UnknownMessageType`, `UnknownSessionMessageType` | 5GMM STATUS, or 5GSM STATUS with the identities of the message, with cause #97 "message type non-existent or not implemented" (§7.4) |
     /// | `InvalidMandatoryIe`, `UnknownIeCutShort`, in a message whose type is not defined in `direction` | The same, with cause #97 (§7.4) |
     /// | `InvalidMandatoryIe`, `UnknownIeCutShort` in any other message | Cause #96 "invalid mandatory information" (§7.5): 5GMM STATUS for a 5GMM message; for a 5GSM message the answer of §7.5.3 where it names one, and 5GSM STATUS otherwise |
-    /// | `ReservedPduSessionIdentity` | From a UE, PDU SESSION MODIFICATION REJECT or PDU SESSION RELEASE REJECT with cause #43 "invalid PDU session identity" for those two requests; none for another message, and none to a UE (§7.3.2) |
+    /// | `ReservedPduSessionIdentity`, and each of these errors in a 5GSM message whose header is at fault | That of §7.3, which [`Self::answer_to`] lists |
     /// | `AuthenticMessageRefused` | That of the error inside, for the plain octets that it has, ciphered or not |
     /// | any other | None |
     ///
@@ -2350,8 +2350,6 @@ impl<'a> Message<'a> {
         error: &Error,
         direction: Direction,
     ) -> Option<OwnedMessage> {
-        use crate::nas_5gs::{GmmCauseValue, GsmCauseValue};
-        use GsmMessageType as Type;
         // The plain message: the one that the refusal of an authentic
         // message has deciphered, or `octets`, under their security header
         // if they have one.
@@ -2364,43 +2362,33 @@ impl<'a> Message<'a> {
                 plain => (error, plain),
             },
         };
-        let status = |cause| OwnedMessage::new_5gmm(GmmStatus::new(GmmCause::from_cause(cause)));
-        let session = |cause| GsmCause::from_cause(cause);
-        let from_ue = direction == Direction::Uplink;
-        match (*plain.first()?, error) {
-            (EXTENDED_PROTOCOL_DISCRIMINATOR_5GMM, Error::UnknownMessageType(_)) => Some(status(
-                GmmCauseValue::MessageTypeNonExistentOrNotImplemented,
-            )),
-            (_, Error::InvalidMandatoryIe { .. } | Error::UnknownIeCutShort { .. }) => {
-                Self::undefined_in(plain, direction)
-                    .or_else(|| Self::invalid_mandatory(plain, direction))
-            }
-            (_, &Error::UnknownSessionMessageType { identity, pti, .. }) => {
-                let cause = session(GsmCauseValue::MessageTypeNonExistentOrNotImplemented);
-                Some(OwnedMessage::new_5gsm(GsmStatus::new(cause), identity, pti))
-            }
-            (
-                _,
-                &Error::ReservedPduSessionIdentity {
-                    identity,
-                    pti,
-                    message_type,
-                },
-            ) if from_ue => {
-                let cause = session(GsmCauseValue::InvalidPduSessionIdentity);
-                match Type::from(message_type) {
-                    Type::PduSessionModificationRequest => {
-                        let reject = PduSessionModificationReject::new(cause);
-                        Some(OwnedMessage::new_5gsm(reject, identity, pti))
-                    }
-                    Type::PduSessionReleaseRequest => {
-                        let reject = PduSessionReleaseReject::new(cause);
-                        Some(OwnedMessage::new_5gsm(reject, identity, pti))
-                    }
-                    _ => None,
-                }
-            }
-            _ => None,
+        let faulty = matches!(
+            error,
+            Error::InvalidMandatoryIe { .. } | Error::UnknownIeCutShort { .. }
+        );
+        let unknown = matches!(
+            error,
+            Error::UnknownMessageType(_)
+                | Error::UnknownSessionMessageType { .. }
+                | Error::ReservedPduSessionIdentity { .. }
+        );
+        if !faulty && !unknown {
+            return None;
+        }
+        if let &[
+            EXTENDED_PROTOCOL_DISCRIMINATOR_5GSM,
+            identity,
+            pti,
+            kind,
+            ..,
+        ] = plain
+            && let Some(answer) = Self::unforeseen(identity, pti, kind.into(), direction)
+        {
+            return answer;
+        }
+        match Self::undefined_in(plain, direction) {
+            None if faulty => Self::invalid_mandatory(plain, direction),
+            answer => answer,
         }
     }
 
@@ -2416,10 +2404,31 @@ impl<'a> Message<'a> {
     ///
     /// | `received` | Answer |
     /// |---------|--------|
+    /// | a 5GSM message whose header is at fault | that of the next table (§7.3) |
     /// | an error | that of [`Self::answer_to_refused`] |
     /// | a message whose type is not defined in `direction` | 5GMM STATUS or 5GSM STATUS, cause #97 "message type non-existent or not implemented" (§7.4) |
     /// | a message with an unknown IE that is "comprehension required" | cause #96 "invalid mandatory information", as for a faulty mandatory IE (§7.5) |
     /// | a message with a conditional IE error | 5GMM STATUS, cause #100 "conditional IE error" (§7.7.2) |
+    ///
+    /// The PTI and the PDU session identity of a 5GSM header are at fault in
+    /// these messages (§7.3.1, §7.3.2). A PTI of 0 is none, and 255 is
+    /// reserved. A PDU session identity of 0 is none, and 16 to 255 are
+    /// reserved.
+    ///
+    /// | Receiver | Message | Fault | Answer |
+    /// |---------|--------|--------|--------|
+    /// | both | any | reserved PTI | none |
+    /// | network | PDU SESSION ESTABLISHMENT, MODIFICATION or RELEASE REQUEST | no PTI | 5GSM STATUS, cause #81 "invalid PTI value" |
+    /// | network | PDU SESSION or SERVICE-LEVEL AUTHENTICATION COMPLETE | a PTI | 5GSM STATUS, cause #81 |
+    /// | network | PDU SESSION MODIFICATION or RELEASE REQUEST | no PDU session identity, or a reserved one | the REJECT, cause #43 "invalid PDU session identity" |
+    /// | network | any other | reserved PDU session identity | none |
+    /// | UE | PDU SESSION AUTHENTICATION COMMAND or RESULT, SERVICE-LEVEL AUTHENTICATION COMMAND | a PTI | 5GSM STATUS, cause #81 |
+    /// | UE | PDU SESSION ESTABLISHMENT ACCEPT or REJECT, MODIFICATION REJECT, RELEASE REJECT | no PTI | none |
+    /// | UE | any | no PDU session identity, or a reserved one | none |
+    ///
+    /// The caller has the other cases of §7.3, which need its state: a PTI
+    /// that is not in use, and a PDU session that does not exist. So has it
+    /// the answer to an UL NAS TRANSPORT that is not forwarded, cause #90.
     ///
     /// These messages have a conditional IE error:
     ///
@@ -2473,6 +2482,15 @@ impl<'a> Message<'a> {
             Self::SecurityProtected(_, inner) => inner.as_ref(),
             plain => plain,
         };
+        if let Self::Gsm(header, _) = plain {
+            let (identity, pti) = (
+                header.pdu_session_identity,
+                header.procedure_transaction_identity,
+            );
+            if let Some(answer) = Self::unforeseen(identity, pti, header.message_type, direction) {
+                return answer;
+            }
+        }
         // The octets of the message are needed for an answer alone.
         let octets = || plain.encode().ok();
         if !plain.is_defined_in(direction) {
@@ -2515,6 +2533,96 @@ impl<'a> Message<'a> {
         OwnedMessage::new_5gmm(GmmStatus::new(cause))
     }
 
+    /// The answer to a 5GSM message whose header has a PTI or a PDU session
+    /// identity that its type does not have (§7.3), whatever the state of the
+    /// receiver: `Some(None)` where the message is ignored, and `None` where
+    /// the identities are no fault.
+    fn unforeseen(
+        identity: u8,
+        pti: u8,
+        kind: GsmMessageType,
+        direction: Direction,
+    ) -> Option<Option<OwnedMessage>> {
+        use crate::nas_5gs::GsmCauseValue;
+        use Direction::{Downlink, Uplink};
+        use GsmMessageType as Type;
+        let invalid_pti = || {
+            let status = GsmStatus::new(GsmCause::from_cause(GsmCauseValue::InvalidPtiValue));
+            Some(Some(OwnedMessage::new_5gsm(status, identity, pti)))
+        };
+        // TS 24.007 §11.2.3.1a and §11.2.3.1b: 0 is no PTI and no PDU session
+        // identity, 255 is a reserved PTI, and 16 to 255 are reserved PDU
+        // session identities.
+        let session = (1..=15).contains(&identity);
+        match (direction, kind) {
+            _ if pti == 255 => Some(None),
+            (
+                Uplink,
+                Type::PduSessionEstablishmentRequest
+                | Type::PduSessionModificationRequest
+                | Type::PduSessionReleaseRequest,
+            ) if pti == 0 => invalid_pti(),
+            (
+                Uplink,
+                Type::PduSessionAuthenticationComplete | Type::ServiceLevelAuthenticationComplete,
+            )
+            | (
+                Downlink,
+                Type::PduSessionAuthenticationCommand
+                | Type::PduSessionAuthenticationResult
+                | Type::ServiceLevelAuthenticationCommand,
+            ) if pti != 0 => invalid_pti(),
+            (
+                Downlink,
+                Type::PduSessionEstablishmentAccept
+                | Type::PduSessionEstablishmentReject
+                | Type::PduSessionModificationReject
+                | Type::PduSessionReleaseReject,
+            ) if pti == 0 => Some(None),
+            (Uplink, Type::PduSessionModificationRequest | Type::PduSessionReleaseRequest)
+                if !session =>
+            {
+                let cause = GsmCauseValue::InvalidPduSessionIdentity;
+                Some(Some(Self::refusal(identity, pti, kind, cause, direction)))
+            }
+            // §7.3.2 has a network ignore a reserved identity alone
+            (Uplink, _) if identity > 15 => Some(None),
+            (Downlink, _) if !session => Some(None),
+            _ => None,
+        }
+    }
+
+    /// The answer that refuses a 5GSM message for `cause`: the message that
+    /// §7.3.2 and §7.5.3 name for its type, or 5GSM STATUS.
+    fn refusal(
+        identity: u8,
+        pti: u8,
+        kind: GsmMessageType,
+        cause: crate::nas_5gs::GsmCauseValue,
+        direction: Direction,
+    ) -> OwnedMessage {
+        use Direction::{Downlink, Uplink};
+        use GsmMessageType as Type;
+        let cause = GsmCause::from_cause(cause);
+        let answer: GsmMessage = match (direction, kind) {
+            (Uplink, Type::PduSessionEstablishmentRequest) => {
+                PduSessionEstablishmentReject::new(cause).into()
+            }
+            (Uplink, Type::PduSessionModificationRequest) => {
+                PduSessionModificationReject::new(cause).into()
+            }
+            (Uplink, Type::PduSessionReleaseRequest) => PduSessionReleaseReject::new(cause).into(),
+            (Downlink, Type::PduSessionEstablishmentAccept) => PduSessionReleaseRequest::new()
+                .with_fgsm_cause(cause)
+                .into(),
+            (Downlink, Type::PduSessionReleaseCommand) => PduSessionReleaseComplete::new()
+                .with_fgsm_cause(cause)
+                .into(),
+            _ => GsmStatus::new(cause).into(),
+        };
+        OwnedMessage::new_5gsm(answer, identity, pti)
+    }
+
     /// The answer of cause #97 to the plain message `plain`, where its type
     /// is not defined in `direction` (§7.4).
     fn undefined_in(plain: &[u8], direction: Direction) -> Option<OwnedMessage> {
@@ -2548,37 +2656,20 @@ impl<'a> Message<'a> {
     /// STATUS otherwise.
     fn invalid_mandatory(plain: &[u8], direction: Direction) -> Option<OwnedMessage> {
         use crate::nas_5gs::{GmmCauseValue, GsmCauseValue};
-        use GsmMessageType as Type;
-        let from_ue = direction == Direction::Uplink;
-        match *plain.first()? {
-            EXTENDED_PROTOCOL_DISCRIMINATOR_5GMM => {
+        match *plain {
+            [EXTENDED_PROTOCOL_DISCRIMINATOR_5GMM, ..] => {
                 let cause = GmmCause::from_cause(GmmCauseValue::InvalidMandatoryInformation);
                 Some(OwnedMessage::new_5gmm(GmmStatus::new(cause)))
             }
-            EXTENDED_PROTOCOL_DISCRIMINATOR_5GSM => {
-                let &[_, identity, pti, kind, ..] = plain else {
-                    return None;
-                };
-                let cause = GsmCause::from_cause(GsmCauseValue::InvalidMandatoryInformation);
-                let answer: GsmMessage = match (from_ue, Type::from(kind)) {
-                    (true, Type::PduSessionEstablishmentRequest) => {
-                        PduSessionEstablishmentReject::new(cause).into()
-                    }
-                    (true, Type::PduSessionModificationRequest) => {
-                        PduSessionModificationReject::new(cause).into()
-                    }
-                    (true, Type::PduSessionReleaseRequest) => {
-                        PduSessionReleaseReject::new(cause).into()
-                    }
-                    (false, Type::PduSessionEstablishmentAccept) => PduSessionReleaseRequest::new()
-                        .with_fgsm_cause(cause)
-                        .into(),
-                    (false, Type::PduSessionReleaseCommand) => PduSessionReleaseComplete::new()
-                        .with_fgsm_cause(cause)
-                        .into(),
-                    _ => GsmStatus::new(cause).into(),
-                };
-                Some(OwnedMessage::new_5gsm(answer, identity, pti))
+            [
+                EXTENDED_PROTOCOL_DISCRIMINATOR_5GSM,
+                identity,
+                pti,
+                kind,
+                ..,
+            ] => {
+                let cause = GsmCauseValue::InvalidMandatoryInformation;
+                Some(Self::refusal(identity, pti, kind.into(), cause, direction))
             }
             _ => None,
         }
