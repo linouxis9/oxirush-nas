@@ -281,55 +281,15 @@ fn check_protected(message: &Message, sht: SecurityHeaderType, direction: Direct
     validate_message_direction(message, direction)
 }
 
+/// Whether the type of `message` is defined in `direction` (TS 24.501 §8.2).
 fn validate_message_direction(message: &Message, direction: Direction) -> Result<()> {
-    let Message::Gmm(_, inner) = message else {
-        return Ok(());
-    };
-    // TS 24.501 Chapter 8 assigns a sending side to each 5GMM message.
-    let required_direction = match inner {
-        GmmMessage::RegistrationRequest(_)
-        | GmmMessage::RegistrationComplete(_)
-        | GmmMessage::DeregistrationRequestUeOriginating(_)
-        | GmmMessage::DeregistrationAcceptUeTerminated(_)
-        | GmmMessage::ConfigurationUpdateComplete(_)
-        | GmmMessage::ServiceRequest(_)
-        | GmmMessage::AuthenticationResponse(_)
-        | GmmMessage::AuthenticationFailure(_)
-        | GmmMessage::IdentityResponse(_)
-        | GmmMessage::SecurityModeComplete(_)
-        | GmmMessage::SecurityModeReject(_)
-        | GmmMessage::NotificationResponse(_)
-        | GmmMessage::UlNasTransport(_)
-        | GmmMessage::ControlPlaneServiceRequest(_)
-        | GmmMessage::NetworkSliceSpecificAuthenticationComplete(_)
-        | GmmMessage::RelayKeyRequest(_)
-        | GmmMessage::RelayAuthenticationResponse(_) => Some(Direction::Uplink),
-        GmmMessage::RegistrationAccept(_)
-        | GmmMessage::RegistrationReject(_)
-        | GmmMessage::DeregistrationRequestUeTerminated(_)
-        | GmmMessage::DeregistrationAcceptUeOriginating(_)
-        | GmmMessage::ServiceAccept(_)
-        | GmmMessage::ServiceReject(_)
-        | GmmMessage::ConfigurationUpdateCommand(_)
-        | GmmMessage::AuthenticationRequest(_)
-        | GmmMessage::AuthenticationReject(_)
-        | GmmMessage::AuthenticationResult(_)
-        | GmmMessage::IdentityRequest(_)
-        | GmmMessage::SecurityModeCommand(_)
-        | GmmMessage::Notification(_)
-        | GmmMessage::DlNasTransport(_)
-        | GmmMessage::NetworkSliceSpecificAuthenticationCommand(_)
-        | GmmMessage::NetworkSliceSpecificAuthenticationResult(_)
-        | GmmMessage::RelayKeyAccept(_)
-        | GmmMessage::RelayKeyReject(_)
-        | GmmMessage::RelayAuthenticationRequest(_) => Some(Direction::Downlink),
-        GmmMessage::FiveGmmStatus(_) => None,
-    };
-    match required_direction {
-        Some(required) if required != direction => Err(Error::EncodingError(format!(
-            "{:?} requires {required:?} direction",
-            inner.message_type()
-        ))),
+    match message {
+        Message::Gmm(_, inner) if !inner.message_type().is_defined_in(direction) => {
+            Err(Error::EncodingError(format!(
+                "{:?} is not defined in the direction {direction:?}",
+                inner.message_type()
+            )))
+        }
         _ => Ok(()),
     }
 }

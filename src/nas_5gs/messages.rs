@@ -2308,7 +2308,7 @@ impl<'a> Message<'a> {
     /// | `InvalidMandatoryIe`, `UnknownIeCutShort`, in a message whose type is not defined in `direction` | The same, with cause #97 (§7.4) |
     /// | `InvalidMandatoryIe`, `UnknownIeCutShort` in any other message | Cause #96 "invalid mandatory information" (§7.5): 5GMM STATUS for a 5GMM message; for a 5GSM message the answer of §7.5.3 where it names one, and 5GSM STATUS otherwise |
     /// | `ReservedPduSessionIdentity`, and each of these errors in a 5GSM message whose header is at fault | That of §7.3, which [`Self::answer_to`] lists |
-    /// | `AuthenticMessageRefused` | That of the error inside, for the plain octets that it has, ciphered or not |
+    /// | `AuthenticMessageRefused` | That of the error inside, for the plain octets that it has, ciphered or not. A message whose type is not defined in `direction` has cause #97 (§7.4) |
     /// | any other | None |
     ///
     /// §7.5.3 has a network answer a PDU SESSION ESTABLISHMENT REQUEST, a
@@ -2350,6 +2350,7 @@ impl<'a> Message<'a> {
         error: &Error,
         direction: Direction,
     ) -> Option<OwnedMessage> {
+        let authentic = matches!(error, Error::AuthenticMessageRefused { .. });
         // The plain message: the one that the refusal of an authentic
         // message has deciphered, or `octets`, under their security header
         // if they have one.
@@ -2372,7 +2373,7 @@ impl<'a> Message<'a> {
                 | Error::UnknownSessionMessageType { .. }
                 | Error::ReservedPduSessionIdentity { .. }
         );
-        if !faulty && !unknown {
+        if !authentic && !faulty && !unknown {
             return None;
         }
         if let &[

@@ -3056,7 +3056,7 @@ impl<'a> Message<'a> {
     /// | `InvalidMandatoryIe`, `UnknownIeCutShort`, in a message whose type is not defined in `direction` | The same, with cause #97 (§7.4) |
     /// | `InvalidMandatoryIe`, `UnknownIeCutShort` in any other message | Cause #96 "invalid mandatory information" (§7.5): EMM STATUS for an EMM message; for an ESM message the answer of §7.5.3 where it names one, and ESM STATUS otherwise |
     /// | each of these errors in an ESM message whose header is at fault | That of §7.3, which [`Self::answer_to`] lists |
-    /// | `AuthenticMessageRefused` | That of the error inside, for the plain octets that it has, ciphered or not |
+    /// | `AuthenticMessageRefused` | That of the error inside, for the plain octets that it has, ciphered or not. A message whose type is not defined in `direction` has cause #97 (§7.4) |
     /// | any other | None |
     ///
     /// §7.5.3 has a UE answer the three requests ACTIVATE DEFAULT EPS
@@ -3088,6 +3088,7 @@ impl<'a> Message<'a> {
         error: &Error,
         direction: Direction,
     ) -> Option<OwnedMessage> {
+        let authentic = matches!(error, Error::AuthenticMessageRefused { .. });
         // The plain message: the one that the refusal of an authentic
         // message has deciphered, or `octets`, under their security header
         // if they have one.
@@ -3108,7 +3109,7 @@ impl<'a> Message<'a> {
             error,
             Error::UnknownMessageType(_) | Error::UnknownSessionMessageType { .. }
         );
-        if !faulty && !unknown {
+        if !authentic && !faulty && !unknown {
             return None;
         }
         if let &[first, pti, kind, ..] = plain

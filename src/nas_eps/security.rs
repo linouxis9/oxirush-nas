@@ -71,7 +71,7 @@ use core::fmt;
 use oxirush_utils::identity::Algorithm;
 
 use crate::nas_eps::{
-    EPS_SECURITY_HEADER_LEN, EmmMessage, EmmTransport, EsmMessage, Message, ServiceRequest,
+    EPS_SECURITY_HEADER_LEN, EmmMessage, EmmTransport, Message, ServiceRequest,
     received_emm_data_container_is_valid, valid_emm_data_container,
 };
 use oxirush_security::NasCount;
@@ -172,47 +172,25 @@ fn validate_sht_message(
             "EPS security envelope requires a plain EMM or ESM message".into(),
         ));
     }
-    if let Message::Emm(_, inner) = message {
-        // TS 24.301 Chapter 8 assigns a sending side to each EMM message.
-        let required_direction = match inner {
-            EmmMessage::AttachComplete(_)
-            | EmmMessage::AttachRequest(_)
-            | EmmMessage::AuthenticationFailure(_)
-            | EmmMessage::AuthenticationResponse(_)
-            | EmmMessage::DetachRequestUeOriginating(_)
-            | EmmMessage::ExtendedServiceRequest(_)
-            | EmmMessage::GutiReallocationComplete(_)
-            | EmmMessage::IdentityResponse(_)
-            | EmmMessage::SecurityModeComplete(_)
-            | EmmMessage::SecurityModeReject(_)
-            | EmmMessage::TrackingAreaUpdateComplete(_)
-            | EmmMessage::TrackingAreaUpdateRequest(_)
-            | EmmMessage::UplinkNasTransport(_)
-            | EmmMessage::UplinkGenericNasTransport(_)
-            | EmmMessage::ControlPlaneServiceRequest(_) => Some(Direction::Uplink),
-            EmmMessage::AttachAccept(_)
-            | EmmMessage::AttachReject(_)
-            | EmmMessage::AuthenticationReject(_)
-            | EmmMessage::AuthenticationRequest(_)
-            | EmmMessage::CsServiceNotification(_)
-            | EmmMessage::DetachRequestUeTerminated(_)
-            | EmmMessage::DownlinkNasTransport(_)
-            | EmmMessage::EmmInformation(_)
-            | EmmMessage::GutiReallocationCommand(_)
-            | EmmMessage::IdentityRequest(_)
-            | EmmMessage::SecurityModeCommand(_)
-            | EmmMessage::ServiceReject(_)
-            | EmmMessage::TrackingAreaUpdateAccept(_)
-            | EmmMessage::TrackingAreaUpdateReject(_)
-            | EmmMessage::DownlinkGenericNasTransport(_)
-            | EmmMessage::ServiceAccept(_) => Some(Direction::Downlink),
-            EmmMessage::DetachAccept(_) | EmmMessage::EmmStatus(_) => None,
-        };
-        if required_direction.is_some_and(|required| required != direction) {
-            return Err(Error::EncodingError(
-                "EPS EMM message direction does not match its message type".into(),
-            ));
+    // TS 24.301 §8.2 and §8.3 give each message type its direction. The two DETACH REQUEST
+    // messages have one type.
+    let defined = match message {
+        Message::Emm(_, EmmMessage::DetachRequestUeOriginating(_)) => {
+            direction == Direction::Uplink
         }
+        Message::Emm(_, EmmMessage::DetachRequestUeTerminated(_)) => {
+            direction == Direction::Downlink
+        }
+        Message::Emm(_, inner) => inner.message_type().is_defined_in(direction),
+        Message::Esm(_, inner) => inner.message_type().is_defined_in(direction),
+        _ => true,
+    };
+    if !defined {
+        return Err(Error::EncodingError(format!(
+            "the message type is not defined in the direction {direction:?}"
+        )));
+    }
+    if let Message::Emm(_, inner) = message {
         match inner {
             EmmMessage::SecurityModeCommand(_)
                 if sht != SecurityHeaderType::IntegrityProtectedWithNewEpsSecurityContext
@@ -232,42 +210,6 @@ fn validate_sht_message(
                 ));
             }
             _ => {}
-        }
-    }
-    if let Message::Esm(_, inner) = message {
-        let required_direction = match inner {
-            EsmMessage::ActivateDedicatedEpsBearerContextAccept(_)
-            | EsmMessage::ActivateDedicatedEpsBearerContextReject(_)
-            | EsmMessage::ActivateDefaultEpsBearerContextAccept(_)
-            | EsmMessage::ActivateDefaultEpsBearerContextReject(_)
-            | EsmMessage::BearerResourceAllocationRequest(_)
-            | EsmMessage::BearerResourceModificationRequest(_)
-            | EsmMessage::DeactivateEpsBearerContextAccept(_)
-            | EsmMessage::EsmInformationResponse(_)
-            | EsmMessage::ModifyEpsBearerContextAccept(_)
-            | EsmMessage::ModifyEpsBearerContextReject(_)
-            | EsmMessage::PdnConnectivityRequest(_)
-            | EsmMessage::PdnDisconnectRequest(_)
-            | EsmMessage::RemoteUeReport(_) => Some(Direction::Uplink),
-            EsmMessage::ActivateDedicatedEpsBearerContextRequest(_)
-            | EsmMessage::ActivateDefaultEpsBearerContextRequest(_)
-            | EsmMessage::BearerResourceAllocationReject(_)
-            | EsmMessage::BearerResourceModificationReject(_)
-            | EsmMessage::DeactivateEpsBearerContextRequest(_)
-            | EsmMessage::EsmInformationRequest(_)
-            | EsmMessage::ModifyEpsBearerContextRequest(_)
-            | EsmMessage::Notification(_)
-            | EsmMessage::PdnConnectivityReject(_)
-            | EsmMessage::PdnDisconnectReject(_)
-            | EsmMessage::RemoteUeReportResponse(_) => Some(Direction::Downlink),
-            EsmMessage::EsmDummyMessage(_)
-            | EsmMessage::EsmStatus(_)
-            | EsmMessage::EsmDataTransport(_) => None,
-        };
-        if required_direction.is_some_and(|required| required != direction) {
-            return Err(Error::EncodingError(
-                "EPS ESM message direction does not match its message type".into(),
-            ));
         }
     }
     if let Message::Emm(_, EmmMessage::ControlPlaneServiceRequest(request)) = message

@@ -208,6 +208,12 @@ All notable changes to `oxirush-nas` are recorded here.
   repetition in its place. `encode()`, `encoded_len()`, `validate()` and the trees now
   leave it out, as they do an IE that was out of sequence with one that the message no
   longer has.
+- `answer_to_refused()` gives cause #97 for a protected message whose type is not defined in
+  the direction that it came in (TS 24.501 and TS 24.301 §7.4), as `answer_to()` does for a
+  plain one. It gave no answer to the `Error::AuthenticMessageRefused` that `unprotect()`
+  returns for it.
+- `protect()` and `unprotect()` tell the direction of a message by `is_defined_in()` of its
+  type, which `answer_to()` reads: the two can no longer differ.
 
 ### Migration from 0.8
 

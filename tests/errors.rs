@@ -949,6 +949,57 @@ fn an_authentic_message_that_is_refused_is_answered_from_its_plain_octets() {
     }
 }
 
+/// A message whose code verifies and whose type is not defined in the direction that it came
+/// in has the answer of the plain message (§7.4), after the check of its header (§7.3).
+#[cfg(feature = "security")]
+#[test]
+fn an_authentic_message_of_the_other_direction_is_answered() {
+    use oxirush_nas::Direction::Downlink;
+    let (integrity, ciphering) = (Algorithm::Aes, Algorithm::Aes);
+    let kamf = f::KAmf::new(&[0x11; 32]);
+    let fresh = || f::SecurityContext::from_fresh_kamf(&kamf, integrity, ciphering).unwrap();
+    let (mut amf, mut ue) = (fresh(), fresh());
+    // REGISTRATION COMPLETE; REGISTRATION ACCEPT, which is of the direction
+    for (inner, answer) in [("7e0043", Some("7e006461")), ("7e00420101", None)] {
+        let header = f::SecurityHeaderType::IntegrityProtectedAndCiphered;
+        let access = f::NasConnection::ThreeGpp;
+        let octets = hex::decode(inner).unwrap();
+        let sent = amf.protect_opaque_payload(octets, header, Downlink, access);
+        let sent = sent.unwrap();
+        let received = ue.unprotect(&sent, Downlink, access);
+        let received = received.map(|verified| verified.message);
+        assert_eq!(received.is_ok(), answer.is_none(), "{inner}");
+        let answered = f::Message::answer_to(&sent, &received, Downlink);
+        let answered = answered.map(|answer| hex::encode(answer.encode().unwrap()));
+        assert_eq!(answered.as_deref(), answer, "{inner}");
+    }
+    let kasme = e::KAsme::new(&[0x22; 32]);
+    let fresh = || e::SecurityContext::from_fresh_kasme(&kasme, integrity, ciphering).unwrap();
+    let (mut mme, mut ue) = (fresh(), fresh());
+    for (inner, answer) in [
+        // ATTACH COMPLETE; PDN DISCONNECT REQUEST; the same without an EPS bearer
+        // identity, and an ESM INFORMATION REQUEST without a PTI, which a UE ignores
+        ("074300035201c2", Some("076061")),
+        ("5201d206", Some("5201e861")),
+        ("0201d206", None),
+        ("0200d9", None),
+        // The DETACH REQUEST of the network
+        ("074501", None),
+    ] {
+        let header = e::SecurityHeaderType::IntegrityProtectedAndCiphered;
+        let octets = hex::decode(inner).unwrap();
+        let sent = mme
+            .protect_opaque_payload(octets, header, Downlink)
+            .unwrap();
+        let received = ue
+            .unprotect(&sent, Downlink)
+            .map(|verified| verified.message);
+        let answered = e::Message::answer_to(&sent, &received, Downlink);
+        let answered = answered.map(|answer| hex::encode(answer.encode().unwrap()));
+        assert_eq!(answered.as_deref(), answer, "{inner}");
+    }
+}
+
 /// The typed constructor of a registration result.
 #[test]
 fn a_registration_result_is_built_from_its_value() {
