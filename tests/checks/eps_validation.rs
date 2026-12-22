@@ -685,24 +685,15 @@ fn an_emm_transport_has_one_data_container_of_two_octets_at_least() {
         fields(&emm_transport(Some(data.clone()), Some(vec![1, 2])).validate()),
         ["protected_payload"]
     );
-    // An empty data container is short of the table, with its length octet,
-    // and one of one octet short of its type
-    let empty = emm_transport(Some(Vec::new()), None).validate();
-    assert_eq!(fields(&empty), ["data_container", "data_container"]);
-    assert!(
-        empty[0]
-            .message
-            .starts_with("expected at least 2 octets, found 1"),
-        "{empty:?}"
-    );
-    let short = emm_transport(Some(vec![0x05]), None).validate();
-    assert_eq!(fields(&short), ["data_container"]);
-    assert!(
-        short[0]
-            .message
-            .starts_with("expected the EMM TRANSPORT data container"),
-        "{short:?}"
-    );
+    // An empty data container, and one of one octet
+    for octets in 0..2 {
+        let short = emm_transport(Some(vec![0x05; octets]), None).validate();
+        assert_eq!(fields(&short), ["data_container"]);
+        assert_eq!(
+            short[0].message,
+            format!("expected at least 2 octets, found {octets}")
+        );
+    }
     let mut other = emm_transport(Some(data), None);
     other.security_header.security_header_type = SecurityHeaderType::IntegrityProtected;
     assert_eq!(fields(&other.validate()), ["security_header_type"]);

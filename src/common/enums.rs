@@ -37,7 +37,7 @@ macro_rules! values_readable {
 
             fn read(
                 value: &oxirush_utils::tree::Value,
-            ) -> core::result::Result<Self, alloc::string::String> {
+            ) -> core::result::Result<Self, $crate::common::refusal::Refusal> {
                 let (at, contents) = $crate::common::readable::variant(value, <$name>::NAMED)?;
                 $crate::common::readable::unit_variant(<$name>::NAMED[at], contents)?;
                 Ok(Self::from_value(<$name>::NAMES[at].0))

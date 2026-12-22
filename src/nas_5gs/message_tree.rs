@@ -19,7 +19,8 @@
 
 use crate::common::message_tree::{self, Ie, TreeMessage, Visit};
 use crate::common::readable;
-use crate::common::{Error, MessageBody, Result};
+use crate::common::refusal::Refusal;
+use crate::common::{Encode, Error, MessageBody, Result};
 use crate::nas_5gs::{GmmMessage, GmmMessageType, GsmMessage, GsmMessageType, Message};
 use crate::prelude::*;
 use oxirush_utils::identity::ProtectionScheme;
@@ -196,7 +197,7 @@ impl TreeMessage for Message<'_> {
     fn set_header(
         &mut self,
         header: &oxirush_utils::tree::Value,
-    ) -> core::result::Result<(), String> {
+    ) -> core::result::Result<(), Refusal> {
         match self {
             Self::Gmm(written, _) => *written = readable::from_value(header)?,
             Self::Gsm(written, _) => *written = readable::from_value(header)?,
@@ -206,13 +207,20 @@ impl TreeMessage for Message<'_> {
         Ok(())
     }
 
+    fn protection_encodes(&self) -> bool {
+        match self {
+            Self::SecurityProtected(header, _) => header.encode().is_ok(),
+            _ => true,
+        }
+    }
+
     fn set_protection(
         &mut self,
         header: &oxirush_utils::tree::Value,
         ciphered: Option<&oxirush_utils::tree::Value>,
-    ) -> core::result::Result<(), String> {
+    ) -> core::result::Result<(), Refusal> {
         if let Self::SecurityProtected(written, inner) = self {
-            *written = readable::from_value(header)?;
+            *written = message_tree::security_header(header, &[])?;
             if let (Self::Opaque(octets), Some(ciphered)) = (&mut **inner, ciphered) {
                 *octets = readable::from_value(ciphered)?;
             }
@@ -225,20 +233,20 @@ impl TreeMessage for Message<'_> {
     fn decided(
         container: Option<&str>,
         kind: Option<&oxirush_utils::tree::Value>,
-    ) -> core::result::Result<Vec<(&'static str, oxirush_utils::tree::Value)>, String> {
+    ) -> core::result::Result<Vec<(&'static str, oxirush_utils::tree::Value)>, Refusal> {
         decided(container, kind)
     }
 
     const SPARE: &'static [&'static str] = &["spare-half-octet"];
 
-    fn refused_header(&self) -> Option<String> {
+    fn refused_header(&self) -> Option<Refusal> {
         use crate::nas_5gs::SecurityHeaderType::PlainFiveGsNasMessageNotSecurityProtected;
         let discriminator = |written: u8, sublayer: &str, is: u8| {
             (written != is).then(|| {
-                format!(
-                    "invalid extended-protocol-discriminator: expected {is} for a {sublayer} \
-                     message, found {written}"
-                )
+                Refusal::from(format!(
+                    "expected {is} for a {sublayer} message, found {written}"
+                ))
+                .at("extended-protocol-discriminator")
             })
         };
         match self {
@@ -248,17 +256,19 @@ impl TreeMessage for Message<'_> {
                         let written = readable::to_value(&header.security_header_type).ok()?;
                         (header.security_header_type != PlainFiveGsNasMessageNotSecurityProtected)
                             .then(|| {
-                                format!(
-                                    "invalid security-header-type: expected \
-                                     \"plain-5gs-nas-message-not-security-protected\", found \
-                                     {written}: write `security-header` for a protected message"
-                                )
+                                Refusal::from(format!(
+                                    "expected \"plain-5gs-nas-message-not-security-protected\", \
+                                     found {written} (write `security-header` for a protected \
+                                     message)"
+                                ))
+                                .at("security-header-type")
                             })
                     })
                     .or_else(|| {
                         let spare = header.spare_half_octet;
                         (spare > 15).then(|| {
-                            format!("invalid spare-half-octet: expected 0 to 15, found {spare}")
+                            Refusal::from(format!("expected 0 to 15, found {spare}"))
+                                .at("spare-half-octet")
                         })
                     })
             }
@@ -318,7 +328,7 @@ impl Message<'_> {
     fn plain(tree: oxirush_utils::tree::Value) -> Result<Self> {
         let (members, family, kind) = Self::typed(tree)?;
         message_tree::alone(&[family], &kind, members, message_tree::Scope::NONE)
-            .map_err(Error::EncodingError)
+            .map_err(Error::from)
             .and_then(sendable)
     }
 
@@ -327,10 +337,9 @@ impl Message<'_> {
     fn typed(
         tree: oxirush_utils::tree::Value,
     ) -> Result<(oxirush_utils::tree::Map, &'static str, String)> {
-        let (members, named) = message_tree::typed_members::<Self>(tree, message_tree::Scope::NONE)
-            .map_err(Error::EncodingError)?;
-        let named = named
-            .ok_or_else(|| Error::EncodingError("expected a tree with a `message-type`".into()))?;
+        let (members, named) =
+            message_tree::typed_members::<Self>(tree, message_tree::Scope::NONE)?;
+        let named = named.ok_or_else(|| Refusal::from("expected a tree with a `message-type`"))?;
         let (family, kind) = match message_type_place(&named) {
             Some((0, place)) => (
                 "Gmm",
@@ -340,10 +349,9 @@ impl Message<'_> {
                 "Gsm",
                 gsm_types().nth(place).map(|kind| format!("{kind:?}")),
             ),
-            None => return Err(Error::EncodingError(no_message(&named))),
+            None => return Err(no_message(&named).into()),
         };
-        let kind =
-            kind.ok_or_else(|| Error::EncodingError(format!("unknown message {named:?}")))?;
+        let kind = kind.ok_or_else(|| message_tree::unknown_type(&named))?;
         Ok((members, family, kind))
     }
 
@@ -380,32 +388,24 @@ impl Message<'_> {
     /// - has a `security-header`
     /// - is wrong in another way that [`Self::from_tree`] refuses
     pub fn write_incomplete(tree: oxirush_utils::tree::Value) -> Result<Vec<u8>> {
-        let (protection, tree) = message_tree::protection_of(tree).map_err(Error::EncodingError)?;
+        let (protection, tree) = message_tree::protection_of(tree)?;
         if protection.is_some() {
-            return Err(Error::EncodingError(
-                "a message that ends before a mandatory IE cannot be protected: write it without \
-                 a security header"
-                    .into(),
-            ));
+            return Err(message_tree::protected_incomplete().into());
         }
         let (members, family, kind) = Self::typed(tree)?;
         let (message, missing) =
-            message_tree::incomplete::<Self>(&[family], &kind, members, message_tree::Scope::NONE)
-                .map_err(Error::EncodingError)?;
-        let mut octets = Vec::new();
-        let body = match &message {
-            Self::Gmm(header, body) => {
-                header.encode_into(&mut octets)?;
-                body.body()
-            }
-            Self::Gsm(header, body) => {
-                header.encode_into(&mut octets)?;
-                body.body()
-            }
-            _ => return Err(Error::EncodingError("a plain message has a header".into())),
-        };
-        let count = message_tree::ends_before(body, &missing).map_err(Error::EncodingError)?;
-        body.encode_mandatory(&mut octets, count)?;
+            message_tree::incomplete::<Self>(&[family], &kind, members, message_tree::Scope::NONE)?;
+        if let Some(refused) = message.refused_header() {
+            return Err(refused.into());
+        }
+        let body = message_tree::start(&message, &missing)?;
+        let mut octets = Vec::with_capacity(4 + body.len());
+        match &message {
+            Self::Gmm(header, _) => header.encode_into(&mut octets)?,
+            Self::Gsm(header, _) => header.encode_into(&mut octets)?,
+            _ => return Err(Refusal::from("expected a plain message").into()),
+        }
+        octets.extend(body);
         Ok(octets)
     }
 }
@@ -427,9 +427,12 @@ fn sendable(message: Message) -> Result<Message> {
         ) && !matches!(**inner, Message::Opaque(_))
     );
     match message.refused_header() {
-        Some(refused) => Err(Error::EncodingError(refused)),
+        Some(refused) => Err(refused.into()),
         None if to_cipher => Ok(message),
-        None => message.encode().map(|_| message),
+        None => {
+            message_tree::encodes(&message)?;
+            Ok(message)
+        }
     }
 }
 
@@ -476,7 +479,7 @@ fn message_type_place(kind: &str) -> Option<(usize, usize)> {
 fn decided(
     container: Option<&str>,
     kind: Option<&oxirush_utils::tree::Value>,
-) -> core::result::Result<Vec<(&'static str, oxirush_utils::tree::Value)>, String> {
+) -> core::result::Result<Vec<(&'static str, oxirush_utils::tree::Value)>, Refusal> {
     use oxirush_utils::tree;
     const EPS: [&str; 3] = [
         "eps-nas-message-container",
@@ -516,14 +519,17 @@ pub(crate) fn is_message(kind: &str) -> bool {
 
 /// The error for `kind`, which names no 5GS message: the EPS message that
 /// it names, or the nearest names.
-fn no_message(kind: &str) -> String {
-    if crate::nas_eps::message_tree::is_message(kind) {
-        return format!("unknown 5GS message {kind:?}: it is an EPS message, use `nas_eps`");
-    }
-    let kinds: Vec<&str> = (GmmMessageType::NAMES.iter().chain(GsmMessageType::NAMES))
-        .copied()
-        .collect();
-    readable::none_of(kind, &kinds, "message")
+fn no_message(kind: &str) -> Refusal {
+    let why = match crate::nas_eps::message_tree::is_message(kind) {
+        true => format!("unknown 5GS message {kind:?} (it is an EPS message: use `nas_eps`)"),
+        false => {
+            let kinds: Vec<&str> = (GmmMessageType::NAMES.iter().chain(GsmMessageType::NAMES))
+                .copied()
+                .collect();
+            readable::none_of(kind, &kinds, "message")
+        }
+    };
+    Refusal::from(why).at("message-type")
 }
 
 impl Message<'_> {
@@ -609,13 +615,13 @@ impl Message<'_> {
     /// Returns an error for an unknown name, a value that its IE cannot carry,
     /// or a missing mandatory IE. The error has the path of the value.
     pub fn from_tree(tree: oxirush_utils::tree::Value) -> Result<Self> {
-        let (protection, tree) = message_tree::protection_of(tree).map_err(Error::EncodingError)?;
+        let (protection, tree) = message_tree::protection_of(tree)?;
         let Some((header, ciphered)) = protection else {
             return Self::plain(tree);
         };
-        let given = decided(Some("security-header"), None).map_err(Error::EncodingError)?;
+        let given = decided(Some("security-header"), None)?;
         let header: crate::nas_5gs::SecurityHeader =
-            message_tree::security_header(&header, &given).map_err(Error::EncodingError)?;
+            message_tree::security_header(&header, &given)?;
         let message = match ciphered {
             Some(octets) => Self::Opaque(octets.into()),
             None => Self::from_tree(tree)?,
@@ -750,13 +756,11 @@ impl Message<'_> {
     /// It also returns an error if the message inside a security header changes
     /// and the message authentication code does not.
     pub fn with_tree(&self, tree: oxirush_utils::tree::Value) -> Result<Self> {
-        let edits = message_tree::edits::<Self>(self.to_tree(), tree, message_tree::Scope::NONE)
-            .map_err(Error::EncodingError)?;
-        let edited = message_tree::with_edits(self, edits, message_tree::Scope::NONE)
-            .map_err(Error::EncodingError)?;
+        let edits = message_tree::edits::<Self>(self.to_tree(), tree, message_tree::Scope::NONE)?;
+        let edited = message_tree::with_edits(self, edits, message_tree::Scope::NONE)?;
         // A message that the tree leaves as it is comes back as it is.
         if edited != *self {
-            edited.encode()?;
+            message_tree::encodes(&edited)?;
         }
         Ok(edited)
     }
@@ -784,12 +788,11 @@ impl Message<'_> {
         let scope = message_tree::Scope::NONE;
         let before = message_tree::tree_of(self, scope, Some(name));
         let tree = message_tree::with_member(&before, name, value);
-        let edits =
-            message_tree::edits::<Self>(before, tree, scope).map_err(Error::EncodingError)?;
-        let edited = message_tree::with_edits(self, edits, scope).map_err(Error::EncodingError)?;
+        let edits = message_tree::edits::<Self>(before, tree, scope)?;
+        let edited = message_tree::with_edits(self, edits, scope)?;
         // A message that the IE leaves as it is stays as it is.
         if edited != *self {
-            edited.encode()?;
+            message_tree::encodes(&edited)?;
             *self = edited;
         }
         Ok(())
@@ -963,16 +966,16 @@ impl N1SmContainer<'_> {
         &self,
         value: &oxirush_utils::tree::Value,
         scope: message_tree::Scope,
-    ) -> core::result::Result<(OwnedPayloadContainer, OwnedMessage), String> {
+    ) -> core::result::Result<(OwnedPayloadContainer, OwnedMessage), Refusal> {
         let inside = scope.inside().ok_or(message_tree::Scope::REFUSED)?;
         let message = match self.message() {
             Some(message) => message_tree::edited(&message, value, inside)?,
             // A container without octets carries what the tree names.
             None if self.0.value.is_empty() => message_tree::contained(value, inside)?,
-            None => return Err("the octets are not a 5GSM message: write the `octets`".into()),
+            None => return Err("the octets are not a 5GSM message (write the `octets`)".into()),
         };
-        let container =
-            PayloadContainer::from_n1_sm_message(&message).map_err(message_tree::unencoded)?;
+        let container = PayloadContainer::from_n1_sm_message(&message)
+            .map_err(|error| message_tree::unencoded(error, &message))?;
         Ok((container, message.into_owned()))
     }
 
@@ -993,7 +996,7 @@ impl Ie for N1SmContainer<'_> {
         &self,
         value: &oxirush_utils::tree::Value,
         scope: message_tree::Scope,
-    ) -> core::result::Result<Box<dyn core::any::Any>, String> {
+    ) -> core::result::Result<Box<dyn core::any::Any>, Refusal> {
         Ok(Box::new(self.written(value, scope)?.0))
     }
 
@@ -1002,7 +1005,7 @@ impl Ie for N1SmContainer<'_> {
         &self,
         value: &oxirush_utils::tree::Value,
         scope: message_tree::Scope,
-    ) -> core::result::Result<Option<oxirush_utils::tree::Value>, String> {
+    ) -> core::result::Result<Option<oxirush_utils::tree::Value>, Refusal> {
         let (_, message) = self.written(value, scope)?;
         let inside = scope.inside().ok_or(message_tree::Scope::REFUSED)?;
         Ok(Some(message_tree::tree(&message, inside)))
@@ -1088,20 +1091,20 @@ impl MultiplePayloads<'_> {
         &self,
         value: &oxirush_utils::tree::Value,
         scope: message_tree::Scope,
-    ) -> core::result::Result<OwnedPayloadContainer, String> {
+    ) -> core::result::Result<OwnedPayloadContainer, Refusal> {
         use oxirush_utils::tree::Value;
         let had = match self.container() {
             Some(container) => container.entries,
             None if self.0.value.is_empty() => Vec::new(),
             None => {
                 return Err(
-                    "the octets are not a multiple payloads container: write the `octets`".into(),
+                    "the octets are not a multiple payloads container (write the `octets`)".into(),
                 );
             }
         };
         let members = message_tree::members(value)?;
         if let Some(name) = (members.keys()).find(|name| !readable::same_name(name, "entries")) {
-            return Err(format!("unknown member {name:?}, expected entries"));
+            return Err(format!("unknown member {name:?}, expected `entries`").into());
         }
         let Some(Value::Array(items)) = members.values().next() else {
             return Err("expected `entries`, the list of the payload container entries".into());
@@ -1109,11 +1112,11 @@ impl MultiplePayloads<'_> {
         let mut entries = Vec::with_capacity(items.len());
         for (at, item) in items.iter().enumerate() {
             let entry = Self::entry(item, had.get(at), scope)
-                .map_err(|error| format!("{error} in entry {at}"))?;
+                .map_err(|error| error.at(at).at("entries"))?;
             entries.push(entry);
         }
         PayloadContainer::from_multiple_payload_container(&MultiplePayloadContainer::new(entries))
-            .map_err(message_tree::unencoded)
+            .map_err(|error| Refusal::from(error).at("entries"))
     }
 
     /// The entry that the tree `item` writes in `scope`, over the entry
@@ -1122,7 +1125,7 @@ impl MultiplePayloads<'_> {
         item: &oxirush_utils::tree::Value,
         had: Option<&MultiplePayloadEntry>,
         scope: message_tree::Scope,
-    ) -> core::result::Result<MultiplePayloadEntry, String> {
+    ) -> core::result::Result<MultiplePayloadEntry, Refusal> {
         use oxirush_utils::tree::Value;
         // The type and the optional IEs as the entry reads them, and the
         // contents by what the type says.
@@ -1139,22 +1142,21 @@ impl MultiplePayloads<'_> {
         let mut entry: MultiplePayloadEntry = readable::from_value(&members.into())?;
         let octets = contents.as_object().filter(|contents| contents.len() == 1);
         entry.contents = match octets.and_then(|octets| octets.get("octets")) {
-            Some(octets) => message_tree::octets_value(octets, 0)?,
+            Some(octets) => {
+                message_tree::octets_value(octets, 0).map_err(|error| error.at("contents"))?
+            }
             None if entry.payload_container_type.is_n1_sm() => {
                 let had = had.filter(|had| had.payload_container_type.is_n1_sm());
                 let had =
                     PayloadContainer::new(had.map(|had| had.contents.clone()).unwrap_or_default());
                 let (written, _) = N1SmContainer(&had)
                     .written(&contents, scope)
-                    .map_err(|error| format!("{error} in `contents`"))?;
+                    .map_err(|error| error.at("contents"))?;
                 written.value.to_vec()
             }
             None => {
-                return Err(
-                    "invalid contents: expected `octets` in an entry that is not N1 SM \
-                     information"
-                        .into(),
-                );
+                let why = "expected `octets` in an entry that is not N1 SM information";
+                return Err(Refusal::from(why).at("contents"));
             }
         };
         Ok(entry)
@@ -1185,7 +1187,7 @@ impl Ie for MultiplePayloads<'_> {
         &self,
         value: &oxirush_utils::tree::Value,
         scope: message_tree::Scope,
-    ) -> core::result::Result<Box<dyn core::any::Any>, String> {
+    ) -> core::result::Result<Box<dyn core::any::Any>, Refusal> {
         Ok(Box::new(self.written(value, scope)?))
     }
 
@@ -1194,7 +1196,7 @@ impl Ie for MultiplePayloads<'_> {
         &self,
         value: &oxirush_utils::tree::Value,
         scope: message_tree::Scope,
-    ) -> core::result::Result<Option<oxirush_utils::tree::Value>, String> {
+    ) -> core::result::Result<Option<oxirush_utils::tree::Value>, Refusal> {
         Ok(MultiplePayloads(&self.written(value, scope)?).tree(scope))
     }
 
@@ -2500,10 +2502,8 @@ impl oxirush_utils::tree::Tree for Message<'_> {
         value: &oxirush_utils::tree::Value,
         reading: &mut oxirush_utils::tree::Reading,
     ) -> core::result::Result<Self, oxirush_utils::tree::Refused> {
-        (Message::from_tree(value.clone())).map_err(|error| {
-            let why = message_tree::unencoded(error);
-            reading.refuse(oxirush_utils::tree::ErrorKind::Value, why)
-        })
+        Message::from_tree(value.clone())
+            .map_err(|error| Refusal::from(error).record(reading, value))
     }
 }
 

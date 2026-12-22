@@ -141,7 +141,7 @@ fn a_coded_value_reads_and_writes_by_its_name() {
     let error = named(tree!("congestio")).unwrap_err();
     assert!(
         error.contains(
-            "unknown name \"congestio\", expected one of 50, such as congestion in `5gmm-cause`"
+            "unknown name \"congestio\", expected one of 50, such as `congestion` at /nas/5gmm-cause"
         ),
         "{error}"
     );
@@ -413,7 +413,7 @@ fn a_container_of_a_message_reads_and_writes_as_its_tree() {
     assert!(
         error
             .unwrap_err()
-            .contains("in `pdu-session-type` in `payload-container`")
+            .ends_with(" at /nas/payload-container/pdu-session-type")
     );
     // A payload of another type, and a ciphered message, have octets alone.
     let lpp = fgs("7e00670300020102");
@@ -500,8 +500,8 @@ fn a_multiple_payloads_container_is_the_tree_of_its_entries() {
     });
     assert!(
         refused.contains(
-            "invalid contents: expected `octets` in an entry that is not N1 SM information in \
-             entry 1"
+            "expected `octets` in an entry that is not N1 SM information at \
+             /nas/payload-container/entries/1/contents"
         ),
         "{refused}"
     );
@@ -510,19 +510,19 @@ fn a_multiple_payloads_container_is_the_tree_of_its_entries() {
         entry.unwrap().shift_remove("contents");
     });
     assert!(
-        refused.contains("missing `contents` in entry 1"),
+        refused.contains("missing `contents` at /nas/payload-container/entries/1"),
         "{refused}"
     );
     let refused = error(|tree| tree["payload-container"]["entry"] = tree!([]));
     assert!(
-        refused.contains("unknown member \"entry\", expected entries"),
+        refused.contains("unknown member \"entry\", expected `entries` at /nas/payload-container"),
         "{refused}"
     );
     let refused = error(|tree| {
         tree["payload-container"]["entries"][0]["contents"]["pdu-session-type"] = tree!("ipv5");
     });
     assert!(
-        refused.contains("in `pdu-session-type` in `contents` in entry 0 in `payload-container`"),
+        refused.ends_with(" at /nas/payload-container/entries/0/contents/pdu-session-type"),
         "{refused}"
     );
 
@@ -557,12 +557,12 @@ fn an_ie_is_taken_out_and_none_is_made_up() {
         "{error}"
     );
     let error = remove("message-type").unwrap_err();
-    assert!(error.contains("invalid message-type: expected"), "{error}");
+    assert!(error.ends_with(" at /nas/message-type"), "{error}");
     // A name is the one of an IE that the message has.
     let add = |name: &str, ie: Value| fgs_edited(&accept, |tree| tree[name] = ie);
     let error = add("allowed-nsai", tree!({"octets": "0101"})).unwrap_err();
     assert!(
-        error.contains("unknown IE \"allowed-nsai\", expected one of 64, such as allowed-nssai"),
+        error.contains("unknown IE \"allowed-nsai\", expected one of 64, such as `allowed-nssai`"),
         "{error}"
     );
     let mut twice = accept.to_tree();
@@ -620,7 +620,13 @@ fn a_tree_is_read_through_a_security_header_which_it_shows() {
     // writes another, and the header is edited as any other value.
     let cause = |tree: &mut Value| tree["5gmm-cause"] = tree!("illegal-ue");
     let error = fgs_edited(&protected, cause).unwrap_err();
-    assert!(error.contains("message authentication code"), "{error}");
+    assert!(
+        error.ends_with(
+            "found the code of the message before the edit at \
+             /nas/security-header/message-authentication-code"
+        ),
+        "{error}"
+    );
     let edited = fgs_edited(&protected, |tree| {
         cause(tree);
         tree["security-header"]["message-authentication-code"] = tree!("0x01020304");
@@ -635,7 +641,11 @@ fn a_tree_is_read_through_a_security_header_which_it_shows() {
             .unwrap()
             .shift_remove("security-header");
     });
-    assert!(error.unwrap_err().contains("invalid security-header: "));
+    assert!(
+        error
+            .unwrap_err()
+            .ends_with("missing `security-header` at /nas")
+    );
     // A ciphered message has its octets, and no IE to show.
     let ciphered = fgs("7e0200000000001234");
     let tree = ciphered.to_tree();
@@ -648,7 +658,13 @@ fn a_tree_is_read_through_a_security_header_which_it_shows() {
     assert_eq!(ciphered.with_tree(tree).unwrap(), ciphered);
     let octets = |tree: &mut Value| tree["ciphered-message"] = tree!({"octets": "5678"});
     let error = fgs_edited(&ciphered, octets).unwrap_err();
-    assert!(error.contains("message authentication code"), "{error}");
+    assert!(
+        error.ends_with(
+            "found the code of the message before the edit at \
+             /nas/security-header/message-authentication-code"
+        ),
+        "{error}"
+    );
     let edited = fgs_edited(&ciphered, |tree| {
         octets(tree);
         tree["security-header"]["message-authentication-code"] = tree!(1);
@@ -671,7 +687,7 @@ fn a_tree_is_read_through_a_security_header_which_it_shows() {
     );
     assert_eq!(protected.with_tree(tree).unwrap(), protected);
     let error = eps_edited(&protected, |tree| tree["emm-cause"] = tree!("congestion"));
-    assert!(error.unwrap_err().contains("message authentication code"));
+    assert!((error.unwrap_err()).ends_with(" at /nas/security-header/message-authentication-code"));
     // An EPS SERVICE REQUEST has a short header and no IEs: a tree that
     // leaves out what it has keeps it.
     let request = eps("c7200000");
@@ -706,7 +722,7 @@ fn an_ie_that_a_tree_writes_has_the_octets_of_what_is_written() {
     );
     let error = accept(tree!({"result": 8})).unwrap_err().to_string();
     assert!(
-        error.contains("expected at most 7, found 8 in `result`"),
+        error.contains("expected at most 7, found 8 at /nas/5gs-registration-result/result"),
         "{error}"
     );
     let request = |name: &str, value: Value| {
@@ -782,14 +798,19 @@ fn a_header_that_a_tree_writes_wrong_is_refused_with_why() {
     let error = fgs_edited(&protected, |tree| tree["message-type"] = tree!(5)).unwrap_err();
     assert!(error.contains("found 5"), "{error}");
     let ciphered = fgs("7e0200000000001234");
-    let error = fgs_edited(&ciphered, |tree| {
-        tree["ciphered-message"] = tree!({"octets": "zz"});
-    })
-    .unwrap_err();
-    assert!(
-        error.contains("invalid ciphered-message: expected `octets` alone"),
-        "{error}"
-    );
+    for (written, refused) in [
+        (
+            tree!({"octets": "zz"}),
+            "expected octets in hexadecimal at /nas/ciphered-message/octets",
+        ),
+        (
+            tree!("1234"),
+            "expected `octets` alone at /nas/ciphered-message",
+        ),
+    ] {
+        let error = fgs_edited(&ciphered, |tree| tree["ciphered-message"] = written).unwrap_err();
+        assert!(error.ends_with(refused), "{error}");
+    }
 }
 
 /// The unknown IEs that a tree writes are those of the message that it writes.
@@ -969,7 +990,7 @@ fn a_list_is_written_by_its_value_and_octets_have_none() {
     assert!(
         error
             .unwrap_err()
-            .contains("`abba` has no value to write: write its `octets`")
+            .contains("expected the `octets` of the IE, which has no value to write at /nas/abba")
     );
 }
 
@@ -1120,13 +1141,13 @@ fn an_optional_ie_that_the_message_does_not_have_is_added() {
         let error = add("configured-nssai", nothing).unwrap_err();
         assert!(
             error.contains(
-                "expected a value or the `octets` of the IE, found null in `configured-nssai`"
+                "expected a value or the `octets` of the IE, found null at /nas/configured-nssai"
             ),
             "{error}"
         );
     }
     let error = add("t3512-value", tree!("soon")).unwrap_err();
-    assert!(error.contains(" in `t3512-value`"), "{error}");
+    assert!(error.contains(" at /nas/t3512-value"), "{error}");
     let error = add("5gmm-cause", tree!("congestion")).unwrap_err();
     assert!(error.contains("unknown IE \"5gmm-cause\""), "{error}");
     // Inside the message of a container: SECURITY MODE COMPLETE with the
@@ -1271,7 +1292,7 @@ fn the_parts_of_a_configuration_or_a_restriction_read_and_write_by_name() {
     });
     assert!(error.unwrap_err().ends_with(
         "invalid unrestricted-psis: expected no identities for a restriction type without a \
-         bitmap in `paging-restriction`"
+         bitmap at /nas/paging-restriction/unrestricted-psis"
     ));
     // EPS: a SERVICE REJECT is given S&F satellite operation parameters.
     let reject = eps("074e0a");
@@ -1616,7 +1637,7 @@ fn a_path_names_an_ie_however_it_is_written_and_what_is_not_there_is_nothing() {
 fn a_path_is_the_names_of_the_tree() {
     use crate::paths;
     let joined = |written: &str, path: &str| {
-        format!("expected a path of the names of the tree: write `{written}` at {path}")
+        format!("expected a path of the names of the tree (write `{written}`) at {path}")
     };
     // REGISTRATION ACCEPT with a 5G-GUTI and an allowed NSSAI
     let accept = fgs("7e0042010177000bf202f8390100421122334415020101").to_tree();
@@ -2294,19 +2315,19 @@ fn a_service_request_reads_and_writes_its_short_header() {
     );
     // Nothing that the tree says is ignored.
     for (path, value, reason) in [
-        (ksi, tree!(8), "a ksi from 0 to 7"),
+        (ksi, tree!(8), "invalid ksi: expected 0 to 7, found 8 at "),
         (
             "/nas/ksi-and-sequence-number/typo",
             tree!(1),
-            "unknown member \"typo\"",
+            "unknown member \"typo\", expected one of `ksi`, `sequence-number` at ",
         ),
         (octets, tree!({"octets": "0102"}), "expected one octet"),
         (mac, tree!({"octets": "01"}), "expected two octets"),
-        (mac, tree!(1), "expected `octets`, found a value"),
+        (mac, tree!(1), "expected `octets`, found 1 at "),
         (
             header_type,
             tree!(2),
-            "expected service-request or 12 to 15, found 2",
+            "expected \"security-header-for-the-service-request-message\" or 12 to 15, found 2 at ",
         ),
         (
             "/nas/protocol-discriminator",
@@ -2323,7 +2344,7 @@ fn a_service_request_reads_and_writes_its_short_header() {
     });
     let error = error.unwrap_err();
     assert!(
-        error.contains("unknown IE \"emm-cause\", expected one of protocol-discriminator"),
+        error.contains("unknown IE \"emm-cause\", expected one of `protocol-discriminator`"),
         "{error}"
     );
 }
@@ -2372,19 +2393,25 @@ fn a_tree_names_its_message_by_its_name_or_by_its_number() {
     // A number that no message has, and what is neither a name nor a number
     let error = |tree: Value| f::Message::from_tree(tree).unwrap_err().to_string();
     let no_message = error(tree!({"message-type": 0xff}));
-    assert!(no_message.contains("unknown message 255"), "{no_message}");
+    assert_eq!(
+        no_message,
+        "cannot encode: unknown message 255 at /nas/message-type"
+    );
     let no_type = error(tree!({"message-type": true}));
-    assert!(
-        no_type.contains("invalid message-type: expected a name or a number"),
-        "{no_type}"
+    assert_eq!(
+        no_type,
+        "cannot encode: expected a name or a number, found true at /nas/message-type"
     );
 
     let error = e::Message::from_tree(tree!({"message-type": 0xff})).unwrap_err();
-    assert!(error.to_string().contains("unknown message 255"), "{error}");
+    assert_eq!(
+        error.to_string(),
+        "cannot encode: unknown message 255 at /nas/message-type"
+    );
     let error = e::Message::from_tree(tree!({})).unwrap_err().to_string();
     assert_eq!(
         error,
-        "cannot encode: expected a tree with a `message-type`"
+        "cannot encode: expected a tree with a `message-type` at /nas"
     );
 }
 
@@ -2785,7 +2812,10 @@ fn the_units_of_a_pdu_session_in_a_pdn_connection_have_their_names() {
     });
     let error = error.unwrap_err();
     assert!(
-        error.contains("`s-nssai`") && error.contains("mapped-sd"),
+        error.ends_with(
+            "expected `mapped-sst` with it at \
+             /nas/protocol-configuration-options/0/s-nssai/mapped-sd"
+        ),
         "{error}"
     );
     let error = eps_edited(&request("001a0105"), |tree| {
@@ -2964,16 +2994,16 @@ fn a_unit_of_the_other_direction_is_refused_with_the_unit_of_this_one() {
     assert_eq!(
         refused(tree!([{"dns-server-ipv4-address": "8.8.8.8"}])),
         "cannot encode: expected `dns-server-ipv4-address-request` in the direction UE to \
-         network, found `dns-server-ipv4-address` of the direction network to UE in \
-         `extended-protocol-configuration-options`"
+         network, found `dns-server-ipv4-address` of the direction network to UE at \
+         /nas/extended-protocol-configuration-options/0"
     );
     // The two names of an identifier need not be alike
     let error = refused(tree!([{"selected-bearer-control-mode": "ms-only"}]));
     assert!(
         error.ends_with(
             "expected `ms-support-of-network-requested-bearer-control` in the direction UE to \
-             network, found `selected-bearer-control-mode` of the direction network to UE in \
-             `extended-protocol-configuration-options`"
+             network, found `selected-bearer-control-mode` of the direction network to UE at \
+             /nas/extended-protocol-configuration-options/0"
         ),
         "{error}"
     );
@@ -2984,8 +3014,8 @@ fn a_unit_of_the_other_direction_is_refused_with_the_unit_of_this_one() {
     assert!(
         error.ends_with(
             "expected `ipv4-link-mtu-request` in the direction UE to network, found \
-             `ipv4-link-mtu` of the direction network to UE in \
-             `extended-protocol-configuration-options`"
+             `ipv4-link-mtu` of the direction network to UE at \
+             /nas/extended-protocol-configuration-options/0"
         ),
         "{error}"
     );
@@ -3002,22 +3032,22 @@ fn a_unit_of_the_other_direction_is_refused_with_the_unit_of_this_one() {
     assert_eq!(
         refused(tree!(["dns-server-ipv4-address-request"])),
         "cannot encode: expected `dns-server-ipv4-address` in the direction network to UE, found \
-         `dns-server-ipv4-address-request` of the direction UE to network in \
-         `protocol-configuration-options`"
+         `dns-server-ipv4-address-request` of the direction UE to network at \
+         /nas/protocol-configuration-options/0"
     );
     // An identifier that the network has no unit of
     assert_eq!(
         refused(tree!(["ip-address-allocation-via-nas-signalling"])),
         "cannot encode: expected a unit of the direction network to UE, found \
          `ip-address-allocation-via-nas-signalling` of the direction UE to network, and no unit \
-         has its identifier 0x000a in `protocol-configuration-options`"
+         has its identifier 0x000a at /nas/protocol-configuration-options/0"
     );
     // A name that no direction has is refused with the names that exist
     let error = refused(tree!(["dns-server-ipv4-adress-request"]));
     assert!(
         error.contains(
             "unknown name \"dns-server-ipv4-adress-request\", expected one of 28, such as \
-             dns-server-ipv4-address-request, dns-server-ipv6-address-request"
+             `dns-server-ipv4-address-request`, `dns-server-ipv6-address-request`"
         ),
         "{error}"
     );
@@ -3040,7 +3070,7 @@ fn a_value_that_is_refused_says_what_was_expected() {
     assert!(
         error.ends_with(
             "invalid container 0x000d: the contents `08080808` are not allowed in the direction \
-             UE to network in `extended-protocol-configuration-options`"
+             UE to network at /nas/extended-protocol-configuration-options/0"
         ),
         "{error}"
     );
@@ -3056,7 +3086,7 @@ fn a_value_that_is_refused_says_what_was_expected() {
     assert_eq!(
         error,
         "cannot encode: invalid protocol-configuration-options: expected 1 to 251 octets, found \
-         252 in `protocol-configuration-options`"
+         252 at /nas/protocol-configuration-options"
     );
 }
 
@@ -3073,18 +3103,18 @@ fn a_value_that_its_constructor_refuses_says_the_member_and_the_limit() {
     // A number outside its range, with the entry of the list that it is in
     assert_eq!(
         fgs_tree(tree!({"message-type": "service-accept", "pdu-session-status": [5, 16]})),
-        "cannot encode: invalid pdu-session-identity: expected 1 to 15, found 16 in entry 1 in \
-         `pdu-session-status`"
+        "cannot encode: invalid pdu-session-identity: expected 1 to 15, found 16 at \
+         /nas/pdu-session-status/1"
     );
     assert_eq!(
         eps_tree(tree!({"message-type": "emm-information", "local-time-zone": -80})),
-        "cannot encode: invalid time-zone: expected -79 to 79, found -80 in `local-time-zone`"
+        "cannot encode: invalid time-zone: expected -79 to 79, found -80 at /nas/local-time-zone"
     );
 
     // Digits and octets outside their length
     assert_eq!(
         fgs_tree(tree!({"message-type": "identity-response", "mobile-identity": {"imei": "1234"}})),
-        "cannot encode: invalid imei: expected 15 digits, found 4 in `mobile-identity`"
+        "cannot encode: invalid imei: expected 15 digits, found 4 at /nas/mobile-identity/imei"
     );
     assert_eq!(
         eps_tree(tree!({
@@ -3096,7 +3126,7 @@ fn a_value_that_its_constructor_refuses_says_the_member_and_the_limit() {
             "access-point-name": "internet..mnc093",
         })),
         "cannot encode: invalid access-point-name: expected 1 to 63 octets in a label, found 0 \
-         in `access-point-name`"
+         at /nas/access-point-name"
     );
 
     // Entries outside their number
@@ -3106,7 +3136,8 @@ fn a_value_that_its_constructor_refuses_says_the_member_and_the_limit() {
             "5gs-registration-result": {"result": "3gpp-access"},
             "equivalent-plmns": plmns(16),
         })),
-        "cannot encode: invalid plmns: expected 1 to 15 entries, found 16 in `equivalent-plmns`"
+        "cannot encode: invalid plmns: expected 1 to 15 entries, found 16 at \
+         /nas/equivalent-plmns"
     );
     assert_eq!(
         eps_tree(tree!({
@@ -3114,7 +3145,8 @@ fn a_value_that_its_constructor_refuses_says_the_member_and_the_limit() {
             "eps-update-result": "ta-updated",
             "equivalent-plmns": plmns(16),
         })),
-        "cannot encode: invalid plmns: expected 1 to 15 entries, found 16 in `equivalent-plmns`"
+        "cannot encode: invalid plmns: expected 1 to 15 entries, found 16 at \
+         /nas/equivalent-plmns"
     );
 
     // Members that do not go together
@@ -3123,8 +3155,8 @@ fn a_value_that_its_constructor_refuses_says_the_member_and_the_limit() {
             "message-type": "configuration-update-command",
             "allowed-nssai": [{"sst": 1}, {"sst": 1, "mapped-sd": "000001"}],
         })),
-        "cannot encode: invalid mapped-sd: expected `mapped-sst` with it in entry 1 in \
-         `allowed-nssai`"
+        "cannot encode: invalid mapped-sd: expected `mapped-sst` with it at \
+         /nas/allowed-nssai/1/mapped-sd"
     );
     assert_eq!(
         eps_tree(tree!({
@@ -3143,7 +3175,7 @@ fn a_value_that_its_constructor_refuses_says_the_member_and_the_limit() {
             },
         })),
         "cannot encode: invalid additional-setup-container: expected `additional-setup-type` \
-         with it in `header-compression-configuration`"
+         with it at /nas/header-compression-configuration/additional-setup-container"
     );
 
     // A value that is there twice, a character that the member does not
@@ -3156,20 +3188,21 @@ fn a_value_that_its_constructor_refuses_says_the_member_and_the_limit() {
     .unwrap_err();
     assert_eq!(
         error,
-        "cannot encode: invalid pdu-session-identity: expected each value once, found 5 twice in \
-         entry 1 in `pdu-session-reactivation-result-error-cause`"
+        "cannot encode: invalid pdu-session-identity in entry 1: expected each value once, found 5 \
+         twice at /nas/pdu-session-reactivation-result-error-cause"
     );
     assert_eq!(
         eps_tree(tree!({
             "message-type": "identity-response",
             "mobile-identity": {"imei": "35609204079301x"},
         })),
-        "cannot encode: invalid imei: expected decimal digits, found 'x' in `mobile-identity`"
+        "cannot encode: invalid imei: expected decimal digits, found 'x' at \
+         /nas/mobile-identity/imei"
     );
     assert_eq!(
         fgs_tree(tree!({"message-type": "service-accept", "t3448-value": 100_000})),
-        "cannot encode: invalid seconds: expected up to 31 times 2 seconds, 1 minute or 6 \
-         minutes, found 100000 in `t3448-value`"
+        "cannot encode: invalid seconds: expected a multiple of 2 s up to 62 s, of 1 min up \
+         to 31 min, or of 6 min up to 186 min, found 100000 at /nas/t3448-value"
     );
 
     // An edited tree and a tree alone are told what a tree is: the fields
@@ -3184,21 +3217,21 @@ fn a_value_that_its_constructor_refuses_says_the_member_and_the_limit() {
     .unwrap_err();
     assert_eq!(
         error,
-        "cannot encode: invalid time-zone-quarter-hours: expected -79 to 79, found 80 in \
-         `universal-time-and-local-time-zone`"
+        "cannot encode: invalid time-zone-quarter-hours: expected -79 to 79, found 80 at \
+         /nas/universal-time-and-local-time-zone/time-zone-quarter-hours"
     );
     let mut tree = eps("0761").to_tree();
     tree["local-time-zone"] = tree!(80);
     assert_eq!(
         e::Message::from_tree(tree).unwrap_err().to_string(),
-        "cannot encode: invalid time-zone: expected -79 to 79, found 80 in `local-time-zone`"
+        "cannot encode: invalid time-zone: expected -79 to 79, found 80 at /nas/local-time-zone"
     );
     let mut tree = accept.to_tree();
     tree["pdu-session-status"] = tree!([0]);
     assert_eq!(
         f::Message::from_tree(tree).unwrap_err().to_string(),
-        "cannot encode: invalid pdu-session-identity: expected 1 to 15, found 0 in entry 0 in \
-         `pdu-session-status`"
+        "cannot encode: invalid pdu-session-identity: expected 1 to 15, found 0 at \
+         /nas/pdu-session-status/0"
     );
 
     // The message of a container says why it does not encode: the PDN
@@ -3210,8 +3243,124 @@ fn a_value_that_its_constructor_refuses_says_the_member_and_the_limit() {
     .unwrap_err();
     assert_eq!(
         error,
-        "cannot encode: expected the protocol discriminator 2 and an EPS bearer identity from 0 \
-         to 15 in an ESM header in `esm-message-container`"
+        "cannot encode: expected 0 to 15, found 16 at \
+         /nas/esm-message-container/eps-bearer-identity"
+    );
+}
+
+/// The path of each value of `value`, which is at `path`.
+fn paths_of(value: &Value, path: &str, found: &mut Vec<String>) {
+    let mut inside = |step: &str, value: &Value| {
+        let path = format!("{path}/{}", tree::escape(step));
+        found.push(path.clone());
+        paths_of(value, &path, found);
+    };
+    match value {
+        Value::Object(members) => {
+            for (name, member) in members.iter() {
+                inside(name, member);
+            }
+        }
+        Value::Array(items) => {
+            for (entry, item) in items.iter().enumerate() {
+                inside(&entry.to_string(), item);
+            }
+        }
+        _ => {}
+    }
+}
+
+/// The error of a wrong value ends with the path of that value, wherever the value is: each
+/// value of the tree of each fixture.
+#[test]
+fn an_error_of_a_tree_ends_with_the_path_of_the_value() {
+    use crate::paths;
+
+    let check = |tree: &Value, name: &str, error: &dyn Fn(Value) -> Option<String>| {
+        let mut found = Vec::new();
+        paths_of(tree, "/nas", &mut found);
+        let mut misplaced = Vec::new();
+        for path in &found {
+            let mut wrong = tree.clone();
+            paths::set(&mut wrong, path, tree!({"no-such-member": 1})).unwrap();
+            let error = error(wrong).unwrap_or_default();
+            // A DETACH REQUEST is refused as the one of each direction
+            let of_the_ue = format!(" at {path}; to the UE: ");
+            if !error.ends_with(&format!(" at {path}")) && !error.contains(&of_the_ue) {
+                misplaced.push(format!("{name} {path}: {error}"));
+            }
+        }
+        misplaced
+    };
+    let mut misplaced = Vec::new();
+    for (name, wire) in fixtures(include_str!("../tests/fixtures/nas-5gs.tsv")) {
+        let tree = f::Message::decode(&wire).unwrap().to_tree();
+        misplaced.extend(check(&tree, name, &|tree| {
+            f::Message::from_tree(tree)
+                .err()
+                .map(|error| error.to_string())
+        }));
+    }
+    for (name, wire) in fixtures(include_str!("../tests/fixtures/nas-eps.tsv")) {
+        let tree = eps_fixture(name, &wire).to_tree();
+        misplaced.extend(check(&tree, name, &|tree| {
+            e::Message::from_tree(tree)
+                .err()
+                .map(|error| error.to_string())
+        }));
+    }
+    assert!(misplaced.is_empty(), "{}", misplaced.join("\n"));
+}
+
+/// A message that a tree writes and that does not encode is refused at the IE that does not
+/// fit: octets that its length field cannot say, and a half octet above 15. A value that a
+/// constructor refuses is refused at the member, or at the entry of the list.
+#[test]
+fn an_ie_that_does_not_fit_is_refused_at_its_path() {
+    let refused = |tree: Value| f::Message::from_tree(tree).unwrap_err().to_string();
+    let long = tree!({ "octets": "00".repeat(300) });
+    assert_eq!(
+        refused(tree!({
+            "message-type": "registration-accept",
+            "5gs-registration-result": {"result": "3gpp-access"},
+            "allowed-nssai": long.clone(),
+        })),
+        "cannot encode: invalid Nssai: expected at most 255 octets, found 300 at \
+         /nas/allowed-nssai"
+    );
+    let inside = refused(tree!({
+        "message-type": "ul-nas-transport",
+        "payload-container-type": "n1-sm-information",
+        "payload-container": {
+            "message-type": "pdu-session-establishment-request",
+            "pdu-session-identity": 5,
+            "procedure-transaction-identity": 1,
+            "integrity-protection-maximum-data-rate": {"octets": "ffff"},
+            "5gsm-capability": long,
+        },
+    }));
+    assert!(
+        inside.ends_with(" at /nas/payload-container/5gsm-capability"),
+        "{inside}"
+    );
+    assert_eq!(
+        refused(tree!({
+            "message-type": "ul-nas-transport",
+            "payload-container-type": "n1-sm-information",
+            "payload-container": {"message-type": 0xff},
+        })),
+        "cannot encode: unknown message 255 at /nas/payload-container/message-type"
+    );
+    // Built, a half octet is refused in the same words
+    let mut request =
+        f::PduSessionEstablishmentRequest::new(f::IntegrityProtectionMaximumDataRate::new(0xffff));
+    request.pdu_session_type = Some(f::PduSessionType { value: 0x1f });
+    assert_eq!(
+        f::Message::new_5gsm(request, 5, 1)
+            .encode()
+            .unwrap_err()
+            .to_string(),
+        "cannot encode: expected at most 0x0f, found 0x1f at /nas/pdu-session-type"
     );
 }
 
@@ -3363,11 +3512,11 @@ fn nothing_that_is_written_is_cut_or_made_up() {
     assert_eq!(edited("010203").unwrap(), "7e0042010115050401010203");
     assert_eq!(
         edited("01020304"),
-        refused("expected 3 octets, found \"01020304\" in `sd` in entry 0 in `allowed-nssai`")
+        refused("expected 3 octets, found \"01020304\" at /nas/allowed-nssai/0/sd")
     );
     assert_eq!(
         edited("0102"),
-        refused("expected 3 octets, found \"0102\" in `sd` in entry 0 in `allowed-nssai`")
+        refused("expected 3 octets, found \"0102\" at /nas/allowed-nssai/0/sd")
     );
     let tree = |sd: Value| {
         fgs_tree(tree!({
@@ -3380,11 +3529,11 @@ fn nothing_that_is_written_is_cut_or_made_up() {
     assert_eq!(tree(tree!("010203")).unwrap(), "7e0042010115050401010203");
     assert_eq!(
         tree(tree!("01020304")),
-        refused("expected 3 octets, found \"01020304\" in `sd` in entry 0 in `allowed-nssai`")
+        refused("expected 3 octets, found \"01020304\" at /nas/allowed-nssai/0/sd")
     );
     assert_eq!(
         tree(tree!([1, 2, 3, 4])),
-        refused("expected a list of 3, found [1,2,3,4] in `sd` in entry 0 in `allowed-nssai`")
+        refused("expected a list of 3, found [1,2,3,4] at /nas/allowed-nssai/0/sd")
     );
     let contents = |sd: Value| {
         serde_json::from_value::<f::SNssaiContents>(
@@ -3420,11 +3569,11 @@ fn nothing_that_is_written_is_cut_or_made_up() {
     );
     assert_eq!(
         address(tree!("0a00000102")),
-        refused("expected 4 octets, found \"0a00000102\" in `pdn-address`")
+        refused("expected 4 octets, found \"0a00000102\" at /nas/pdn-address/ipv4")
     );
     assert_eq!(
         address(tree!("0a0000")),
-        refused("expected 4 octets, found \"0a0000\" in `pdn-address`")
+        refused("expected 4 octets, found \"0a0000\" at /nas/pdn-address/ipv4")
     );
     let identity = |mac: &'static str| {
         fgs_tree(tree!({
@@ -3437,7 +3586,8 @@ fn nothing_that_is_written_is_cut_or_made_up() {
         identity("010203040506").unwrap(),
         "7e005c000706010203040506"
     );
-    let error = "expected 6 octets, found \"01020304050607\" in `address` in `mobile-identity`";
+    let error = "expected 6 octets, found \"01020304050607\" at \
+                 /nas/mobile-identity/mac-address/address";
     assert_eq!(identity("01020304050607"), refused(error));
 
     // A value that writes no member of its IE: the IE had no octets, and
@@ -3451,21 +3601,23 @@ fn nothing_that_is_written_is_cut_or_made_up() {
         "7e00420101"
     );
     assert_eq!(accept(tree!({"sms-allowed": true})).unwrap(), "7e00420108");
-    let error = "expected at least one member of the IE, found {} in `5gs-registration-result`";
+    let error = "expected at least one member of the IE, found {} at /nas/5gs-registration-result";
     assert_eq!(accept(tree!({})), refused(error));
     let attach = eps("07411108298039103254769802f07000040201d011");
     let mut tree = attach.to_tree();
     tree["ue-network-capability"] = tree!({});
     assert_eq!(
         eps_tree(tree).map(|_| ()),
-        refused("expected at least one member of the IE, found {} in `ue-network-capability`")
+        refused("expected at least one member of the IE, found {} at /nas/ue-network-capability")
     );
     // A list without an entry, of an IE that has one at least
     let mut tree = fgs("2e0101c211000901000631310101ff0106060064060032").to_tree();
     tree["authorized-qos-rules"] = tree!([]);
     assert_eq!(
         fgs_tree(tree).map(|_| ()),
-        refused("invalid qos-rules: expected at least 1 entry, found 0 in `authorized-qos-rules`")
+        refused(
+            "invalid qos-rules: expected at least 1 entry, found 0 at /nas/authorized-qos-rules"
+        )
     );
 
     // A header that the message is not sent with: the tree was taken, and
@@ -3478,20 +3630,20 @@ fn nothing_that_is_written_is_cut_or_made_up() {
     assert_eq!(reject("spare-half-octet", tree!(15)).unwrap(), "7ef04416");
     assert_eq!(
         reject("spare-half-octet", tree!(16)),
-        refused("invalid spare-half-octet: expected 0 to 15, found 16")
+        refused("expected 0 to 15, found 16 at /nas/spare-half-octet")
     );
     assert_eq!(
         reject("security-header-type", tree!("integrity-protected")),
         refused(
-            "invalid security-header-type: expected \
-             \"plain-5gs-nas-message-not-security-protected\", found \"integrity-protected\": \
-             write `security-header` for a protected message"
+            "expected \"plain-5gs-nas-message-not-security-protected\", found \
+             \"integrity-protected\" (write `security-header` for a protected message) at \
+             /nas/security-header-type"
         )
     );
     assert_eq!(
         reject("extended-protocol-discriminator", tree!(46)),
         refused(
-            "invalid extended-protocol-discriminator: expected 126 for a 5GMM message, found 46"
+            "expected 126 for a 5GMM message, found 46 at /nas/extended-protocol-discriminator"
         )
     );
     let release = |member: &str, written: Value| {
@@ -3510,7 +3662,7 @@ fn nothing_that_is_written_is_cut_or_made_up() {
     assert_eq!(
         release("extended-protocol-discriminator", tree!(126)),
         refused(
-            "invalid extended-protocol-discriminator: expected 46 for a 5GSM message, found 126"
+            "expected 46 for a 5GSM message, found 126 at /nas/extended-protocol-discriminator"
         )
     );
     let information = |member: &str, written: Value| {
@@ -3526,11 +3678,11 @@ fn nothing_that_is_written_is_cut_or_made_up() {
     );
     assert_eq!(
         information("eps-bearer-identity", tree!(16)),
-        refused("invalid eps-bearer-identity: expected 0 to 15, found 16")
+        refused("expected 0 to 15, found 16 at /nas/eps-bearer-identity")
     );
     assert_eq!(
         information("protocol-discriminator", tree!(7)),
-        refused("invalid protocol-discriminator: expected 2 for an ESM message, found 7")
+        refused("expected 2 for an ESM message, found 7 at /nas/protocol-discriminator")
     );
     let reject = |member: &str, written: Value| {
         let mut tree = tree!({"message-type": "attach-reject", "emm-cause": "congestion"});
@@ -3539,14 +3691,13 @@ fn nothing_that_is_written_is_cut_or_made_up() {
     };
     assert_eq!(
         reject("protocol-discriminator", tree!(2)),
-        refused("invalid protocol-discriminator: expected 7 for an EMM message, found 2")
+        refused("expected 7 for an EMM message, found 2 at /nas/protocol-discriminator")
     );
     assert_eq!(
         reject("security-header-type", tree!("integrity-protected")),
         refused(
-            "invalid security-header-type: expected \
-             \"plain-nas-message-not-security-protected\", found \"integrity-protected\": write \
-             `security-header` for a protected message"
+            "expected \"plain-nas-message-not-security-protected\", found \"integrity-protected\" \
+             (write `security-header` for a protected message) at /nas/security-header-type"
         )
     );
     // A tree alone gives a message that has octets, as an edited one does
@@ -3554,7 +3705,7 @@ fn nothing_that_is_written_is_cut_or_made_up() {
     tree["spare-half-octet"] = tree!(16);
     assert_eq!(
         f::Message::from_tree(tree).map_err(|e| e.to_string()),
-        refused("invalid spare-half-octet: expected 0 to 15, found 16")
+        refused("expected 0 to 15, found 16 at /nas/spare-half-octet")
     );
 }
 
@@ -3696,7 +3847,7 @@ fn the_trees_without_octets_are_what_a_context_deciphered() {
     });
     assert_eq!(
         f::Message::from_tree(tree).unwrap_err().to_string(),
-        "cannot encode: invalid spare-half-octet: expected 0 to 15, found 16"
+        "cannot encode: expected 0 to 15, found 16 at /nas/spare-half-octet"
     );
     // And a plain message has octets or is refused: every fixture
     for (name, wire) in fixtures(include_str!("../tests/fixtures/nas-5gs.tsv")) {
@@ -4002,7 +4153,10 @@ fn a_value_that_a_setter_does_not_write_is_refused() {
     let error = tree::from_value::<f::S1UeNetworkCapability>(&written)
         .unwrap_err()
         .to_string();
-    assert!(error.contains("cannot set eia to [1,7]"), "{error}");
+    assert!(
+        error.contains("cannot write [1,7]: it would read as [1] at /eia"),
+        "{error}"
+    );
     let accept = fgs("7e00420181");
     assert_eq!(
         accept.to_tree()["5gs-registration-result"],

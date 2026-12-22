@@ -18,7 +18,10 @@
 //! The NAS security contexts of EPS (TS 33.401 §8, TS 24.301 §4.4).
 
 use crate::common::{Core, Direction, Error, Keys, NextCount, Result, System};
-use crate::nas_eps::{EPS_EMM_PROTOCOL_DISCRIMINATOR, OwnedMessage, SecurityHeaderType};
+use crate::nas_eps::{
+    EPS_EMM_PROTOCOL_DISCRIMINATOR, EPS_ESM_PROTOCOL_DISCRIMINATOR, OwnedMessage,
+    SecurityHeaderType,
+};
 use crate::prelude::*;
 use core::convert::TryFrom;
 use core::fmt;
@@ -169,7 +172,7 @@ fn validate_sht_message(
     };
     if !defined {
         return Err(Error::EncodingError(format!(
-            "this message type is not defined in the direction {direction:?}"
+            "expected a message of the direction {direction:?}, found one of the other direction"
         )));
     }
     if let Message::Emm(_, inner) = message {
@@ -302,8 +305,7 @@ impl System for Eps {
     type Connection = ();
     type Counts = [[NextCount; 2]; 1];
     type Accepted = [[u64; 2]; 1];
-    const NAME: &'static str = "EPS";
-    const NULL_NAMES: (&'static str, &'static str) = ("EIA0", "EEA0");
+    const NAMES: (&'static str, &'static str) = ("EIA", "EEA");
 
     fn place((): ()) -> usize {
         0
@@ -805,9 +807,9 @@ impl SecurityContext {
                 | SecurityHeaderType::IntegrityProtectedWithNewEpsSecurityContext
                 | SecurityHeaderType::IntegrityProtectedAndCipheredWithNewEpsSecurityContext
         ) {
-            return Err(Error::SecurityRefused(
-                "expected the security header type of a protected message".into(),
-            ));
+            return Err(Error::SecurityRefused(format!(
+                "expected the security header type of a protected message, found {sht:?}"
+            )));
         }
         let mut out = Vec::with_capacity(PROTECTED_HEADER + inner_bytes.len());
         let write = |out: &mut Vec<u8>| {
@@ -900,7 +902,7 @@ impl SecurityContext {
     ///   does not decode or is not allowed. [`Message::answer_to_refused`]
     ///   returns the answer.
     /// - [`Error::NasCountExhausted`]: every COUNT of the direction was used.
-    /// - [`Error::BufferTooShort`], [`Error::DecodingError`] and
+    /// - [`Error::DecodingError`], [`Error::UnknownProtocolDiscriminator`] and
     ///   [`Error::ReservedSecurityHeaderType`]: this is no protected message.
     pub fn unprotect(
         &mut self,
@@ -985,14 +987,18 @@ impl SecurityContext {
         data: &[u8],
         direction: Direction,
     ) -> Result<([u8; PROTECTED_HEADER], SecurityHeaderType, NasCount)> {
-        let Some(&header) = data.first_chunk() else {
-            return Err(Error::BufferTooShort);
-        };
-        if data[0] & 0x0F != EPS_EMM_PROTOCOL_DISCRIMINATOR {
-            return Err(Error::DecodingError(
-                "expected the protocol discriminator 7 of EMM".into(),
-            ));
+        match data.first().map(|first| (first & 0x0f, *first)) {
+            None | Some((EPS_EMM_PROTOCOL_DISCRIMINATOR, _)) => {}
+            Some((EPS_ESM_PROTOCOL_DISCRIMINATOR, _)) => {
+                return Err(Error::DecodingError(
+                    "expected a protected message, found a plain ESM message".into(),
+                ));
+            }
+            Some((_, other)) => return Err(Error::UnknownProtocolDiscriminator(other)),
         }
+        let Some(&header) = data.first_chunk() else {
+            return Err(crate::common::short_header(PROTECTED_HEADER, data.len()));
+        };
         let sht = SecurityHeaderType::try_from(data[0] >> 4)?;
         if !matches!(
             sht,
@@ -1003,9 +1009,14 @@ impl SecurityContext {
                 | SecurityHeaderType::IntegrityProtectedAndPartiallyCipheredNasMessage
                 | SecurityHeaderType::SecurityHeaderForTheEmmTransportMessage
         ) {
-            return Err(Error::DecodingError(
-                "expected the security header type of a protected message".into(),
-            ));
+            return Err(Error::DecodingError(match sht {
+                SecurityHeaderType::PlainNasMessageNotSecurityProtected => {
+                    "expected a protected message, found a plain one".into()
+                }
+                _ => "expected a protected message, found a SERVICE REQUEST (use \
+                      `unprotect_service_request`)"
+                    .into(),
+            }));
         }
         // TS 24.301 §4.4.3.3 commits the received NAS COUNT after successful
         // integrity verification. Inner syntax and header-pairing checks must

@@ -57,9 +57,13 @@ A decoded message now borrows the received octets, so decoding copies less. See
   `ExtendedLadnInformationEntry`.
 - **Breaking:** the trait `Decode` has a lifetime, and the method to implement is
   `decode_from_with`. The trait `Encode` has a new method, `encoded_len()`.
-- The text of every error is new. It says what was expected, then what was found, then the
-  place: `invalid mcc: expected 3 digits, found 2`. The findings of `validate()` have the same
-  form. If your tests compare these texts, compare the fields of the error instead.
+- The texts of most errors are new: `invalid mcc: expected 3 digits, found 2`. If your tests
+  compare them, compare the fields of the error instead.
+- The error of a tree ends with the path of the value:
+  `expected 3 octets, found "0102" at /nas/allowed-nssai/0/sd`.
+- `unprotect()` returns `Error::DecodingError` for a message that ends inside its security
+  header, and `Error::UnknownProtocolDiscriminator` for a message of the other system. They
+  were `Error::BufferTooShort` and `Error::DecodingError`.
 - **Breaking:** `unprotect_raw()` returns the plain octets only as `message`. Write `message`
   instead of `plain`.
 - **Breaking:** the crate needs oxirush-utils 0.6 and oxirush-security 0.6. If you also use

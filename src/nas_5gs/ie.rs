@@ -160,7 +160,7 @@ impl MobileIdentity<'_> {
     /// type of identity.
     pub fn set_mauri(&mut self, mauri: bool) -> core::result::Result<&mut Self, ValueError> {
         if self.value.is_empty() || (self.value[0] & 0x07) != 0x06 {
-            let rule = "a MAC address: no other identity has this bit";
+            let rule = "a MAC address (no other identity has this bit)";
             return Err(ValueError::combination("mauri", rule));
         }
         self.value[0] = 0x06 | if mauri { 0x08 } else { 0x00 };
@@ -2686,9 +2686,10 @@ impl MaximumNumberOfSupportedPacketFilters<'_> {
     /// Strict fixed-length/spare-bit validation for TS 24.501 §9.11.4.9.
     pub fn validate_strict(&self) -> Result<()> {
         if self.value.len() != 2 {
-            return Err(Error::DecodingError(
-                "invalid maximum number of supported packet filters: expected 2 octets".into(),
-            ));
+            return Err(Error::DecodingError(format!(
+                "invalid maximum number of supported packet filters: expected 2 octets, found {}",
+                self.value.len()
+            )));
         }
         if !self.spare_bits_are_zero() {
             return Err(Error::DecodingError(
@@ -2697,9 +2698,10 @@ impl MaximumNumberOfSupportedPacketFilters<'_> {
             ));
         }
         if !(17..=1024).contains(&self.max_filters()) {
-            return Err(Error::DecodingError(
-                "invalid maximum number of supported packet filters: expected 17 to 1024".into(),
-            ));
+            return Err(Error::DecodingError(format!(
+                "invalid maximum number of supported packet filters: expected 17 to 1024, found {}",
+                self.max_filters()
+            )));
         }
         Ok(())
     }
@@ -3128,9 +3130,10 @@ impl GmmCapability<'_> {
             ));
         }
         if self.value.len() > FGMM_CAPABILITY_MAX_CONTENT_OCTETS {
-            return Err(Error::DecodingError(
-                "invalid 5GMM capability: expected at most 13 octets".into(),
-            ));
+            return Err(Error::DecodingError(format!(
+                "invalid 5GMM capability: expected at most 13 octets, found {}",
+                self.value.len()
+            )));
         }
         if !self.spare_octets_are_zero() {
             return Err(Error::DecodingError(
@@ -5458,8 +5461,8 @@ impl QosRules<'_> {
         if !self.value.is_empty() && rules.is_empty() {
             return Err(Error::DecodingError("expected complete QoS rules".into()));
         }
-        let rebuilt = Self::from_rules(&rules)
-            .map_err(|_| Error::DecodingError("QoS rules fail semantic validation".into()))?;
+        let rebuilt =
+            Self::from_rules(&rules).map_err(|error| Error::DecodingError(error.to_string()))?;
         if rebuilt.value != self.value {
             return Err(Error::DecodingError(
                 "expected QoS rules that encode to the same octets".into(),
@@ -10107,10 +10110,7 @@ impl ServiceAreaList<'_> {
     /// its tracking areas: what is refused is of what they were given, and
     /// not of an entry of a list that the caller did not write.
     fn from_one_entry(entry: ServiceAreaListEntry) -> core::result::Result<Self, ValueError> {
-        Self::from_entries(core::slice::from_ref(&entry)).map_err(|mut error| {
-            error.entry = None;
-            error
-        })
+        Self::from_entries(core::slice::from_ref(&entry)).map_err(ValueError::without_entry)
     }
 
     /// Creates the IE from partial service area lists (§9.11.3.49).
@@ -13637,9 +13637,10 @@ impl CiotSmallDataContainer<'_> {
     /// Strict validation for reserved DDE values, spare bits, and length fields.
     pub fn validate_strict(&self) -> Result<()> {
         if self.value.is_empty() || self.value.len() > 255 {
-            return Err(Error::DecodingError(
-                "invalid CIoT small data container: expected 1 to 255 octets".into(),
-            ));
+            return Err(Error::DecodingError(format!(
+                "invalid CIoT small data container: expected 1 to 255 octets, found {}",
+                self.value.len()
+            )));
         }
         let first = self.value[0];
         let data_type =
@@ -14995,9 +14996,10 @@ impl ExtendedGmmCause<'_> {
     /// Strict validation for exact length and spare bits.
     pub fn validate_strict(&self) -> Result<()> {
         if self.value.len() != 1 {
-            return Err(Error::DecodingError(
-                "invalid extended 5GMM cause: expected 1 octet".into(),
-            ));
+            return Err(Error::DecodingError(format!(
+                "invalid extended 5GMM cause: expected 1 octet, found {}",
+                self.value.len()
+            )));
         }
         if !self.spare_bits_are_zero() {
             return Err(Error::DecodingError(

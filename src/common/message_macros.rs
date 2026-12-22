@@ -577,6 +577,9 @@ pub(crate) trait MessageBody: crate::common::Encode + crate::common::Validate {
     /// cannot be the first that the message lacks.
     #[cfg(feature = "tree")]
     fn encode_mandatory(&self, buffer: &mut Vec<u8>, count: usize) -> Result<()>;
+    /// The name, as a tree prints it, of the first IE that `encode_into` does not take.
+    #[cfg(feature = "tree")]
+    fn refused_ie(&self) -> Option<&'static str>;
 }
 
 // ── Macros ─────────────────────────────────────────────────────────────────────
@@ -1026,6 +1029,22 @@ macro_rules! nas_message {
                 Ok(())
             }
             #[cfg(feature = "tree")]
+            fn refused_ie(&self) -> Option<&'static str> {
+                #[allow(unused_imports)]
+                use crate::common::Encodes;
+                $(
+                    if !nas_message!(@encodes &self.$mfield $(, $mattr)?) {
+                        return Some(crate::common::names::name!(stringify!($mfield)));
+                    }
+                )*
+                $(
+                    if self.$ofield.as_ref().is_some_and(|ie| !nas_message!(@encodes ie $(, $oattr)?)) {
+                        return Some(crate::common::names::name!(stringify!($ofield)));
+                    }
+                )*
+                None
+            }
+            #[cfg(feature = "tree")]
             #[allow(unused_variables, unused_mut, unused_assignments)]
             fn slot(&mut self, name: &str) -> Option<&mut dyn crate::common::message_tree::Slot> {
                 let at = Self::PRINTED_FIELDS.iter().position(|printed| *printed == name)?;
@@ -1063,7 +1082,7 @@ macro_rules! nas_message {
                     $(
                         if let Some(value) = &self.$ofield {
                             let iei = nas_message!(@canonical_iei $($iei)|+);
-                            nas_message!(@encode_opt buffer, value, iei $(, $oattr)?);
+                            nas_message!(@encode_opt buffer, value, iei, $ofield $(, $oattr)?);
                         }
                     )*
                     return Ok(());
@@ -1073,7 +1092,7 @@ macro_rules! nas_message {
                     match iei {
                         $( $($iei)|+ => {
                             if let Some(value) = &self.$ofield {
-                                nas_message!(@encode_opt buffer, value, iei $(, $oattr)?);
+                                nas_message!(@encode_opt buffer, value, iei, $ofield $(, $oattr)?);
                             }
                         } )*
                         _ => {}
@@ -1264,17 +1283,18 @@ macro_rules! nas_message {
 
     // An optional IE of type 3, 4 or 6: its IEI, then the IE as its type
     // encodes it.
-    (@encode_opt $buf:ident, $value:ident, $iei:expr) => {
+    (@encode_opt $buf:ident, $value:ident, $iei:expr, $field:ident) => {
         $buf.push($iei);
         $value.encode_into($buf)?;
     };
 
     // An optional IE of type 1: the IEI in bits 8 to 5 and the value in
     // bits 4 to 1 of one octet.
-    (@encode_opt $buf:ident, $value:ident, $iei:expr, tv1) => {
+    (@encode_opt $buf:ident, $value:ident, $iei:expr, $field:ident, tv1) => {
         if $value.value > 0x0f {
-            return Err(Error::EncodingError(
-                "expected at most 0x0f in a half octet".into(),
+            return Err(crate::common::wide_half_octet(
+                $value.value,
+                crate::common::names::name!(stringify!($field)),
             ));
         }
         $buf.push($iei | $value.value);
@@ -1285,16 +1305,18 @@ macro_rules! nas_message {
     // half octet of bits 4 to 1 first.
     (@encode_mand $buf:ident, $self:ident, $field:ident, low_half_first) => {
         if $self.$field.value > 0x0f {
-            return Err(Error::EncodingError(
-                concat!("invalid ", stringify!($field), ": expected at most 0x0f in a half octet").into(),
+            return Err(crate::common::wide_half_octet(
+                $self.$field.value,
+                crate::common::names::name!(stringify!($field)),
             ));
         }
         $buf.push($self.$field.value);
     };
     (@encode_mand $buf:ident, $self:ident, $field:ident, high_half_last) => {
         if $self.$field.value > 0x0f {
-            return Err(Error::EncodingError(
-                concat!("invalid ", stringify!($field), ": expected at most 0x0f in a half octet").into(),
+            return Err(crate::common::wide_half_octet(
+                $self.$field.value,
+                crate::common::names::name!(stringify!($field)),
             ));
         }
         if let Some(octet) = $buf.last_mut() {

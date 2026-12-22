@@ -77,15 +77,15 @@
 //! let tree = tree!({"message-type": "registration-reject"});
 //! assert_eq!(
 //!     Message::from_tree(tree).unwrap_err().to_string(),
-//!     "cannot encode: missing `5gmm-cause`"
+//!     "cannot encode: missing `5gmm-cause` at /nas"
 //! );
 //!
 //! // A value that its IE cannot carry says the member and the limit
 //! let tree = tree!({"message-type": "service-accept", "pdu-session-status": [5, 16]});
 //! assert_eq!(
 //!     Message::from_tree(tree).unwrap_err().to_string(),
-//!     "cannot encode: invalid pdu-session-identity: expected 1 to 15, found 16 in entry 1 in \
-//!      `pdu-session-status`"
+//!     "cannot encode: invalid pdu-session-identity: expected 1 to 15, found 16 at \
+//!      /nas/pdu-session-status/1"
 //! );
 //! ```
 //!
@@ -113,7 +113,7 @@
 //! tree["5gmm-cause"] = tree!({"octets": "ffff"});
 //! assert_eq!(
 //!     reject.with_tree(tree).unwrap_err().to_string(),
-//!     r#"cannot encode: expected one octet, found "ffff" in `5gmm-cause`"#
+//!     r#"cannot encode: expected one octet, found "ffff" at /nas/5gmm-cause/octets"#
 //! );
 //! ```
 //!
@@ -306,9 +306,9 @@
 //! tree["5gmm-cause"] = tree!("illegal-ue");
 //! assert_eq!(
 //!     protected.with_tree(tree.clone()).unwrap_err().to_string(),
-//!     "cannot encode: the message authentication code of `security-header` is the one of \
-//!      the message before the edit: write the code of the edited message too, or edit the plain \
-//!      message"
+//!     "cannot encode: expected the code of the edited message (or an edit of the plain \
+//!      message), found the code of the message before the edit at \
+//!      /nas/security-header/message-authentication-code"
 //! );
 //!
 //! // The tree writes the code of the edited message
@@ -604,7 +604,7 @@ impl Trees {
                 None => break written,
             }
         };
-        let reason = format!("expected a path of the names of the tree: write `{written}`");
+        let reason = format!("expected a path of the names of the tree (write `{written}`)");
         Err(Error::new(ErrorKind::NoSuchMember, path, reason))
     }
 

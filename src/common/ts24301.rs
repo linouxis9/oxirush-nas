@@ -1944,10 +1944,8 @@ macro_rules! tai_list_ie {
             fn from_one_entry(
                 entry: TaiListEntry,
             ) -> core::result::Result<Self, crate::common::ValueError> {
-                Self::from_entries(core::slice::from_ref(&entry)).map_err(|mut error| {
-                    error.entry = None;
-                    error
-                })
+                Self::from_entries(core::slice::from_ref(&entry))
+                    .map_err(crate::common::ValueError::without_entry)
             }
 
             /// Creates a list of one PLMN and its TACs (type 00).
@@ -2174,7 +2172,7 @@ macro_rules! control_plane_only_indication_ie {
             /// Creates the IE. `cpoi` must be `true`: without the indication,
             /// leave the IE out.
             pub fn from_cpoi(cpoi: bool) -> core::result::Result<Self, crate::common::ValueError> {
-                let rule = "true: leave the IE out for false";
+                let rule = "true (leave the IE out for false)";
                 (cpoi.then(Self::control_plane_only))
                     .ok_or(crate::common::ValueError::combination("cpoi", rule))
             }

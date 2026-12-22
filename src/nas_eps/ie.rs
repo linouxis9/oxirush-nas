@@ -3432,8 +3432,11 @@ impl crate::common::readable::Readable for TftPacketFilter {
         members.finish()
     }
 
-    fn read(value: &oxirush_utils::tree::Value) -> core::result::Result<Self, String> {
+    fn read(
+        value: &oxirush_utils::tree::Value,
+    ) -> core::result::Result<Self, crate::common::refusal::Refusal> {
         use crate::common::readable::{Readable, member, members};
+        use crate::common::refusal::Refusal;
         const FIELDS: &[&str] = &[
             "identifier",
             "direction",
@@ -3443,23 +3446,28 @@ impl crate::common::readable::Readable for TftPacketFilter {
         ];
         let read = members(value, "TftPacketFilter", FIELDS)?;
         let direction = match read[1] {
-            Some(written) if written.is_number() => <u8 as Readable>::read(written)?,
-            Some(written) => u8::from(<TftPacketFilterDirection as Readable>::read(written)?),
+            Some(written) if written.is_number() => <u8 as Readable>::read(written),
+            Some(written) => <TftPacketFilterDirection as Readable>::read(written)
+                .map(TftPacketFilterDirection::into),
             None => return Err("missing `direction`".into()),
-        };
+        }
+        .map_err(|error| error.at("direction"))?;
         let contents = match (read[3], read[4]) {
             (Some(_), Some(_)) => {
                 return Err("expected `components` or `contents`, found both".into());
             }
-            (Some(components), None) => {
-                let components = <Vec<TftPacketFilterComponent> as Readable>::read(components)?;
-                let written: core::result::Result<Vec<Vec<u8>>, _> = components
-                    .iter()
-                    .map(TftPacketFilterComponent::to_bytes)
-                    .collect();
-                written.map_err(|error| error.to_string())?.concat()
+            (Some(written), None) => {
+                let components: Vec<TftPacketFilterComponent> = member(read[3], "components")?;
+                let mut contents = Vec::new();
+                for (at, component) in components.iter().enumerate() {
+                    let octets = component
+                        .to_bytes()
+                        .map_err(|error| Refusal::of(error.at(at), written).at("components"))?;
+                    contents.extend(octets);
+                }
+                contents
             }
-            (None, Some(contents)) => <Vec<u8> as Readable>::read(contents)?,
+            (None, Some(_)) => member(read[4], "contents")?,
             (None, None) => Vec::new(),
         };
         Ok(Self {

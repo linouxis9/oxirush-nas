@@ -39,6 +39,7 @@ pub(crate) mod plmn {
 
     use crate::common::Plmn;
     use crate::common::readable::invalid_type;
+    use crate::common::refusal::Refusal;
     use crate::prelude::*;
     use oxirush_utils::tree::Value;
 
@@ -46,14 +47,10 @@ pub(crate) mod plmn {
         plmn.to_string().into()
     }
 
-    pub(crate) fn read(value: &Value) -> Result<Plmn, String> {
+    pub(crate) fn read(value: &Value) -> Result<Plmn, Refusal> {
         let text = (value.as_str()).ok_or_else(|| invalid_type(value, "a string"))?;
-        text.parse().map_err(|_| {
-            format!(
-                "invalid PLMN identity {text:?}: expected 3 digits, a hyphen and 2 or 3 digits, \
-                 such as 208-93"
-            )
-        })
+        let expected = "a PLMN identity of 3 digits, a hyphen and 2 or 3 digits, such as 208-93";
+        text.parse().map_err(|_| invalid_type(value, expected))
     }
 
     pub(crate) fn missing() -> Option<Plmn> {
@@ -78,14 +75,14 @@ pub(crate) mod plmn_option {
     }
 
     use crate::common::Plmn;
-    use crate::prelude::*;
+    use crate::common::refusal::Refusal;
     use oxirush_utils::tree::Value;
 
     pub(crate) fn shown(plmn: &Option<Plmn>) -> Value {
         plmn.as_ref().map_or(Value::Null, super::plmn::shown)
     }
 
-    pub(crate) fn read(value: &Value) -> Result<Option<Plmn>, String> {
+    pub(crate) fn read(value: &Value) -> Result<Option<Plmn>, Refusal> {
         match value {
             Value::Null => Ok(None),
             value => super::plmn::read(value).map(Some),
@@ -115,6 +112,7 @@ pub(crate) mod plmn_list {
 
     use crate::common::Plmn;
     use crate::common::readable::invalid_type;
+    use crate::common::refusal::Refusal;
     use crate::prelude::*;
     use oxirush_utils::tree::Value;
 
@@ -126,9 +124,11 @@ pub(crate) mod plmn_list {
             .into()
     }
 
-    pub(crate) fn read(value: &Value) -> Result<Vec<Plmn>, String> {
+    pub(crate) fn read(value: &Value) -> Result<Vec<Plmn>, Refusal> {
         let items = (value.as_array()).ok_or_else(|| invalid_type(value, "a list"))?;
-        items.iter().map(super::plmn::read).collect()
+        (items.iter().enumerate())
+            .map(|(at, item)| super::plmn::read(item).map_err(|error| error.at(at)))
+            .collect()
     }
 
     pub(crate) fn missing() -> Option<Vec<Plmn>> {
@@ -160,7 +160,7 @@ pub(crate) mod tai {
 
     use crate::common::TaiParts;
     use crate::common::readable::{Members, member, members};
-    use crate::prelude::*;
+    use crate::common::refusal::Refusal;
     use oxirush_utils::tree::Value;
 
     pub(crate) fn shown<T: TaiParts>(tai: &T) -> Value {
@@ -171,14 +171,14 @@ pub(crate) mod tai {
         shown.finish()
     }
 
-    pub(crate) fn read<T: TaiParts>(value: &Value) -> Result<T, String> {
+    pub(crate) fn read<T: TaiParts>(value: &Value) -> Result<T, Refusal> {
         let read = members(value, "TrackingAreaIdentity", &["plmn", "tac"])?;
         let plmn = match read[0] {
-            Some(plmn) => super::plmn::read(plmn)?,
+            Some(plmn) => super::plmn::read(plmn).map_err(|error| error.at("plmn"))?,
             None => return Err("missing `plmn`".into()),
         };
         let tac: u32 = member(read[1], "tac")?;
-        T::of(plmn, tac)
+        T::of(plmn, tac).map_err(|error| Refusal::of(error, value))
     }
 
     pub(crate) fn missing<T>() -> Option<T> {
@@ -210,6 +210,7 @@ pub(crate) mod tai_list {
 
     use crate::common::TaiParts;
     use crate::common::readable::invalid_type;
+    use crate::common::refusal::Refusal;
     use crate::prelude::*;
     use oxirush_utils::tree::Value;
 
@@ -220,9 +221,11 @@ pub(crate) mod tai_list {
             .into()
     }
 
-    pub(crate) fn read<T: TaiParts>(value: &Value) -> Result<Vec<T>, String> {
+    pub(crate) fn read<T: TaiParts>(value: &Value) -> Result<Vec<T>, Refusal> {
         let items = (value.as_array()).ok_or_else(|| invalid_type(value, "a list"))?;
-        items.iter().map(super::tai::read).collect()
+        (items.iter().enumerate())
+            .map(|(at, item)| super::tai::read(item).map_err(|error| error.at(at)))
+            .collect()
     }
 
     pub(crate) fn missing<T>() -> Option<Vec<T>> {
@@ -248,6 +251,7 @@ pub(crate) mod hexadecimal {
     }
 
     use crate::common::readable::Readable;
+    use crate::common::refusal::Refusal;
     use crate::prelude::*;
     use oxirush_utils::tree::Value;
 
@@ -255,7 +259,7 @@ pub(crate) mod hexadecimal {
         oxirush_utils::tree::hex(octets).into()
     }
 
-    pub(crate) fn read(value: &Value) -> Result<Vec<u8>, String> {
+    pub(crate) fn read(value: &Value) -> Result<Vec<u8>, Refusal> {
         Vec::<u8>::read(value)
     }
 
@@ -281,6 +285,7 @@ pub(crate) mod hexadecimal_if_any {
     }
 
     use crate::common::readable::Readable;
+    use crate::common::refusal::Refusal;
     use crate::prelude::*;
     use oxirush_utils::tree::Value;
 
@@ -291,7 +296,7 @@ pub(crate) mod hexadecimal_if_any {
         }
     }
 
-    pub(crate) fn read(value: &Value) -> Result<Option<Vec<u8>>, String> {
+    pub(crate) fn read(value: &Value) -> Result<Option<Vec<u8>>, Refusal> {
         Option::<Vec<u8>>::read(value)
     }
 
@@ -318,7 +323,7 @@ pub(crate) mod tree {
         T::IE_TAKES
     }
 
-    use crate::prelude::*;
+    use crate::common::refusal::Refusal;
     use oxirush_utils::tree::Tree;
     use oxirush_utils::tree::Value;
 
@@ -326,8 +331,8 @@ pub(crate) mod tree {
         ie.to_tree()
     }
 
-    pub(crate) fn read<T: Tree>(value: &Value) -> Result<T, String> {
-        oxirush_utils::tree::from_value(value).map_err(|error| error.to_string())
+    pub(crate) fn read<T: Tree>(value: &Value) -> Result<T, Refusal> {
+        Ok(oxirush_utils::tree::from_value(value)?)
     }
 
     pub(crate) fn missing<T>() -> Option<T> {
@@ -345,7 +350,7 @@ pub(crate) mod tree_option {
         T::IE_TAKES
     }
 
-    use crate::prelude::*;
+    use crate::common::refusal::Refusal;
     use oxirush_utils::tree::Tree;
     use oxirush_utils::tree::Value;
 
@@ -353,7 +358,7 @@ pub(crate) mod tree_option {
         ie.as_ref().map_or(Value::Null, Tree::to_tree)
     }
 
-    pub(crate) fn read<T: Tree>(value: &Value) -> Result<Option<T>, String> {
+    pub(crate) fn read<T: Tree>(value: &Value) -> Result<Option<T>, Refusal> {
         match value {
             Value::Null => Ok(None),
             value => super::tree::read(value).map(Some),
@@ -371,6 +376,7 @@ pub(crate) mod tree_option {
 macro_rules! ie_octets {
     ($($form:ident: $ie:ty),+ $(,)?) => {$(
         pub(crate) mod $form {
+            use crate::common::refusal::Refusal;
             use crate::prelude::*;
 
             /// What the form of a member takes: what the value of the IE takes.
@@ -388,7 +394,7 @@ macro_rules! ie_octets {
                 }
             }
 
-            pub(crate) fn read(value: &Value) -> Result<Vec<u8>, String> {
+            pub(crate) fn read(value: &Value) -> Result<Vec<u8>, Refusal> {
                 match value {
                     Value::Null => Ok(Vec::new()),
                     value => {

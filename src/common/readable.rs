@@ -29,6 +29,7 @@
 //! a `"0x…"` string, and octets also as a list of numbers. An unknown name is
 //! an error.
 
+use crate::common::refusal::Refusal;
 use crate::prelude::*;
 use core::net::{Ipv4Addr, Ipv6Addr};
 use oxirush_utils::tree::Takes;
@@ -70,8 +71,8 @@ pub(crate) fn known(
     name: &str,
     names: &'static [&'static str],
     what: &str,
-) -> Result<usize, String> {
-    oxirush_utils::tree::named(names, name).ok_or_else(|| none_of(name, names, what))
+) -> Result<usize, Refusal> {
+    oxirush_utils::tree::named(names, name).ok_or_else(|| none_of(name, names, what).into())
 }
 
 std::thread_local! {
@@ -152,7 +153,7 @@ pub(crate) fn none_of(name: &str, names: &[&str], what: &str) -> String {
     }
     let count = names.len();
     if count <= LISTED {
-        return format!("{no}, expected one of {}", names.join(", "));
+        return format!("{no}, expected one of {}", quoted(names));
     }
     let mut near = oxirush_utils::tree::nearest(names, name, 3);
     if near.is_empty() {
@@ -166,11 +167,17 @@ pub(crate) fn none_of(name: &str, names: &[&str], what: &str) -> String {
     match near.is_empty() {
         true => format!(
             "{no}, expected one of {} and {} more",
-            names[..8].join(", "),
+            quoted(&names[..8]),
             count - 8
         ),
-        false => format!("{no}, expected one of {count}, such as {}", near.join(", ")),
+        false => format!("{no}, expected one of {count}, such as {}", quoted(&near)),
     }
+}
+
+/// `names` in an error, each in backticks.
+pub(crate) fn quoted(names: &[&str]) -> String {
+    let names: Vec<_> = names.iter().map(|name| format!("`{name}`")).collect();
+    names.join(", ")
 }
 
 /// How many names an error lists whole, as oxirush-utils lists them: of
@@ -197,7 +204,7 @@ pub(crate) trait Readable: Sized {
     }
 
     /// The value that `value` writes.
-    fn read(value: &Value) -> Result<Self, String>;
+    fn read(value: &Value) -> Result<Self, Refusal>;
 
     /// The value of a member that is not written, where it may be left out.
     fn missing() -> Option<Self> {
@@ -206,6 +213,9 @@ pub(crate) trait Readable: Sized {
 
     /// What its readable form takes, as [`read`](Self::read) reads it.
     const TAKES: &'static Takes;
+
+    /// What a tree writes for a value that is a name or a number, for an error.
+    const OR_NUMBER: &'static str = "a name or a number";
 
     /// Whether it is an octet, which a sequence of them is shown as octets
     /// of, as [`octet`](Self::octet) gives it.
@@ -245,22 +255,22 @@ const fn sequence_takes<T: Readable>(octets: Option<usize>) -> Takes {
 }
 
 /// The readable form of a typed value.
-pub(crate) fn to_value<T: Readable>(value: &T) -> Result<Value, String> {
+pub(crate) fn to_value<T: Readable>(value: &T) -> Result<Value, Refusal> {
     Ok(value.shown(""))
 }
 
 /// The typed value of a readable form.
-pub(crate) fn from_value<T: Readable>(value: &Value) -> Result<T, String> {
+pub(crate) fn from_value<T: Readable>(value: &Value) -> Result<T, Refusal> {
     T::read(value)
 }
 
 /// The error of a value that is not of the kind `expected`.
-pub(crate) fn invalid_type(value: &Value, expected: &str) -> String {
+pub(crate) fn invalid_type(value: &Value, expected: &str) -> Refusal {
     let found = match value {
         Value::Array(_) | Value::Object(_) => type_of(value).into(),
         value => written(value),
     };
-    format!("expected {expected}, found {found}")
+    format!("expected {expected}, found {found}").into()
 }
 
 /// Octets as the member or the variant `name` shows them.
@@ -349,29 +359,25 @@ pub(crate) fn sequence<'a, T: Readable + 'a>(
 pub(crate) fn each_item(
     value: &Value,
     length: usize,
-    mut read: impl FnMut(&Value) -> Result<(), String>,
-) -> Result<(), String> {
+    mut read: impl FnMut(&Value) -> Result<(), Refusal>,
+) -> Result<(), Refusal> {
     match value {
         Value::Array(items) if items.len() == length => entries(items, read),
-        Value::Array(_) => Err(format!(
-            "expected a list of {length}, found {}",
-            written(value)
-        )),
+        Value::Array(_) => {
+            Err(format!("expected a list of {length}, found {}", written(value)).into())
+        }
         value => match octets_from(value, Some(length)) {
             Some(octets) if octets.len() == length => {
                 (octets.into_iter()).try_for_each(|octet| read(&Value::from(octet)))
             }
-            _ if length == 1 => Err(format!("expected one octet, found {}", written(value))),
-            _ => Err(format!(
-                "expected {length} octets, found {}",
-                written(value)
-            )),
+            _ if length == 1 => Err(format!("expected one octet, found {}", written(value)).into()),
+            _ => Err(format!("expected {length} octets, found {}", written(value)).into()),
         },
     }
 }
 
 /// The two values of a pair that `value` writes, as [`each_item`] reads them.
-pub(crate) fn pair_items<A: Readable, B: Readable>(value: &Value) -> Result<(A, B), String> {
+pub(crate) fn pair_items<A: Readable, B: Readable>(value: &Value) -> Result<(A, B), Refusal> {
     let (mut first, mut second) = (None, None);
     let mut at = 0;
     each_item(value, 2, |item| {
@@ -425,7 +431,7 @@ pub(crate) fn members<'v>(
     value: &'v Value,
     name: &str,
     fields: &'static [&'static str],
-) -> Result<Vec<Option<&'v Value>>, String> {
+) -> Result<Vec<Option<&'v Value>>, Refusal> {
     let mut read = vec![None; fields.len()];
     members_into(value, name, fields, &mut read)?;
     Ok(read)
@@ -437,13 +443,13 @@ pub(crate) fn members_into<'v>(
     name: &str,
     fields: &'static [&'static str],
     read: &mut [Option<&'v Value>],
-) -> Result<(), String> {
+) -> Result<(), Refusal> {
     match value {
         Value::Object(members) => {
             for (member, value) in members {
                 let at = known(member, fields, "member")?;
                 if read[at].is_some() {
-                    return Err(format!("duplicate member `{}`", fields[at]));
+                    return Err(format!("duplicate member `{}`", fields[at]).into());
                 }
                 read[at] = Some(value);
             }
@@ -454,7 +460,8 @@ pub(crate) fn members_into<'v>(
                     "invalid {name}: expected {} members, found a list of {}",
                     fields.len(),
                     items.len()
-                ));
+                )
+                .into());
             }
             for (at, item) in items.iter().enumerate() {
                 read[at] = Some(item);
@@ -466,27 +473,20 @@ pub(crate) fn members_into<'v>(
 }
 
 /// The member `field` of a struct, which `value` writes or leaves out.
-pub(crate) fn member<T: Readable>(value: Option<&Value>, field: &str) -> Result<T, String> {
+pub(crate) fn member<T: Readable>(value: Option<&Value>, field: &str) -> Result<T, Refusal> {
     match value {
-        Some(value) => T::read(value).map_err(|error| in_member(error, field)),
-        None => T::missing().ok_or_else(|| format!("missing `{field}`")),
+        Some(value) => T::read(value).map_err(|error| error.at(field)),
+        None => T::missing().ok_or_else(|| format!("missing `{field}`").into()),
     }
 }
 
-/// `error` with its place, the member `field`.
-#[cold]
-pub(crate) fn in_member(error: String, field: &str) -> String {
-    format!("{error} in `{field}`")
-}
-
-/// The items of a list, each read by `read`. An error names its entry.
+/// The items of a list, each read by `read`. An error has the place of its entry.
 fn entries(
     items: &[Value],
-    mut read: impl FnMut(&Value) -> Result<(), String>,
-) -> Result<(), String> {
-    (items.iter().enumerate()).try_for_each(|(entry, item)| {
-        read(item).map_err(|error| format!("{error} in entry {entry}"))
-    })
+    mut read: impl FnMut(&Value) -> Result<(), Refusal>,
+) -> Result<(), Refusal> {
+    (items.iter().enumerate())
+        .try_for_each(|(entry, item)| read(item).map_err(|error| error.at(entry)))
 }
 
 /// The variant of an enum of the variants `variants` that `value` writes,
@@ -494,7 +494,7 @@ fn entries(
 pub(crate) fn variant<'v>(
     value: &'v Value,
     variants: &'static [&'static str],
-) -> Result<(usize, Option<&'v Value>), String> {
+) -> Result<(usize, Option<&'v Value>), Refusal> {
     let (name, contents) = match value {
         Value::String(name) => (&**name, None),
         Value::Object(members) if members.len() == 1 => {
@@ -505,20 +505,22 @@ pub(crate) fn variant<'v>(
             return Err(format!(
                 "expected a name, or a name with its contents, found {}",
                 written(value)
-            ));
+            )
+            .into());
         }
     };
     Ok((known(name, variants, "name")?, contents))
 }
 
 /// A variant `name` without contents, which `contents` gives or not.
-pub(crate) fn unit_variant(name: &str, contents: Option<&Value>) -> Result<(), String> {
+pub(crate) fn unit_variant(name: &str, contents: Option<&Value>) -> Result<(), Refusal> {
     match contents {
         None | Some(Value::Null) => Ok(()),
         Some(contents) => Err(format!(
             "expected `{name}` without contents, found {}",
             written(contents)
-        )),
+        )
+        .into()),
     }
 }
 
@@ -563,11 +565,11 @@ fn whole<T>(
     range: (&dyn core::fmt::Display, &dyn core::fmt::Display),
     unsigned: impl Fn(u64) -> Option<T>,
     signed: impl Fn(i64) -> Option<T>,
-) -> Result<T, String> {
+) -> Result<T, Refusal> {
     // The range is written out only for an error.
     let (least, most) = range;
-    let outside = |number: &dyn core::fmt::Display| {
-        format!("expected a number from {least} to {most}, found {number}")
+    let outside = |number: &dyn core::fmt::Display| -> Refusal {
+        format!("expected a number from {least} to {most}, found {number}").into()
     };
     if let Some(number) = value.as_str().and_then(hexadecimal) {
         return unsigned(number).ok_or_else(|| outside(&number));
@@ -592,7 +594,7 @@ macro_rules! readable_number {
                 (*self).into()
             }
 
-            fn read(value: &Value) -> Result<Self, String> {
+            fn read(value: &Value) -> Result<Self, Refusal> {
                 whole(
                     value,
                     (&$ty::MIN, &$ty::MAX),
@@ -618,7 +620,7 @@ impl Readable for u8 {
         Some(*self)
     }
 
-    fn read(value: &Value) -> Result<Self, String> {
+    fn read(value: &Value) -> Result<Self, Refusal> {
         whole(
             value,
             (&0, &255),
@@ -635,7 +637,7 @@ impl Readable for usize {
         (*self as u64).into()
     }
 
-    fn read(value: &Value) -> Result<Self, String> {
+    fn read(value: &Value) -> Result<Self, Refusal> {
         whole(
             value,
             (&0, &usize::MAX),
@@ -652,7 +654,7 @@ impl Readable for bool {
         (*self).into()
     }
 
-    fn read(value: &Value) -> Result<Self, String> {
+    fn read(value: &Value) -> Result<Self, Refusal> {
         value
             .as_bool()
             .ok_or_else(|| invalid_type(value, "true or false"))
@@ -666,7 +668,7 @@ impl Readable for String {
         self.clone().into()
     }
 
-    fn read(value: &Value) -> Result<Self, String> {
+    fn read(value: &Value) -> Result<Self, Refusal> {
         (value.as_str().map(str::to_owned)).ok_or_else(|| invalid_type(value, "a string"))
     }
 }
@@ -678,7 +680,7 @@ impl Readable for Ipv4Addr {
         self.to_string().into()
     }
 
-    fn read(value: &Value) -> Result<Self, String> {
+    fn read(value: &Value) -> Result<Self, Refusal> {
         let text = (value.as_str()).ok_or_else(|| invalid_type(value, "an IPv4 address"))?;
         text.parse()
             .map_err(|_| invalid_type(value, "an IPv4 address"))
@@ -692,7 +694,7 @@ impl Readable for Ipv6Addr {
         self.to_string().into()
     }
 
-    fn read(value: &Value) -> Result<Self, String> {
+    fn read(value: &Value) -> Result<Self, Refusal> {
         let text = (value.as_str()).ok_or_else(|| invalid_type(value, "an IPv6 address"))?;
         text.parse()
             .map_err(|_| invalid_type(value, "an IPv6 address"))
@@ -706,7 +708,7 @@ impl Readable for core::net::IpAddr {
         self.to_string().into()
     }
 
-    fn read(value: &Value) -> Result<Self, String> {
+    fn read(value: &Value) -> Result<Self, Refusal> {
         let text = (value.as_str()).ok_or_else(|| invalid_type(value, "an IP address"))?;
         text.parse()
             .map_err(|_| invalid_type(value, "an IP address"))
@@ -723,7 +725,7 @@ impl<T: Readable> Readable for Option<T> {
         }
     }
 
-    fn read(value: &Value) -> Result<Self, String> {
+    fn read(value: &Value) -> Result<Self, Refusal> {
         match value {
             Value::Null => Ok(None),
             value => T::read(value).map(Some),
@@ -747,7 +749,7 @@ impl<T: Readable> Readable for Box<T> {
         (**self).octet()
     }
 
-    fn read(value: &Value) -> Result<Self, String> {
+    fn read(value: &Value) -> Result<Self, Refusal> {
         T::read(value).map(Box::new)
     }
 
@@ -763,7 +765,7 @@ impl<T: Readable> Readable for Vec<T> {
         sequence(held, self)
     }
 
-    fn read(value: &Value) -> Result<Self, String> {
+    fn read(value: &Value) -> Result<Self, Refusal> {
         match (value, octets_from(value, None)) {
             (Value::String(_), Some(octets)) => (octets.into_iter())
                 .map(|octet| T::read(&octet.into()))
@@ -785,7 +787,7 @@ impl<T: Readable, const N: usize> Readable for [T; N] {
         sequence(held, self)
     }
 
-    fn read(value: &Value) -> Result<Self, String> {
+    fn read(value: &Value) -> Result<Self, Refusal> {
         let mut read: [Option<T>; N] = core::array::from_fn(|_| None);
         let mut at = 0;
         each_item(value, N, |item| {
@@ -811,7 +813,7 @@ impl<A: Readable, B: Readable> Readable for (A, B) {
         }
     }
 
-    fn read(value: &Value) -> Result<Self, String> {
+    fn read(value: &Value) -> Result<Self, Refusal> {
         pair_items(value)
     }
 }
@@ -823,7 +825,7 @@ impl Readable for crate::common::Octets<'_> {
         sequence(held, self.as_slice())
     }
 
-    fn read(value: &Value) -> Result<Self, String> {
+    fn read(value: &Value) -> Result<Self, Refusal> {
         Vec::<u8>::read(value).map(Self::from)
     }
 }
@@ -857,7 +859,7 @@ macro_rules! readable {
 
             #[allow(unused_variables)]
 
-            fn read(value: &oxirush_utils::tree::Value) -> core::result::Result<Self, alloc::string::String> {
+            fn read(value: &oxirush_utils::tree::Value) -> core::result::Result<Self, $crate::common::refusal::Refusal> {
                 const FIELDS: &[&str] = &[$($crate::common::names::name!(stringify!($member))),*];
                 #[allow(unused_variables, unused_mut)]
                 let mut slots = [None; FIELDS.len()];
@@ -889,7 +891,7 @@ macro_rules! readable {
 
             #[allow(unused_variables)]
 
-            fn read(value: &oxirush_utils::tree::Value) -> core::result::Result<Self, alloc::string::String> {
+            fn read(value: &oxirush_utils::tree::Value) -> core::result::Result<Self, $crate::common::refusal::Refusal> {
                 Ok(Self($crate::common::readable::readable!(@value value, $ty $(as $form)?)))
             }
         }
@@ -917,7 +919,7 @@ macro_rules! readable {
                 let mut slots = [None; FIELDS.len()];
                 $crate::common::readable::members_into($contents, "", FIELDS, &mut slots)?;
                 let mut read = slots.into_iter();
-                Ok(Self::$variant {
+                Ok($name::$variant {
                     $($member: $crate::common::readable::readable!(@read read, $member $(as $form)?),)*
                 })
             }]
@@ -947,7 +949,7 @@ macro_rules! readable {
                 let mut slots = [None; FIELDS.len()];
                 $crate::common::readable::members_into($contents, "", FIELDS, &mut slots)?;
                 let mut read = slots.into_iter();
-                Ok(Self::$variant {
+                Ok($name::$variant {
                     $($member: $crate::common::readable::readable!(@read read, $member $(as $form)?),)*
                 })
             }]
@@ -974,7 +976,7 @@ macro_rules! readable {
             ),]
             [$($read)* stringify!($variant) => {
                 let $contents = $contents.unwrap_or(&oxirush_utils::tree::Value::Null);
-                Ok(Self::$variant($crate::common::readable::readable!(@value $contents, $ty $(as $form)?)))
+                Ok($name::$variant($crate::common::readable::readable!(@value $contents, $ty $(as $form)?)))
             }]
             [$($names)* (stringify!($variant))]
             [$($units)*]
@@ -992,7 +994,7 @@ macro_rules! readable {
             ),]
             [$($read)* stringify!($variant) => {
                 $crate::common::readable::unit_variant($crate::common::names::name!(stringify!($variant)), $contents)?;
-                Ok(Self::$variant)
+                Ok($name::$variant)
             }]
             [$($names)* (stringify!($variant))]
             [$($units)* ($crate::common::names::name!(stringify!($variant)))]
@@ -1013,14 +1015,23 @@ macro_rules! readable {
 
             #[allow(unused_variables)]
 
-            fn read(value: &oxirush_utils::tree::Value) -> core::result::Result<Self, alloc::string::String> {
+            fn read(value: &oxirush_utils::tree::Value) -> core::result::Result<Self, $crate::common::refusal::Refusal> {
                 const VARIANTS: &[&str] = &[$($names),*];
                 const NAMES: &[&str] = &[$($crate::common::names::name!($names)),*];
-                let (at, $contents) = $crate::common::readable::variant(value, NAMES)?;
-                match VARIANTS[at] {
-                    $($read)*
-                    _ => unreachable!(),
+                fn holding(
+                    at: usize,
+                    $contents: Option<&oxirush_utils::tree::Value>,
+                ) -> core::result::Result<$name, $crate::common::refusal::Refusal> {
+                    match VARIANTS[at] {
+                        $($read)*
+                        _ => unreachable!(),
+                    }
                 }
+                let (at, contents) = $crate::common::readable::variant(value, NAMES)?;
+                holding(at, contents).map_err(|error| match contents {
+                    Some(_) => error.at(NAMES[at]),
+                    None => error,
+                })
             }
         }
     };
@@ -1092,7 +1103,7 @@ macro_rules! readable {
     (@read $read:ident, $member:ident as $form:ident) => {
         match $read.next().flatten() {
             Some(value) => $crate::common::forms::$form::read(value)
-                .map_err(|error| $crate::common::readable::in_member(error, $crate::common::names::name!(stringify!($member))))?,
+                .map_err(|error| error.at($crate::common::names::name!(stringify!($member))))?,
             None => $crate::common::forms::$form::missing()
                 .ok_or_else(|| format!("missing `{}`", $crate::common::names::name!(stringify!($member))))?,
         }
@@ -1155,8 +1166,7 @@ macro_rules! serde_by_readable {
                 reading: &mut oxirush_utils::tree::Reading,
             ) -> core::result::Result<Self, oxirush_utils::tree::Refused> {
                 let read = || $crate::common::readable::Readable::read(value);
-                $crate::common::readable::hiding($secret, read)
-                    .map_err(|why| reading.refuse(oxirush_utils::tree::ErrorKind::Value, why))
+                $crate::common::readable::hiding($secret, read).map_err(|error| error.record(reading, value))
             }
         }
 
@@ -1199,11 +1209,11 @@ mod tests {
                 assert_eq!(from_value::<[u8; $n]>(&list($n)), Ok([0x5a; $n]));
                 for wrong in [$n - 1, $n + 1, 2 * $n] {
                     let written = text(wrong);
-                    let refused = Err(format!("expected {} octets, found {written}", $n));
+                    let refused = Err(format!("expected {} octets, found {written}", $n).into());
                     assert_eq!(from_value::<[u8; $n]>(&written), refused);
                     assert_eq!(from_value::<Option<[u8; $n]>>(&written), refused.map(Some));
                     let written = list(wrong);
-                    let refused = Err(format!("expected a list of {}, found {written}", $n));
+                    let refused = Err(format!("expected a list of {}, found {written}", $n).into());
                     assert_eq!(from_value::<[u8; $n]>(&written), refused);
                 }
             )+};
@@ -1213,10 +1223,10 @@ mod tests {
         // that has more is refused
         assert_eq!(from_value::<[u8; 3]>(&tree!("0x0102")), Ok([0, 1, 2]));
         assert_eq!(from_value::<[u8; 3]>(&tree!(258)), Ok([0, 1, 2]));
-        let refused = Err("expected 3 octets, found \"0x01020304\"".to_string());
+        let refused = Err("expected 3 octets, found \"0x01020304\"".into());
         assert_eq!(from_value::<[u8; 3]>(&tree!("0x01020304")), refused);
         // A list of another thing than octets has its number of them too
-        let refused = Err("expected a list of 2, found [1,2,3]".to_string());
+        let refused = Err("expected a list of 2, found [1,2,3]".into());
         assert_eq!(from_value::<(u8, u16)>(&tree!([1, 2, 3])), refused);
         assert_eq!(from_value::<(u8, u16)>(&tree!([1, 2])), Ok((1, 2)));
     }
@@ -1341,14 +1351,14 @@ mod tests {
     #[test]
     fn a_name_or_a_member_that_does_not_exist_is_an_error() {
         let error = from_value::<GmmCauseValue>(&tree!("congestio")).unwrap_err();
-        assert!(
-            error == "unknown name \"congestio\", expected one of 50, such as congestion",
-            "{error}"
+        assert_eq!(
+            error.why(),
+            "unknown name \"congestio\", expected one of 50, such as `congestion`"
         );
         let error = from_value::<SNssaiContents>(&tree!({"sst": 1, "sdd": "010203"})).unwrap_err();
         assert_eq!(
-            error,
-            "unknown member \"sdd\", expected one of sst, sd, mapped-sst, mapped-sd"
+            error.why(),
+            "unknown member \"sdd\", expected one of `sst`, `sd`, `mapped-sst`, `mapped-sd`"
         );
         for plmn in ["20893", "208-9", "2a8-93", ""] {
             assert!(from_value::<PlmnText>(&tree!(plmn)).is_err(), "{plmn}");
@@ -1370,7 +1380,7 @@ mod tests {
             (tree!({"a": 1}), "an object"),
         ] {
             assert_eq!(
-                invalid_type(&value, "a number"),
+                invalid_type(&value, "a number").why(),
                 format!("expected a number, found {found}")
             );
         }
@@ -1415,7 +1425,7 @@ mod tests {
         assert_eq!(read(tree!("10.0.0.1"), 4), Ok(vec![10, 0, 0, 1]));
         assert_eq!(
             read(tree!("0102"), 1),
-            Err("expected one octet, found \"0102\"".to_string())
+            Err("expected one octet, found \"0102\"".into())
         );
         assert_eq!(pair_items::<u8, u8>(&tree!([1, 2])), Ok((1, 2)));
     }
@@ -1435,7 +1445,7 @@ mod tests {
         assert_eq!(read, [Some(&tree!(1)), Some(&tree!(2))]);
         assert_eq!(
             members(&tree!([1]), "Pair", fields),
-            Err("invalid Pair: expected 2 members, found a list of 1".to_string())
+            Err("invalid Pair: expected 2 members, found a list of 1".into())
         );
         assert_eq!(
             members(&tree!([1]), "One", &fields[..1]).map(|read| read.len()),
@@ -1443,7 +1453,7 @@ mod tests {
         );
         assert_eq!(
             members(&tree!([1, 2, 3]), "Pair", fields),
-            Err("invalid Pair: expected 2 members, found a list of 3".to_string())
+            Err("invalid Pair: expected 2 members, found a list of 3".into())
         );
     }
 }

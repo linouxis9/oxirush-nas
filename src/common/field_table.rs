@@ -54,8 +54,8 @@ pub(crate) enum Form {
     /// and `name` the number of a name alone.
     Named {
         show: fn(u16) -> oxirush_utils::tree::Value,
-        read: fn(&oxirush_utils::tree::Value) -> Result<u16, alloc::string::String>,
-        name: fn(&oxirush_utils::tree::Value) -> Result<u16, alloc::string::String>,
+        read: fn(&oxirush_utils::tree::Value) -> Result<u16, crate::common::refusal::Refusal>,
+        name: fn(&oxirush_utils::tree::Value) -> Result<u16, crate::common::refusal::Refusal>,
         takes: &'static oxirush_utils::tree::Takes,
         names: &'static oxirush_utils::tree::Takes,
     },
@@ -191,6 +191,7 @@ mod tree {
     use super::{Bare, Form, Row, Table};
     use crate::common::Octets;
     use crate::common::readable;
+    use crate::common::refusal::Refusal;
     use crate::prelude::*;
     use oxirush_utils::tree::{Map, Takes, Value};
 
@@ -206,19 +207,19 @@ mod tree {
         }
 
         /// The number of the field that `value` writes.
-        pub(crate) fn read(&self, value: &Value) -> Result<u16, String> {
+        pub(crate) fn read(&self, value: &Value) -> Result<u16, Refusal> {
             let number = match self.form {
                 Form::Flag => {
                     return (value.as_bool())
                         .map(u16::from)
-                        .ok_or_else(|| format!("expected true or false, found {value}"));
+                        .ok_or_else(|| readable::invalid_type(value, "true or false"));
                 }
                 Form::Number => readable::from_value::<u16>(value)?,
                 Form::Named { read, .. } => read(value)?,
             };
             match number <= self.max() {
                 true => Ok(number),
-                false => Err(format!("expected at most {}, found {number}", self.max())),
+                false => Err(format!("expected at most {}, found {number}", self.max()).into()),
             }
         }
 
@@ -295,7 +296,7 @@ mod tree {
         /// that no member writes. Octets that have none yet are built from
         /// the value: the shortest of a sender that carries the members that
         /// are written, and every member written has its octet.
-        pub(crate) fn write(&self, octets: &mut Octets, value: &Value) -> Result<(), String> {
+        pub(crate) fn write(&self, octets: &mut Octets, value: &Value) -> Result<(), Refusal> {
             if let Some(bare) = self.bare {
                 return self.write_bare(bare, octets, value);
             }
@@ -306,11 +307,9 @@ mod tree {
                     (self.rows.iter()).find(|row| readable::same_name(row.member, name))
                 else {
                     let names: Vec<&str> = self.rows.iter().map(|row| row.member).collect();
-                    return Err(readable::none_of(name, &names, "member"));
+                    return Err(readable::none_of(name, &names, "member").into());
                 };
-                let number = row
-                    .read(written)
-                    .map_err(|error| format!("{error} in `{name}`"))?;
+                let number = row.read(written).map_err(|error| error.at(row.member))?;
                 if built || row.get(octets) != number {
                     if octets.len() < row.octets() {
                         octets.resize(row.octets(), 0);
@@ -331,10 +330,15 @@ mod tree {
 
         /// Write the one coded value of a bare table, which is the whole
         /// value of the IE: a name in octets of zeros, a number as the octet.
-        fn write_bare(&self, bare: Bare, octets: &mut Octets, value: &Value) -> Result<(), String> {
+        fn write_bare(
+            &self,
+            bare: Bare,
+            octets: &mut Octets,
+            value: &Value,
+        ) -> Result<(), Refusal> {
             let row = &self.rows[0];
             let Form::Named { read, name, .. } = row.form else {
-                return Err(format!("unknown value {value}"));
+                return Err(format!("unknown value {value}").into());
             };
             let is_number = value.is_number()
                 || value
@@ -485,7 +489,7 @@ macro_rules! table_ie {
                 &self,
                 value: &oxirush_utils::tree::Value,
                 _: $crate::common::message_tree::Scope,
-            ) -> core::result::Result<Self, alloc::string::String> {
+            ) -> core::result::Result<Self, $crate::common::refusal::Refusal> {
                 let mut octets = <$crate::Copying as oxirush_utils::fields::MakeOctets<'_, 'static>>::octets(self.table_octets());
                 Self::TABLE.write(&mut octets, value)?;
                 let mut ie = self.clone();
@@ -523,7 +527,7 @@ macro_rules! table_ie {
     (@stored octet $octets:ident) => {
         match $octets[..] {
             [octet] => octet,
-            _ => return Err(alloc::string::String::from("the IE has one octet")),
+            _ => return Err("the IE has one octet".into()),
         }
     };
     (@stored octets $octets:ident) => { $octets };

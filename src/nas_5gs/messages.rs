@@ -252,7 +252,7 @@ impl<'a> Decode<'a> for GsmHeader {
         }
         if procedure_transaction_identity == 255 {
             return Err(Error::DecodingError(
-                "reserved 5GSM procedure transaction identity".into(),
+                "expected a procedure transaction identity of at most 254, found 255".into(),
             ));
         }
 
@@ -1903,7 +1903,9 @@ impl<'a> Message<'a> {
                 | SecurityHeaderType::IntegrityProtectedAndCipheredWithNewFiveGNasSecurityContext
         ) {
             return Err(Error::EncodingError(
-                "use SecurityContext to cipher a 5GS NAS message".into(),
+                "expected a security header type that does not cipher (use \
+                 `SecurityContext::protect` to cipher a message)"
+                    .into(),
             ));
         }
         validate_security_protected_inner_message(&message, security_header_type)?;

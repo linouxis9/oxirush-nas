@@ -539,7 +539,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     );
     assert_eq!(
         error("/nas/5g-guti/value/guti/tmsi"),
-        "expected a path of the names of the tree: write `/nas/5g-guti/guti/tmsi` \
+        "expected a path of the names of the tree (write `/nas/5g-guti/guti/tmsi`) \
          at /nas/5g-guti/value/guti/tmsi"
     );
     Ok(())

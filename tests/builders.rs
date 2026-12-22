@@ -120,7 +120,7 @@ fn lists_refuse_counts_that_are_out_of_range() {
     let one = TaiListEntry::DifferentPlmns(vec![tai]);
     assert_eq!(
         refused(TaiList::from_entries(&[one, partial])),
-        "invalid tais: expected 1 to 16 entries, found 17 in entry 1"
+        "invalid tais in entry 1: expected 1 to 16 entries, found 17"
     );
     assert!(ServiceAreaList::from_entries(&[]).is_err());
     let refused = |list: Result<ServiceAreaList, ValueError>| list.unwrap_err().to_string();
@@ -152,7 +152,7 @@ fn values_refuse_what_their_field_cannot_hold() {
         ControlPlaneOnlyIndication::from_cpoi(false)
             .unwrap_err()
             .to_string(),
-        "invalid cpoi: expected true: leave the IE out for false"
+        "invalid cpoi: expected true (leave the IE out for false)"
     );
     // 17 to 1024 packet filters.
     assert!(MaximumNumberOfSupportedPacketFilters::from_max_filters(17).is_ok());
@@ -300,7 +300,7 @@ fn nothing_keeps_the_low_bits_of_what_it_is_given() {
     assert_eq!(deletion(1).unwrap().value, 1);
 
     // The lists of PDU sessions: 16 and 200 were left out, and 0 is spare
-    let refused = "invalid pdu-session-identity: expected 1 to 15, found 16 in entry 1";
+    let refused = "invalid pdu-session-identity in entry 1: expected 1 to 15, found 16";
     assert_eq!(
         text(PduSessionStatus::from_sessions(&[5, 16, 200])),
         refused
@@ -314,7 +314,7 @@ fn nothing_keeps_the_low_bits_of_what_it_is_given() {
         text(PduSessionReactivationResult::from_failed_sessions(&[5, 16])),
         refused
     );
-    let refused = "invalid pdu-session-identity: expected 1 to 15, found 0 in entry 0";
+    let refused = "invalid pdu-session-identity in entry 0: expected 1 to 15, found 0";
     assert_eq!(text(PduSessionStatus::from_sessions(&[0])), refused);
     assert_eq!(
         PduSessionStatus::from_sessions(&[5, 15]).unwrap().value,
@@ -324,7 +324,7 @@ fn nothing_keeps_the_low_bits_of_what_it_is_given() {
     let restriction = PagingRestriction::from_restriction;
     assert_eq!(
         text(restriction(with_sessions, &[5, 16])),
-        "invalid pdu-session-identity: expected 1 to 15, found 16 in entry 1"
+        "invalid pdu-session-identity in entry 1: expected 1 to 15, found 16"
     );
     assert_eq!(
         restriction(with_sessions, &[5]).unwrap().value,
@@ -397,7 +397,7 @@ fn nothing_keeps_the_low_bits_of_what_it_is_given() {
     );
     assert_eq!(asked.identity_type(), Some(MobileIdentityType5gs::Imei));
     let mut imei = MobileIdentity::from_imei("356092040793011").unwrap();
-    let refused = "invalid mauri: expected a MAC address: no other identity has this bit";
+    let refused = "invalid mauri: expected a MAC address (no other identity has this bit)";
     assert_eq!(text(imei.set_mauri(true).map(|_| ())), refused);
     let mut mac = MobileIdentity::from_mac_address([1, 2, 3, 4, 5, 6]);
     assert_eq!(mac.set_mauri(true).unwrap().mauri(), Some(true));
@@ -508,7 +508,7 @@ fn a_refusal_says_the_member_what_it_was_given_and_the_limit() {
     );
     assert_eq!(
         error.to_string(),
-        "invalid eps-bearer-identity: expected 1 to 15, found 16 in entry 1"
+        "invalid eps-bearer-identity in entry 1: expected 1 to 15, found 16"
     );
 
     // A value that is there twice
@@ -520,7 +520,7 @@ fn a_refusal_says_the_member_what_it_was_given_and_the_limit() {
     assert_eq!(error.fault, ValueFault::Repeated { given: 5 });
     assert_eq!(
         error.to_string(),
-        "invalid pdu-session-identity: expected each value once, found 5 twice in entry 1"
+        "invalid pdu-session-identity in entry 1: expected each value once, found 5 twice"
     );
 
     // Members that do not go together
@@ -679,7 +679,7 @@ fn a_coded_value_that_is_wider_than_its_field_changes_no_other_field() {
     let join_or_more = RequestedMbsSession::new(RequestedMbsOperation::Other(5), session);
     assert_eq!(
         refusal(RequestedMbsContainer::try_from_sessions(&[join_or_more])),
-        "invalid operation: expected 0 to 3, found 5 in entry 0"
+        "invalid operation in entry 0: expected 0 to 3, found 5"
     );
     let description = QosFlowDescription::new(
         1,

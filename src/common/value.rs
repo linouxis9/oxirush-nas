@@ -38,6 +38,8 @@ pub struct ValueError {
     pub member: &'static str,
     /// The index of the list entry that contains the member, if there is one.
     pub entry: Option<usize>,
+    /// The entry of the outer list, for a member in a list in a list.
+    outer: Option<usize>,
     /// What is wrong with the member.
     pub fault: ValueFault,
 }
@@ -169,15 +171,32 @@ impl ValueError {
         Self {
             member,
             entry: None,
+            outer: None,
             fault,
         }
     }
 
     /// The error of a member of the entry `entry` of a list. An error that
-    /// has its entry keeps it: it is that of the innermost list.
+    /// has an entry has that of the inner list.
     pub(crate) fn at(mut self, entry: usize) -> Self {
-        self.entry.get_or_insert(entry);
+        match self.entry {
+            None => self.entry = Some(entry),
+            Some(_) => self.outer = Some(entry),
+        }
         self
+    }
+
+    /// The error of the member itself, for a constructor that was given one
+    /// list and wrote it as the only entry of another.
+    pub(crate) fn without_entry(mut self) -> Self {
+        (self.entry, self.outer) = (None, None);
+        self
+    }
+
+    /// The entry of each list, the outer one first.
+    #[cfg(feature = "tree")]
+    pub(crate) fn entries(&self) -> impl Iterator<Item = usize> + use<> {
+        self.outer.into_iter().chain(self.entry)
     }
 
     /// The error under the name `member`, for a constructor that calls
@@ -306,9 +325,19 @@ fn unit_of(f: &mut fmt::Formatter<'_>, count: usize, unit: &str) -> fmt::Result 
 
 impl fmt::Display for ValueError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        // The error of an identity names the identity itself.
-        if !matches!(self.fault, ValueFault::Identity(_)) {
-            write!(f, "invalid {}: ", self.member)?;
+        // The error of an identity names the identity itself
+        let identity = matches!(self.fault, ValueFault::Identity(_));
+        if !identity {
+            write!(f, "invalid {}", self.member)?;
+        }
+        match (self.entry, self.outer) {
+            (None, _) => {}
+            (Some(entry), _) if identity => write!(f, "entry {entry}")?,
+            (Some(entry), None) => write!(f, " in entry {entry}")?,
+            (Some(entry), Some(outer)) => write!(f, " in entry {entry} of entry {outer}")?,
+        }
+        if !identity || self.entry.is_some() {
+            f.write_str(": ")?;
         }
         let number_of = |f: &mut fmt::Formatter<'_>, given, min: usize, max: usize, unit| {
             let unbounded = max == usize::MAX;
@@ -339,10 +368,6 @@ impl fmt::Display for ValueError {
             }
             ValueFault::Combination { rule } => write!(f, "expected {rule}"),
             ValueFault::Identity(error) => write!(f, "{error}"),
-        }?;
-        match self.entry {
-            Some(entry) => write!(f, " in entry {entry}"),
-            None => Ok(()),
         }
     }
 }
@@ -384,7 +409,7 @@ mod tests {
         );
         assert_eq!(
             text(ValueError::count("numbers", 0, 1, 15).at(2)),
-            "invalid numbers: expected 1 to 15 entries, found 0 in entry 2"
+            "invalid numbers in entry 2: expected 1 to 15 entries, found 0"
         );
         assert_eq!(
             text(ValueError::repeated("pdu-session-identity", 5)),
@@ -405,10 +430,12 @@ mod tests {
             )),
             "invalid presentation: expected `screening` with it"
         );
-        // The entry of the innermost list is kept
+        // An entry of a list in an entry of a list
+        let inner = ValueError::count("tacs", 0, 1, 16).at(1).at(4);
+        assert_eq!(inner.entry, Some(1));
         assert_eq!(
-            ValueError::count("tacs", 0, 1, 16).at(1).at(4).entry,
-            Some(1)
+            text(inner),
+            "invalid tacs in entry 1 of entry 4: expected 1 to 16 entries, found 0"
         );
         assert_eq!(within("ebi", 5_u8, 1, 15), Ok(5));
         assert!(sized("res", "octets", 3, 4, 16).is_err());

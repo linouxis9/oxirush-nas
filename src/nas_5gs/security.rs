@@ -26,7 +26,9 @@ use crate::nas_5gs::{
     OwnedGmmMessage, OwnedMessage, RegistrationRequest, ServiceRequest,
     validate_security_protected_inner_message,
 };
-use crate::nas_5gs::{EXTENDED_PROTOCOL_DISCRIMINATOR_5GMM, Error, Result};
+use crate::nas_5gs::{
+    EXTENDED_PROTOCOL_DISCRIMINATOR_5GMM, EXTENDED_PROTOCOL_DISCRIMINATOR_5GSM, Error, Result,
+};
 use crate::nas_5gs::{
     KeySetIdentifier, N1ModeToS1ModeNasTransparentContainer,
     OwnedS1ModeToN1ModeNasTransparentContainer, S1ModeToN1ModeNasTransparentContainer,
@@ -217,7 +219,7 @@ fn validate_message_direction(message: &Message, direction: Direction) -> Result
     match message {
         Message::Gmm(_, inner) if !inner.message_type().is_defined_in(direction) => {
             Err(Error::EncodingError(format!(
-                "the message {:?} is not defined in the direction {direction:?}",
+                "expected a message of the direction {direction:?}, found {:?}",
                 inner.message_type()
             )))
         }
@@ -296,8 +298,7 @@ impl System for FiveGs {
     type Connection = NasConnection;
     type Counts = [[NextCount; 2]; 2];
     type Accepted = [[u64; 2]; 2];
-    const NAME: &'static str = "5GS";
-    const NULL_NAMES: (&'static str, &'static str) = ("NIA0", "NEA0");
+    const NAMES: (&'static str, &'static str) = ("NIA", "NEA");
 
     fn place(connection: NasConnection) -> usize {
         // The NAS connection identifiers are 1 and 2.
@@ -937,9 +938,9 @@ impl SecurityContext {
                 | SecurityHeaderType::IntegrityProtectedWithNewFiveGNasSecurityContext
                 | SecurityHeaderType::IntegrityProtectedAndCipheredWithNewFiveGNasSecurityContext
         ) {
-            return Err(Error::SecurityRefused(
-                "expected the security header type of a protected message".into(),
-            ));
+            return Err(Error::SecurityRefused(format!(
+                "expected the security header type of a protected message, found {sht:?}"
+            )));
         }
         let mut out = Vec::with_capacity(PROTECTED_HEADER + inner_bytes.len());
         let write = |out: &mut Vec<u8>| {
@@ -1000,7 +1001,7 @@ impl SecurityContext {
     ///   does not decode or is not allowed. [`Message::answer_to_refused`]
     ///   returns the answer.
     /// - [`Error::NasCountExhausted`]: every COUNT of the direction was used.
-    /// - [`Error::BufferTooShort`], [`Error::DecodingError`] and
+    /// - [`Error::DecodingError`], [`Error::UnknownProtocolDiscriminator`] and
     ///   [`Error::ReservedSecurityHeaderType`]: this is no protected 5GMM
     ///   message.
     ///
@@ -1139,13 +1140,17 @@ impl SecurityContext {
         direction: Direction,
         connection: NasConnection,
     ) -> Result<(SecurityHeaderType, NasCount)> {
-        if data.len() < 7 {
-            return Err(Error::BufferTooShort);
+        match data.first() {
+            None | Some(&EXTENDED_PROTOCOL_DISCRIMINATOR_5GMM) => {}
+            Some(&EXTENDED_PROTOCOL_DISCRIMINATOR_5GSM) => {
+                return Err(Error::DecodingError(
+                    "expected a protected message, found a plain 5GSM message".into(),
+                ));
+            }
+            Some(&other) => return Err(Error::UnknownProtocolDiscriminator(other)),
         }
-        if data[0] != EXTENDED_PROTOCOL_DISCRIMINATOR_5GMM {
-            return Err(Error::DecodingError(
-                "expected the extended protocol discriminator 0x7e of 5GMM".into(),
-            ));
+        if data.len() < PROTECTED_HEADER {
+            return Err(crate::common::short_header(PROTECTED_HEADER, data.len()));
         }
 
         // Bits 8-5 of octet 2 are a spare half octet (Figure 9.1.1-2).
@@ -1158,7 +1163,9 @@ impl SecurityContext {
         }
 
         if data.len() == PROTECTED_HEADER {
-            return Err(Error::BufferTooShort);
+            return Err(Error::DecodingError(
+                "expected a message after the security header, found none".into(),
+            ));
         }
 
         // TS 24.501 §4.4.3.3 commits the received NAS COUNT after successful
@@ -1368,9 +1375,12 @@ impl SecurityContext {
         let (nea, nia) = (self.core.ciphering, self.core.integrity);
         if codes != (u8::from(nea), u8::from(nia)) {
             return Err(Error::SecurityRefused(format!(
-                "the container selects the 5GS ciphering algorithm {} and the integrity \
-                 algorithm {}, and the context has {nea:?} and {nia:?}",
-                codes.0, codes.1
+                "invalid algorithms: expected NEA{} and NIA{} of the context, found NEA{} and \
+                 NIA{}",
+                u8::from(nea),
+                u8::from(nia),
+                codes.0,
+                codes.1
             )));
         }
         let count = self.core.count(downlink, three_gpp).to_send()?;
@@ -3183,13 +3193,25 @@ mod tests {
             let error = receiver
                 .unprotect(short, Direction::Downlink, NasConnection::ThreeGpp)
                 .unwrap_err();
-            assert!(matches!(error, Error::BufferTooShort), "{error:?}");
+            let expected = match short.len() {
+                7 => {
+                    "cannot decode: expected a message after the security header, found none".into()
+                }
+                found => format!(
+                    "cannot decode: expected at least 7 octets of a security header, found {found}"
+                ),
+            };
+            assert_eq!(error.to_string(), expected);
         }
-        let short = [0x2e, 0x01, 0, 0, 0, 0];
+        // A message of 4G names its decoder, whatever its length
         let error = receiver
-            .unprotect(&short, Direction::Downlink, NasConnection::ThreeGpp)
+            .unprotect(&[0x27, 0x01], Direction::Downlink, NasConnection::ThreeGpp)
             .unwrap_err();
-        assert!(matches!(error, Error::BufferTooShort), "{error:?}");
+        assert_eq!(
+            error.to_string(),
+            "unknown protocol discriminator 0x27, which starts an EMM message: decode it with \
+             `nas_eps`"
+        );
         assert_eq!(
             receiver.count_ref(Direction::Downlink, NasConnection::ThreeGpp),
             0

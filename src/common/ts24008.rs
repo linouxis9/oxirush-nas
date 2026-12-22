@@ -199,7 +199,8 @@ pub(crate) fn gprs_timer_octet_from_seconds(
             .then(|| (u8::from(unit)) << 5 | (seconds / step) as u8)
     })
     .ok_or_else(|| {
-        let expected = "up to 31 times 2 seconds, 1 minute or 6 minutes";
+        let expected =
+            "a multiple of 2 s up to 62 s, of 1 min up to 31 min, or of 6 min up to 186 min";
         crate::common::ValueError::value(member, seconds, expected)
     })
 }
@@ -226,7 +227,8 @@ pub(crate) fn gprs_timer3_octet_from_seconds(
             .then(|| (u8::from(unit)) << 5 | (seconds / step) as u8)
     })
     .ok_or_else(|| {
-        let expected = "up to 31 times 2 or 30 seconds, 1 or 10 minutes, or 1 or 10 hours";
+        let expected = "a multiple of 2 s up to 62 s, of 30 s up to 930 s, of 1 min up to 31 min, of 10 min \
+                        up to 310 min, of 1 h up to 31 h, or of 10 h up to 310 h";
         crate::common::ValueError::value(member, seconds, expected)
     })
 }

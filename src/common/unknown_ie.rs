@@ -217,14 +217,19 @@ impl crate::common::readable::Readable for UnknownIes {
         oxirush_utils::tree::Value::Array(ies.collect())
     }
 
-    fn read(value: &oxirush_utils::tree::Value) -> core::result::Result<Self, String> {
+    fn read(
+        value: &oxirush_utils::tree::Value,
+    ) -> core::result::Result<Self, crate::common::refusal::Refusal> {
         use crate::common::readable::{invalid_type, member, members};
         let items = (value.as_array()).ok_or_else(|| invalid_type(value, "a list"))?;
         let mut ies = UnknownIes::new();
-        for item in items {
-            let read = members(item, "UnknownIe", &["iei", "data"])?;
-            let iei: u8 = member(read[0], "iei")?;
-            let data: Vec<u8> = member(read[1], "data")?;
+        for (at, item) in items.iter().enumerate() {
+            let read = || {
+                let read = members(item, "UnknownIe", &["iei", "data"])?;
+                Ok((member(read[0], "iei")?, member(read[1], "data")?))
+            };
+            let read: Result<(u8, Vec<u8>), crate::common::refusal::Refusal> = read();
+            let (iei, data) = read.map_err(|error| error.at(at))?;
             ies.push(iei, &data);
         }
         Ok(ies)

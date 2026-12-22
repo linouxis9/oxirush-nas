@@ -251,9 +251,10 @@ impl fmt::Display for Error {
                 write!(f, "the message is authentic, but it is refused: {error}")
             }
             Self::SecurityRefused(why) => f.write_str(why),
-            Self::IntegrityCheckFailed => {
-                f.write_str("the message authentication code does not match")
-            }
+            Self::IntegrityCheckFailed => f.write_str(
+                "the message authentication code does not match: the message was changed or \
+                     repeated, or the key, the algorithms or the direction differ",
+            ),
         }
     }
 }
@@ -282,8 +283,8 @@ impl core::error::Error for Error {
 /// assert_eq!(reject(600).unwrap(), [0x7e, 0x00, 0x44, 0x16, 0x5f, 0x01, 0x2a]);
 /// assert_eq!(
 ///     reject(601).unwrap_err().to_string(),
-///     "cannot encode: invalid seconds: expected up to 31 times 2 seconds, 1 minute or 6 minutes, \
-///      found 601"
+///     "cannot encode: invalid seconds: expected a multiple of 2 s up to 62 s, of 1 min up to \
+///      31 min, or of 6 min up to 186 min, found 601"
 /// );
 /// ```
 impl From<crate::common::ValueError> for Error {
@@ -354,6 +355,14 @@ impl fmt::Display for IeFault {
             Self::Syntax => "has a malformed value",
         })
     }
+}
+
+/// The error of a message whose IE `ie`, of half an octet, has the value `value`.
+#[cold]
+pub(crate) fn wide_half_octet(value: u8, ie: &str) -> Error {
+    Error::EncodingError(format!(
+        "expected at most 0x0f, found {value:#04x} at /nas/{ie}"
+    ))
 }
 
 /// The text of [`Error::UnknownProtocolDiscriminator`]. It names the other

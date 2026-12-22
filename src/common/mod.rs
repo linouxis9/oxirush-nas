@@ -37,6 +37,8 @@ pub(crate) mod names;
 mod plmn;
 #[cfg(feature = "tree")]
 pub(crate) mod readable;
+#[cfg(feature = "tree")]
+pub(crate) mod refusal;
 #[cfg(feature = "security")]
 mod security;
 pub(crate) mod timers;
@@ -53,6 +55,7 @@ pub use codec::{
 };
 pub(crate) use codec::{
     Faults, Keeping, Reader, Reading, Writer, decode_boxed, decode_keeping, too_short, trailing,
+    wide_half_octet,
 };
 pub use direction::Direction;
 pub(crate) use identity::{of_type, receiver_identity};
@@ -75,7 +78,7 @@ pub use oxirush_utils::fields::Octets;
 pub use plmn::Plmn;
 pub(crate) use plmn::{TaiParts, plmn_at, plmn_sequence_ie};
 #[cfg(feature = "security")]
-pub(crate) use security::{Core, Keys, NextCount, System};
+pub(crate) use security::{Core, Keys, NextCount, System, short_header};
 #[cfg(feature = "security")]
 pub use security::{MAX_REPLAY_WINDOW, replayed_count};
 pub(crate) use unknown_ie::{

@@ -1124,23 +1124,23 @@ fn check_esm_message_container(
     }
 }
 
-fn check_eps_ie(
+/// Adds the finding of `field` if its value `found` is not `least` to `most`.
+fn check_range(
     errors: &mut Vec<ValidationError>,
     field: &'static str,
-    actual: usize,
-    minimum: usize,
-    maximum: Option<usize>,
+    found: u8,
+    least: u8,
+    most: u8,
 ) {
-    if actual < minimum || maximum.is_some_and(|maximum| actual > maximum) {
-        let message = match maximum {
-            Some(most) if most == minimum => format!("expected {most}, found {actual}"),
-            Some(most) => format!("expected {minimum} to {most}, found {actual}"),
-            None => format!("expected at least {minimum} octets, found {actual}"),
+    if !(least..=most).contains(&found) {
+        let expected = match least == most {
+            true => format!("{most}"),
+            false => format!("{least} to {most}"),
         };
         errors.push(ValidationError {
             severity: Severity::Error,
             field,
-            message,
+            message: format!("expected {expected}, found {found}"),
         });
     }
 }
@@ -1154,6 +1154,16 @@ fn check_eps_ie_valid(
 ) {
     if !valid {
         errors.push(invalid_ie(field, rule));
+    }
+}
+
+/// The finding of a data container of an EMM TRANSPORT that is too short: each type of
+/// container has at least two octets (table 8.2.35.1.1).
+fn short_container(field: &'static str, octets: &[u8]) -> ValidationError {
+    ValidationError {
+        severity: Severity::Error,
+        field,
+        message: format!("expected at least 2 octets, found {}", octets.len()),
     }
 }
 
@@ -1177,26 +1187,21 @@ impl Validate for EmmTransport<'_> {
             });
         }
         if let Some(data) = &self.data_container {
-            check_eps_ie(&mut errors, "data_container", data.len() + 1, 2, None);
-            check_eps_ie_valid(
-                &mut errors,
-                "data_container",
-                valid_emm_data_container(data, false),
-                "the EMM TRANSPORT data container of its direction",
-            );
+            match data.len() {
+                0 | 1 => errors.push(short_container("data_container", data)),
+                _ => check_eps_ie_valid(
+                    &mut errors,
+                    "data_container",
+                    valid_emm_data_container(data, false),
+                    "the EMM TRANSPORT data container of its direction",
+                ),
+            }
         }
-        // Table 8.2.35.1.1: the data container has at least two octets, and
-        // ciphering keeps the length.
-        if self
-            .protected_payload
-            .as_ref()
-            .is_some_and(|payload| payload.len() < 2)
+        // Ciphering keeps the length
+        if let Some(payload) = &self.protected_payload
+            && payload.len() < 2
         {
-            errors.push(ValidationError {
-                severity: Severity::Error,
-                field: "protected_payload",
-                message: "expected at least 2 octets".into(),
-            });
+            errors.push(short_container("protected_payload", payload));
         }
         errors
     }
@@ -1334,20 +1339,15 @@ impl Validate for Message<'_> {
 impl Validate for ServiceRequest {
     fn validate(&self) -> Vec<ValidationError> {
         let mut errors = Vec::new();
-        check_eps_ie(
+        let ksi = self.ksi_and_sequence_number >> 5;
+        check_range(
             &mut errors,
             "security_header_type",
-            self.security_header_type as usize,
+            self.security_header_type,
             12,
-            Some(12),
+            12,
         );
-        check_eps_ie(
-            &mut errors,
-            "nas_key_set_identifier",
-            (self.ksi_and_sequence_number >> 5) as usize,
-            0,
-            Some(6),
-        );
+        check_range(&mut errors, "nas_key_set_identifier", ksi, 0, 6);
         errors
     }
 }

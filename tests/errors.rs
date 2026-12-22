@@ -154,42 +154,42 @@ fn a_mistake_says_what_to_write_instead() {
         // message, or the nearest of them
         assert_eq!(
             five_gs(tree!({"message-type": "5gmm-status", "5gmm-cause": 22, "t3346": 60})),
-            "cannot encode: unknown IE \"t3346\", expected one of 5gmm-cause"
+            "cannot encode: unknown IE \"t3346\", expected one of `5gmm-cause` at /nas"
         );
         assert_eq!(
             five_gs(tree!({
                 "message-type": "registration-reject", "5gmm-cause": 22, "t3346": 60
             })),
-            "cannot encode: unknown IE \"t3346\", expected one of 16, such as t3346-value"
+            "cannot encode: unknown IE \"t3346\", expected one of 16, such as `t3346-value` at /nas"
         );
         // A cause by its number in a text, as the specifications write it
         assert_eq!(
             five_gs(tree!({"message-type": "5gmm-status", "5gmm-cause": "#22"})),
-            "cannot encode: unknown name \"#22\": write a number without quotes, as 22 in \
-             `5gmm-cause`"
+            "cannot encode: expected a number without quotes, as 22, found \"#22\" at \
+             /nas/5gmm-cause"
         );
         // A message of the other system, and a misspelt one
         assert_eq!(
             five_gs(tree!({"message-type": "attach-reject", "emm-cause": "illegal-ue"})),
-            "cannot encode: unknown 5GS message \"attach-reject\": it is an EPS message, use \
-             `nas_eps`"
+            "cannot encode: unknown 5GS message \"attach-reject\" (it is an EPS message: use \
+             `nas_eps`) at /nas/message-type"
         );
         assert_eq!(
             eps(tree!({"message-type": "registration-reject", "5gmm-cause": 22})),
-            "cannot encode: unknown EPS message \"registration-reject\": it is a 5GS message, use \
-             `nas_5gs`"
+            "cannot encode: unknown EPS message \"registration-reject\" (it is a 5GS message: use \
+             `nas_5gs`) at /nas/message-type"
         );
         // A name near none: the first names, and how many more
         let far = eps(tree!({"message-type": "qqq", "emm-cause": "illegal-ue"}));
         assert!(
             far.starts_with("cannot encode: unknown message \"qqq\", expected one of ")
-                && far.ends_with(" and 51 more"),
+                && far.ends_with(" and 51 more at /nas/message-type"),
             "{far}"
         );
         assert_eq!(
             eps(tree!({"message-type": "atach-reject", "emm-cause": "illegal-ue"})),
             "cannot encode: unknown message \"atach-reject\", expected one of 59, such as \
-             attach-reject"
+             `attach-reject` at /nas/message-type"
         );
     }
 }
@@ -1085,9 +1085,7 @@ fn a_tree_out_of_range_is_refused_in_the_words_of_the_crate() {
     });
     let refused = f::Message::from_tree(command).unwrap_err().to_string();
     assert!(
-        refused.ends_with(
-            "expected a number from 0 to 255, found 300 in `sst` in entry 0 in `allowed-nssai`"
-        ),
+        refused.ends_with("expected a number from 0 to 255, found 300 at /nas/allowed-nssai/0/sst"),
         "{refused}"
     );
     let reject = f::Message::decode_owned(&hex::decode("7e0044165f012a").unwrap()).unwrap();
@@ -1095,7 +1093,7 @@ fn a_tree_out_of_range_is_refused_in_the_words_of_the_crate() {
     edit["5gmm-cause"] = tree!({"octets": "ffff"});
     assert_eq!(
         reject.with_tree(edit).unwrap_err().to_string(),
-        "cannot encode: expected one octet, found \"ffff\" in `5gmm-cause`"
+        "cannot encode: expected one octet, found \"ffff\" at /nas/5gmm-cause/octets"
     );
 }
 
@@ -1110,14 +1108,14 @@ fn a_security_context_refuses_what_it_does_not_do() {
     assert!(matches!(error, Error::SecurityRefused(_)));
     assert_eq!(
         error.to_string(),
-        "5GS NIA0 does not protect the message: expected NEA0 with it"
+        "invalid algorithms: expected NEA0 with NIA0, found NEA2"
     );
     let kasme = e::KAsme::new(&[0x11; 32]);
     let (eia0, eea2) = (Algorithm::Null, Algorithm::Aes);
     let error = e::SecurityContext::from_fresh_kasme(&kasme, eia0, eea2).unwrap_err();
     assert_eq!(
         error.to_string(),
-        "EPS EIA0 does not protect the message: expected EEA0 with it"
+        "invalid algorithms: expected EEA0 with EIA0, found EEA2"
     );
 }
 

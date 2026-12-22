@@ -17,7 +17,7 @@
 
 //! PLMN identity shared by 5GS and EPS NAS information elements.
 
-use crate::prelude::*;
+use crate::common::{ValueError, within};
 pub use oxirush_utils::identity::Plmn;
 
 /// The PLMN identity in the first three of `octets`, in the order of TS 24.008
@@ -34,15 +34,15 @@ pub(crate) trait TaiParts: Sized {
     /// The PLMN and the TAC.
     fn parts(&self) -> (Plmn, u32);
     /// The TAI of a PLMN and a TAC, or why there is none.
-    fn of(plmn: Plmn, tac: u32) -> Result<Self, String>;
+    fn of(plmn: Plmn, tac: u32) -> Result<Self, ValueError>;
 }
 
 impl TaiParts for oxirush_utils::identity::Tai5gs {
     fn parts(&self) -> (Plmn, u32) {
         (self.plmn(), self.tac())
     }
-    fn of(plmn: Plmn, tac: u32) -> Result<Self, String> {
-        Self::new(plmn, tac).map_err(|error| error.to_string())
+    fn of(plmn: Plmn, tac: u32) -> Result<Self, ValueError> {
+        Ok(Self::new(plmn, tac)?)
     }
 }
 
@@ -50,11 +50,8 @@ impl TaiParts for oxirush_utils::identity::TaiEps {
     fn parts(&self) -> (Plmn, u32) {
         (self.plmn(), self.tac().into())
     }
-    fn of(plmn: Plmn, tac: u32) -> Result<Self, String> {
-        match u16::try_from(tac) {
-            Ok(tac) => Ok(Self::new(plmn, tac)),
-            Err(_) => Err(format!("invalid tac: expected 0 to 65535, found {tac}")),
-        }
+    fn of(plmn: Plmn, tac: u32) -> Result<Self, ValueError> {
+        within("tac", tac, 0, u16::MAX.into()).map(|tac| Self::new(plmn, tac as u16))
     }
 }
 

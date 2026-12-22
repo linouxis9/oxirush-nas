@@ -349,7 +349,7 @@ fn a_message_that_does_not_end_where_it_lacks_an_ie_is_not_written() {
         refused(tree!({"message-type": "authentication-request", "abba": {"octets": "0000"}}));
     assert_eq!(
         error,
-        "expected no IE after the missing `ngksi`, found `abba`"
+        "expected no IE after the missing `ngksi`, found `abba` at /nas"
     );
     // ... without its ABBA, with an optional IE
     let error = refused(tree!({
@@ -359,7 +359,7 @@ fn a_message_that_does_not_end_where_it_lacks_an_ie_is_not_written() {
     }));
     assert_eq!(
         error,
-        "expected no IE after the missing `abba`, found `authentication-parameter-rand`"
+        "expected no IE after the missing `abba`, found `authentication-parameter-rand` at /nas"
     );
     // ... with every mandatory IE
     let error = refused(tree!({
@@ -384,7 +384,7 @@ fn a_message_that_does_not_end_where_it_lacks_an_ie_is_not_written() {
         "message-type": "authentication-request",
         "ngksi": {"native": 1}
     }));
-    assert!(error.contains("cannot be protected"), "{error}");
+    assert!(error.ends_with("expected no security header for a message that ends before a mandatory IE at /nas/security-header"), "{error}");
 
     // ATTACH REQUEST with its attach type and without its eKSI
     let error = match nas_eps::Message::write_incomplete(tree!({

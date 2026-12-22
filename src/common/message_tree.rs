@@ -20,8 +20,9 @@
 //! value does not write the IE back.
 
 use crate::common::readable::{self, letters, letters_of, same_name};
+use crate::common::refusal::Refusal;
 use crate::common::ts24008::{Pco, PcoDirection, PcoEntry};
-use crate::common::{Plmn, ValueError, within};
+use crate::common::{Encode, Error, Plmn, ValueError, within};
 use crate::nas_5gs::{
     GsmCauseValue, QosFlowDescription, QosFlowDescriptions, QosRule, QosRules, SNssai,
     SNssaiContents, SessionAmbr, SessionAmbrValue,
@@ -46,7 +47,7 @@ pub(crate) trait Decoded: Readable + Valued + Clone + PartialEq {
 
     /// This IE with the octets of `value`, in `scope`. The IE that comes
     /// back decodes to `value`: what an IE cannot carry is an error.
-    fn with_decoded(&self, value: &Value, scope: Scope) -> Result<Self, String>;
+    fn with_decoded(&self, value: &Value, scope: Scope) -> Result<Self, Refusal>;
 
     /// The IE without octets yet, as a message that is written alone has it
     /// before its value is written.
@@ -99,11 +100,11 @@ pub(crate) trait Ie {
 
     /// The IE with the octets of `value`, of the type of the field of the
     /// message that holds this one ([`Slot::put`]).
-    fn encoded_ie(&self, value: &Value, scope: Scope) -> Result<Box<dyn Any>, String>;
+    fn encoded_ie(&self, value: &Value, scope: Scope) -> Result<Box<dyn Any>, Refusal>;
 
     /// The value of the octets of the IE that `value` writes.
     #[cfg(test)]
-    fn encoded_value(&self, value: &Value, scope: Scope) -> Result<Option<Value>, String>;
+    fn encoded_value(&self, value: &Value, scope: Scope) -> Result<Option<Value>, Refusal>;
 
     /// Whether `value` writes this IE back: the IE that it writes alone,
     /// without octets before it, means what this one means.
@@ -134,14 +135,14 @@ impl<T: Decoded> Ie for T {
         self.decoded(scope)
     }
 
-    fn encoded_ie(&self, value: &Value, scope: Scope) -> Result<Box<dyn Any>, String> {
+    fn encoded_ie(&self, value: &Value, scope: Scope) -> Result<Box<dyn Any>, Refusal> {
         Ok(Box::new(
             hiding::<T, _>(|| self.with_decoded(value, scope))?.kept(),
         ))
     }
 
     #[cfg(test)]
-    fn encoded_value(&self, value: &Value, scope: Scope) -> Result<Option<Value>, String> {
+    fn encoded_value(&self, value: &Value, scope: Scope) -> Result<Option<Value>, Refusal> {
         Ok(self.with_decoded(value, scope)?.decoded(scope))
     }
 
@@ -201,7 +202,7 @@ impl<'a, T> ViaNoDecoded<'a> for &DecodedProbe<'a, T> {
 pub(crate) struct WrittenProbe<T>(pub core::marker::PhantomData<T>);
 
 /// How the IE that a value writes is made.
-pub(crate) type Writer<T> = fn(&Value) -> Result<T, String>;
+pub(crate) type Writer<T> = fn(&Value) -> Result<T, Refusal>;
 
 /// Selected for an IE type that implements [`Decoded`].
 pub(crate) trait ViaWritten<T> {
@@ -238,7 +239,10 @@ pub(crate) fn ie_shown(ie: Option<&dyn Ie>, octets: &dyn Shown) -> Value {
 
 /// The IE of the type `T` that the tree `value` of an IE writes: by its
 /// `octets`, or by its value with `writer` where the type has one.
-pub(crate) fn ie_written<T: Valued>(value: &Value, writer: Option<Writer<T>>) -> Result<T, String> {
+pub(crate) fn ie_written<T: Valued>(
+    value: &Value,
+    writer: Option<Writer<T>>,
+) -> Result<T, Refusal> {
     let octets = value.as_object().filter(|value| value.len() == 1);
     if let Some(octets) = octets.and_then(|value| value.get("octets")) {
         let mut ie = T::blank();
@@ -248,7 +252,7 @@ pub(crate) fn ie_written<T: Valued>(value: &Value, writer: Option<Writer<T>>) ->
     }
     match writer {
         Some(write) => write(value),
-        None => Err("the value of this IE cannot be read: its tree is its `octets`".into()),
+        None => Err("expected the `octets` of the IE, whose value cannot be read".into()),
     }
 }
 
@@ -300,7 +304,7 @@ macro_rules! ie_tree {
                 use $crate::common::message_tree::{ViaNoWritten, ViaWritten, WrittenProbe};
                 let writer = (&WrittenProbe::<Self>(core::marker::PhantomData)).writer();
                 $crate::common::message_tree::ie_written(value, writer)
-                    .map_err(|why| reading.refuse(oxirush_utils::tree::ErrorKind::Value, why))
+                    .map_err(|error| error.record(reading, value))
             }
         }
 
@@ -401,16 +405,28 @@ impl Shown for crate::common::Octets<'_> {
 
 /// The octets that `octets`, in hexadecimal, write in the value of an IE
 /// whose value is a number of `size` octets, or octets.
-pub(crate) fn octets_value(octets: &Value, size: usize) -> Result<Vec<u8>, String> {
+pub(crate) fn octets_value(octets: &Value, size: usize) -> Result<Vec<u8>, Refusal> {
     let written = (octets.as_str())
         .and_then(oxirush_utils::tree::unhex)
-        .ok_or("expected octets in hexadecimal")?;
+        .ok_or_else(|| Refusal::from("expected octets in hexadecimal").at("octets"))?;
+    let refused = |why: String| Err(Refusal::from(why).at("octets"));
     match size {
         1 | 2 if written.len() == size => Ok(written),
-        1 => Err(format!("expected one octet, found {octets}")),
-        2 => Err(format!("expected two octets, found {octets}")),
+        1 => refused(format!("expected one octet, found {octets}")),
+        2 => refused(format!("expected two octets, found {octets}")),
         _ => Ok(written),
     }
+}
+
+/// The octets of `written`, the member `name` of a tree, which has `octets` alone.
+pub(crate) fn octets_member(written: &Value, name: &str) -> Result<Vec<u8>, Refusal> {
+    let octets = (written.as_object().filter(|written| written.len() == 1))
+        .and_then(|written| written.get("octets"));
+    let read = match octets {
+        Some(octets) => octets_value(octets, 0),
+        None => Err("expected `octets` alone".into()),
+    };
+    read.map_err(|error| error.at(name))
 }
 
 /// What visits the IEs that a message has.
@@ -524,12 +540,12 @@ pub(crate) trait TreeMessage: Clone + PartialEq {
 
     /// Give the plain message, read through a security header, the header
     /// of the readable serde form `header`.
-    fn set_header(&mut self, header: &Value) -> Result<(), String>;
+    fn set_header(&mut self, header: &Value) -> Result<(), Refusal>;
 
     /// Give the message the security header of the readable serde form
     /// `header`, and a message that is ciphered the octets of the readable
     /// serde form `ciphered`.
-    fn set_protection(&mut self, header: &Value, ciphered: Option<&Value>) -> Result<(), String>;
+    fn set_protection(&mut self, header: &Value, ciphered: Option<&Value>) -> Result<(), Refusal>;
 
     /// The message of the variant `family` of the enum that holds the
     /// message struct of the variant `kind`, as a tree that describes it
@@ -548,7 +564,7 @@ pub(crate) trait TreeMessage: Clone + PartialEq {
     fn decided(
         container: Option<&str>,
         kind: Option<&Value>,
-    ) -> Result<Vec<(&'static str, Value)>, String>;
+    ) -> Result<Vec<(&'static str, Value)>, Refusal>;
 
     /// This message, which has nothing in it yet, ready for the members
     /// `members` of a tree: with the IE that says how another one is read.
@@ -568,9 +584,14 @@ pub(crate) trait TreeMessage: Clone + PartialEq {
     const SPARE: &'static [&'static str] = &[];
 
     /// Why the header of this plain message is not one that the message is
-    /// sent with: the member, what it is and what it can be.
-    fn refused_header(&self) -> Option<String> {
+    /// sent with.
+    fn refused_header(&self) -> Option<Refusal> {
         None
+    }
+
+    /// Whether the security header of this message encodes, if it has one.
+    fn protection_encodes(&self) -> bool {
+        true
     }
 
     /// The members of the tree of a message that has no table, as
@@ -622,7 +643,7 @@ impl Scope {
 
     /// What an edit is told of a message that is too far in.
     pub(crate) const REFUSED: &'static str =
-        "too many containers inside each other: write the `octets` of the message";
+        "too many containers inside each other (write the `octets` of the message)";
 
     /// The IEs of a message in this place that was sent in `direction`, or
     /// of one whose type does not say.
@@ -815,10 +836,13 @@ impl ConfigurationUnit {
 
     /// The container that the unit is in a message sent in `direction`, or
     /// why it is none: a unit of the other direction.
-    fn entry(&self, direction: PcoDirection) -> Result<PcoEntry, String> {
+    fn entry(&self, direction: PcoDirection) -> Result<PcoEntry, Refusal> {
         use PcoDirection::{Downlink, Uplink};
         let value = |octets: Result<Vec<u8>, ValueError>| {
-            octets.map_err(|error| format!("{} in `{}`", refused(error), self.name()))
+            octets.map_err(|error| {
+                let written = readable::to_value(self).unwrap_or_default();
+                Refusal::of(error, &written)
+            })
         };
         let (sent, identifier, contents) = match self {
             Self::ImCnSubsystemSignallingFlag => (None, 0x0002, Vec::new()),
@@ -896,7 +920,7 @@ impl ConfigurationUnit {
                 let expected = Self::named(identifier, direction);
                 let (name, sent, direction) = (self.name(), towards(sent), towards(direction));
                 let found = format!("found `{name}` of the direction {sent}");
-                Err(match expected {
+                let why = match expected {
                     Some(expected) => {
                         format!("expected `{expected}` in the direction {direction}, {found}")
                     }
@@ -904,7 +928,8 @@ impl ConfigurationUnit {
                         "expected a unit of the direction {direction}, {found}, and no unit has \
                          its identifier 0x{identifier:04x}"
                     ),
-                })
+                };
+                Err(why.into())
             }
             _ => Ok(PcoEntry {
                 identifier,
@@ -947,12 +972,13 @@ impl ConfigurationUnit {
 
     /// The options that have `units` in the message of `scope`, and its
     /// direction; or why they are none.
-    pub(crate) fn options(units: &[Self], scope: Scope) -> Result<(Pco, PcoDirection), String> {
+    pub(crate) fn options(units: &[Self], scope: Scope) -> Result<(Pco, PcoDirection), Refusal> {
         let direction = scope.direction().ok_or(
             "the message type does not give the direction, which the names of the units depend \
-             on: write the `octets`",
+             on (write the `octets`)",
         )?;
-        let entries = units.iter().map(|unit| unit.entry(direction));
+        let entries = (units.iter().enumerate())
+            .map(|(at, unit)| unit.entry(direction).map_err(|error| error.at(at)));
         let options = Pco {
             configuration_protocol: 0,
             entries: entries.collect::<Result<_, _>>()?,
@@ -963,17 +989,19 @@ impl ConfigurationUnit {
     /// Why no IE has `options` in a message sent in `direction`: a
     /// container that cannot have its contents there, or what `error` says
     /// of the octets of a unit or of the units together.
-    pub(crate) fn unfit(options: &Pco, direction: PcoDirection, error: ValueError) -> String {
-        let wrong = (options.entries.iter()).find(|entry| !entry.is_well_formed(direction));
-        match wrong {
-            Some(entry) => format!(
-                "invalid container 0x{:04x}: the contents `{}` are not allowed in the direction {}",
-                entry.identifier,
-                entry.shown(),
-                towards(direction)
-            ),
-            None => refused(error),
-        }
+    pub(crate) fn unfit(options: &Pco, direction: PcoDirection, error: ValueError) -> Refusal {
+        let wrong = (options.entries.iter()).position(|entry| !entry.is_well_formed(direction));
+        let Some(at) = wrong else {
+            return error.into();
+        };
+        let entry = &options.entries[at];
+        let why = format!(
+            "invalid container 0x{:04x}: the contents `{}` are not allowed in the direction {}",
+            entry.identifier,
+            entry.shown(),
+            towards(direction)
+        );
+        Refusal::from(why).at(at)
     }
 }
 
@@ -1019,7 +1047,7 @@ macro_rules! configuration_options_ie {
                 &self,
                 value: &oxirush_utils::tree::Value,
                 scope: $crate::common::message_tree::Scope,
-            ) -> core::result::Result<Self, String> {
+            ) -> core::result::Result<Self, $crate::common::refusal::Refusal> {
                 use $crate::common::readable::{from_value, to_value};
                 use $crate::common::message_tree::{ConfigurationUnit, carried};
                 let units: Vec<ConfigurationUnit> = from_value(value)?;
@@ -1079,11 +1107,11 @@ fn unknown_text(unknown: &crate::common::UnknownIes) -> String {
 }
 
 /// The IEs that the member `written` of a tree has, each by its octets.
-fn unknown_ies(written: &Value) -> Result<crate::common::UnknownIes, String> {
+fn unknown_ies(written: &Value) -> Result<crate::common::UnknownIes, Refusal> {
     let refused = || {
-        format!(
-            "invalid {UNKNOWN_IES}: expected the octets of each IE in hexadecimal, with its \
-             IEI first and a space between two IEs"
+        Refusal::from(
+            "expected the octets of each IE in hexadecimal, with its IEI first and a space \
+             between two IEs",
         )
     };
     let text = match Form::of(written)? {
@@ -1120,7 +1148,7 @@ enum Form<'v> {
 
 impl<'v> Form<'v> {
     /// What the member `written` writes: `null` writes nothing.
-    fn of(written: &'v Value) -> Result<Self, String> {
+    fn of(written: &'v Value) -> Result<Self, Refusal> {
         let octets = written.as_object().filter(|written| written.len() == 1);
         match octets.and_then(|written| written.get("octets")) {
             Some(Value::Null) => {
@@ -1165,10 +1193,13 @@ fn is_type_written(kind: &Value) -> bool {
 
 /// The `message-type` that the members `members` of a tree write, as a name
 /// or the number of one.
-fn written_type(members: &Map) -> Result<Option<&Value>, String> {
+fn written_type(members: &Map) -> Result<Option<&Value>, Refusal> {
     match (members.iter()).find(|(name, _)| same_name(name, "message-type")) {
         Some((_, kind)) if is_type_written(kind) => Ok(Some(kind)),
-        Some(_) => Err("invalid message-type: expected a name or a number".into()),
+        Some((_, other)) => {
+            let expected = "a name or a number";
+            Err(readable::invalid_type(other, expected).at("message-type"))
+        }
         None => Ok(None),
     }
 }
@@ -1181,12 +1212,12 @@ fn typed<M: TreeMessage>(
     members: &Map,
     container: Option<&str>,
     scope: Scope,
-) -> Result<Vec<(&'static str, Value)>, String> {
+) -> Result<Vec<(&'static str, Value)>, Refusal> {
     let given = M::decided(container, written_type(members)?)?;
     for (name, written) in members {
         if let Some(inner) = message_of(written) {
             let inside = scope.inside().ok_or(Scope::REFUSED)?;
-            typed::<M>(inner, Some(name), inside)?;
+            typed::<M>(inner, Some(name), inside).map_err(|error| error.at(name))?;
         }
     }
     Ok(given)
@@ -1201,13 +1232,18 @@ fn message_of(written: &Value) -> Option<&Map> {
         .then_some(members)
 }
 
+/// The refusal of the `message-type` `kind`, which names no message.
+pub(crate) fn unknown_type(kind: impl core::fmt::Debug) -> Refusal {
+    Refusal::from(format!("unknown message {kind:?}")).at("message-type")
+}
+
 /// The name of the `message-type` `kind` that a tree writes, by its name or
 /// by the number that a message of `M` has a name for.
-pub(crate) fn type_named<M: TreeMessage>(kind: &Value) -> Result<String, String> {
+pub(crate) fn type_named<M: TreeMessage>(kind: &Value) -> Result<String, Refusal> {
     match kind.as_u64() {
         Some(number) => M::header_name("message-type", number)
             .and_then(|named| named.as_str().map(str::to_string))
-            .ok_or_else(|| format!("unknown message {number}")),
+            .ok_or_else(|| unknown_type(number)),
         None => Ok(kind.as_str().unwrap_or_default().to_string()),
     }
 }
@@ -1218,7 +1254,7 @@ pub(crate) fn type_named<M: TreeMessage>(kind: &Value) -> Result<String, String>
 pub(crate) fn typed_members<M: TreeMessage>(
     tree: Value,
     scope: Scope,
-) -> Result<(Map, Option<String>), String> {
+) -> Result<(Map, Option<String>), Refusal> {
     let Value::Object(mut members) = tree else {
         return Err("expected an object with a `message-type` and the IEs by name".into());
     };
@@ -1240,7 +1276,7 @@ pub(crate) fn alone<M: TreeMessage>(
     kind: &str,
     members: Map,
     scope: Scope,
-) -> Result<M, String> {
+) -> Result<M, Refusal> {
     for family in families {
         if let Some(blank) = M::blank_of(family, kind) {
             return written(
@@ -1252,7 +1288,7 @@ pub(crate) fn alone<M: TreeMessage>(
             );
         }
     }
-    Err(format!("unknown message {kind:?}"))
+    Err(unknown_type(kind))
 }
 
 /// [`alone`] of the tree of a message that may end before a mandatory IE:
@@ -1263,7 +1299,7 @@ pub(crate) fn incomplete<M: TreeMessage>(
     kind: &str,
     members: Map,
     scope: Scope,
-) -> Result<(M, Vec<&'static str>), String> {
+) -> Result<(M, Vec<&'static str>), Refusal> {
     for family in families {
         if let Some(blank) = M::blank_of(family, kind) {
             let mut missing = Vec::new();
@@ -1272,19 +1308,37 @@ pub(crate) fn incomplete<M: TreeMessage>(
             return Ok((message, missing));
         }
     }
-    Err(format!("unknown message {kind:?}"))
+    Err(unknown_type(kind))
+}
+
+/// The octets of the IEs of `message`, which ends before the first of `missing`, the
+/// mandatory IEs that its tree leaves out.
+pub(crate) fn start<M: TreeMessage>(
+    message: &M,
+    missing: &[&'static str],
+) -> Result<Vec<u8>, Refusal> {
+    let body = message.body().ok_or("expected a plain message")?;
+    let mut octets = Vec::new();
+    match body.encode_mandatory(&mut octets, ends_before(body, missing)?) {
+        Ok(()) => Ok(octets),
+        Err(error) => {
+            // An IE that is left out has no octets, which some IEs do not take.
+            let refused = body.refused_ie().filter(|ie| !missing.contains(ie));
+            Err(Refusal::from(error).or_at(refused))
+        }
+    }
 }
 
 /// The number of mandatory IEs of `body` that a message has where it ends
 /// before the first of `missing`, the mandatory IEs that its tree leaves
 /// out: those IEs are the last of its table, and the tree writes no IE
 /// after them, mandatory or optional.
-pub(crate) fn ends_before(
+fn ends_before(
     body: &dyn crate::common::MessageBody,
     missing: &[&'static str],
-) -> Result<usize, String> {
+) -> Result<usize, Refusal> {
     let Some(first) = missing.first() else {
-        return Err("the tree has every mandatory IE of the message: use `from_tree`".into());
+        return Err("every mandatory IE is there (use `from_tree`)".into());
     };
     let (mut mandatory, mut optional) = (Vec::new(), Vec::new());
     body.ies(Scope::NONE, &mut |field| match field.optional {
@@ -1298,26 +1352,25 @@ pub(crate) fn ends_before(
         .find(|name| !missing.contains(name))
         .or(optional.first());
     if let Some(after) = after {
-        return Err(format!(
-            "expected no IE after the missing `{first}`, found `{after}`"
-        ));
+        return Err(format!("expected no IE after the missing `{first}`, found `{after}`").into());
     }
     if !body.unknown_ies().is_empty() {
-        return Err(format!(
-            "expected no IE after the missing `{first}`, found `{UNKNOWN_IES}`"
-        ));
+        return Err(
+            format!("expected no IE after the missing `{first}`, found `{UNKNOWN_IES}`").into(),
+        );
     }
     Ok(at)
 }
 
 /// The message that the tree `tree` of a container writes alone: its
 /// `message-type` names it.
-pub(crate) fn contained<M: TreeMessage>(tree: &Value, scope: Scope) -> Result<M, String> {
-    if message_of(tree).is_none() {
-        return Err("expected the `message-type` of the message in the container".into());
+pub(crate) fn contained<M: TreeMessage>(tree: &Value, scope: Scope) -> Result<M, Refusal> {
+    const EXPECTED: &str = "expected the `message-type` of the message in the container";
+    if !tree.is_object() {
+        return Err(EXPECTED.into());
     }
     let (members, kind) = typed_members::<M>(tree.clone(), scope)?;
-    let kind = kind.ok_or("expected the `message-type` of the message in the container")?;
+    let kind = kind.ok_or(EXPECTED)?;
     let message: M = alone(M::FAMILIES, &kind, members, scope)?;
     match message.refused_header() {
         Some(refused) => Err(refused),
@@ -1326,7 +1379,11 @@ pub(crate) fn contained<M: TreeMessage>(tree: &Value, scope: Scope) -> Result<M,
 }
 
 /// `message` as the tree `tree` edits it ([`edits`]).
-pub(crate) fn edited<M: TreeMessage>(message: &M, tree: &Value, scope: Scope) -> Result<M, String> {
+pub(crate) fn edited<M: TreeMessage>(
+    message: &M,
+    tree: &Value,
+    scope: Scope,
+) -> Result<M, Refusal> {
     let edits = edits::<M>(self::tree(message, scope), tree.clone(), scope)?;
     with_edits(message, edits, scope)
 }
@@ -1458,7 +1515,7 @@ pub(crate) fn meant<M: TreeMessage>(message: &M, scope: Scope) -> M {
 #[allow(clippy::type_complexity)]
 pub(crate) fn protection_of(
     tree: Value,
-) -> Result<(Option<(Value, Option<Vec<u8>>)>, Value), String> {
+) -> Result<(Option<(Value, Option<Vec<u8>>)>, Value), Refusal> {
     let Value::Object(mut members) = tree else {
         return Ok((None, tree));
     };
@@ -1468,22 +1525,18 @@ pub(crate) fn protection_of(
     };
     let (header, ciphered) = (taken(SECURITY_HEADER), taken(CIPHERED));
     let ciphered = match ciphered {
-        Some(written) => {
-            let octets = (written.as_object().filter(|written| written.len() == 1))
-                .and_then(|written| written.get("octets")?.as_str())
-                .and_then(oxirush_utils::tree::unhex);
-            Some(octets.ok_or_else(|| format!("invalid {CIPHERED}: expected `octets` alone"))?)
-        }
+        Some(written) => Some(octets_member(&written, CIPHERED)?),
         None => None,
     };
     match (header, ciphered) {
         (None, None) => Ok((None, members.into())),
-        (None, Some(_)) => Err(format!(
-            "expected a `{SECURITY_HEADER}` with `{CIPHERED}`, found none"
-        )),
+        (None, Some(_)) => {
+            Err(format!("expected a `{SECURITY_HEADER}` with `{CIPHERED}`, found none").into())
+        }
         (Some(_), Some(_)) if !members.is_empty() => Err(format!(
             "expected only `{SECURITY_HEADER}` and `{CIPHERED}` in a ciphered message"
-        )),
+        )
+        .into()),
         (Some(header), ciphered) => Ok((Some((header, ciphered)), members.into())),
     }
 }
@@ -1493,7 +1546,7 @@ pub(crate) fn protection_of(
 pub(crate) fn security_header<H: Readable>(
     header: &Value,
     given: &[(&'static str, Value)],
-) -> Result<H, String> {
+) -> Result<H, Refusal> {
     let mut header = header.clone();
     if let Value::Object(fields) = &mut header {
         for (field, value) in given {
@@ -1502,7 +1555,36 @@ pub(crate) fn security_header<H: Readable>(
             }
         }
     }
-    readable::from_value(&header).map_err(|error| format!("{error} in `{SECURITY_HEADER}`"))
+    readable::from_value(&header).map_err(|error: Refusal| error.at(SECURITY_HEADER))
+}
+
+/// Refuses `message`, which a tree wrote, if it does not encode.
+pub(crate) fn encodes<M: TreeMessage + Encode>(message: &M) -> Result<(), Refusal> {
+    match message.encode() {
+        Ok(_) => Ok(()),
+        Err(error) => Err(unencoded(error, message)),
+    }
+}
+
+/// The refusal of `message`, which a tree wrote and which `error` says does not encode.
+/// Its place is that of the IE that does not encode, or of the security header.
+#[cold]
+pub(crate) fn unencoded<M: TreeMessage>(error: Error, message: &M) -> Refusal {
+    if let Some(refused) = message.refused_header() {
+        return refused;
+    }
+    let refused = match message.protection_encodes() {
+        true => message.body().and_then(|body| body.refused_ie()),
+        false => Some(SECURITY_HEADER),
+    };
+    Refusal::from(error).or_at(refused)
+}
+
+/// The refusal of a tree with a security header, for a message that ends before a
+/// mandatory IE.
+pub(crate) fn protected_incomplete() -> Refusal {
+    let why = "expected no security header for a message that ends before a mandatory IE";
+    Refusal::from(why).at(SECURITY_HEADER)
 }
 
 /// The members of an edit of a message, by their names as the tree has them:
@@ -1543,7 +1625,7 @@ pub(crate) fn edits<M: TreeMessage>(
     before: Value,
     tree: Value,
     scope: Scope,
-) -> Result<Edits, String> {
+) -> Result<Edits, Refusal> {
     let (Value::Object(before), Value::Object(members)) = (before, tree) else {
         return Err("expected an object of the IEs by name".into());
     };
@@ -1572,7 +1654,7 @@ pub(crate) fn edits<M: TreeMessage>(
         }
         if let Some(inner) = message_of(&written) {
             let inside = scope.inside().ok_or(Scope::REFUSED)?;
-            typed::<M>(inner, Some(&name), inside)?;
+            typed::<M>(inner, Some(&name), inside).map_err(|error| error.at(&name))?;
         }
         match edits
             .iter_mut()
@@ -1591,7 +1673,7 @@ pub(crate) fn with_edits<M: TreeMessage>(
     original: &M,
     edits: Edits,
     scope: Scope,
-) -> Result<M, String> {
+) -> Result<M, Refusal> {
     // An edit that changes nothing leaves the message as it is.
     if edits.is_empty() {
         return Ok(original.clone());
@@ -1737,7 +1819,7 @@ impl Entries {
     /// one names again.
     fn of(
         members: impl IntoIterator<Item = (Cow<'static, str>, Option<Value>)>,
-    ) -> Result<Self, String> {
+    ) -> Result<Self, Refusal> {
         let members: Vec<_> = (members.into_iter())
             .map(|(name, member)| (name, Some(member)))
             .collect();
@@ -1749,10 +1831,10 @@ impl Entries {
                 .rev()
                 .find(|&before| ends[before] == ends[at] && same_letters(&members[before].0, name));
             if let Some(before) = twice {
-                return Err(format!("duplicate member `{}`", members[before].0));
+                return Err(format!("duplicate member `{}`", members[before].0).into());
             }
         }
-        let starts = (ends.iter()).fold(0, |starts, (first, _)| starts | start(*first));
+        let starts = (ends.iter()).fold(0, |starts, (first, _)| starts | letter_bit(*first));
         Ok(Self {
             members,
             ends,
@@ -1764,7 +1846,7 @@ impl Entries {
     /// two members have the same letters.
     fn find(&self, name: &str) -> Option<usize> {
         let first = letters_of(name).next().unwrap_or(0);
-        if self.starts & start(first) == 0 {
+        if self.starts & letter_bit(first) == 0 {
             return None;
         }
         let ends = ends(name);
@@ -1791,7 +1873,7 @@ impl Entries {
 
 /// The bit of the first letter `letter` of a name, which is ASCII, in
 /// [`Entries`]: bit 0 for a name without letters.
-fn start(letter: u8) -> u128 {
+fn letter_bit(letter: u8) -> u128 {
     1 << (letter & 0x7f)
 }
 
@@ -1803,7 +1885,7 @@ fn written<M: TreeMessage>(
     mode: Mode,
     scope: Scope,
     missing: &mut Vec<&'static str>,
-) -> Result<M, String> {
+) -> Result<M, Refusal> {
     let entries = Entries::of(members.into_iter().map(|(name, entry)| (name, Some(entry))))?;
     written_entries(original, entries, mode, scope, missing)
 }
@@ -1815,7 +1897,7 @@ fn written_entries<M: TreeMessage>(
     mode: Mode,
     scope: Scope,
     missing: &mut Vec<&'static str>,
-) -> Result<M, String> {
+) -> Result<M, Refusal> {
     let (alone, edit) = (mode != Mode::Edit, mode == Mode::Edit);
     // The message is edited in place: each field that the tree writes is
     // checked first, and then written, in the order of the fields of the
@@ -1829,39 +1911,25 @@ fn written_entries<M: TreeMessage>(
         // What an edit does not write is the message's own.
         let header = match entries.remove(SECURITY_HEADER) {
             None => kept,
-            Some(None) => {
-                return Err(format!(
-                    "invalid {SECURITY_HEADER}: expected a value, found null"
-                ));
-            }
+            Some(None) => return Err(format!("missing `{SECURITY_HEADER}`").into()),
             Some(Some(written)) => match Form::of(&written) {
                 Ok(Form::Value(_)) => written,
                 Ok(Form::Octets(_)) => {
-                    return Err(format!(
-                        "invalid {SECURITY_HEADER}: expected a value, found `octets`"
-                    ));
+                    return Err(
+                        Refusal::from("expected a value, found `octets`").at(SECURITY_HEADER)
+                    );
                 }
-                Err(error) => return Err(format!("{error} in `{SECURITY_HEADER}`")),
+                Err(error) => return Err(error.at(SECURITY_HEADER)),
             },
         };
         let octets = match ciphered {
-            Some(kept) => {
-                let written = match entries.remove(CIPHERED) {
-                    None => Some(kept),
-                    Some(written) => written
-                        .as_ref()
-                        .and_then(|written| match Form::of(written) {
-                            Ok(Form::Octets(octets)) => Some(octets.clone()),
-                            _ => None,
-                        }),
-                };
-                match written.filter(|written| written.as_str().is_some_and(is_hex)) {
-                    Some(written) => Some(written),
-                    None => {
-                        return Err(format!("invalid {CIPHERED}: expected `octets` alone"));
-                    }
+            Some(kept) => Some(match entries.remove(CIPHERED) {
+                None => kept,
+                Some(written) => {
+                    let octets = octets_member(&written.unwrap_or_default(), CIPHERED)?;
+                    oxirush_utils::tree::hex(&octets).into()
                 }
-            }
+            }),
             None => None,
         };
         protection = Some((header, octets));
@@ -1877,10 +1945,12 @@ fn written_entries<M: TreeMessage>(
     // The IEs that the table of the message has no place for, when the tree
     // lists them.
     let unknown = match take(&mut entries, UNKNOWN_IES) {
-        Taken::Written(written) => Some(unknown_ies(&written)?),
+        Taken::Written(written) => {
+            Some(unknown_ies(&written).map_err(|error| error.at(UNKNOWN_IES))?)
+        }
         _ => None,
     };
-    let mut failure = None;
+    let mut failure: Option<Refusal> = None;
     let mut header = message.header();
     for (name, value) in header.iter_mut().flat_map(Value::as_object_mut).flatten() {
         let written = match take(&mut entries, name) {
@@ -1897,10 +1967,13 @@ fn written_entries<M: TreeMessage>(
                 };
                 *value = named.unwrap_or_else(|| written.clone());
             }
-            Some(Err(error)) => failure = Some(format!("{error} in `{name}`")),
+            Some(Err(error)) => refuse(&mut failure, error.at(name)),
             None if M::SPARE.contains(&name) => {}
-            None if alone => failure = Some(format!("missing `{name}`")),
-            _ => failure = Some(format!("invalid {name}: expected a value, found `octets`")),
+            None if alone => refuse(&mut failure, format!("missing `{name}`").into()),
+            _ => refuse(
+                &mut failure,
+                Refusal::from("expected a value, found `octets`").at(name),
+            ),
         }
     }
     // An optional IE that the message does not have stays out when the
@@ -1936,9 +2009,10 @@ fn written_entries<M: TreeMessage>(
             Taken::Written(written) => written,
             Taken::Out if optional => return cleared.push(name),
             Taken::Out if mode == Mode::Incomplete => return missing.push(name),
-            Taken::Out if alone => return failure = Some(format!("missing `{name}`")),
+            Taken::Out if alone => return refuse(&mut failure, format!("missing `{name}`").into()),
             Taken::Out => {
-                return failure = Some(format!("cannot remove the mandatory IE `{name}`"));
+                let why = format!("cannot remove the mandatory IE `{name}`");
+                return refuse(&mut failure, why.into());
             }
         };
         // What is written of an IE that is added is written, whatever it
@@ -1947,12 +2021,12 @@ fn written_entries<M: TreeMessage>(
         // are still the ones to send.
         let fresh = alone || added.contains(&name);
         match Form::of(&written) {
-            Err(error) => failure = Some(format!("{error} in `{name}`")),
+            Err(error) => refuse(&mut failure, error.at(name)),
             Ok(Form::Octets(octets)) => {
                 if fresh || *octets != Value::from(visited.octets.hex()) {
                     match octets_value(octets, visited.octets.size()) {
                         Ok(octets) => octets_written.push((name, octets)),
-                        Err(error) => failure = Some(format!("{error} in `{name}`")),
+                        Err(error) => refuse(&mut failure, error.at(name)),
                     }
                 }
             }
@@ -1971,7 +2045,7 @@ fn written_entries<M: TreeMessage>(
         if let Some(body) = original.body() {
             body.absent(&mut |absent, _| ie_names.push(absent));
         }
-        return Err(readable::none_of(&name, &ie_names, "IE"));
+        return Err(readable::none_of(&name, &ie_names, "IE").into());
     }
     if let Some(failure) = failure {
         return Err(failure);
@@ -2005,14 +2079,13 @@ fn written_entries<M: TreeMessage>(
         };
         let (_, value) = values.swap_remove(at);
         let Some(ie) = visited.ie else {
-            failure = Some(format!(
-                "`{name}` has no value to write: write its `octets`"
-            ));
+            let why = "expected the `octets` of the IE, which has no value to write";
+            refuse(&mut failure, Refusal::from(why).at(name));
             return;
         };
         match ie.encoded_ie(&value, visited.scope) {
             Ok(ie) => encoded.push((name, ie)),
-            Err(error) => failure = Some(format!("{error} in `{name}`")),
+            Err(error) => refuse(&mut failure, error.at(name)),
         }
     });
     if let Some(failure) = failure {
@@ -2026,6 +2099,12 @@ fn written_entries<M: TreeMessage>(
     checked(message, received, unknown)
 }
 
+/// Keeps `refusal` in `failure`, if it is the first: what is wrong with an IE can come
+/// from an IE before it.
+fn refuse(failure: &mut Option<Refusal>, refusal: Refusal) {
+    failure.get_or_insert(refusal);
+}
+
 /// Returns `message`, which a tree wrote from `received`, or an error if its
 /// message authentication code is that of other octets.
 ///
@@ -2035,17 +2114,18 @@ fn checked<M: TreeMessage>(
     mut message: M,
     received: &M,
     unknown: Option<crate::common::UnknownIes>,
-) -> Result<M, String> {
+) -> Result<M, Refusal> {
     // A message that no header protected has no code to keep.
     if let (Some((code, body)), Some((old_code, old_body))) =
         (message.protected(), received.protected())
         && body != old_body
         && code == old_code
     {
-        return Err(format!(
-            "the message authentication code of `{SECURITY_HEADER}` is the one of the message \
-             before the edit: write the code of the edited message too, or edit the plain message"
-        ));
+        let why = "expected the code of the edited message (or an edit of the plain message), \
+                   found the code of the message before the edit";
+        return Err(Refusal::from(why)
+            .at("message-authentication-code")
+            .at(SECURITY_HEADER));
     }
     let Some(unknown) = unknown else {
         return Ok(message);
@@ -2057,17 +2137,13 @@ fn checked<M: TreeMessage>(
             None if !unknown.is_empty() => {
                 return Err(format!(
                     "a message without IEs of its own cannot have `{UNKNOWN_IES}`"
-                ));
+                )
+                .into());
             }
             None => {}
         }
     }
     Ok(message)
-}
-
-/// Whether `text` is octets in hexadecimal.
-fn is_hex(text: &str) -> bool {
-    oxirush_utils::tree::unhex(text).is_some()
 }
 
 /// How the value of an IE type of [`decoded_ie`] is read from its octets
@@ -2171,9 +2247,9 @@ impl<T: Decoded, F: Readable + Clone + PartialEq> Coded<T, F> {
 
     /// `ie` with the octets of the readable form `value`, if it reads as
     /// that value.
-    pub(crate) fn built(&self, ie: &T, value: &Value, scope: Scope) -> Result<T, String> {
+    pub(crate) fn built(&self, ie: &T, value: &Value, scope: Scope) -> Result<T, Refusal> {
         let typed: F = readable::from_value(value)?;
-        let new = (self.encode)(ie, typed.clone()).map_err(refused)?;
+        let new = (self.encode)(ie, typed.clone()).map_err(|error| Refusal::of(error, value))?;
         match self.reads(&new, &typed) {
             true => Ok(new),
             false => carried(new, &readable::to_value(&typed)?, scope),
@@ -2181,42 +2257,29 @@ impl<T: Decoded, F: Readable + Clone + PartialEq> Coded<T, F> {
     }
 }
 
-/// Why the constructor of an IE refuses the value that is written, as an
-/// edit is told: the member, what it was given and the limit that it breaks.
-pub(crate) fn refused(error: ValueError) -> String {
-    error.to_string()
-}
-
-/// Why a message does not encode, as an edit is told: what the error says,
-/// without the words that the refusal of the edit begins with.
-pub(crate) fn unencoded(error: crate::common::Error) -> String {
-    match error {
-        crate::common::Error::EncodingError(reason) => reason,
-        other => other.to_string(),
-    }
-}
-
 /// Why the value `value` does not write an IE, which it leaves with
 /// `octets` octets where the IE has more.
-pub(crate) fn too_short(value: &Value, octets: usize) -> String {
-    match value.as_object().is_some_and(Map::is_empty) {
+pub(crate) fn too_short(value: &Value, octets: usize) -> Refusal {
+    let why = match value.as_object().is_some_and(Map::is_empty) {
         true => format!("expected at least one member of the IE, found {value}"),
         false => format!(
             "expected a member for each octet of the IE, found {} for {octets} of them",
             readable::written(value)
         ),
-    }
+    };
+    why.into()
 }
 
 /// `ie`, if `written` is the value its octets have; else what they have.
-pub(crate) fn carried<T: Decoded>(ie: T, written: &Value, scope: Scope) -> Result<T, String> {
+pub(crate) fn carried<T: Decoded>(ie: T, written: &Value, scope: Scope) -> Result<T, Refusal> {
     match ie.decoded(scope) {
         Some(carried) if carried == *written => Ok(ie),
         Some(carried) => Err(format!(
             "cannot write {}: the IE would read as {}",
             readable::typed(written),
             readable::typed(&carried)
-        )),
+        )
+        .into()),
         None => {
             let octets = readable::to_value(&ie)?;
             let octets = octets.get("value").unwrap_or(&octets);
@@ -2224,16 +2287,17 @@ pub(crate) fn carried<T: Decoded>(ie: T, written: &Value, scope: Scope) -> Resul
                 "cannot write {}: the IE would have the octets {}, which read as no value",
                 readable::typed(written),
                 readable::typed(octets)
-            ))
+            )
+            .into())
         }
     }
 }
 
 /// The members of a value that is an object, for the macros below.
-pub(crate) fn members(value: &Value) -> Result<&Map, String> {
+pub(crate) fn members(value: &Value) -> Result<&Map, Refusal> {
     (value.as_object()).ok_or_else(|| {
         let found = readable::type_of(value);
-        format!("expected an object of the members of the IE, found {found}")
+        format!("expected an object of the members of the IE, found {found}").into()
     })
 }
 
@@ -2286,17 +2350,21 @@ impl<E: readable::Readable, N: readable::Readable> readable::Readable for Code<E
     /// A number, also written `"0x…"`, is read as one and anything else as
     /// a name, so that the error for a name that does not exist lists those
     /// that do.
-    fn read(value: &Value) -> Result<Self, String> {
+    fn read(value: &Value) -> Result<Self, Refusal> {
         let hexadecimal = |text: &str| text.starts_with("0x") || text.starts_with("0X");
         if value.is_number() || value.as_str().is_some_and(hexadecimal) {
             return N::read(value).map(Self::Number);
         }
+        // A name that has contents is the one member of an object
+        if value.is_object() && !matches!(E::TAKES, tree::Takes::Named(_)) {
+            return E::read(value).map(Self::Name);
+        }
+        let text = (value.as_str()).ok_or_else(|| readable::invalid_type(value, E::OR_NUMBER))?;
         // A number in a text, as the specifications write a cause
-        let text = value.as_str().unwrap_or_default();
         match text.strip_prefix('#').unwrap_or(text).parse::<u64>() {
-            Ok(number) => Err(format!(
-                "unknown name {text:?}: write a number without quotes, as {number}"
-            )),
+            Ok(number) => {
+                Err(format!("expected a number without quotes, as {number}, found {text:?}").into())
+            }
             Err(_) => E::read(value).map(Self::Name),
         }
     }
@@ -2335,7 +2403,7 @@ impl<T: crate::common::plmn::TaiParts> readable::Readable for TaiForm<T> {
         crate::common::forms::tai::shown(&self.0)
     }
 
-    fn read(value: &Value) -> Result<Self, String> {
+    fn read(value: &Value) -> Result<Self, Refusal> {
         crate::common::forms::tai::read(value).map(Self)
     }
 }
@@ -2346,12 +2414,24 @@ pub(crate) enum Deactivated {
     Deactivated,
 }
 
-#[cfg(feature = "tree")]
-crate::common::readable::readable!(
-    enum Deactivated {
-        Deactivated,
+impl readable::Readable for Deactivated {
+    const TAKES: &'static tree::Takes = &tree::Takes::Named(&["deactivated"]);
+    const OR_NUMBER: &'static str = "a number of seconds or \"deactivated\"";
+
+    fn shown(&self, _: &'static str) -> Value {
+        "deactivated".into()
     }
-);
+
+    fn read(value: &Value) -> Result<Self, Refusal> {
+        match value
+            .as_str()
+            .is_some_and(|name| same_name(name, "deactivated"))
+        {
+            true => Ok(Self::Deactivated),
+            false => Err(readable::invalid_type(value, Self::OR_NUMBER)),
+        }
+    }
+}
 
 /// The single-bit flags of an IE type, as `nas_ie_flags!` lists them.
 pub(crate) trait Flags {
@@ -2675,27 +2755,26 @@ pub(crate) fn set_flag<T: Flags>(
     name: &str,
     value: &Value,
     built: bool,
-) -> Result<(), String> {
+) -> Result<(), Refusal> {
     let flags = ie.flags();
     let names: Vec<_> = flags.iter().map(|(flag, _)| *flag).collect();
     let Some(flag) = readable::named(&names, name) else {
         return Err(format!(
             "unknown member {name:?}, expected one of {}",
-            names.join(", ")
-        ));
+            readable::quoted(&names)
+        )
+        .into());
     };
     let current = flags.contains(&(*flag, true));
-    let value = (value.as_bool())
-        .ok_or_else(|| format!("invalid {name}: expected true or false, found {value}"))?;
+    let value =
+        (value.as_bool()).ok_or_else(|| readable::invalid_type(value, "true or false").at(flag))?;
     // A flag that is as written is left alone: setting one extends the
     // value up to its octet.
     if (built || current != value)
         && !(ie.set_flag(flag, value) && ie.flags().contains(&(*flag, value)))
     {
-        return Err(format!(
-            "cannot set {name} to {value}: it would read as {}",
-            !value
-        ));
+        let why = format!("cannot write {value}: it would read as {}", !value);
+        return Err(Refusal::from(why).at(flag));
     }
     Ok(())
 }
@@ -2737,7 +2816,7 @@ macro_rules! decoded_ie {
                 &self,
                 value: &oxirush_utils::tree::Value,
                 scope: $crate::common::message_tree::Scope,
-            ) -> core::result::Result<Self, String> {
+            ) -> core::result::Result<Self, $crate::common::refusal::Refusal> {
                 Self::CODED.built(self, value, scope)
             }
 
@@ -2779,7 +2858,7 @@ macro_rules! code_ie {
                 &self,
                 value: &oxirush_utils::tree::Value,
                 scope: $crate::common::message_tree::Scope,
-            ) -> core::result::Result<Self, String> {
+            ) -> core::result::Result<Self, $crate::common::refusal::Refusal> {
                 use $crate::common::message_tree::Code;
                 let from: fn($code) -> _ = $from;
                 match $crate::common::readable::from_value::<Code<$code>>(value)? {
@@ -2795,7 +2874,7 @@ macro_rules! code_ie {
                             false => Err(format!(
                                 "cannot write {number}: the IE would read as {}",
                                 new.value
-                            )),
+                            ).into()),
                         }
                     }
                 }
@@ -2891,7 +2970,7 @@ macro_rules! fields_ie {
                 &self,
                 value: &oxirush_utils::tree::Value,
                 _: $crate::common::message_tree::Scope,
-            ) -> core::result::Result<Self, String> {
+            ) -> core::result::Result<Self, $crate::common::refusal::Refusal> {
                 #[allow(unused_imports)]
                 use $crate::common::readable::{from_value, same_name, to_value};
                 let mut ie = self.clone();
@@ -2905,25 +2984,24 @@ macro_rules! fields_ie {
                             let get: fn(&Self) -> _ = $get;
                             let set: fn(&mut Self, _) -> _ = $set;
                             if built || to_value(&get(&ie))? != *written {
-                                let typed = from_value(written).map_err(|e| format!("{e} in `{name}`"))?;
+                                let typed = from_value(written).map_err(|error| error.at($key))?;
                                 let typed_form = to_value(&typed)?;
                                 // A setter that says nothing of what it wrote
                                 // is checked by what the IE now reads as.
                                 #[allow(clippy::let_unit_value)]
                                 let wrote = set(&mut ie, typed);
                                 let exact = $crate::common::message_tree::Wrote::exact(wrote)
-                                    .map_err($crate::common::message_tree::refused)?;
+                                    .map_err(|error| $crate::common::refusal::Refusal::of(error, written).at($key))?;
                                 let now = to_value(&get(&ie))?;
                                 if !exact && now != typed_form {
-                                    return Err(format!(
-                                        "cannot set {name} to {written}: it would read as {now}"
-                                    ));
+                                    let why = format!("cannot write {written}: it would read as {now}");
+                                    return Err($crate::common::refusal::Refusal::from(why).at($key));
                                 }
                             }
                             continue;
                         }
                     )*
-                    $crate::common::message_tree::fields_ie!(@member self, ie, name, written $(, $flags)?);
+                    $crate::common::message_tree::fields_ie!(@member [$($key),*] self, ie, name, written $(, $flags)?);
                 }
                 // An IE that is built has the octets of the members that are
                 // written: a value that writes none says nothing of the IE,
@@ -3067,13 +3145,10 @@ macro_rules! fields_ie {
             }
         }
     };
-    (@member $from:ident, $ie:ident, $name:ident, $written:ident) => {
-        return Err(format!("unknown member {:?}", $name))
+    (@member [$($key:literal),*] $from:ident, $ie:ident, $name:ident, $written:ident $(, exact)?) => {
+        return Err($crate::common::readable::none_of($name, &[$($key),*], "member").into())
     };
-    (@member $from:ident, $ie:ident, $name:ident, $written:ident, exact) => {
-        return Err(format!("unknown member {:?}", $name))
-    };
-    (@member $from:ident, $ie:ident, $name:ident, $written:ident, flags) => {
+    (@member [$($key:literal),*] $from:ident, $ie:ident, $name:ident, $written:ident, flags) => {
         // An IE without octets is built from the value.
         let built = $crate::common::message_tree::Flags::is_empty($from);
         $crate::common::message_tree::set_flag(&mut $ie, $name, $written, built)?
@@ -3127,22 +3202,23 @@ macro_rules! built_ie {
                 &self,
                 value: &oxirush_utils::tree::Value,
                 scope: $crate::common::message_tree::Scope,
-            ) -> core::result::Result<Self, String> {
+            ) -> core::result::Result<Self, $crate::common::refusal::Refusal> {
                 use $crate::common::readable::{from_value, same_name, to_value};
                 let written = $crate::common::message_tree::members(value)?;
                 const NAMES: &[&str] = &[$($crate::common::names::name!(stringify!($key))),+];
                 if let Some(name) = (written.keys())
                     .find(|name| !NAMES.iter().any(|known| same_name(known, name)))
                 {
-                    return Err(format!("unknown member {name:?}"));
+                    return Err($crate::common::readable::none_of(name, NAMES, "member").into());
                 }
                 let mut members = oxirush_utils::tree::Map::new();
                 $(
                     let $key: $ty = match (written.iter())
                         .find(|(name, _)| same_name(name, $crate::common::names::name!(stringify!($key))))
                     {
-                        Some((name, member)) => {
-                            from_value(member).map_err(|error| format!("{error} in `{name}`"))?
+                        Some((_, member)) => {
+                            let name = $crate::common::names::name!(stringify!($key));
+                            from_value(member).map_err(|error| error.at(name))?
                         }
                         // The IE's own, or none where it may have none: a
                         // tree leaves out a member that a value has not
@@ -3159,7 +3235,8 @@ macro_rules! built_ie {
                 let from: fn(
                     $($ty),+
                 ) -> core::result::Result<Self, $crate::common::ValueError> = $from;
-                let new = from($($key),+).map_err($crate::common::message_tree::refused)?;
+                let new = from($($key),+)
+                    .map_err(|error| $crate::common::refusal::Refusal::of(error, value))?;
                 $crate::common::message_tree::carried(new, &members.into(), scope)
             }
         }
@@ -3248,7 +3325,7 @@ macro_rules! container_ie {
                 &self,
                 value: &oxirush_utils::tree::Value,
                 scope: $crate::common::message_tree::Scope,
-            ) -> core::result::Result<Self, String> {
+            ) -> core::result::Result<Self, $crate::common::refusal::Refusal> {
                 let decode: fn(&Self) -> Option<$message> = $decode;
                 let encode: fn(&$message) -> $crate::common::Result<Self> = $encode;
                 let inside = scope
@@ -3261,10 +3338,13 @@ macro_rules! container_ie {
                         $crate::common::message_tree::contained(value, inside)?
                     }
                     None => {
-                        return Err("the octets are not a plain message: write the `octets`".into());
+                        return Err(
+                            "the octets are not a plain message (write the `octets`)".into()
+                        );
                     }
                 };
-                encode(&message).map_err($crate::common::message_tree::unencoded)
+                encode(&message)
+                    .map_err(|error| $crate::common::message_tree::unencoded(error, &message))
             }
 
             // The container of the message that stands for those that mean
@@ -3531,7 +3611,7 @@ pub(crate) mod tests {
             .decoded(Scope::NONE)
             .unwrap_or_else(|| panic!("{name}"));
         let built = (blank.with_decoded(&value, Scope::NONE))
-            .unwrap_or_else(|error| panic!("{name}: {error}"));
+            .unwrap_or_else(|error| panic!("{name}: {}", error.text()));
         let form = readable::to_value(&built).unwrap();
         let octets = match &form["value"] {
             Value::String(octets) => !octets.is_empty(),
@@ -3549,7 +3629,7 @@ pub(crate) mod tests {
             return;
         };
         let built = (blank.with_decoded(&value, Scope::NONE))
-            .unwrap_or_else(|error| panic!("{name}: {value}: {error}"));
+            .unwrap_or_else(|error| panic!("{name}: {value}: {}", error.text()));
         assert_eq!(built.decoded(Scope::NONE).as_ref(), Some(&value), "{name}");
         // A name is shown for the code that it writes: the IE that is built
         // has no bit that `ie` does not have, which may have spare ones.
@@ -3587,13 +3667,13 @@ pub(crate) mod tests {
     fn exercise_value<T: Decoded>(ie: T, value: Value) {
         let name = core::any::type_name::<T>();
         let encoded = (ie.with_decoded(&value, Scope::NONE))
-            .unwrap_or_else(|error| panic!("{name}: {value}: {error}"));
+            .unwrap_or_else(|error| panic!("{name}: {value}: {}", error.text()));
         assert_eq!(encoded.decoded(Scope::NONE).as_ref(), Some(&value));
         // A tree writes the IE from one that has nothing, and leaves out
         // what the value has not
         let tree = without_absent(value.clone());
         let written = (T::unwritten().with_decoded(&tree, Scope::NONE))
-            .unwrap_or_else(|error| panic!("{name}, from nothing: {tree}: {error}"));
+            .unwrap_or_else(|error| panic!("{name}, from nothing: {tree}: {}", error.text()));
         assert_eq!(
             written.decoded(Scope::NONE).as_ref(),
             Some(&value),
@@ -3692,7 +3772,7 @@ pub(crate) mod tests {
             counts[1] += 1;
             written_wrong(ie, &value, scope);
             let ie = (ie.encoded_ie(&value, scope))
-                .unwrap_or_else(|error| panic!("{name} {field}: {error}"));
+                .unwrap_or_else(|error| panic!("{name} {field}: {}", error.text()));
             encoded.push((visited.printed, ie));
         });
         for (field, ie) in encoded {
@@ -3765,7 +3845,7 @@ pub(crate) mod tests {
         more["t3512-value"] = tree!(60);
         let error = from(more).unwrap_err().to_string();
         assert!(
-            error.contains("unknown IE \"t3512-value\", expected one of 5gmm-cause"),
+            error.contains("unknown IE \"t3512-value\", expected one of `5gmm-cause`"),
             "{error}"
         );
     }

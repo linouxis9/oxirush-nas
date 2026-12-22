@@ -263,7 +263,8 @@ fn writes_back<T: Decoded>(make: impl Fn(u8) -> T) {
         let ie = make(octet);
         if let Some(value) = ie.shown_value(Scope::NONE) {
             let written = T::unwritten().with_decoded(&value, Scope::NONE);
-            let written = written.unwrap_or_else(|error| panic!("{name} {octet:#04x}: {error}"));
+            let written =
+                written.unwrap_or_else(|error| panic!("{name} {octet:#04x}: {}", error.text()));
             assert!(
                 written.meant(Scope::NONE) == ie.meant(Scope::NONE),
                 "{name} {octet:#04x}: {value}"

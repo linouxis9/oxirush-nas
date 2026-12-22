@@ -56,9 +56,10 @@ impl Encode for SecurityHeader {
             SecurityHeaderType::PlainNasMessageNotSecurityProtected
                 | SecurityHeaderType::SecurityHeaderForTheServiceRequestMessage
         ) {
-            return Err(Error::EncodingError(
-                "expected a security header type of a protected EPS message".into(),
-            ));
+            return Err(Error::EncodingError(format!(
+                "expected the security header type of a protected message, found {:?}",
+                self.security_header_type
+            )));
         }
         buffer.put_u8(((self.security_header_type as u8) << 4) | EPS_EMM_PROTOCOL_DISCRIMINATOR);
         buffer.put_u32(self.message_authentication_code);
@@ -90,9 +91,10 @@ impl<'a> Decode<'a> for SecurityHeader {
             SecurityHeaderType::PlainNasMessageNotSecurityProtected
                 | SecurityHeaderType::SecurityHeaderForTheServiceRequestMessage
         ) {
-            return Err(Error::DecodingError(
-                "expected a security header type of a protected EPS message".into(),
-            ));
+            return Err(Error::DecodingError(format!(
+                "expected the security header type of a protected message, found \
+                 {security_header_type:?}"
+            )));
         }
         Ok(Self {
             security_header_type,
@@ -2063,7 +2065,7 @@ impl<'a> Decode<'a> for EmmHeader {
         let first = buffer.get_u8();
         if first != EPS_EMM_PROTOCOL_DISCRIMINATOR {
             return Err(Error::DecodingError(format!(
-                "invalid plain EPS EMM header 0x{first:02x}"
+                "expected 0x07, the first octet of a plain EMM message, found 0x{first:02x}"
             )));
         }
         Ok(Self::new(EmmMessageType::from(buffer.get_u8())))
@@ -2144,7 +2146,7 @@ impl<'a> Decode<'a> for EsmHeader {
         let first = buffer.get_u8();
         if first & 0x0F != EPS_ESM_PROTOCOL_DISCRIMINATOR {
             return Err(Error::DecodingError(format!(
-                "invalid EPS ESM header 0x{first:02x}"
+                "expected the protocol discriminator 2 of ESM, found 0x{first:02x}"
             )));
         }
         let pti = buffer.get_u8();
@@ -2182,9 +2184,10 @@ impl ServiceRequest {
 impl Encode for ServiceRequest {
     fn encode_into(&self, buffer: &mut Vec<u8>) -> Result<()> {
         if !(12..=15).contains(&self.security_header_type) {
-            return Err(Error::EncodingError(
-                "invalid EPS SERVICE REQUEST security header type".into(),
-            ));
+            return Err(Error::EncodingError(format!(
+                "invalid security header type of a SERVICE REQUEST: expected 12 to 15, found {}",
+                self.security_header_type
+            )));
         }
         buffer.put_u8((self.security_header_type << 4) | EPS_EMM_PROTOCOL_DISCRIMINATOR);
         buffer.put_u8(self.ksi_and_sequence_number);
@@ -2206,9 +2209,10 @@ impl<'a> Decode<'a> for ServiceRequest {
         }
         let first = buffer.get_u8();
         if first & 0x0f != EPS_EMM_PROTOCOL_DISCRIMINATOR || first >> 4 < 12 {
-            return Err(Error::DecodingError(
-                "invalid EPS SERVICE REQUEST header".into(),
-            ));
+            return Err(Error::DecodingError(format!(
+                "expected 0xc7, 0xd7, 0xe7 or 0xf7, the first octet of a SERVICE REQUEST, found \
+                 0x{first:02x}"
+            )));
         }
         Ok(Self {
             security_header_type: first >> 4,
@@ -2330,14 +2334,19 @@ impl Encode for EmmTransport<'_> {
         if self.security_header.security_header_type
             != SecurityHeaderType::SecurityHeaderForTheEmmTransportMessage
         {
-            return Err(Error::EncodingError("invalid EMM TRANSPORT header".into()));
+            return Err(Error::EncodingError(format!(
+                "expected the security header type of an EMM TRANSPORT, found {:?}",
+                self.security_header.security_header_type
+            )));
         }
         self.security_header.encode_into(buffer)?;
         if let Some(payload) = &self.protected_payload {
             buffer.put_slice(payload);
         } else if self.data_container.is_some() {
             return Err(Error::EncodingError(
-                "use SecurityContext to protect an EMM TRANSPORT data container".into(),
+                "expected a ciphered data container in an EMM TRANSPORT (use \
+                 `SecurityContext::protect_emm_transport`)"
+                    .into(),
             ));
         }
         Ok(())
@@ -2360,7 +2369,10 @@ impl<'a> Decode<'a> for EmmTransport<'a> {
         if security_header.security_header_type
             != SecurityHeaderType::SecurityHeaderForTheEmmTransportMessage
         {
-            return Err(Error::DecodingError("invalid EMM TRANSPORT header".into()));
+            return Err(Error::DecodingError(format!(
+                "expected the security header type of an EMM TRANSPORT, found {:?}",
+                security_header.security_header_type
+            )));
         }
         let (data_container, protected_payload) = if buffer.has_remaining() {
             (None, Some(M::octets(buffer.split_to(buffer.remaining()))))
@@ -2465,14 +2477,18 @@ pub(crate) fn check_protected_inner(sht: SecurityHeaderType, inner: &Message<'_>
                 if sht != SecurityHeaderType::IntegrityProtectedWithNewEpsSecurityContext =>
             {
                 return Err(Error::EncodingError(
-                    "SECURITY MODE COMMAND requires integrity protection with new context".into(),
+                    "expected the header type \"integrity protected with new EPS security \
+                     context\" for a SECURITY MODE COMMAND"
+                        .into(),
                 ));
             }
             EmmMessage::SecurityModeComplete(_)
                 if sht != SecurityHeaderType::IntegrityProtectedAndCipheredWithNewEpsSecurityContext =>
             {
                 return Err(Error::EncodingError(
-                    "SECURITY MODE COMPLETE requires ciphering with new context".into(),
+                    "expected the header type \"integrity protected and ciphered with new EPS \
+                     security context\" for a SECURITY MODE COMPLETE"
+                        .into(),
                 ));
             }
             _ => {}
@@ -2488,7 +2504,9 @@ pub(crate) fn check_protected_inner(sht: SecurityHeaderType, inner: &Message<'_>
             }
     {
         return Err(Error::EncodingError(
-            "CONTROL PLANE SERVICE REQUEST security header type does not match its container"
+            "expected the header type \"integrity protected and partially ciphered\" for a \
+             CONTROL PLANE SERVICE REQUEST with a container, and \"integrity protected\" for one \
+             without"
                 .into(),
         ));
     }
@@ -2521,9 +2539,9 @@ pub(crate) fn check_protected_inner(sht: SecurityHeaderType, inner: &Message<'_>
     if valid {
         Ok(())
     } else {
-        Err(Error::EncodingError(
-            "EPS security header type does not match message type".into(),
-        ))
+        Err(Error::EncodingError(format!(
+            "expected the security header type of this message, found {sht:?}"
+        )))
     }
 }
 
@@ -2543,7 +2561,7 @@ impl<'a> Message<'a> {
     pub fn decode_null_ciphered_payload(&self) -> Result<Message<'_>> {
         let Self::SecurityProtected(_, inner) = self else {
             return Err(Error::DecodingError(
-                "EPS message has no security envelope".into(),
+                "expected a message with a security header, found a plain one".into(),
             ));
         };
         let Self::Opaque(payload) = inner.as_ref() else {
@@ -2594,7 +2612,11 @@ impl<'a> Message<'a> {
                     | SecurityHeaderType::SecurityHeaderForTheEmmTransportMessage
             )
         {
-            return Err(Error::EncodingError("invalid EPS protected message".into()));
+            return Err(Error::EncodingError(
+                "expected a plain EMM or ESM message and the security header type of a protected \
+                 one"
+                .into(),
+            ));
         }
         if matches!(
             security_header_type,
@@ -2603,7 +2625,9 @@ impl<'a> Message<'a> {
                 | SecurityHeaderType::IntegrityProtectedAndPartiallyCipheredNasMessage
         ) {
             return Err(Error::EncodingError(
-                "use SecurityContext to cipher an EPS message".into(),
+                "expected a security header type that does not cipher (use \
+                 `SecurityContext::protect` to cipher a message)"
+                    .into(),
             ));
         }
         check_protected_inner(security_header_type, &message)?;
@@ -2749,18 +2773,24 @@ impl Encode for Message<'_> {
         match self {
             Self::Emm(header, message) => {
                 if header.message_type != message.message_type() {
-                    return Err(Error::EncodingError(
-                        "EPS EMM header/message type mismatch".into(),
-                    ));
+                    return Err(Error::EncodingError(format!(
+                        "expected the same message type in the header and in the body, found \
+                         {:?} and {:?}",
+                        header.message_type,
+                        message.message_type()
+                    )));
                 }
                 header.encode_into(buffer)?;
                 message.encode_into(buffer)
             }
             Self::Esm(header, message) => {
                 if header.message_type != message.message_type() {
-                    return Err(Error::EncodingError(
-                        "EPS ESM header/message type mismatch".into(),
-                    ));
+                    return Err(Error::EncodingError(format!(
+                        "expected the same message type in the header and in the body, found \
+                         {:?} and {:?}",
+                        header.message_type,
+                        message.message_type()
+                    )));
                 }
                 header.encode_into(buffer)?;
                 message.encode_into(buffer)
@@ -2774,16 +2804,20 @@ impl Encode for Message<'_> {
                     )
                 {
                     return Err(Error::EncodingError(
-                        "invalid EPS protected message body".into(),
+                        "expected a plain EMM or ESM message inside a protected one".into(),
                     ));
                 }
                 if !carries_plain(header) && !matches!(message.as_ref(), Self::Opaque(_)) {
                     return Err(Error::EncodingError(
-                        "ciphered EPS security envelope requires opaque ciphertext".into(),
+                        "expected ciphertext under a ciphered security header type, found a \
+                         message in clear"
+                            .into(),
                     ));
                 }
                 if matches!(message.as_ref(), Self::Opaque(data) if data.is_empty()) {
-                    return Err(Error::EncodingError("empty EPS security payload".into()));
+                    return Err(Error::EncodingError(
+                        "expected a message after the security header, found none".into(),
+                    ));
                 }
                 header.encode_into(buffer)?;
                 message.encode_into(buffer)
@@ -2823,7 +2857,7 @@ impl<'a> Message<'a> {
         }
         if buffer[0] & 0x0f == EPS_EMM_PROTOCOL_DISCRIMINATOR && buffer[0] >> 4 != 0 {
             return Err(Error::DecodingError(
-                "plain EPS NAS message cannot carry a security header".into(),
+                "expected a plain message inside the security header, found a protected one".into(),
             ));
         }
         Self::decode_keeping::<M>(buffer, faults)
@@ -3567,7 +3601,8 @@ impl<'a> Message<'a> {
                 first & 0x0f == EPS_EMM_PROTOCOL_DISCRIMINATOR && first >> 4 != 0
             }) {
                 return Err(Error::DecodingError(
-                    "plain EPS NAS message cannot carry a security header".into(),
+                    "expected a plain message inside the security header, found a protected one"
+                        .into(),
                 ));
             }
             let inner = Message::decode_directed::<M>(payload, direction, faults)?;

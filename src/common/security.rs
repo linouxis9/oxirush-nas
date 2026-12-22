@@ -205,10 +205,9 @@ pub(crate) trait System {
     /// each direction of each connection, as [`Window`] has them:
     /// `[[u64; 2]; N]` for `N` connections.
     type Accepted: AsRef<[[u64; 2]]> + AsMut<[[u64; 2]]> + Copy + Default;
-    /// The name of the system in an error.
-    const NAME: &'static str;
-    /// The names of the null integrity and ciphering algorithms in an error.
-    const NULL_NAMES: (&'static str, &'static str);
+    /// The names of the integrity and of the ciphering algorithms in an error,
+    /// without their number.
+    const NAMES: (&'static str, &'static str);
 
     /// The place of the COUNTs of `connection`.
     fn place(connection: Self::Connection) -> usize;
@@ -256,10 +255,10 @@ impl<S: System> Core<S> {
         ciphering: Algorithm,
     ) -> Result<(), Error> {
         if integrity == Algorithm::Null && ciphering != Algorithm::Null {
-            let (integrity, ciphering) = S::NULL_NAMES;
+            let (nia, nea) = S::NAMES;
             return Err(Error::SecurityRefused(format!(
-                "{} {integrity} does not protect the message: expected {ciphering} with it",
-                S::NAME,
+                "invalid algorithms: expected {nea}0 with {nia}0, found {nea}{}",
+                u8::from(ciphering)
             )));
         }
         Ok(())
@@ -520,7 +519,7 @@ impl<S: System> Core<S> {
         let (Some(received), Some(&sequence_number)) =
             (message.get(prefix..prefix + 4), message.get(prefix + 4))
         else {
-            return Err(Error::BufferTooShort);
+            return Err(short_header(prefix + 5, message.len()));
         };
         // The octets that the code is of: the sequence number and the rest
         let covered = &message[prefix + 4..];
@@ -546,6 +545,15 @@ impl<S: System> Core<S> {
         self.advance(direction, connection, count);
         Ok(count)
     }
+}
+
+/// The error of a protected message of `found` octets, which ends inside its security
+/// header of `expected` octets.
+#[cold]
+pub(crate) fn short_header(expected: usize, found: usize) -> Error {
+    Error::DecodingError(format!(
+        "expected at least {expected} octets of a security header, found {found}"
+    ))
 }
 
 #[cfg(test)]
