@@ -28,7 +28,7 @@
 use libfuzzer_sys::arbitrary::{self, Arbitrary};
 
 use oxirush_nas::tree::{self, Value};
-use oxirush_nas::{Error, Severity, Validate};
+use oxirush_nas::{Error, IeRow, Severity, Validate};
 use oxirush_nas::{nas_5gs, nas_eps};
 use std::collections::BTreeMap;
 use std::fmt::{Debug, Display};
@@ -48,6 +48,8 @@ pub trait Message: Clone + PartialEq + Debug + Display + Validate + Sized + 'sta
     fn set_ie(&mut self, name: &str, value: Option<Value>) -> Result<(), Error>;
     /// The names of the members that the tree of the message can have.
     fn names(&self) -> Vec<String>;
+    /// The rows of the table of the message.
+    fn ies(&self) -> Vec<IeRow>;
     fn to_tree(&self) -> Value;
     /// The values at `path`, and the octets of an IE as the message has them.
     fn select(&self, path: &str) -> Result<Vec<Value>, tree::Error>;
@@ -85,6 +87,14 @@ impl Message for nas_5gs::OwnedMessage {
             Self::Gmm(_, message) => message.message_type().names(),
             Self::Gsm(_, message) => message.message_type().names(),
             Self::SecurityProtected(_, inner) => inner.names(),
+            _ => Vec::new(),
+        }
+    }
+    fn ies(&self) -> Vec<IeRow> {
+        match self {
+            Self::Gmm(_, message) => message.message_type().ies(),
+            Self::Gsm(_, message) => message.message_type().ies(),
+            Self::SecurityProtected(_, inner) => inner.ies(),
             _ => Vec::new(),
         }
     }
@@ -142,6 +152,14 @@ impl Message for nas_eps::OwnedMessage {
             Self::Emm(_, message) => message.message_type().names(),
             Self::Esm(_, message) => message.message_type().names(),
             Self::SecurityProtected(_, inner) => inner.names(),
+            _ => Vec::new(),
+        }
+    }
+    fn ies(&self) -> Vec<IeRow> {
+        match self {
+            Self::Emm(_, message) => message.message_type().ies(),
+            Self::Esm(_, message) => message.message_type().ies(),
+            Self::SecurityProtected(_, inner) => inner.ies(),
             _ => Vec::new(),
         }
     }

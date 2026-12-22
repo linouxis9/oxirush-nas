@@ -137,3 +137,48 @@ fn an_ie_that_is_taken_out_is_not_read_again() {
         assert_eq!(message.encode().unwrap(), octets[..5]);
     }
 }
+
+/// An ATTACH REJECT with unknown IEs and an IE 20 that is out of sequence with its IE 21,
+/// which the fuzz target `edit_eps` found: the IE 20 goes with the IE 21 alone, and each
+/// unknown IE stays.
+#[cfg(feature = "tree")]
+#[test]
+fn an_ignored_ie_goes_only_with_the_ie_that_it_followed() {
+    use oxirush_nas::tree;
+    let octets = hex::decode("0744380000160113210100010020").unwrap();
+    let message = nas_eps::Message::decode(&octets).unwrap();
+    assert_eq!(message.to_tree()["unknown-ies"], tree!("0000 0100 20"));
+    let parameters = "s-and-f-satellite-operation-parameters";
+    for (name, value, written) in [
+        (parameters, None, "07443800001601130100"),
+        // Another value of the IE 21, another IE changed, removed and added
+        (
+            parameters,
+            Some(tree!({"octets": "04"})),
+            "0744380000160113210104010020",
+        ),
+        (
+            "emm-cause",
+            Some(tree!("congestion")),
+            "0744160000160113210100010020",
+        ),
+        ("t3402-value", None, "0744380000210100010020"),
+        (
+            "t3346-value",
+            Some(tree!({"octets": "2a"})),
+            "07443800005f012a160113210100010020",
+        ),
+    ] {
+        let mut tree = message.to_tree();
+        let ies = tree.as_object_mut().unwrap();
+        match value.clone() {
+            Some(value) => ies.insert(name, value),
+            None => ies.shift_remove(name),
+        };
+        let edited = message.with_tree(tree).unwrap();
+        assert_eq!(hex::encode(edited.encode().unwrap()), written, "{name}");
+        let mut set = message.clone();
+        set.set_ie(name, value).unwrap();
+        assert_eq!(set, edited, "{name}");
+    }
+}

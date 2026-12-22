@@ -62,7 +62,9 @@ impl UnknownIe<'_> {
 /// message.
 ///
 /// They are the unknown IEs, and the known ones that a receiver ignores:
-/// repeated, malformed or out of sequence. The message encodes them again.
+/// repeated, malformed or out of sequence. The message encodes them again. If
+/// you remove an IE from the message, its repetitions and the IEs that were out
+/// of sequence with it are not encoded: a receiver would now read them.
 ///
 /// ```
 /// use oxirush_nas::nas_5gs::Message;

@@ -893,8 +893,9 @@ impl Message<'_> {
     /// Returns the message with the changes of an edited [tree](Self::to_tree).
     ///
     /// An IE that the tree does not change keeps its octets. An IE that the
-    /// tree does not have is removed. An IE that the message does not have is
-    /// added.
+    /// message does not have is added. An IE that the tree does not have is
+    /// removed, with its repetitions and the IEs that were out of sequence with
+    /// it, which the decoder ignored.
     ///
     /// [`Self::encode`] encodes the result, and
     /// [`validate()`](crate::Validate::validate) says whether a

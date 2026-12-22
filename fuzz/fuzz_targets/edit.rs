@@ -25,11 +25,13 @@
 //! touched has the octets that it had, and each field of the header is as it
 //! was, unless an edit was of the header, whose fields decide what the IEs
 //! are. The octets of an IE read as an edited IE may say: a payload
-//! container as its type.
+//! container as its type. An IE that the decoder ignored may go with an IE
+//! that an edit removed ([`kept`]).
 
-use crate::messages::{Leaf, Message, change, hex, written};
+use crate::messages::{Leaf, Message, change, hex, unhex, written};
 use libfuzzer_sys::arbitrary::{self, Arbitrary};
-use oxirush_nas::paths;
+use oxirush_nas::tree::Value;
+use oxirush_nas::{IeRow, paths};
 
 /// A message of the fixtures and what is done to its tree.
 #[derive(Arbitrary, Debug)]
@@ -76,6 +78,43 @@ fn entry_of(path: &str) -> Option<String> {
         .iter()
         .rposition(|segment| !segment.is_empty() && segment.bytes().all(|b| b.is_ascii_digit()))?;
     Some(segments[..=last].join("/"))
+}
+
+/// The IEs of the member `unknown-ies` of a tree, each by its octets.
+fn unknown_ies(tree: &Value) -> Vec<&str> {
+    let ies = tree.get("unknown-ies").and_then(Value::as_str);
+    ies.map_or_else(Vec::new, |ies| ies.split(' ').collect())
+}
+
+/// What holds of the IEs that the decoder ignored, in the trees `before` and
+/// `after` an edit of `message`.
+///
+/// Each stays as it was, in its order, but for a repetition of an IE that the
+/// edit removed, and an IE that was out of sequence with one: a receiver
+/// would now read it. The IE that the edit removed has the same place in the
+/// table of the message, or a later one. An IE that the table does not have
+/// always stays.
+fn kept<M: Message>(message: &M, before: &Value, after: &Value, context: impl Fn() -> String) {
+    let rows = message.ies();
+    let removed = |row: &IeRow| before.get(row.name).is_some() && after.get(row.name).is_none();
+    let mut left = unknown_ies(after).into_iter().peekable();
+    for ie in unknown_ies(before) {
+        if left.next_if_eq(&ie).is_some() {
+            continue;
+        }
+        // The IEI of a type 1 IE is the first half of its octet
+        let iei = match unhex(ie)[0] {
+            octet @ 0x80.. => octet & 0xf0,
+            octet => octet,
+        };
+        let place = rows.iter().position(|row| row.iei.contains(&iei));
+        assert!(
+            place.is_some_and(|place| rows[place..].iter().any(removed)),
+            "the ignored IE {ie} is gone with {}",
+            context()
+        );
+    }
+    assert_eq!(left.next(), None, "an ignored IE is new with {}", context());
 }
 
 pub fn edit<M: Message>(input: Edits) {
@@ -168,6 +207,12 @@ pub fn edit<M: Message>(input: Edits) {
         .flat_map(|tree| tree.keys())
         .filter(|key| !edited.iter().any(|edited| edited == key));
     for key in keys {
+        if key == "unknown-ies" {
+            kept(message, &before, &after, || {
+                format!("an edit of {edited:?} of {message:?} to {changed:?}")
+            });
+            continue;
+        }
         let path = format!("/nas/{key}/octets");
         match (message.select(&path), changed.select(&path)) {
             (Ok(octets), Ok(again)) => assert_eq!(
