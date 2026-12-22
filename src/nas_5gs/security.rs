@@ -467,6 +467,12 @@ impl SecurityContext {
         self.core.ciphering
     }
 
+    /// Both algorithms, as the IE of the SECURITY MODE COMMAND that takes the
+    /// context into use.
+    pub fn selected_algorithms(&self) -> SecurityAlgorithms {
+        SecurityAlgorithms::from_algorithms(self.core.ciphering, self.core.integrity)
+    }
+
     /// Next NAS COUNT to use or expect for a direction and access type:
     /// `None` when every COUNT of the direction was used, after which the
     /// context protects nothing more in it.
@@ -1351,8 +1357,7 @@ impl SecurityContext {
     ) -> Result<OwnedS1ModeToN1ModeNasTransparentContainer> {
         let (downlink, three_gpp) = (Direction::Downlink, NasConnection::ThreeGpp);
         let count = self.core.count(downlink, three_gpp).to_send()?;
-        let (nea, nia) = (self.core.ciphering, self.core.integrity);
-        let algorithms = SecurityAlgorithms::from_algorithms(nea, nia);
+        let algorithms = self.selected_algorithms();
         let mut container =
             S1ModeToN1ModeNasTransparentContainer::from_fields(0, algorithms, ncc, ngksi)?;
         let code = self.container_code(&container.value[4..]);

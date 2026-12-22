@@ -35,3 +35,17 @@ fn each_value_of_three_bits_is_the_algorithm_of_its_number() {
         assert_eq!((fgs.value, eps.value), (code << 4 | code, code << 4 | code));
     }
 }
+
+/// The IE of a SECURITY MODE COMMAND has the algorithms of the context that the command takes
+/// into use, each in its half octet (TS 24.501 §9.11.3.34, TS 24.301 §9.9.3.23).
+#[cfg(feature = "security")]
+#[test]
+fn a_context_gives_its_algorithms_as_the_ie_of_the_command() {
+    let (integrity, ciphering) = (Algorithm::Aes, Algorithm::Snow3g);
+    let kamf = nas_5gs::KAmf::new(&[0x11; 32]);
+    let fgs = nas_5gs::SecurityContext::from_fresh_kamf(&kamf, integrity, ciphering).unwrap();
+    assert_eq!(fgs.selected_algorithms().value, 0x12);
+    let kasme = nas_eps::KAsme::new(&[0x11; 32]);
+    let eps = nas_eps::SecurityContext::from_fresh_kasme(&kasme, integrity, ciphering).unwrap();
+    assert_eq!(eps.selected_algorithms().value, 0x12);
+}

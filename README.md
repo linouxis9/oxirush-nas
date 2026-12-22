@@ -149,7 +149,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     // SECURITY MODE COMMAND replays the UE security capability. It is integrity
     // protected with the new context, and not ciphered
     let capability = request.ue_security_capability.clone().ok_or("no UE security capability")?;
-    let algorithms = SecurityAlgorithms::from_algorithms(nea, nia);
+    let algorithms = amf_context.selected_algorithms();
     let command = Message::new_5gmm(SecurityModeCommand::new(algorithms, ngksi, capability));
     let header = SecurityHeaderType::IntegrityProtectedWithNewFiveGNasSecurityContext;
     let sent = amf_context.protect(&command, header, Direction::Downlink, access)?;
@@ -255,7 +255,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     // SECURITY MODE COMMAND replays the algorithms of the UE network capability
     let capability =
         UeSecurityCapability::from_ue_network_capability(&request.ue_network_capability);
-    let algorithms = SecurityAlgorithms::from_algorithms(eea, eia);
+    let algorithms = mme_context.selected_algorithms();
     let command = Message::new_emm(SecurityModeCommand::new(algorithms, ksi, capability));
     let header = SecurityHeaderType::IntegrityProtectedWithNewEpsSecurityContext;
     let sent = mme_context.protect(&command, header, Direction::Downlink)?;

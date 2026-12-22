@@ -71,7 +71,7 @@ use core::fmt;
 use oxirush_utils::identity::Algorithm;
 
 use crate::nas_eps::{
-    EPS_SECURITY_HEADER_LEN, EmmMessage, EmmTransport, Message, ServiceRequest,
+    EPS_SECURITY_HEADER_LEN, EmmMessage, EmmTransport, Message, SecurityAlgorithms, ServiceRequest,
     received_emm_data_container_is_valid, valid_emm_data_container,
 };
 use oxirush_security::NasCount;
@@ -385,6 +385,12 @@ impl SecurityContext {
     /// Selected ciphering algorithm.
     pub fn ciphering_algorithm(&self) -> Algorithm {
         self.core.ciphering
+    }
+
+    /// Both algorithms, as the IE of the SECURITY MODE COMMAND that takes the
+    /// context into use.
+    pub fn selected_algorithms(&self) -> SecurityAlgorithms {
+        SecurityAlgorithms::from_algorithms(self.core.ciphering, self.core.integrity)
     }
 
     /// Next NAS COUNT to use or expect for a direction: `None` when every

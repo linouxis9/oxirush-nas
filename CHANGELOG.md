@@ -84,6 +84,8 @@ All notable changes to `oxirush-nas` are recorded here.
   IEs before its end, and the mandatory IEs that it lacks, by the names of its
   table. It is `None` for any other octets, a message that ends inside an IE
   among them.
+- `selected_algorithms()` of the 5GS and of the EPS `SecurityContext`: its algorithms as the
+  `SecurityAlgorithms` of the SECURITY MODE COMMAND that takes it into use.
 
 ### Changed
 
