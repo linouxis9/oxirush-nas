@@ -4300,6 +4300,148 @@ fn an_ie_of_octets_alone_is_written_and_shown_by_its_octets() {
     assert_eq!(abba.to_tree(), tree!({"octets": "0102"}));
 }
 
+/// An EAP packet with the code `code`, the identifier 7 and the octets `rest`, in hexadecimal.
+fn eap(code: u8, rest: &str) -> String {
+    format!("{code:02x}07{:04x}{rest}", 4 + rest.len() / 2)
+}
+
+/// The tree of an EAP message has the header of the packet, its type and the octets after the
+/// type (TS 24.501 §9.11.2.2, RFC 3748 §4).
+#[test]
+fn the_tree_of_an_eap_message_is_its_header_its_type_and_its_contents() {
+    use crate::tree::Tree;
+    // Subtype 1, the reserved octets, then AT_RAND, AT_AUTN and AT_KDF, or AT_RES (RFC 4187
+    // §9, RFC 9048 §3)
+    let (rand, autn) = ("11".repeat(16), "22".repeat(16));
+    let challenge = format!("01000001050000{rand}02050000{autn}18010001");
+    let response = format!("0100000303000040{}", "33".repeat(8));
+    let request = |kind: Value, contents: &str| tree!({"code": "request", "identifier": 7, "type": kind, "contents": contents.to_owned()});
+    for (packet, shown) in [
+        (eap(3, ""), tree!({"code": "success", "identifier": 7})),
+        (eap(4, ""), tree!({"code": "failure", "identifier": 7})),
+        (
+            eap(1, "01"),
+            tree!({"code": "request", "identifier": 7, "type": "identity"}),
+        ),
+        (
+            eap(1, &format!("32{challenge}")),
+            request("eap-aka-prime".into(), &challenge),
+        ),
+        (
+            eap(2, &format!("32{response}")),
+            tree!({"code": "response", "identifier": 7, "type": "eap-aka-prime", "contents": response.clone()}),
+        ),
+        (
+            eap(2, "0332"),
+            tree!({"code": "response", "identifier": 7, "type": "nak", "contents": "32"}),
+        ),
+        (eap(1, "170500"), request("eap-aka".into(), "0500")),
+        // EAP-TLS has no name here
+        (eap(1, "0d20"), request(13.into(), "20")),
+        // The type of EAP-Initiate is of another list (RFC 6696 §5.3)
+        (
+            eap(5, "0100"),
+            tree!({"code": "initiate", "identifier": 7, "contents": "0100"}),
+        ),
+    ] {
+        let message = fgs(&format!("7e005a00{:04x}{packet}", packet.len() / 2));
+        assert_eq!(message.select("/nas/eap-message"), Ok(vec![shown.clone()]));
+        let octets = message.select("/nas/eap-message/octets");
+        assert_eq!(octets, Ok(vec![packet.clone().into()]));
+        let again = f::Message::from_tree(message.to_tree()).unwrap();
+        assert_eq!(again.encode().unwrap(), message.encode().unwrap());
+        let ie = tree::from_value::<f::EapMessage>(&shown).unwrap();
+        assert_eq!(hex::encode(&ie.value), packet);
+        assert_eq!(ie.to_tree(), shown);
+        let ie = tree::from_value::<f::EapMessage>(&tree!({"octets": packet.clone()})).unwrap();
+        assert_eq!(hex::encode(&ie.value), packet);
+    }
+}
+
+/// An EAP message whose header is wrong has its octets alone.
+#[test]
+fn an_eap_message_with_a_wrong_header_has_its_octets_alone() {
+    for packet in [
+        // A length of 5 and of 3 octets in a packet of 4
+        "04070005",
+        "04070003",
+        // Codes that are not assigned
+        "00070004",
+        "07070004",
+        "ff070004",
+        // A request without a type, a failure with an octet after the header
+        "01070004",
+        "0407000500",
+    ] {
+        let message = fgs(&format!("7e005a00{:04x}{packet}", packet.len() / 2));
+        let octets = tree!({"octets": packet});
+        assert_eq!(message.select("/nas/eap-message"), Ok(vec![octets]));
+        let again = f::Message::from_tree(message.to_tree()).unwrap();
+        assert_eq!(again.encode().unwrap(), message.encode().unwrap());
+    }
+    // Packets without a whole header, which no message has
+    for packet in ["040700", "04", ""] {
+        use crate::tree::Tree;
+        let ie = f::EapMessage::new(hex::decode(packet).unwrap());
+        assert_eq!(ie.to_tree(), tree!({"octets": packet}));
+    }
+}
+
+/// An edit writes one member of an EAP packet, and the length follows. A type is in a request
+/// and in a response, and nowhere else.
+#[test]
+fn an_edit_of_an_eap_message_writes_its_length() {
+    let result = |packet: &str| fgs(&format!("7e005a00{:04x}{packet}", packet.len() / 2));
+    let edited = |packet: &str, path: &str, value: Value| {
+        fgs_edited(&result(packet), |tree| {
+            crate::paths::set(tree, path, value).unwrap();
+        })
+    };
+    let written = |packet: &str| Ok(format!("7e005a00{:04x}{packet}", packet.len() / 2));
+    let code = "/nas/eap-message/code";
+    assert_eq!(
+        edited("03070004", code, "failure".into()),
+        written("04070004")
+    );
+    let octets = edited("03070004", "/nas/eap-message/octets", "0407".into());
+    assert_eq!(octets, written("0407"));
+    let contents = "/nas/eap-message/contents";
+    assert_eq!(
+        edited("0207000501", contents, "6162".into()),
+        written("02070007016162")
+    );
+    assert_eq!(
+        edited("020700060161", contents, "".into()),
+        written("0207000501")
+    );
+    let kind = "/nas/eap-message/type";
+    assert_eq!(edited("0207000501", kind, 50.into()), written("0207000532"));
+
+    let refused = |tree: Value| {
+        tree::from_value::<f::EapMessage>(&tree)
+            .unwrap_err()
+            .to_string()
+    };
+    for (tree, why) in [
+        (tree!({"code": "failure"}), "missing `identifier`"),
+        (
+            tree!({"code": "request", "identifier": 7}),
+            "invalid type: expected one in a request and in a response",
+        ),
+        (
+            tree!({"code": "failure", "identifier": 7, "type": "identity"}),
+            "invalid type: expected none in an EAP packet of this code",
+        ),
+        (
+            tree!({"code": "failure", "identifier": 7, "contents": "00"}),
+            "invalid contents: expected none in a success and in a failure",
+        ),
+    ] {
+        let said = refused(tree);
+        assert!(said.contains(why), "{said}");
+    }
+}
+
 #[test]
 fn the_octets_of_an_ie_are_those_that_the_message_came_with() {
     use crate::tree::ErrorKind;

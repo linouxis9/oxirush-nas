@@ -3917,6 +3917,18 @@ oxirush_utils::named_values! {
 }
 crate::common::enums::values_readable!(EapCode);
 
+oxirush_utils::named_values! {
+    /// The type of an EAP request or response (RFC 3748 §5) that a UE of 5GS meets.
+    pub enum EapType "RFC 3748 §5" bits 8 {
+        1 Identity "identity" tree "identity",
+        2 Notification "notification" tree "notification",
+        3 Nak "nak" tree "nak",
+        23 Aka "EAP-AKA" tree "eap-aka",
+        50 AkaPrime "EAP-AKA'" tree "eap-aka-prime",
+    }
+}
+crate::common::enums::values_readable!(EapType);
+
 impl EapMessage<'_> {
     /// Returns an error if the EAP packet does not have 4 to 1500 octets, or not
     /// as many as it says (§9.11.2.2).
@@ -3941,6 +3953,15 @@ impl EapMessage<'_> {
     /// Returns the identifier of the EAP packet, which a response repeats.
     pub fn eap_identifier(&self) -> Option<u8> {
         self.value.get(1).copied()
+    }
+
+    /// Returns the type of the EAP request or response.
+    ///
+    /// It returns `None` for another EAP packet, and for a type that has no name here.
+    pub fn eap_type(&self) -> Option<EapType> {
+        (self.eap_code())
+            .filter(|code| matches!(code, EapCode::Request | EapCode::Response))
+            .and_then(|_| EapType::named(*self.value.get(4)?))
     }
 
     /// Returns the length that the EAP packet has inside.

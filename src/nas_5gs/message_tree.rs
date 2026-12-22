@@ -907,7 +907,6 @@ message_tree::octets_alone!(
     Abba<'_>,
     AdditionalInformation<'_>,
     AtsssContainer<'_>,
-    EapMessage<'_>,
     Non3GppDeviceInformation<'_>,
     PortManagementInformationContainer<'_>,
 );
@@ -1685,6 +1684,83 @@ decoded_ie!(
             Ok(MobileIdentity::from_mac_address_with_mauri(address, mauri))
         }
         MobileIdentityForm::Eui64(eui64) => Ok(MobileIdentity::from_eui64(eui64)),
+    }
+);
+
+/// An EAP packet (RFC 3748 §4) without its length, which the octets give.
+#[derive(Clone, PartialEq)]
+struct EapPacket {
+    code: EapCode,
+    identifier: u8,
+    r#type: Option<message_tree::Code<EapType>>,
+    /// The octets after the type, or after the header of a packet without a type.
+    contents: Option<Vec<u8>>,
+}
+
+#[cfg(feature = "tree")]
+crate::common::readable::readable!(
+    struct EapPacket { code, identifier, r#type, contents } then EapPacket::normal
+);
+
+impl EapPacket {
+    /// The packet with the name of its type, if it has one, and without contents of no octets.
+    fn normal(mut self) -> Self {
+        if let Some(message_tree::Code::Number(number)) = self.r#type {
+            self.r#type = Some(message_tree::Code::of(EapType::named(number), number));
+        }
+        self.contents = self.contents.filter(|contents| !contents.is_empty());
+        self
+    }
+}
+
+decoded_ie!(
+    EapMessage<'_>: EapPacket,
+    |ie| {
+        let (header, rest) = ie.value.split_at_checked(4)?;
+        if usize::from(ie.eap_length()?) != ie.value.len() {
+            return None;
+        }
+        let code = ie.eap_code()?;
+        let (kind, contents) = match code {
+            EapCode::Request | EapCode::Response => {
+                let (&kind, contents) = rest.split_first()?;
+                (Some(message_tree::Code::Number(kind)), contents)
+            }
+            _ => (None, rest),
+        };
+        let packet = EapPacket {
+            code,
+            identifier: header[1],
+            r#type: kind,
+            contents: Some(contents.to_vec()),
+        };
+        Some(packet.normal())
+    },
+    |_, packet| {
+        let mut octets = vec![u8::from(packet.code), packet.identifier, 0, 0];
+        let contents = packet.contents.unwrap_or_default();
+        match (packet.code, packet.r#type) {
+            (EapCode::Request | EapCode::Response, Some(kind)) => octets.push(match kind {
+                message_tree::Code::Name(name) => u8::from(name),
+                message_tree::Code::Number(number) => number,
+            }),
+            (EapCode::Request | EapCode::Response, None) => {
+                return Err(ValueError::combination("type", "one in a request and in a response"));
+            }
+            (_, Some(_)) => {
+                return Err(ValueError::combination("type", "none in an EAP packet of this code"));
+            }
+            (EapCode::Success | EapCode::Failure, None) if !contents.is_empty() => {
+                let rule = "none in a success and in a failure";
+                return Err(ValueError::combination("contents", rule));
+            }
+            (_, None) => {}
+        }
+        octets.extend(&contents);
+        let length = u16::try_from(octets.len())
+            .map_err(|_| ValueError::length("contents", "octets", contents.len(), 0, 0xffff - 5))?;
+        octets[2..4].copy_from_slice(&length.to_be_bytes());
+        Ok(EapMessage::new(octets))
     }
 );
 decoded_ie!(

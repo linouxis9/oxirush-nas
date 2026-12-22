@@ -462,6 +462,7 @@
 //! | Flag | `true` or `false` |
 //! | Container of a NAS message | The tree of the message |
 //! | Protocol configuration options | A [list of units](#units-of-the-protocol-configuration-options) |
+//! | EAP message | Its `code` and `identifier`, such as `{"code": "failure", "identifier": 1}`. A request or a response also has its `type`, such as `"eap-aka-prime"`, and the octets after it as `contents`. `{"octets": "…"}` if the header is wrong |
 //! | SD, MAC address, EUI-64, key, interface identifier, other octets | Hexadecimal |
 //!
 //! # IE types without a value
@@ -471,7 +472,7 @@
 //! | Contents | Types |
 //! |----------|-------|
 //! | Authentication and key octets | RAND, AUTN, AUTS, RES, ABBA, nonces, HashMME |
-//! | Data of another protocol | EAP message, SMS, LPP and user data containers, ATSSS and port management containers, additional information |
+//! | Data of another protocol | SMS, LPP and user data containers, ATSSS and port management containers, additional information |
 //! | Values that the crate does not build | ECS address, classmark 3, the QoS of A/Gb and Iu mode, LCS client identity, coarse location of the UE |
 //! | Other | Non-3GPP device information, negotiated LLC SAPI, spare half octet |
 //!

@@ -2363,7 +2363,12 @@ impl<E: readable::Readable, N: readable::Readable> readable::Readable for Code<E
         // A number in a text, as the specifications write a cause
         match text.strip_prefix('#').unwrap_or(text).parse::<u64>() {
             Ok(number) => {
-                Err(format!("expected a number without quotes, as {number}, found {text:?}").into())
+                let example = match readable::hides() {
+                    true => String::new(),
+                    false => format!(", as {number}"),
+                };
+                let found = readable::written(value);
+                Err(format!("expected a number without quotes{example}, found {found}").into())
             }
             Err(_) => E::read(value).map(Self::Name),
         }
@@ -3801,7 +3806,7 @@ pub(crate) mod tests {
         }
         assert_eq!(
             counts,
-            [279, 241, 22],
+            [279, 264, 22],
             "5GS: IEs, with a value, other octets"
         );
         let mut counts = [0; 3];

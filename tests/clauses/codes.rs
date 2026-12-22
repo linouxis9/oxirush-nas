@@ -4,7 +4,7 @@
 
 use oxirush_nas::nas_5gs::{
     AtsssLowLayerFunctionality, ControlPlaneServiceTypeValue, DeregistrationAccessType, DrxValue,
-    EapCode, EmergencyFallbackSupport, EmergencyServiceSupport, EthHdrCompCidLen,
+    EapCode, EapType, EmergencyFallbackSupport, EmergencyServiceSupport, EthHdrCompCidLen,
     MaPduSessionInfoValue, MaxDataRate, NbN1DrxValue, Nid, NssaiInclusionModeValue,
     PayloadContainerKind, PduSessionTypeValue, QosFlowOpCode, QosPacketFilterDirection,
     QosRuleOpCode, RegistrationResultValue, RegistrationTypeValue, RejectedNssaiCause,
@@ -223,6 +223,10 @@ fn the_codes_of_eap_and_of_the_qos_operations_are_their_values() {
         // RFC 3748 and RFC 6696: request to finish
         let eap = EapCode::named(code).map(u8::from);
         assert_eq!(eap, (1..=6).contains(&code).then_some(code), "{code}");
+        // RFC 3748 §5, RFC 4187 and RFC 9048
+        let method = EapType::named(code).map(u8::from);
+        let known = [1, 2, 3, 23, 50].contains(&code);
+        assert_eq!(method, known.then_some(code), "{code}");
         // Tables 9.11.4.13.1 and 9.11.4.12.1
         assert_eq!(
             u8::from(QosRuleOpCode::from_value(code & 0x07).effective()),

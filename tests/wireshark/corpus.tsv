@@ -420,3 +420,6 @@ eps	written from the clause, PCO with network containers	0201c101090908696e74657
 eps	written from the clause, PCO with the requests of a UE	0201d011271980000a00000d00000300000c00000100001000000500001100
 eps	written from the clause, TFT of no operation with an authorization token and a flow identifier	6200c50501090bd001020102020400010002
 eps	written from the clause, TFT of no operation with packet filter identifiers	6200c505010905d003020102
+5gs	written from the clause, an EAP failure in an AUTHENTICATION RESULT	7e005a00000404070004
+5gs	written from the clause, an EAP identity request in an AUTHENTICATION RESULT	7e005a0000050107000501
+5gs	written from the clause, an EAP-AKA' client error in an AUTHENTICATION RESPONSE	7e005778000c0207000c320e000016010000

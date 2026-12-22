@@ -405,6 +405,9 @@ field	5gs	Configuration update indication	ack	bool:nas-5gs.mm.conf_upd_ind.ack
 field	5gs	Configuration update indication	red	bool:nas-5gs.mm.conf_upd_ind.red	
 field	5gs	Control plane service type	service-type	name:nas-5gs.mm.ctrl_plane_serv_type	
 field	5gs	DNN		str:nas-5gs.cmn.dnn	
+field	5gs	EAP message	code	name:eap.code	
+field	5gs	EAP message	identifier	int:eap.id	
+field	5gs	EAP message	type	name:eap.type	
 field	5gs	Daylight Saving Time		name:gsm_a.dtap.dst_adjustment	
 field	5gs	De-registration type	switch-off	bool:nas-5gs.mm.switch_off	
 field	5gs	De-registration type	re-registration-required	bool:nas-5gs.mm.re_reg_req	
@@ -1065,7 +1068,7 @@ none	5gs	gsm_a.dtap.autn	Authentication Parameter AUTN	an IE of octets alone in 
 none	5gs	*	Authentication Parameter AUTN (UMTS and EPS authentication challenge)	the crate keeps the IE as octets (its parts: SQN xor AK, AMF and MAC): compared as its octets
 none	5gs	gsm_a.dtap.rand	Authentication Parameter RAND	an IE of octets alone in the crate: compared as its octets
 none	5gs	nas-eps.emm.res	Authentication response parameter	an IE of octets alone in the crate: compared as its octets
-none	5gs	*	EAP message	the crate keeps the IE as octets (an EAP message (RFC 3748)): compared as its octets
+none	5gs	*	EAP message	a length, or a field of the method, which the crate keeps in the octets of the contents: compared as the octets of the IE
 none	5gs	*	EPS NAS message container	the crate keeps the IE as octets (an EPS NAS message, ciphered or not): compared as its octets
 none	5gs	nas-eps.emm.ext_emerg_num_list.emerg_num.len	Extended Emergency Number List	a length: compared through the number
 none	5gs	nas-eps.emm.ext_emerg_num_list.sub_serv_field.len	Extended Emergency Number List	a length: compared through the field
@@ -1220,6 +1223,9 @@ none	eps	nas-eps.spare_b7	UE security capability	a spare bit: in the octets of i
 none	eps	*	User data container	the crate keeps the IE as octets (user data): compared as its octets
 
 # Coded values that Wireshark and the crate name differently: the field and Wireshark's name, the crate's
+value	5gs	eap.type=Legacy Nak (Response Only)	nak
+value	5gs	eap.type=UMTS Authentication and Key Agreement EAP (EAP-AKA)	eap-aka
+value	5gs	eap.type=UMTS Authentication and Key Agreement' EAP (EAP-AKA')	eap-aka-prime
 value	5gs	gsm_a.dtap.dst_adjustment=+1 hour adjustment for Daylight Saving Time	plus-one-hour
 value	5gs	gsm_a.dtap.dst_adjustment=+2 hours adjustment for Daylight Saving Time	plus-two-hours
 value	5gs	gsm_a.dtap.dst_adjustment=No adjustment for Daylight Saving Time	no-adjustment

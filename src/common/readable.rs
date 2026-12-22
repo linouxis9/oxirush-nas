@@ -93,6 +93,11 @@ pub(crate) fn hiding<T>(hide: bool, read: impl FnOnce() -> T) -> T {
     read()
 }
 
+/// Whether an error must not show a value that a tree writes: inside [`hiding`].
+pub(crate) fn hides() -> bool {
+    HIDDEN.get()
+}
+
 /// `value` in an error, as a tree writes it: its type inside [`hiding`].
 pub(crate) fn written(value: &Value) -> String {
     match HIDDEN.get() {

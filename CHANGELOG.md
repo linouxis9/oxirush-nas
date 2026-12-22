@@ -36,6 +36,8 @@ A decoded message now borrows the received octets, so decoding copies less. See
 - `set_ie()` of a `Message`: sets one IE from its tree. The other IEs keep their octets.
 - `present_ies()` of `GmmMessage`, `GsmMessage`, `EmmMessage` and `EsmMessage`: the names of
   the IEs that a message has.
+- The tree of an EAP message has the `code`, `identifier`, `type` and `contents` of the EAP
+  packet, not only its octets. `eap_type()` of an `EapMessage` returns the type.
 - `answers()` of a message type: the requests that it answers. For a SERVICE REQUEST of 4G,
   use `EmmMessageType::answers_service_request()`.
 - `is_defined_in()` of a message type: whether it exists in a direction.
