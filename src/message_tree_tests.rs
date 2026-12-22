@@ -3961,6 +3961,95 @@ fn a_value_that_holds_an_ie_shows_it_as_the_tree_of_that_ie() {
     );
 }
 
+/// The tree of a TFT parameter has the name of its type (TS 24.008 Table
+/// 10.5.162), or `identifier` and `contents` where the type does not write them.
+#[test]
+fn a_tft_parameter_is_shown_by_its_type() {
+    use crate::common::readable::Readable;
+    let round_trip = |hex: &str, member: &str, parameters: Value| {
+        let message = eps(hex);
+        let tree = message.to_tree();
+        assert_eq!(tree[member]["parameters"], parameters, "{hex}");
+        let written = e::Message::from_tree(tree).unwrap();
+        assert_eq!(hex::encode(written.encode().unwrap()), hex);
+    };
+    // An ACTIVATE DEDICATED EPS BEARER CONTEXT REQUEST with a parameter that
+    // the table does not have
+    round_trip(
+        "6201c50501091431310a0230110103aabbcc0204000100020401ff",
+        "tft",
+        tree!([
+            {"authorization-token": "aabbcc"},
+            {"flow-identifier": {"media-component": 1, "ip-flow": 2}},
+            {"identifier": 4, "contents": "ff"},
+        ]),
+    );
+    // A BEARER RESOURCE MODIFICATION REQUEST that adds a filter to the bearer
+    // of filter 2 (TS 24.301 §6.5.4.2)
+    round_trip(
+        "0201d6050971300a023011030102",
+        "traffic-flow-aggregate",
+        tree!([{"packet-filter-identifiers": [2]}]),
+    );
+
+    // Contents that the type does not write: a flow identifier of three octets,
+    // a filter identifier with a spare bit, and none. The IE is then its octets,
+    // as its TFT has a syntactical error
+    let hex = "0201d6051071300a02301102030001000301310300";
+    let message = eps(hex);
+    let tree = message.to_tree();
+    assert_eq!(
+        tree["traffic-flow-aggregate"],
+        tree!({"octets": &hex[10..]})
+    );
+    let written = e::Message::from_tree(tree).unwrap();
+    assert_eq!(hex::encode(written.encode().unwrap()), hex);
+    for (identifier, contents) in [(2, "000100"), (3, ""), (3, "31")] {
+        let parameter = e::TftParameter {
+            identifier,
+            contents: hex::decode(contents).unwrap(),
+        };
+        let tree = parameter.shown("");
+        assert_eq!(
+            tree,
+            tree!({"identifier": identifier, "contents": contents})
+        );
+        assert_eq!(e::TftParameter::read(&tree), Ok(parameter));
+    }
+    // Contents that it writes are read, and shown by the type
+    let written = e::TftParameter::read(&tree!({"identifier": 3, "contents": "0102"})).unwrap();
+    assert_eq!(
+        written.shown(""),
+        tree!({"packet-filter-identifiers": [1, 2]})
+    );
+
+    for (wrong, error) in [
+        (
+            tree!({"packet-filter-identifiers": [2, 16]}),
+            "invalid packet-filter-identifiers: expected 0 to 15, found 16 at \
+             /nas/packet-filter-identifiers/1",
+        ),
+        (
+            tree!({"packet-filter-identifiers": []}),
+            "invalid packet-filter-identifiers: expected 1 to 255 entries, found 0 at \
+             /nas/packet-filter-identifiers",
+        ),
+        (
+            tree!({"flow-identifier": {"ip-flow": 2}}),
+            "missing `media-component` at /nas/flow-identifier",
+        ),
+        (tree!({"identifier": 4}), "missing `contents`"),
+        (
+            tree!({"identifier": 4, "authorization-token": "aa"}),
+            "expected one of `authorization-token`",
+        ),
+        (tree!({}), "expected one of `authorization-token`"),
+    ] {
+        let refused = e::TftParameter::read(&wrong).unwrap_err().text();
+        assert!(refused.contains(error), "{wrong}: {refused}");
+    }
+}
+
 #[test]
 fn a_member_that_a_tree_leaves_out_is_read_back_as_absent() {
     // The input of the fuzz target tree_eps that CI found: an ATTACH REJECT

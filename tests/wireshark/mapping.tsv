@@ -905,7 +905,10 @@ field	eps	Traffic Flow Template	packet-filters/*/components/*/security-parameter
 field	eps	Traffic Flow Template	packet-filters/*/components/*/type-of-service-traffic-class/value	int:gsm_a.gm.sm.tft.traffic_class	
 field	eps	Traffic Flow Template	packet-filters/*/components/*/type-of-service-traffic-class/mask	int:gsm_a.gm.sm.tft.traffic_mask	
 field	eps	Traffic Flow Template	packet-filters/*/components/*/flow-label	int:gsm_a.gm.sm.tft.flow_label_type	
-field	eps	Traffic Flow Template	parameters/*/identifier	int:gsm_a.gm.sm.tft.param_id	
+field	eps	Traffic Flow Template	parameters/*	key:gsm_a.gm.sm.tft.param_id	
+field	eps	Traffic Flow Template	parameters/*/authorization-token	hex:gsm_a.gm.sm.tft.authorization_token_value	
+field	eps	Traffic Flow Template	parameters/*/flow-identifier/media-component	int:gsm_a.gm.sm.tft.media_component_number_value	
+field	eps	Traffic Flow Template	parameters/*/flow-identifier/ip-flow	int:gsm_a.gm.sm.tft.ip_flow_number	
 field	eps	UE network capability	eps-upip	bool:nas-eps.emm.eps_upip	
 field	eps	UE network capability	eea	bit:nas-eps.emm.eea0,0	
 field	eps	UE network capability	eea	bit:nas-eps.emm.128eea1,1	
@@ -1207,12 +1210,9 @@ none	eps	gsm_a.dtap.bitmap_length	Supported Codec List	the length of a bitmap: c
 none	eps	gsm_a.dtap.codec.*	Supported Codec List	a codec of a bitmap: compared as the octets of the bitmap
 none	eps	gsm_a.dtap.codec.*	Supported Codec List	a codec of a bitmap: compared as the octets of the IE
 none	eps	nas-eps.emm.tai_n_elem	Tracking area identity list	the number of elements: compared through the TACs
-none	eps	gsm_a.gm.sm.tft.authorization_token_value	Traffic Flow Template	a parameter of the TFT: compared by its identifier and as the octets of the IE
 none	eps	gsm_a.gm.sm.tft.e_bit	Traffic Flow Template	the flag of the parameters list: compared through that list
-none	eps	gsm_a.gm.sm.tft.ip_flow_number	Traffic Flow Template	a part of a flow identifier: compared as the octets of the IE
-none	eps	gsm_a.gm.sm.tft.media_component_number_value	Traffic Flow Template	a part of a flow identifier: compared as the octets of the IE
 none	eps	gsm_a.gm.sm.tft.packet_filter	Traffic Flow Template	the place of a packet filter in the list
-none	eps	gsm_a.gm.sm.tft.packet_filter_identifier	Traffic Flow Template	a packet filter identifier parameter: compared as the octets of the IE
+none	eps	gsm_a.gm.sm.tft.packet_filter_identifier	Traffic Flow Template	a packet filter identifier parameter: Wireshark shows the identifier plus one; compared as the octets of the IE
 none	eps	gsm_a.gm.sm.tft.packet_filter_length	Traffic Flow Template	a length: compared as the IE and its octets
 none	eps	gsm_a.gm.sm.tft.parameter_content	Traffic Flow Template	the contents of a parameter: compared as the octets of the IE
 none	eps	gsm_a.spare_bits	Traffic Flow Template	spare bits: in the octets of their IE
@@ -1345,6 +1345,8 @@ value	eps	gsm_a.gm.sm.tft.op_code=Delete existing TFT	delete
 value	eps	gsm_a.gm.sm.tft.op_code=Delete packet filters from existing TFT	delete-filters
 value	eps	gsm_a.gm.sm.tft.op_code=No TFT operation	no-operation
 value	eps	gsm_a.gm.sm.tft.op_code=Replace packet filters in existing TFT	replace-filters
+value	eps	gsm_a.gm.sm.tft.param_id=Packet Filter Identifier	packet-filter-identifiers
+value	eps	gsm_a.gm.sm.tft.param_id=Unknown	contents
 value	eps	gsm_a.gm.sm.tft.packet_filter_component_type_id=Flow label type	flow-label
 value	eps	gsm_a.gm.sm.tft.packet_filter_component_type_id=IPv4 local address type	ipv4-local-address
 value	eps	gsm_a.gm.sm.tft.packet_filter_component_type_id=IPv4 remote address type	ipv4-remote-address

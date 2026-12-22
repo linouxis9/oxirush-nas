@@ -67,6 +67,10 @@ A decoded message now borrows the received octets, so decoding copies less. See
 - **Breaking:** the EPS `DetachType` is now two types, `UeDetachType` and `NetworkDetachType`,
   because the bits have different meanings in the two directions. A tree has only
   `ue-detach-kind` and `switch-off`, or only `network-detach-kind`.
+- **Breaking:** the tree of a TFT parameter has the name of its type (TS 24.008 Table
+  10.5.162): `{"packet-filter-identifiers": [1]}`, `{"flow-identifier": {"media-component": 1,
+  "ip-flow": 2}}` or `{"authorization-token": "a1b2"}`. It had `identifier` and `contents`,
+  which `from_tree()` still reads, and which any other parameter keeps.
 - The texts of most errors are new: `invalid mcc: expected 3 digits, found 2`. If your tests
   compare them, compare the fields of the error instead.
 - The error of a tree ends with the path of the value:
@@ -129,6 +133,7 @@ A decoded message now borrows the received octets, so decoding copies less. See
 | `X::new(&slice)`, kept after `slice` | `X::new(slice.to_vec())` |
 | `Message::Opaque(vec)`, `data_container: Some(vec)` | `Message::Opaque(vec.into())`, `data_container: Some(vec.into())` |
 | `Octets::new()` | `Octets::EMPTY` |
+| `tree["tft"]["parameters"][0]["contents"]`, `"01"` | `tree["tft"]["parameters"][0]["packet-filter-identifiers"]`, `[1]` |
 | `context.unprotect_raw(&octets, ..)?.plain` | `context.unprotect_raw(&octets, ..)?.message` |
 | `DetachType::from_ue_detach_kind(..)`, `DetachType::from_network_detach_kind(..)` | `UeDetachType::from_ue_detach_kind(..)`, `NetworkDetachType::from_network_detach_kind(..)` |
 | `fn f<T: Decode>(octets: &[u8]) -> T` | `fn f<'a, T: Decode<'a>>(octets: &'a [u8]) -> T` |

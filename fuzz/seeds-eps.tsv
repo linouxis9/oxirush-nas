@@ -10,3 +10,8 @@ ActivateDefaultEpsBearerContextRequestWithAddresses	5201c101090908696e7465726e65
 # What the fuzz targets found: an ATTACH REJECT whose S&F satellite operation
 # parameters have no wait time, which its tree leaves out (CI run 39057342354).
 AttachRejectWithSAndFWithoutWaitTime	0744380000160113210100010020
+# Messages whose TFT has parameters: each type of TS 24.008 Table 10.5.162, and
+# contents that do not have the form of their type.
+ActivateDedicatedEpsBearerContextRequestWithTftParameters	6201c50501091431310a0230110103aabbcc0204000100020401ff
+BearerResourceModificationRequestWithTftParameter	0201d6050971300a023011030102
+BearerResourceModificationRequestWithWrongTftParameters	0201d6051071300a02301102030001000301310300

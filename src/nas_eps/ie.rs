@@ -3562,8 +3562,118 @@ pub struct TftParameter {
     pub contents: Vec<u8>,
 }
 
+/// The tree of a parameter has the name of its type, as in
+/// `{"packet-filter-identifiers": [1]}`. A parameter of an unknown type, or with
+/// contents that its type does not write, has `identifier` and `contents`.
 #[cfg(feature = "tree")]
-crate::common::readable::readable!(struct TftParameter { identifier, contents });
+impl crate::common::readable::Readable for TftParameter {
+    const TAKES: &'static oxirush_utils::tree::Takes = {
+        use oxirush_utils::tree::Takes::{List, Members, Number, Octets, OneOf};
+        &OneOf(&[
+            &Members(None, &[("authorization-token", &Octets(None))]),
+            &Members(
+                None,
+                &[(
+                    "flow-identifier",
+                    &Members(
+                        None,
+                        &[
+                            ("media-component", &Number(0xffff)),
+                            ("ip-flow", &Number(0xffff)),
+                        ],
+                    ),
+                )],
+            ),
+            &Members(None, &[("packet-filter-identifiers", &List(&Number(15)))]),
+            &Members(
+                None,
+                &[("identifier", &Number(255)), ("contents", &Octets(None))],
+            ),
+        ])
+    };
+
+    fn shown(&self, _: &'static str) -> oxirush_utils::tree::Value {
+        use crate::common::forms::hexadecimal;
+        use crate::common::readable::{Members, tagged};
+        let mut members = Members::new();
+        match self.value() {
+            TftParameterValue::AuthorizationToken(token) => {
+                return tagged("authorization-token", hexadecimal::shown(token));
+            }
+            TftParameterValue::FlowIdentifier {
+                media_component,
+                ip_flow,
+            } => {
+                members.put("media-component", &media_component);
+                members.put("ip-flow", &ip_flow);
+                return tagged("flow-identifier", members.finish());
+            }
+            // As a list of numbers. A tree has octets in hexadecimal
+            TftParameterValue::PacketFilterIdentifiers(filters) if filters == self.contents => {
+                let filters: Vec<oxirush_utils::tree::Value> =
+                    filters.into_iter().map(Into::into).collect();
+                return tagged("packet-filter-identifiers", filters.into());
+            }
+            _ => {}
+        }
+        members.put("identifier", &self.identifier);
+        members.put_shown("contents", hexadecimal::shown(&self.contents));
+        members.finish()
+    }
+
+    fn read(
+        value: &oxirush_utils::tree::Value,
+    ) -> core::result::Result<Self, crate::common::refusal::Refusal> {
+        use crate::common::readable::{member, members};
+        use crate::common::refusal::Refusal;
+        const FIELDS: &[&str] = &[
+            "authorization-token",
+            "flow-identifier",
+            "packet-filter-identifiers",
+            "identifier",
+            "contents",
+        ];
+        let flow_identifier = |flow| {
+            const FIELDS: &[&str] = &["media-component", "ip-flow"];
+            let read = members(flow, "flow-identifier", FIELDS)?;
+            let media_component: u16 = member(read[0], FIELDS[0])?;
+            let ip_flow: u16 = member(read[1], FIELDS[1])?;
+            Ok([media_component.to_be_bytes(), ip_flow.to_be_bytes()].concat())
+        };
+        let read = members(value, "TftParameter", FIELDS)?;
+        let (identifier, contents) = match read[..] {
+            [Some(_), None, None, None, None] => (1, member(read[0], FIELDS[0])?),
+            [None, Some(flow), None, None, None] => (
+                2,
+                flow_identifier(flow).map_err(|error: Refusal| error.at(FIELDS[1]))?,
+            ),
+            [None, None, Some(_), None, None] => {
+                let filters: Vec<u8> = member(read[2], FIELDS[2])?;
+                let refused = |error| Refusal::of(error, value);
+                counted(FIELDS[2], filters.len(), 1, 255).map_err(refused)?;
+                for (entry, filter) in filters.iter().enumerate() {
+                    within(FIELDS[2], *filter, 0, 15).map_err(|error| refused(error.at(entry)))?;
+                }
+                (3, filters)
+            }
+            [None, None, None, Some(_), contents] => {
+                (member(read[3], FIELDS[3])?, member(contents, FIELDS[4])?)
+            }
+            _ => {
+                return Err(
+                    "expected one of `authorization-token`, `flow-identifier` and \
+                            `packet-filter-identifiers`, or `identifier` with `contents`"
+                        .into(),
+                );
+            }
+        };
+        Ok(Self {
+            identifier,
+            contents,
+        })
+    }
+}
+
 #[cfg(feature = "tree")]
 crate::common::readable::serde_by_readable!(TftParameter);
 
