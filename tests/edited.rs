@@ -1,9 +1,9 @@
 //! A received message that is changed and encoded again: its receiver reads the IEs that it
-//! has. A message keeps the IEs that decode ignored, and writes them again.
+//! has, and no other. A message keeps the IEs that decode ignored, and writes them again.
 
-use oxirush_nas::Encode;
 use oxirush_nas::nas_5gs::{self, GmmMessage, GprsTimer2, RegistrationAccept, T3512Value};
 use oxirush_nas::nas_eps::{self, EmmMessage, TrackingAreaUpdateReject};
+use oxirush_nas::{Encode, Validate};
 
 /// A REGISTRATION ACCEPT with `edit` applied, and that its receiver reads.
 fn edited_5gs(octets: &str, edit: impl Fn(&mut RegistrationAccept<'_>)) -> String {
@@ -90,4 +90,50 @@ fn an_ie_that_is_added_is_read() {
     let value = || Some(GprsTimer2::new(vec![0x2a]));
     assert_eq!(edited_eps("074b165f00", value()), "5f012a5f00");
     assert_eq!(edited_eps("074b165f0121", value()), "5f012a");
+}
+
+/// A repetition goes with the IE that it repeats, and an IE that was out of sequence with the
+/// one that came before it: a receiver would read them in its place.
+#[test]
+fn an_ie_that_is_taken_out_is_not_read_again() {
+    let without_t3512 = |accept: &mut RegistrationAccept<'_>| accept.t3512_value = None;
+    let without_t3502 = |accept: &mut RegistrationAccept<'_>| accept.t3502_value = None;
+    assert_eq!(edited_5gs("7e004201015e01215e0122", without_t3512), "");
+    assert_eq!(edited_5gs("7e0042010116012a5e0121", without_t3502), "");
+    // Also a repetition that is malformed. Another IE keeps its place.
+    assert_eq!(
+        edited_5gs("7e004201015e01215e012216012a", without_t3512),
+        "16012a"
+    );
+    assert_eq!(edited_5gs("7e004201015e01215e00", without_t3512), "");
+    assert_eq!(edited_eps("074b165f01215f0122", None), "");
+
+    // An IE that is taken out and set again
+    let set_again = |accept: &mut RegistrationAccept<'_>| {
+        accept.t3512_value = None;
+        accept.t3512_value = Some(T3512Value::new(vec![0x94]));
+    };
+    assert_eq!(
+        edited_5gs("7e004201015e01215e0122", set_again),
+        "5e01945e0122"
+    );
+
+    // Nothing is left of the repetition in what the message says of itself
+    let octets = hex::decode("7e004201015e01215e0122").unwrap();
+    let mut message = nas_5gs::Message::decode(&octets).unwrap();
+    assert!(!message.validate().is_empty());
+    let nas_5gs::Message::Gmm(_, GmmMessage::RegistrationAccept(accept)) = &mut message else {
+        panic!("{message:?}");
+    };
+    accept.t3512_value = None;
+    assert!(message.validate().is_empty());
+    #[cfg(feature = "tree")]
+    {
+        let tree = message.to_tree();
+        assert!(tree.get("unknown-ies").is_none(), "{tree}");
+        let mut message = nas_5gs::Message::decode(&octets).unwrap();
+        message.set_ie("t3512-value", None).unwrap();
+        assert!(message.unknown_ies().is_empty());
+        assert_eq!(message.encode().unwrap(), octets[..5]);
+    }
 }

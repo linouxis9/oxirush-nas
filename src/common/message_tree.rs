@@ -1418,9 +1418,12 @@ pub(crate) fn tree_of<M: TreeMessage>(message: &M, scope: Scope, wanted: Option<
             );
         tree.insert(field.printed.into(), value);
     });
-    let unknown = (message.body().filter(|_| wants(UNKNOWN_IES))).map(|body| body.unknown_ies());
-    if let Some(unknown) = unknown.filter(|unknown| !unknown.is_empty()) {
-        tree.insert(UNKNOWN_IES.into(), unknown_text(unknown).into());
+    let body = (message.body()).filter(|body| !body.unknown_ies().is_empty());
+    if let Some(body) = body.filter(|_| wants(UNKNOWN_IES)) {
+        let (unknown, _) = body.kept();
+        if !unknown.is_empty() {
+            tree.insert(UNKNOWN_IES.into(), unknown_text(&unknown).into());
+        }
     }
     tree.into()
 }
@@ -1446,8 +1449,8 @@ pub(crate) fn meant<M: TreeMessage>(message: &M, scope: Scope) -> M {
         }
     }
     if let Some(body) = meant.body_mut() {
-        let unknown = body.unknown_ies().clone();
-        body.set_unknown(unknown);
+        let (unknown, _) = body.kept();
+        body.set_kept((unknown, crate::common::IeOrder::new()));
     }
     meant
 }
@@ -1600,7 +1603,13 @@ pub(crate) fn with_edits<M: TreeMessage>(
         return Ok(original.clone());
     }
     let entries = Entries::of(edits)?;
-    written_entries(original, entries, Mode::Edit, scope, &mut Vec::new())
+    let mut message = written_entries(original, entries, Mode::Edit, scope, &mut Vec::new())?;
+    // A repetition of an IE that the edit takes out goes with it.
+    if let Some(body) = (message.body_mut()).filter(|body| !body.unknown_ies().is_empty()) {
+        let kept = body.kept();
+        body.set_kept(kept);
+    }
+    Ok(message)
 }
 
 /// What the IE that `names` names in a message has, found by [`ie_octets`]:
@@ -2048,10 +2057,10 @@ fn checked<M: TreeMessage>(
     let Some(unknown) = unknown else {
         return Ok(message);
     };
-    let kept = received.body().map(|body| body.unknown_ies());
-    if kept.is_none_or(|kept| *kept != unknown) {
+    let kept = received.body().map(|body| body.kept().0);
+    if kept.is_none_or(|kept| kept != unknown) {
         match message.body_mut() {
-            Some(body) => body.set_unknown(unknown),
+            Some(body) => body.set_kept((unknown, crate::common::IeOrder::new())),
             None if !unknown.is_empty() => {
                 return Err(format!(
                     "`{UNKNOWN_IES}` are IEs of a message that has IEs of its own"

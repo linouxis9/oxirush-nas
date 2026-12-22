@@ -45,6 +45,7 @@ pub trait Message: Clone + PartialEq + Debug + Display + Validate + Sized + 'sta
     fn decode(octets: &[u8]) -> Result<Self, Error>;
     fn encode(&self) -> Result<Vec<u8>, Error>;
     fn with_tree(&self, tree: Value) -> Result<Self, Error>;
+    fn set_ie(&mut self, name: &str, value: Option<Value>) -> Result<(), Error>;
     /// The names of the members that the tree of the message can have.
     fn names(&self) -> Vec<String>;
     fn to_tree(&self) -> Value;
@@ -75,6 +76,9 @@ impl Message for nas_5gs::OwnedMessage {
     }
     fn with_tree(&self, tree: Value) -> Result<Self, Error> {
         self.with_tree(tree)
+    }
+    fn set_ie(&mut self, name: &str, value: Option<Value>) -> Result<(), Error> {
+        self.set_ie(name, value)
     }
     fn names(&self) -> Vec<String> {
         match self {
@@ -129,6 +133,9 @@ impl Message for nas_eps::OwnedMessage {
     }
     fn with_tree(&self, tree: Value) -> Result<Self, Error> {
         self.with_tree(tree)
+    }
+    fn set_ie(&mut self, name: &str, value: Option<Value>) -> Result<(), Error> {
+        self.set_ie(name, value)
     }
     fn names(&self) -> Vec<String> {
         match self {
@@ -310,6 +317,33 @@ pub fn change(value: &mut Value, walk: &[u16], leaf: Value) {
             }
         }
         _ => *value = leaf,
+    }
+}
+
+/// What holds of a message that was received, whatever octets it came as, and that is
+/// changed: the receiver of the new message reads the IE that was set, or none where it
+/// was taken out, and each other IE as it was.
+///
+/// `number` picks an IE that the message can have and the value of the fixtures that it is
+/// given. The IE is taken out, then set.
+pub fn changed<M: Message>(received: &M, number: u16) {
+    let names = received.names();
+    let Some(name) = names.get(usize::from(number) % names.len().max(1)) else {
+        return;
+    };
+    let mut message = received.clone();
+    for value in [None, M::pool().value(name, number).cloned()] {
+        // A mandatory IE cannot be taken out, and a value can be one of another message type
+        if message.set_ie(name, value).is_err() {
+            continue;
+        }
+        let octets = message.encode().unwrap();
+        let read = M::decode(&octets).unwrap();
+        assert_eq!(
+            read.to_tree(),
+            message.to_tree(),
+            "{name}: {received:?}, then {message:?}"
+        );
     }
 }
 

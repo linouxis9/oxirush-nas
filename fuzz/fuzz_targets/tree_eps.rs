@@ -24,10 +24,12 @@
 //! one tree and not mean the same, where a tree does not show all that the
 //! octets say, so the two are compared below their trees, IE by IE. The
 //! serde form is the tree, and is read back to a message that means the
-//! same.
+//! same. An IE that is set or taken out is what `messages::changed` holds.
+
+mod messages;
 
 use libfuzzer_sys::fuzz_target;
-use oxirush_nas::nas_eps::Message;
+use oxirush_nas::nas_eps::{Message, OwnedMessage};
 
 fuzz_target!(|octets: &[u8]| {
     let Ok(message) = Message::decode(octets) else {
@@ -57,6 +59,11 @@ fuzz_target!(|octets: &[u8]| {
         }
         Err(error) => panic!("the tree of a message is refused: {error}: {tree}"),
     }
+
+    let number = octets.iter().fold(0_u16, |sum, octet| {
+        sum.wrapping_mul(31).wrapping_add((*octet).into())
+    });
+    messages::changed::<OwnedMessage>(&message.clone().into_owned(), number);
 
     let document = serde_json::to_value(&message).unwrap();
     assert_eq!(oxirush_nas::tree::Value::from(document.clone()), tree);

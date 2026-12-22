@@ -67,9 +67,9 @@ pub(crate) use labels::{
     decode_labels, decode_labels_with_maximum, encode_labels, labels_are_framed, labels_are_valid,
 };
 pub(crate) use message_macros::{
-    IeiIndex, IeiTable, MessageBody, SenderFindings, decode_mandatory_ie, decode_optional_ies,
-    encode_optional_ies, iei_index, invalid_ie, nas_message, nas_message_empty,
-    nas_message_impl_default, nas_messages, optional_ie_order_findings,
+    IeiIndex, IeiTable, MessageBody, OptionalPart, SenderFindings, decode_mandatory_ie,
+    decode_optional_ies, iei_index, invalid_ie, nas_message, nas_message_empty,
+    nas_message_impl_default, nas_messages,
 };
 pub use oxirush_utils::fields::Octets;
 pub use plmn::Plmn;

@@ -18,8 +18,8 @@
 //! Shared NAS message struct and codec macros.
 
 use crate::common::{
-    Error, IeFault, IeOrder, IgnoredIeReason, Placed, Reader, Result, Severity, UnknownIes,
-    ValidationError, generic_ie_length, table_iei,
+    Error, IeFault, IeOrder, IgnoredIeReason, Placed, Reader, Result, Severity, UnknownIe,
+    UnknownIes, ValidationError, generic_ie_length, table_iei,
 };
 use crate::prelude::*;
 
@@ -246,117 +246,188 @@ fn unknown_ie_length(buffer: &[u8], peek: u8, tlve_start: u8) -> Result<usize> {
     }
 }
 
-/// Encode the optional part of a message that keeps an order: replay the
-/// decoded IE order, and insert the IEs set after decoding where a receiver
-/// reads them. `present` says which table IEs are set; `known` encodes the one
-/// of an IEI. A message without an order and without unknown IEs is encoded in
-/// the order of its table, by its own code.
-///
-/// An IE that was set after decoding comes before the first IE of a later
-/// place of the table (§8.1), and before an ignored one of its own place, which
-/// would be read in its stead (§7.6.3). The last IE may be one that is cut
-/// short, which takes all that follows it: every such IE comes before it.
-pub(crate) fn encode_optional_ies(
-    buffer: &mut Vec<u8>,
-    table: IeiTable,
-    index: &IeiIndex,
-    present: u64,
-    unknown_ies: &UnknownIes,
-    decoded: &IeOrder,
-    known: &dyn Fn(&mut Vec<u8>, u8) -> Result<()>,
-) -> Result<()> {
-    // The places of the table that the decoded order has an IE of, and its
-    // last entry.
-    let (mut ordered, mut last) = (0_u64, 0);
-    for (number, entry) in decoded.iter().enumerate() {
-        if let Placed::Known(iei) = entry
-            && index[usize::from(iei)] != NO_IE
-        {
-            ordered |= 1 << index[usize::from(iei)];
-        }
-        last = number;
-    }
-    // The IEs that were set after decoding.
-    let mut added = present & !ordered;
-    let mut emit_added_before = |buffer: &mut Vec<u8>, place: usize| -> Result<()> {
-        while added != 0 {
-            let at = added.trailing_zeros() as usize;
-            if at >= place.min(table.len()) {
-                break;
-            }
-            added &= added - 1;
-            known(buffer, table[at][0])?;
-        }
-        Ok(())
-    };
-    // The IEs that the table has no place for are kept in the order they
-    // came in, and the order says where each of them was.
-    let mut kept = unknown_ies.iter();
-    let write = |buffer: &mut Vec<u8>, ie: crate::common::UnknownIe<'_>| {
-        buffer.push(ie.iei);
-        buffer.extend_from_slice(ie.data);
-    };
-    for (number, entry) in decoded.iter().enumerate() {
-        match entry {
-            Placed::Known(iei) => {
-                let at = index[usize::from(iei)];
-                if at != NO_IE {
-                    emit_added_before(buffer, usize::from(at))?;
-                }
-                known(buffer, iei)?;
-            }
-            Placed::Unknown | Placed::Ignored(_) => {
-                if let Some(ie) = kept.next() {
-                    let before = match number == last {
-                        true => table.len(),
-                        false => place_of(index, ie.table_iei()).map_or(0, |at| at + 1),
-                    };
-                    emit_added_before(buffer, before)?;
-                    write(buffer, ie);
-                }
-            }
-        }
-    }
-    emit_added_before(buffer, table.len())?;
-    // Those added after decoding follow.
-    for ie in kept {
-        write(buffer, ie);
-    }
-    Ok(())
+/// The optional part of a message, where it has IEs that the table has no place for, or
+/// others in an order of their own.
+pub(crate) struct OptionalPart<'m> {
+    pub(crate) table: IeiTable,
+    pub(crate) index: &'static IeiIndex,
+    /// The IEs of the table that the message has, a bit for each place.
+    pub(crate) present: u64,
+    pub(crate) unknown_ies: &'m UnknownIes,
+    pub(crate) order: &'m IeOrder,
 }
 
-/// Findings on optional IEs that were ignored during decoding. Every ignored
-/// known occurrence is a sender error; the raw bookkeeping distinguishes
-/// repeated, malformed, and out-of-sequence receiver behavior (§7.5.1).
-pub(crate) fn optional_ie_order_findings(
-    index: &IeiIndex,
-    order: &IeOrder,
-    unknown_ies: &UnknownIes,
-) -> Vec<ValidationError> {
-    // The usual message came in the order of its table, with nothing kept
-    // beside its IEs.
-    if order.is_empty() {
-        return Vec::new();
-    }
-    let mut findings = crate::common::Bounded::new();
-    let mut kept = unknown_ies.iter();
-    let mut furthest = 0;
-    for entry in order.iter() {
-        match entry {
-            Placed::Known(iei) => {
-                let at = place_of(index, iei).unwrap_or(0);
-                if at < furthest {
-                    findings.error("optional_ies", || {
-                        format!("IEI 0x{iei:02x} is out of the message table order")
-                    });
-                }
-                furthest = furthest.max(at);
+/// An IE of the optional part of a message, as `encode` writes it.
+pub(crate) enum OptionalIe<'m> {
+    /// The IE of the table that has this IEI.
+    Known(u8),
+    /// An IE of `unknown_ies`, and why the receiver ignored it if its IEI is one of the
+    /// table.
+    Kept(UnknownIe<'m>, Option<IgnoredIeReason>),
+}
+
+impl<'m> OptionalPart<'m> {
+    /// Give `visit` each IE that the message writes, in the order in which it writes them.
+    ///
+    /// A message that nobody changed since it was decoded writes the IEs as they came. In
+    /// one that was changed, a receiver reads each IE that the message has, and no other:
+    ///
+    /// - an IE that was added comes before the first IE of a later place of the table
+    ///   (§8.1), and before an ignored one of its own place, which would be read in its
+    ///   stead (§7.6.3);
+    /// - the last IE may be one that is cut short, which takes all that follows it: the IEs
+    ///   that were added come before it;
+    /// - an IE that was ignored as a repetition, or as out of sequence, is left out where
+    ///   the message no longer has the IE that made it one.
+    pub(crate) fn visit(&self, mut visit: impl FnMut(OptionalIe<'m>) -> Result<()>) -> Result<()> {
+        // The places of the table that the order has an IE of, and its last entry.
+        let (mut ordered, mut last) = (0_u64, 0);
+        for (number, entry) in self.order.iter().enumerate() {
+            if let Placed::Known(iei) = entry
+                && let Some(at) = place_of(self.index, iei)
+            {
+                ordered |= 1 << at;
             }
-            Placed::Unknown => {
-                let Some(ie) = kept.next() else {
-                    continue;
-                };
-                if place_of(index, ie.table_iei()).is_some() {
+            last = number;
+        }
+        // The IEs that were added, and the places that a receiver has seen.
+        let (mut added, mut seen) = (self.present & !ordered, 0_u64);
+        let mut kept = self.unknown_ies.iter();
+        for (number, entry) in self.order.iter().enumerate() {
+            match entry {
+                Placed::Known(iei) => {
+                    let Some(at) = place_of(self.index, iei) else {
+                        continue;
+                    };
+                    self.add_before(at, &mut added, &mut seen, &mut visit)?;
+                    if self.present >> at & 1 == 1 {
+                        seen |= 1 << at;
+                        visit(OptionalIe::Known(iei))?;
+                    }
+                }
+                Placed::Unknown | Placed::Ignored(_) => {
+                    let Some(ie) = kept.next() else {
+                        continue;
+                    };
+                    let at = place_of(self.index, ie.table_iei());
+                    let before = match number == last {
+                        true => self.table.len(),
+                        false => at.map_or(0, |at| at + 1),
+                    };
+                    self.add_before(before, &mut added, &mut seen, &mut visit)?;
+                    let reason = match entry {
+                        Placed::Ignored(reason) => Some(reason),
+                        _ => None,
+                    };
+                    let ignored = match (reason, at) {
+                        (Some(IgnoredIeReason::Repeated), Some(at)) => seen >> at & 1 == 1,
+                        (Some(IgnoredIeReason::OutOfSequence), Some(at)) => seen >> at != 0,
+                        _ => true,
+                    };
+                    if ignored {
+                        seen |= at.map_or(0, |at| 1 << at);
+                        visit(OptionalIe::Kept(ie, reason))?;
+                    }
+                }
+            }
+        }
+        self.add_before(self.table.len(), &mut added, &mut seen, &mut visit)?;
+        // The IEs that were added to `unknown_ies` follow.
+        for ie in kept {
+            visit(OptionalIe::Kept(ie, None))?;
+        }
+        Ok(())
+    }
+
+    /// Give `visit` the IEs of `added` that have a place before `place`.
+    fn add_before(
+        &self,
+        place: usize,
+        added: &mut u64,
+        seen: &mut u64,
+        visit: &mut impl FnMut(OptionalIe<'m>) -> Result<()>,
+    ) -> Result<()> {
+        while *added != 0 && (added.trailing_zeros() as usize) < place {
+            let at = added.trailing_zeros() as usize;
+            *added &= *added - 1;
+            *seen |= 1 << at;
+            visit(OptionalIe::Known(self.table[at][0]))?;
+        }
+        Ok(())
+    }
+
+    /// The octets of the IEs of `unknown_ies` that the message writes.
+    pub(crate) fn kept_len(&self) -> usize {
+        let mut length = 0;
+        // The visitor returns no error.
+        let _ = self.visit(|ie| {
+            if let OptionalIe::Kept(ie, _) = ie {
+                length += 1 + ie.data.len();
+            }
+            Ok(())
+        });
+        length
+    }
+
+    /// The IEs of `unknown_ies` that the message writes, and the order in which it writes
+    /// its optional IEs.
+    #[cfg(feature = "tree")]
+    pub(crate) fn kept(&self) -> (UnknownIes, IeOrder) {
+        let (mut unknown_ies, mut order) = (UnknownIes::new(), IeOrder::new());
+        let _ = self.visit(|ie| {
+            match ie {
+                OptionalIe::Known(iei) => order.push(Placed::Known(iei)),
+                OptionalIe::Kept(ie, reason) => {
+                    unknown_ies.push(ie.iei, ie.data);
+                    order.push(reason.map_or(Placed::Unknown, Placed::Ignored));
+                }
+            }
+            Ok(())
+        });
+        (unknown_ies, order)
+    }
+
+    /// Encode the optional part. `known` encodes the IE of the table that has an IEI.
+    pub(crate) fn encode_into(
+        &self,
+        buffer: &mut Vec<u8>,
+        known: &dyn Fn(&mut Vec<u8>, u8) -> Result<()>,
+    ) -> Result<()> {
+        self.visit(|ie| match ie {
+            OptionalIe::Known(iei) => known(buffer, iei),
+            OptionalIe::Kept(ie, _) => {
+                buffer.push(ie.iei);
+                buffer.extend_from_slice(ie.data);
+                Ok(())
+            }
+        })
+    }
+
+    /// The findings on the IEs that a receiver ignores. Each is an error of the sender
+    /// (§7.5.1).
+    pub(crate) fn findings(&self) -> Vec<ValidationError> {
+        // The usual message came in the order of its table, with nothing kept
+        // beside its IEs.
+        if self.order.is_empty() {
+            return Vec::new();
+        }
+        let mut findings = crate::common::Bounded::new();
+        let mut furthest = 0;
+        let _ = self.visit(|ie| {
+            match ie {
+                OptionalIe::Known(iei) => {
+                    let at = place_of(self.index, iei).unwrap_or(0);
+                    if at < furthest {
+                        findings.error("optional_ies", || {
+                            format!("IEI 0x{iei:02x} is out of the message table order")
+                        });
+                    }
+                    furthest = furthest.max(at);
+                }
+                OptionalIe::Kept(ie, Some(reason)) => findings.error("unknown_ies", || {
+                    format!("IEI 0x{:02x} was ignored as {}", ie.iei, reason.name())
+                }),
+                OptionalIe::Kept(ie, None) if place_of(self.index, ie.table_iei()).is_some() => {
                     findings.error("unknown_ies", || {
                         format!(
                             "IEI 0x{:02x} was ignored as malformed, repeated, or out of sequence",
@@ -364,23 +435,12 @@ pub(crate) fn optional_ie_order_findings(
                         )
                     });
                 }
+                OptionalIe::Kept(..) => {}
             }
-            Placed::Ignored(reason) => {
-                let Some(ie) = kept.next() else {
-                    continue;
-                };
-                let description = match reason {
-                    IgnoredIeReason::Repeated => "repeated",
-                    IgnoredIeReason::Malformed => "malformed",
-                    IgnoredIeReason::OutOfSequence => "out of sequence",
-                };
-                findings.error("unknown_ies", || {
-                    format!("IEI 0x{:02x} was ignored as {description}", ie.iei)
-                });
-            }
-        }
+            Ok(())
+        });
+        findings.into_findings()
     }
-    findings.into_findings()
 }
 
 /// The sender check finding of an IE that breaks `rule`, a rule of a
@@ -464,7 +524,7 @@ pub(crate) trait MessageBody: crate::common::Encode + crate::common::Validate {
     fn show(&self, f: &mut core::fmt::Formatter<'_>, carried: bool) -> core::fmt::Result;
     /// Unknown IEs and ignored known IEs, as decoded.
     fn unknown_ies(&self) -> &UnknownIes;
-    /// Findings on optional IEs that were ignored during decoding.
+    /// Findings on the optional IEs that a receiver ignores.
     fn ie_order_findings(&self) -> Vec<ValidationError>;
     /// Whether `encode_into` takes the IEs to which the message table gives
     /// no length. `validate()` has a finding for another one that it does
@@ -485,10 +545,15 @@ pub(crate) trait MessageBody: crate::common::Encode + crate::common::Validate {
     /// message has, in the order of its table.
     #[cfg(feature = "tree")]
     fn present(&self, visit: &mut dyn FnMut(&'static str));
-    /// Give the message the IEs `unknown_ies` for those that its table has
-    /// no place for, after the optional IEs of its table, in their order.
+    /// The IEs of [`unknown_ies`](Self::unknown_ies) that the message
+    /// writes, and the order of its optional IEs.
     #[cfg(feature = "tree")]
-    fn set_unknown(&mut self, unknown_ies: UnknownIes);
+    fn kept(&self) -> (UnknownIes, IeOrder);
+    /// Give the message the IEs `unknown_ies` for those that its table has
+    /// no place for, and its optional IEs the order `order`. The empty order
+    /// has the IEs of the table first.
+    #[cfg(feature = "tree")]
+    fn set_kept(&mut self, kept: (UnknownIes, IeOrder));
     /// The field whose IE prints as `name`, to write it.
     #[cfg(feature = "tree")]
     fn slot(&mut self, name: &str) -> Option<&mut dyn crate::common::message_tree::Slot>;
@@ -682,13 +747,28 @@ macro_rules! nas_message {
             const OPTIONAL_IEI_INDEX: &'static crate::common::IeiIndex =
                 &crate::common::iei_index(Self::OPTIONAL_IEIS);
 
-            /// Findings on optional IEs that were ignored during decoding.
+            /// The optional part of the message.
+            #[allow(unused_assignments, unused_mut, unused_variables)]
+            fn optional_part(&self) -> crate::common::OptionalPart<'_> {
+                // A table has at most 64 optional IEs: one bit each
+                let mut present = 0_u64;
+                let mut place = 0_u32;
+                $(
+                    present |= u64::from(self.$ofield.is_some()) << place;
+                    place += 1;
+                )*
+                crate::common::OptionalPart {
+                    table: Self::OPTIONAL_IEIS,
+                    index: Self::OPTIONAL_IEI_INDEX,
+                    present,
+                    unknown_ies: &self.unknown_ies,
+                    order: &self.optional_ie_order,
+                }
+            }
+
+            /// Findings on the optional IEs that a receiver ignores.
             pub(crate) fn ie_order_findings(&self) -> Vec<crate::common::ValidationError> {
-                crate::common::optional_ie_order_findings(
-                    Self::OPTIONAL_IEI_INDEX,
-                    &self.optional_ie_order,
-                    &self.unknown_ies,
-                )
+                self.optional_part().findings()
             }
 
             /// The findings of the sender rules of the IE types of the
@@ -903,9 +983,12 @@ macro_rules! nas_message {
                 )*
             }
             #[cfg(feature = "tree")]
-            fn set_unknown(&mut self, unknown_ies: UnknownIes) {
-                self.unknown_ies = unknown_ies;
-                self.optional_ie_order = crate::common::IeOrder::new();
+            fn kept(&self) -> (UnknownIes, crate::common::IeOrder) {
+                self.optional_part().kept()
+            }
+            #[cfg(feature = "tree")]
+            fn set_kept(&mut self, kept: (UnknownIes, crate::common::IeOrder)) {
+                (self.unknown_ies, self.optional_ie_order) = kept;
             }
             #[cfg(feature = "tree")]
             #[allow(unused_variables, unused_mut, unused_assignments)]
@@ -974,27 +1057,7 @@ macro_rules! nas_message {
                     }
                     Ok(())
                 };
-                // The optional IEs that the message has, by their place in
-                // the table.
-                #[allow(unused_mut, unused_variables, unused_assignments)]
-                let present = {
-                    // A table has at most 64 optional IEs: one bit each
-                    let (mut present, mut place) = (0_u64, 0_u32);
-                    $(
-                        present |= u64::from(self.$ofield.is_some()) << place;
-                        place += 1;
-                    )*
-                    present
-                };
-                crate::common::encode_optional_ies(
-                    buffer,
-                    Self::OPTIONAL_IEIS,
-                    Self::OPTIONAL_IEI_INDEX,
-                    present,
-                    &self.unknown_ies,
-                    &self.optional_ie_order,
-                    &known,
-                )
+                self.optional_part().encode_into(buffer, &known)
             }
 
             #[allow(unused_mut)]
@@ -1006,7 +1069,10 @@ macro_rules! nas_message {
                         length += nas_message!(@len_opt value $(, $oattr)?);
                     }
                 )*
-                length + self.unknown_ies.iter().map(|ie| 1 + ie.data.len()).sum::<usize>()
+                if !self.unknown_ies.is_empty() {
+                    length += self.optional_part().kept_len();
+                }
+                length
             }
 
             #[allow(unused_mut)]

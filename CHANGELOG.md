@@ -193,6 +193,11 @@ All notable changes to `oxirush-nas` are recorded here.
   the message: a receiver ignores it there, or takes it for a part of the other IE. It now
   comes before them. A message that nothing changed still encodes to the octets that it was
   decoded from.
+- An IE that is taken out of a received message is gone from it. A message keeps a
+  repetition of an IE, and `encode()` wrote it without the first one: a receiver read the
+  repetition in its place. `encode()`, `encoded_len()`, `validate()` and the trees now
+  leave it out, as they do an IE that was out of sequence with one that the message no
+  longer has.
 
 ### Migration from 0.8
 

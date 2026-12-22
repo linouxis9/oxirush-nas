@@ -325,6 +325,17 @@ crate::common::readable::readable!(
     }
 );
 
+impl IgnoredIeReason {
+    /// The reason in a word.
+    pub(crate) fn name(self) -> &'static str {
+        match self {
+            Self::Repeated => "repeated",
+            Self::Malformed => "malformed",
+            Self::OutOfSequence => "out of sequence",
+        }
+    }
+}
+
 /// The IEI of an IE whose first octet is `octet`: the bits 8 to 5 of a type 1
 /// IE, whose bits 4 to 1 are its value.
 pub(crate) fn table_iei(octet: u8) -> u8 {
