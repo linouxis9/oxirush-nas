@@ -337,6 +337,22 @@ fn a_ciot_small_data_container_goes_alone() {
 }
 
 #[test]
+fn a_transport_has_a_pdu_session_identity_that_is_assigned() {
+    // §9.11.3.41 and TS 24.007 table 11.2.3.1b.1: 1 to 15
+    for (identity, assigned) in [(0, false), (1, true), (15, true), (16, false), (255, false)] {
+        let transport = UlNasTransport::new(
+            PayloadContainerType::from_kind(PayloadContainerKind::N1SmInformation),
+            PayloadContainer::new(vec![0x2e, 5, 1, 0xd4]),
+        )
+        .with_pdu_session_id(PduSessionIdentity2::from_pdu_session_id(identity))
+        .with_old_pdu_session_id(PduSessionIdentity2::from_pdu_session_id(identity));
+        for field in ["pdu_session_id", "old_pdu_session_id"] {
+            assert_eq!(names(&transport.validate(), field), !assigned, "{identity}");
+        }
+    }
+}
+
+#[test]
 fn a_deregistration_request_has_an_access_type() {
     // §9.11.3.20: access types 01, 10 and 11
     let originating = |value| {

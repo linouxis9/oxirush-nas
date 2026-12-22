@@ -126,7 +126,7 @@ crate::common::ie_rules! {
     PayloadContainerInformation;
     PayloadContainerType: sender;
     PduAddress<'_>: lengths(5, 29), sender, receiver, display;
-    PduSessionIdentity2: display;
+    PduSessionIdentity2: sender, display;
     PduSessionPairId<'_>: lengths(1, 1);
     PduSessionReactivationResult<'_>: lengths(2, 32), display;
     PduSessionReactivationResultErrorCause<'_>: lengths(2, 512), sender, receiver;

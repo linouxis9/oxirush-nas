@@ -2620,6 +2620,14 @@ impl PduSessionIdentity2 {
     pub fn from_pdu_session_id(id: u8) -> Self {
         Self::new(id)
     }
+
+    /// The sender rule that [`Self::is_well_formed`] checks, as `validate()` says it.
+    pub(crate) const SENDER_RULE: &'static str = "a PDU session identity from 1 to 15";
+    /// Whether the value is one that TS 24.007 table 11.2.3.1b.1 assigns: 0 is no PDU session
+    /// identity, and 16 to 255 are reserved.
+    pub fn is_well_formed(&self) -> bool {
+        (1..=15).contains(&self.value)
+    }
 }
 
 // ---------------------------------------------------------------------------

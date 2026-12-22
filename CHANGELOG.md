@@ -218,6 +218,9 @@ All notable changes to `oxirush-nas` are recorded here.
   read the octets by itself, and gave rules that a UE refuses: one to create without its
   precedence and QFI, or one with two packet filters of the same identifier. Use
   `parse_rules()` to see such a rule, with its error.
+- `validate()` reports a PDU session identity of an UL or DL NAS TRANSPORT that is not from 1
+  to 15: 0 is no identity, and 16 to 255 are reserved (TS 24.007 §11.2.3.1b).
+  `is_well_formed()` of `PduSessionIdentity2` tells it.
 
 ### Migration from 0.8
 
