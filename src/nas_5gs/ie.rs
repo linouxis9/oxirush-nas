@@ -4562,7 +4562,7 @@ pub struct QosRule {
 }
 
 #[cfg(feature = "tree")]
-crate::common::readable::readable!(struct QosRule { rule_id, op_code, dqr, packet_filters, precedence, qfi, segregation });
+crate::common::readable::readable!(struct QosRule { rule_id, op_code, dqr, packet_filters, precedence, qfi, segregation } then QosRule::with_unwritten_segregation);
 #[cfg(feature = "tree")]
 crate::common::readable::serde_by_readable!(QosRule);
 
@@ -4626,6 +4626,16 @@ impl QosRule {
     /// The rule with the QoS flow identifier `qfi`.
     pub fn with_qfi(mut self, qfi: u8) -> Self {
         self.qfi = Some(qfi);
+        self
+    }
+
+    /// The rule that a tree without `segregation` describes. The octet of the
+    /// QFI has the bit (figure 9.11.4.13.2), which is then not set.
+    #[cfg(feature = "tree")]
+    fn with_unwritten_segregation(mut self) -> Self {
+        if self.qfi.is_some() {
+            self.segregation.get_or_insert(false);
+        }
         self
     }
 

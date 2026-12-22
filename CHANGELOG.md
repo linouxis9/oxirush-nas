@@ -71,6 +71,8 @@ A decoded message now borrows the received octets, so decoding copies less. See
   10.5.162): `{"packet-filter-identifiers": [1]}`, `{"flow-identifier": {"media-component": 1,
   "ip-flow": 2}}` or `{"authorization-token": "a1b2"}`. It had `identifier` and `contents`,
   which `from_tree()` still reads, and which any other parameter keeps.
+- A tree can leave out every flag that is not set. `from_tree()` refused a tree without some
+  of them, such as the `segregation` of a QoS rule and the `e-flag` of a QoS flow description.
 - The texts of most errors are new: `invalid mcc: expected 3 digits, found 2`. If your tests
   compare them, compare the fields of the error instead.
 - The error of a tree ends with the path of the value:

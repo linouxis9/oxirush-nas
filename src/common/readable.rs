@@ -659,6 +659,11 @@ impl Readable for bool {
             .as_bool()
             .ok_or_else(|| invalid_type(value, "true or false"))
     }
+
+    /// A flag that a tree does not write is not set.
+    fn missing() -> Option<Self> {
+        Some(false)
+    }
 }
 
 impl Readable for String {
@@ -833,27 +838,27 @@ impl Readable for crate::common::Octets<'_> {
 /// [`Readable`] for a struct or an enum of the crate, from the names of its
 /// members or of its variants and what each holds:
 ///
-/// - `struct Name { member, member as form, member = default, member = skip }`:
-///   a member `as` a module `form` of [`forms`](crate::common::forms) is shown
-///   and read by it, one `= default` may be left out, and one `= skip` is
-///   neither shown nor read.
+/// - `struct Name { member, member as form }`: a member `as` a module `form` of
+///   [`forms`](crate::common::forms) is shown and read by it. `then function`
+///   after the members completes the value that was read, where a member that is
+///   not written depends on another.
 /// - `struct Name(Type)` for a struct that holds one value, shown as it.
 /// - `enum Name { Unit, Newtype(Type), Struct { member, .. } }`.
 macro_rules! readable {
     // A struct of named members.
-    (struct $name:ident $(<$life:lifetime>)? { $($member:ident $(as $form:ident)? $(= $how:ident)?),* $(,)? }) => {
+    (struct $name:ident $(<$life:lifetime>)? { $($member:ident $(as $form:ident)?),* $(,)? } $(then $complete:path)?) => {
         impl$(<$life>)? $crate::common::readable::Readable for $name$(<$life>)? {
             const TAKES: &'static oxirush_utils::tree::Takes = &oxirush_utils::tree::Takes::Members(None, &[
                 $((
                     $crate::common::names::name!(stringify!($member)),
-                    $crate::common::readable::readable!(@takes $name, $member $(as $form)? $(= $how)?),
+                    $crate::common::readable::readable!(@takes $name, $member $(as $form)?),
                 ),)*
             ]);
 
             #[allow(unused_variables)]
             fn shown(&self, held: &'static str) -> oxirush_utils::tree::Value {
                 let mut members = $crate::common::readable::Members::new();
-                $($crate::common::readable::readable!(@put members, self.$member, $member $(as $form)? $(= $how)?);)*
+                $($crate::common::readable::readable!(@put members, self.$member, $member $(as $form)?);)*
                 members.finish()
             }
 
@@ -865,9 +870,11 @@ macro_rules! readable {
                 let mut slots = [None; FIELDS.len()];
                 $crate::common::readable::members_into(value, stringify!($name), FIELDS, &mut slots)?;
                 let mut read = slots.into_iter();
-                Ok(Self {
-                    $($member: $crate::common::readable::readable!(@read read, $member $(as $form)? $(= $how)?),)*
-                })
+                let read = Self {
+                    $($member: $crate::common::readable::readable!(@read read, $member $(as $form)?),)*
+                };
+                $(let read = $complete(read);)?
+                Ok(read)
             }
         }
     };
@@ -1047,12 +1054,8 @@ macro_rules! readable {
     (@one_of [$($units:expr),+] [$($forms:expr),+]) => {
         &oxirush_utils::tree::Takes::OneOf(&[&oxirush_utils::tree::Takes::Named(&[$($units),+]), $($forms),+])
     };
-    // What a member takes: its type's, or its form's. A member that a tree
-    // does not show (`= skip`) takes nothing, and has no arm here.
+    // What a member takes: its type's, or its form's.
     (@takes $name:ident, $member:ident) => {
-        $crate::common::readable::takes_of::<$name, _>(|value| &value.$member)
-    };
-    (@takes $name:ident, $member:ident = default) => {
         $crate::common::readable::takes_of::<$name, _>(|value| &value.$member)
     };
     (@takes $name:ident, $member:ident as $form:ident) => {
@@ -1091,12 +1094,6 @@ macro_rules! readable {
     (@put $members:ident, $value:expr, $member:ident as $form:ident) => {
         $members.put_shown($crate::common::names::name!(stringify!($member)), $crate::common::forms::$form::shown(&$value))
     };
-    (@put $members:ident, $value:expr, $member:ident = default) => {
-        $members.put($crate::common::names::name!(stringify!($member)), &$value)
-    };
-    (@put $members:ident, $value:expr, $member:ident = skip) => {
-        let _ = &$value;
-    };
     (@read $read:ident, $member:ident) => {
         $crate::common::readable::member($read.next().flatten(), $crate::common::names::name!(stringify!($member)))?
     };
@@ -1108,16 +1105,6 @@ macro_rules! readable {
                 .ok_or_else(|| format!("missing `{}`", $crate::common::names::name!(stringify!($member))))?,
         }
     };
-    (@read $read:ident, $member:ident = default) => {
-        match $read.next().flatten() {
-            Some(value) => $crate::common::readable::member(Some(value), $crate::common::names::name!(stringify!($member)))?,
-            None => Default::default(),
-        }
-    };
-    (@read $read:ident, $member:ident = skip) => {{
-        let _ = $read.next();
-        Default::default()
-    }};
     // The value of a struct of one value, or of a variant.
     (@show $held:expr, [] $value:expr) => {
         $crate::common::readable::Readable::shown(&$value, $held)

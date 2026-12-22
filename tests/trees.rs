@@ -238,3 +238,54 @@ fn each_ie_of_the_fixtures_takes_what_its_row_says() {
     );
     assert!(checked > 500, "{checked}");
 }
+
+/// A flag that a tree does not write is not set, in an IE that is a list too.
+#[test]
+fn a_flag_that_a_tree_does_not_write_is_not_set() {
+    use oxirush_nas::tree;
+    let request = |rule: tree::Value, flow: tree::Value, context: tree::Value| {
+        nas_5gs::Message::from_tree(tree!({
+            "message-type": "pdu-session-modification-request",
+            "pdu-session-identity": 1,
+            "procedure-transaction-identity": 2,
+            "requested-qos-rules": [rule],
+            "mapped-eps-bearer-contexts": [context],
+            "requested-qos-flow-descriptions": [flow],
+        }))
+    };
+    let filters = || tree!([{"match": {"direction": "bidirectional", "identifier": 0, "components": ["match-all"]}}]);
+    let short = request(
+        tree!({"rule-id": 0, "op-code": "create", "packet-filters": filters(), "precedence": 100, "qfi": 2}),
+        tree!({"qfi": 2, "op-code": "delete", "params": []}),
+        tree!({"eps-bearer-id": 5, "op-code": 2, "params": []}),
+    );
+    let whole = request(
+        tree!({"rule-id": 0, "op-code": "create", "dqr": false, "packet-filters": filters(), "precedence": 100, "qfi": 2, "segregation": false}),
+        tree!({"qfi": 2, "op-code": "delete", "e-flag": false, "params": []}),
+        tree!({"eps-bearer-id": 5, "op-code": 2, "e-flag": false, "params": []}),
+    );
+    assert_eq!(short.unwrap(), whole.unwrap());
+
+    // A rule without a QFI has no octet for the segregation bit.
+    let deleted = nas_5gs::Message::from_tree(tree!({
+        "message-type": "pdu-session-modification-request",
+        "pdu-session-identity": 1,
+        "procedure-transaction-identity": 2,
+        "requested-qos-rules": [{"rule-id": 1, "op-code": "delete", "packet-filters": []}],
+    }));
+    assert_eq!(
+        deleted.unwrap().encode().unwrap(),
+        hex::decode("2e0102c97a000401000140").unwrap()
+    );
+
+    // The operation that creates a description needs the E bit.
+    let error = nas_5gs::Message::from_tree(tree!({
+        "message-type": "pdu-session-modification-request",
+        "pdu-session-identity": 1,
+        "procedure-transaction-identity": 2,
+        "requested-qos-flow-descriptions": [{"qfi": 2, "op-code": "create", "params": [{"5qi": 9}]}],
+    }))
+    .unwrap_err()
+    .to_string();
+    assert!(error.contains("the E bit and parameters"), "{error}");
+}

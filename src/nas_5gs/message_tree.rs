@@ -598,9 +598,9 @@ impl Message<'_> {
     ///
     /// The `message-type` is a name or a number. An IE is a value, or
     /// `{"octets": "…"}` for its octets. The tree can leave out what `to_tree`
-    /// leaves out. It must have the other fields of the header, such as the
-    /// `pdu-session-identity` and the `procedure-transaction-identity` of a
-    /// 5GSM message.
+    /// leaves out, and a flag that is not set. It must have the other fields of
+    /// the header, such as the `pdu-session-identity` and the
+    /// `procedure-transaction-identity` of a 5GSM message.
     ///
     /// With a `security-header`, the tree describes a protected message. It
     /// must have every field of that header, with the message authentication
