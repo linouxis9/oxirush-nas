@@ -37,7 +37,7 @@ use crate::prelude::*;
 oxirush_utils::named_values! {
     /// The preferred CIoT network behaviour (TS 24.301 §9.9.3.0B and §9.9.3.64,
     /// TS 24.501 §9.11.3.9A).
-    pub enum PreferredCiotBehavior "§9.9.3.0B" bits 2 {
+    pub enum PreferredCiotBehavior "TS 24.301 §9.9.3.0B" bits 2 {
         0 NoPreference "no preference" tree "no-preference",
         1 ControlPlane "control plane" tree "control-plane",
         2 UserPlane "user plane" tree "user-plane",
@@ -942,7 +942,7 @@ impl ServingPlmnRateControl<'_> {
 
 oxirush_utils::named_values! {
     /// Downlink data expected (TS 24.301 §9.9.4.25, TS 24.501 §9.11.3.46A).
-    pub enum DownlinkDataExpected "§9.9.4.25" bits 2 {
+    pub enum DownlinkDataExpected "TS 24.301 §9.9.4.25" bits 2 {
         0 NoInfo "no info" tree "no-info",
         1 NoFurtherData "no further data" tree "no-further-data",
         2 SingleDlThenNone "single dl then none" tree "single-dl-then-none",
@@ -1044,7 +1044,7 @@ impl IpHdrCompProfiles {
 oxirush_utils::named_values! {
     /// Additional header compression context setup parameters type (TS 24.301
     /// Table 9.9.4.22.1). Codes 0x09 to 0xFF are spare.
-    pub enum IpHdrCompAdditionalSetupType "Table 9.9.4.22.1" bits 8 {
+    pub enum IpHdrCompAdditionalSetupType "TS 24.301 Table 9.9.4.22.1" bits 8 {
         0x00 NoCompression "no compression" tree "no-compression",
         0x01 RohcUdpIp "rohc udp ip" tree "rohc-udp-ip",
         0x02 RohcEspIp "rohc esp ip" tree "rohc-esp-ip",
@@ -1266,7 +1266,7 @@ impl ExtendedEmergencyNumberList<'_> {
 oxirush_utils::named_values! {
     /// The UE paging probability of the WUS assistance information (TS 24.301
     /// table 9.9.3.62.1). `P00` is 0 %, and each step adds up to 5 %.
-    pub enum UePagingProbability "Table 9.9.3.62.1" bits 5 others as 20 {
+    pub enum UePagingProbability "TS 24.301 Table 9.9.3.62.1" bits 5 others as 20 {
         0 P00 "p00" tree "p00",
         1 P05 "p05" tree "p05",
         2 P10 "p10" tree "p10",
@@ -1335,7 +1335,7 @@ impl WusAssistanceInformation<'_> {
 
 oxirush_utils::named_values! {
     /// MUSIM request type (TS 24.301 Table 9.9.3.65.1).
-    pub enum UeRequestTypeValue "Table 9.9.3.65.1" bits 4 {
+    pub enum UeRequestTypeValue "TS 24.301 Table 9.9.3.65.1" bits 4 {
         1 NasSignallingConnectionRelease "nas signalling connection release" tree "nas-signalling-connection-release",
         2 RejectionOfPaging "rejection of paging" tree "rejection-of-paging",
     }
@@ -1585,7 +1585,7 @@ pub(crate) use {
 oxirush_utils::named_values! {
     /// The type of a partial list of a tracking area identity list (TS 24.301
     /// Table 9.9.3.33.1, TS 24.501 Table 9.11.3.9.1).
-    pub enum TaiListType "Table 9.9.3.33.1" bits 2 {
+    pub enum TaiListType "TS 24.301 Table 9.9.3.33.1" bits 2 {
         0x00 OnePlmnNonConsecutive "one plmn non consecutive" tree "one-plmn-non-consecutive",
         0x01 OnePlmnConsecutive "one plmn consecutive" tree "one-plmn-consecutive",
         0x02 DifferentPlmns "different plmns" tree "different-plmns",
@@ -2101,7 +2101,7 @@ pub(crate) use paging_restriction_ie;
 oxirush_utils::named_values! {
     /// The paging restriction decision of the additional request result of
     /// both systems (TS 24.301 Table 9.9.3.67.1, TS 24.501 Table 9.11.3.81.1).
-    pub enum PagingRestrictionDecision "Table 9.9.3.67.1" bits 8 {
+    pub enum PagingRestrictionDecision "TS 24.301 Table 9.9.3.67.1" bits 8 {
         0 NoAdditionalInformation "no additional information" tree "no-additional-information",
         1 PagingRestrictionIsAccepted "paging restriction is accepted" tree "paging-restriction-is-accepted",
         2 PagingRestrictionIsRejected "paging restriction is rejected" tree "paging-restriction-is-rejected",

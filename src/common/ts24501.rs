@@ -112,7 +112,7 @@ impl UeRadioCapabilityId<'_> {
 
 oxirush_utils::named_values! {
     /// UE radio capability ID deletion request (TS 24.501 Table 9.11.3.69.1).
-    pub enum RadioCapabilityIdDeletionRequest "Table 9.11.3.69.1" bits 3 others as 0 {
+    pub enum RadioCapabilityIdDeletionRequest "TS 24.501 Table 9.11.3.69.1" bits 3 others as 0 {
         0 NotRequested "not requested" tree "not-requested",
         1 NetworkAssignedDeletion "network assigned deletion" tree "network-assigned-deletion",
     }

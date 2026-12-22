@@ -38,6 +38,7 @@ A decoded message now borrows the received octets, so decoding copies less. See
 - `answers()` of a message type: the message types that it is an answer to. For a SERVICE
   REQUEST of 4G, use `EmmMessageType::answers_service_request()`.
 - `is_defined_in()` of a message type: whether it exists in a direction.
+- `From<tree::Error>` for `Error`: `?` converts the error of `paths::set()` too.
 - `TIMERS` of `nas_5gs` and `nas_eps`: the timers of the specification, with their values.
   `timers()` of a message type gives those that start when the message is sent.
 
@@ -110,6 +111,8 @@ A decoded message now borrows the received octets, so decoding copies less. See
 - `TrackingAreaIdentityList::from_plmn_tacs()` cut a TAC of more than 24 bits to another TAC.
   It now returns a `ValueError`. Other constructors cut a PDU session identity, a PCP or a
   VLAN identifier in the same way, or an `Other` code that is larger than its field.
+- `TABLE` of 33 enums was empty, such as that of `PayloadContainerKind`. `TABLE` now names the
+  document too: `TS 24.501 Table 9.11.3.40.1`.
 - `reselect_algorithms()` gave the earlier keys back after a NAS COUNT that started again from
   zero with NIA0 or EIA0. It now returns `Error::NasCountExhausted`.
 

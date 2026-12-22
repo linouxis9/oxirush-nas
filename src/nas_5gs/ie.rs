@@ -442,7 +442,7 @@ impl N1ModeToS1ModeNasTransparentContainer {
 
 oxirush_utils::named_values! {
     /// 5GS registration type values (TS 24.501 §9.11.3.7, bits 1 to 3).
-    pub enum RegistrationTypeValue "Table 9.11.3.7.1" bits 3 others as 1 {
+    pub enum RegistrationTypeValue "TS 24.501 Table 9.11.3.7.1" bits 3 others as 1 {
         1 InitialRegistration "initial registration" tree "initial-registration",
         2 MobilityRegistrationUpdating "mobility registration updating" tree "mobility-registration-updating",
         3 PeriodicRegistrationUpdating "periodic registration updating" tree "periodic-registration-updating",
@@ -562,7 +562,7 @@ oxirush_utils::named_values! {
     /// assert_eq!(u8::from(GmmCauseValue::Congestion), 22);
     /// assert_eq!(GmmCauseValue::Congestion.name(), Some("Congestion"));
     /// ```
-    pub enum GmmCauseValue "Table 9.11.3.2.1" bits 8 others as 111 {
+    pub enum GmmCauseValue "TS 24.501 Table 9.11.3.2.1" bits 8 others as 111 {
         3 IllegalUe "Illegal UE" tree "illegal-ue",
         5 PeiNotAccepted "PEI not accepted" tree "pei-not-accepted",
         6 IllegalMe "Illegal ME" tree "illegal-me",
@@ -652,7 +652,7 @@ impl GmmCause {
 
 oxirush_utils::named_values! {
     /// 5GSM cause values (TS 24.501 table 9.11.4.2.1).
-    pub enum GsmCauseValue "Table 9.11.4.2.1" bits 8 {
+    pub enum GsmCauseValue "TS 24.501 Table 9.11.4.2.1" bits 8 {
         0x08 OperatorDeterminedBarring "Operator determined barring" tree "operator-determined-barring",
         0x1A InsufficientResources "Insufficient resources" tree "insufficient-resources",
         0x1B MissingOrUnknownDnn "Missing or unknown DNN" tree "missing-or-unknown-dnn",
@@ -876,7 +876,7 @@ impl T3512Value<'_> {
 
 oxirush_utils::named_values! {
     /// Payload container type values.
-    pub enum PayloadContainerKind "" bits 4 {
+    pub enum PayloadContainerKind "TS 24.501 Table 9.11.3.40.1" bits 4 {
         0x01 N1SmInformation "n1 sm information" tree "n1-sm-information",
         0x02 Sms "sms" tree "sms",
         0x03 LtePp "lte pp" tree "lte-pp",
@@ -928,7 +928,7 @@ impl PayloadContainerType {
 
 oxirush_utils::named_values! {
     /// PDU session type (TS 24.501 §9.11.4.11).
-    pub enum PduSessionTypeValue "§9.11.4.11" bits 3 read [0x00 ..= 0x00 as 0x03, 0x06 ..= 0x06 as 0x03] {
+    pub enum PduSessionTypeValue "TS 24.501 §9.11.4.11" bits 3 read [0x00 ..= 0x00 as 0x03, 0x06 ..= 0x06 as 0x03] {
         0x01 Ipv4 "ipv4" tree "ipv4",
         0x02 Ipv6 "ipv6" tree "ipv6",
         0x03 Ipv4v6 "ipv4v6" tree "ipv4v6",
@@ -982,7 +982,7 @@ impl PduSessionType {
 
 oxirush_utils::named_values! {
     /// Access type (TS 24.501 §9.11.2.1A).
-    pub enum AccessTypeValue "§9.11.2.1A" bits 2 {
+    pub enum AccessTypeValue "TS 24.501 §9.11.2.1A" bits 2 {
         0x01 ThreeGppAccess "3gpp access" tree "3gpp-access",
         0x02 Non3GppAccess "non 3gpp access" tree "non-3gpp-access",
     }
@@ -1018,7 +1018,7 @@ impl AccessType {
 
 oxirush_utils::named_values! {
     /// Request type (TS 24.501 §9.11.3.47).
-    pub enum RequestTypeValue "§9.11.3.47" bits 3 read [0x00 ..= 0x00 as 0x01] {
+    pub enum RequestTypeValue "TS 24.501 §9.11.3.47" bits 3 read [0x00 ..= 0x00 as 0x01] {
         0x01 InitialRequest "initial request" tree "initial-request",
         0x02 ExistingPduSession "existing pdu session" tree "existing-pdu-session",
         0x03 InitialEmergencyRequest "initial emergency request" tree "initial-emergency-request",
@@ -1035,7 +1035,7 @@ crate::common::enums::values_readable!(RequestTypeValue);
 
 oxirush_utils::named_values! {
     /// SSC mode (TS 24.501 §9.11.4.16).
-    pub enum SscModeValue "§9.11.4.16" bits 3 read [0x04 ..= 0x04 as 0x01, 0x05 ..= 0x05 as 0x02, 0x06 ..= 0x06 as 0x03] {
+    pub enum SscModeValue "TS 24.501 §9.11.4.16" bits 3 read [0x04 ..= 0x04 as 0x01, 0x05 ..= 0x05 as 0x02, 0x06 ..= 0x06 as 0x03] {
         0x01 Ssc1 "ssc1" tree "ssc1",
         0x02 Ssc2 "ssc2" tree "ssc2",
         0x03 Ssc3 "ssc3" tree "ssc3",
@@ -1049,7 +1049,7 @@ crate::common::enums::values_readable!(SscModeValue);
 
 oxirush_utils::named_values! {
     /// NSSAI inclusion mode (TS 24.501 §9.11.3.37A).
-    pub enum NssaiInclusionModeValue "§9.11.3.37A" bits 2 others as 0x03 {
+    pub enum NssaiInclusionModeValue "TS 24.501 §9.11.3.37A" bits 2 others as 0x03 {
         0x00 A "a" tree "a",
         0x01 B "b" tree "b",
         0x02 C "c" tree "c",
@@ -1064,7 +1064,7 @@ crate::common::enums::values_readable!(NssaiInclusionModeValue);
 
 oxirush_utils::named_values! {
     /// Registration result value (TS 24.501 §9.11.3.6).
-    pub enum RegistrationResultValue "§9.11.3.6" bits 3 read [0x00 ..= 0x00 as 0x01, 0x04 ..= 0x06 as 0x01] {
+    pub enum RegistrationResultValue "TS 24.501 §9.11.3.6" bits 3 read [0x00 ..= 0x00 as 0x01, 0x04 ..= 0x06 as 0x01] {
         0x01 ThreeGppAccess "3gpp access" tree "3gpp-access",
         0x02 Non3GppAccess "non 3gpp access" tree "non-3gpp-access",
         0x03 ThreeGppAccessAndNon3GppAccess "3gpp access and non 3gpp access" tree "3gpp-access-and-non-3gpp-access",
@@ -1082,7 +1082,7 @@ crate::common::enums::values_readable!(RegistrationResultValue);
 
 oxirush_utils::named_values! {
     /// The maximum data rate for integrity protection (§9.11.4.7).
-    pub enum MaxDataRate "§9.11.4.7" bits 8 others as 0x00 {
+    pub enum MaxDataRate "TS 24.501 §9.11.4.7" bits 8 others as 0x00 {
         0x00 Kbps64 "kbps64" tree "kbps64",
         0x01 Null "null" tree "null",
         0xFF FullRate "full rate" tree "full-rate",
@@ -1380,7 +1380,7 @@ impl Default for DeRegistrationType {
 
 oxirush_utils::named_values! {
     /// De-registration type access type values (TS 24.501 §9.11.3.20, bits 1-2).
-    pub enum DeregistrationAccessType "§9.11.3.20" bits 2 {
+    pub enum DeregistrationAccessType "TS 24.501 §9.11.3.20" bits 2 {
         0x01 ThreeGppAccess "3gpp access" tree "3gpp-access",
         0x02 Non3GppAccess "non 3gpp access" tree "non-3gpp-access",
         0x03 ThreeGppAccessAndNon3GppAccess "3gpp access and non 3gpp access" tree "3gpp-access-and-non-3gpp-access",
@@ -1434,7 +1434,7 @@ impl Default for RegistrationResult<'_> {
 
 oxirush_utils::named_values! {
     /// Service type values (TS 24.501 §9.11.3.50).
-    pub enum ServiceTypeValue "§9.11.3.50" bits 4 read [0x07 ..= 0x07 as 0x00, 0x08 ..= 0x08 as 0x00, 0x09 ..= 0x0B as 0x01] {
+    pub enum ServiceTypeValue "TS 24.501 §9.11.3.50" bits 4 read [0x07 ..= 0x07 as 0x00, 0x08 ..= 0x08 as 0x00, 0x09 ..= 0x0B as 0x01] {
         0x00 Signalling "signalling" tree "signalling",
         0x01 Data "data" tree "data",
         0x02 MobileTerminatedServices "mobile terminated services" tree "mobile-terminated-services",
@@ -1871,7 +1871,7 @@ crate::common::readable::serde_by_readable!(SessionAmbrValue);
 
 oxirush_utils::named_values! {
     /// Session-AMBR unit values.
-    pub enum SessionAmbrUnit "" bits 8 read [0x1A ..= 0xFF as 0x19] {
+    pub enum SessionAmbrUnit "TS 24.501 Table 9.11.4.14.1" bits 8 read [0x1A ..= 0xFF as 0x19] {
         0x00 NotUsed "not used" tree "not-used",
         0x01 Kbps1 "kbps1" tree "kbps1",
         0x02 Kbps4 "kbps4" tree "kbps4",
@@ -2097,7 +2097,7 @@ crate::common::ts24301::nas_security_algorithms_ie!(EpsNasSecurityAlgorithms, 0x
 
 oxirush_utils::named_values! {
     /// Emergency service support values.
-    pub enum EmergencyServiceSupport "" bits 2 {
+    pub enum EmergencyServiceSupport "TS 24.501 Table 9.11.3.5.1" bits 2 {
         0x00 NotSupported "not supported" tree "not-supported",
         0x01 NrOnly "nr only" tree "nr-only",
         0x02 EutraOnly "eutra only" tree "eutra-only",
@@ -2108,7 +2108,7 @@ crate::common::enums::values_readable!(EmergencyServiceSupport);
 
 oxirush_utils::named_values! {
     /// Emergency fallback support values.
-    pub enum EmergencyFallbackSupport "" bits 2 {
+    pub enum EmergencyFallbackSupport "TS 24.501 Table 9.11.3.5.1" bits 2 {
         0x00 NotSupported "not supported" tree "not-supported",
         0x01 NrOnly "nr only" tree "nr-only",
         0x02 EutraOnly "eutra only" tree "eutra-only",
@@ -2119,7 +2119,7 @@ crate::common::enums::values_readable!(EmergencyFallbackSupport);
 
 oxirush_utils::named_values! {
     /// Restriction on enhanced coverage support value carried in octet 4 of the IE.
-    pub enum RestrictionOnEnhancedCoverage "" bits 2 {
+    pub enum RestrictionOnEnhancedCoverage "TS 24.501 Table 9.11.3.5.1" bits 2 {
         0x00 NotRestricted "not restricted" tree "not-restricted",
         0x01 Restricted "restricted" tree "restricted",
         0x02 CeModeBRestricted "ce mode b restricted" tree "ce-mode-b-restricted",
@@ -2342,7 +2342,7 @@ impl ConfigurationUpdateIndication {
 
 oxirush_utils::named_values! {
     /// Control plane service type (TS 24.501 §9.11.3.18D).
-    pub enum ControlPlaneServiceTypeValue "§9.11.3.18D" bits 3 others as 0x00 {
+    pub enum ControlPlaneServiceTypeValue "TS 24.501 §9.11.3.18D" bits 3 others as 0x00 {
         0x00 MobileOriginatingRequest "mobile originating request" tree "mobile-originating-request",
         0x01 MobileTerminatingRequest "mobile terminating request" tree "mobile-terminating-request",
         0x02 EmergencyServices "emergency services" tree "emergency-services",
@@ -2394,7 +2394,7 @@ crate::common::ts24301::header_compression_configuration_ie!(IpHeaderCompression
 
 oxirush_utils::named_values! {
     /// MA PDU session information value (TS 24.501 §9.11.3.31A).
-    pub enum MaPduSessionInfoValue "§9.11.3.31A" bits 4 {
+    pub enum MaPduSessionInfoValue "TS 24.501 §9.11.3.31A" bits 4 {
         0x00 NoAdditionalInformation "no additional information" tree "no-additional-information",
         0x01 NetworkUpgradeAllowed "network upgrade allowed" tree "network-upgrade-allowed",
     }
@@ -3155,7 +3155,7 @@ impl GmmCapability<'_> {
 
 oxirush_utils::named_values! {
     /// 5GS DRX cycle length (TS 24.501 §9.11.3.2A).
-    pub enum DrxValue "§9.11.3.2A" bits 4 others as 0x00 {
+    pub enum DrxValue "TS 24.501 §9.11.3.2A" bits 4 others as 0x00 {
         0x00 NotSpecified "not specified" tree "not-specified",
         0x01 Cycle32 "cycle32" tree "cycle32",
         0x02 Cycle64 "cycle64" tree "cycle64",
@@ -3287,7 +3287,7 @@ impl Default for GsmCapability<'_> {
 oxirush_utils::named_values! {
     /// ATSSS steering functionality support advertised in the 5GSM capability IE
     /// (TS 24.501 Table 9.11.4.1.1, ATSSS-ST).
-    pub enum AtsssSteeringFunctionality "Table 9.11.4.1.1" bits 8 {
+    pub enum AtsssSteeringFunctionality "TS 24.501 Table 9.11.4.1.1" bits 8 {
         0x00 NotSupported "not supported" tree "not-supported",
         0x01 LowLayerAnySteering "low layer any steering" tree "low-layer-any-steering",
         0x02 MptcpAnyAndLowLayerActiveStandby "mptcp any and low layer active standby" tree "mptcp-any-and-low-layer-active-standby",
@@ -3298,7 +3298,7 @@ crate::common::enums::values_readable!(AtsssSteeringFunctionality);
 
 oxirush_utils::named_values! {
     /// ATSSS low-layer functionality support advertised in the 5GSM capability IE.
-    pub enum AtsssLowLayerFunctionality "" bits 8 {
+    pub enum AtsssLowLayerFunctionality "TS 24.501 Table 9.11.4.1.1" bits 8 {
         0x00 NotSupported "not supported" tree "not-supported",
         0x01 ActiveStandbyOnly "active standby only" tree "active-standby-only",
         0x02 AnySteering "any steering" tree "any-steering",
@@ -3577,7 +3577,7 @@ impl PduAddress<'_> {
 
 oxirush_utils::named_values! {
     /// PDU address type value (TS 24.501 §9.11.4.10).
-    pub enum PduAddressTypeValue "§9.11.4.10" bits 3 {
+    pub enum PduAddressTypeValue "TS 24.501 §9.11.4.10" bits 3 {
         0x01 Ipv4 "ipv4" tree "ipv4",
         0x02 Ipv6 "ipv6" tree "ipv6",
         0x03 Ipv4v6 "ipv4v6" tree "ipv4v6",
@@ -3616,7 +3616,7 @@ impl PduSessionReactivationResult<'_> {
 
 oxirush_utils::named_values! {
     /// Rejected S-NSSAI cause (TS 24.501 §9.11.3.46).
-    pub enum RejectedNssaiCause "§9.11.3.46" bits 8 {
+    pub enum RejectedNssaiCause "TS 24.501 §9.11.3.46" bits 8 {
         0 NotAvailableInPlmnOrSnpn "not available in plmn or snpn" tree "not-available-in-plmn-or-snpn",
         1 NotAvailableInRegistrationArea "not available in registration area" tree "not-available-in-registration-area",
         2 AuthenticationOrAuthorizationFailedOrRevoked "authentication or authorization failed or revoked" tree "authentication-or-authorization-failed-or-revoked",
@@ -3815,7 +3815,7 @@ impl ReAttemptIndicator<'_> {
 
 oxirush_utils::named_values! {
     /// Redundant sequence number (TS 24.501 §9.11.4.33).
-    pub enum RsnValue "§9.11.4.33" bits 8 {
+    pub enum RsnValue "TS 24.501 §9.11.4.33" bits 8 {
         0x00 V1 "v1" tree "v1",
         0x01 V2 "v2" tree "v2",
     }
@@ -3860,7 +3860,7 @@ crate::common::ts24301::ue_security_capability_ie!(S1UeSecurityCapability, S1UeN
 
 oxirush_utils::named_values! {
     /// EAP code per RFC 3748 §4.
-    pub enum EapCode "§4" bits 8 {
+    pub enum EapCode "RFC 3748 §4" bits 8 {
         1 Request "request" tree "request",
         2 Response "response" tree "response",
         3 Success "success" tree "success",
@@ -4002,7 +4002,7 @@ fn eps_container_message_is_supported(message: &crate::nas_eps::Message) -> bool
 
 oxirush_utils::named_values! {
     /// QoS rule operation code (TS 24.501 §9.11.4.13).
-    pub enum QosRuleOpCode "§9.11.4.13" bits 3 others as 7 {
+    pub enum QosRuleOpCode "TS 24.501 §9.11.4.13" bits 3 others as 7 {
         0 Reserved "reserved" tree "reserved",
         1 Create "create" tree "create",
         2 Delete "delete" tree "delete",
@@ -4017,7 +4017,7 @@ crate::common::enums::values_readable!(QosRuleOpCode);
 
 oxirush_utils::named_values! {
     /// Packet filter direction in a QoS rule (TS 24.501 §9.11.4.13).
-    pub enum QosPacketFilterDirection "§9.11.4.13" bits 2 others as 3 {
+    pub enum QosPacketFilterDirection "TS 24.501 §9.11.4.13" bits 2 others as 3 {
         0 Reserved "reserved" tree "reserved",
         1 Downlink "downlink" tree "downlink",
         2 Uplink "uplink" tree "uplink",
@@ -5481,7 +5481,7 @@ impl QosRules<'_> {
 
 oxirush_utils::named_values! {
     /// QoS flow description operation code (TS 24.501 §9.11.4.12).
-    pub enum QosFlowOpCode "§9.11.4.12" bits 3 others as 0 {
+    pub enum QosFlowOpCode "TS 24.501 §9.11.4.12" bits 3 others as 0 {
         0 Reserved "reserved" tree "reserved",
         1 Create "create" tree "create",
         2 Delete "delete" tree "delete",
@@ -5492,7 +5492,7 @@ crate::common::enums::values_readable!(QosFlowOpCode);
 
 oxirush_utils::named_values! {
     /// QoS flow parameter identifier (TS 24.501 §9.11.4.12).
-    pub enum QosFlowParamId "§9.11.4.12" bits 8 {
+    pub enum QosFlowParamId "TS 24.501 §9.11.4.12" bits 8 {
         0x01 FiveQi "5qi" tree "5qi",
         0x02 GfbrUl "gfbr ul" tree "gfbr-ul",
         0x03 GfbrDl "gfbr dl" tree "gfbr-dl",
@@ -5903,7 +5903,7 @@ impl QosFlowDescriptions<'_> {
 
 oxirush_utils::named_values! {
     /// Service-level-AA server address type (TS 24.501 §9.11.2.12).
-    pub enum ServiceLevelAaServerAddressType "§9.11.2.12" bits 8 {
+    pub enum ServiceLevelAaServerAddressType "TS 24.501 §9.11.2.12" bits 8 {
         0x01 Ipv4 "ipv4" tree "ipv4",
         0x02 Ipv6 "ipv6" tree "ipv6",
         0x03 Ipv4v6 "ipv4v6" tree "ipv4v6",
@@ -5945,7 +5945,7 @@ crate::common::readable::serde_by_readable!(ServiceLevelAaServerAddress);
 
 oxirush_utils::named_values! {
     /// Service level aa response c 2 authorization result values.
-    pub enum ServiceLevelAaResponseC2AuthorizationResult "" bits 2 others as 3 {
+    pub enum ServiceLevelAaResponseC2AuthorizationResult "TS 24.501 Table 9.11.2.14.1" bits 2 others as 3 {
         0 NoInformation "no information" tree "no-information",
         1 Successful "successful" tree "successful",
         2 NotSuccessfulOrRevoked "not successful or revoked" tree "not-successful-or-revoked",
@@ -5956,7 +5956,7 @@ crate::common::enums::values_readable!(ServiceLevelAaResponseC2AuthorizationResu
 
 oxirush_utils::named_values! {
     /// Service level aa response result values.
-    pub enum ServiceLevelAaResponseResult "" bits 8 others as 3 {
+    pub enum ServiceLevelAaResponseResult "TS 24.501 Table 9.11.2.14.1" bits 8 others as 3 {
         0 NoInformation "no information" tree "no-information",
         1 Successful "successful" tree "successful",
         2 NotSuccessfulOrRevoked "not successful or revoked" tree "not-successful-or-revoked",
@@ -5992,7 +5992,7 @@ impl ServiceLevelAaResponse {
 
 oxirush_utils::named_values! {
     /// Service level aa payload type values.
-    pub enum ServiceLevelAaPayloadType "" bits 8 {
+    pub enum ServiceLevelAaPayloadType "TS 24.501 Table 9.11.2.15.1" bits 8 {
         0x01 Uuaa "uuaa" tree "uuaa",
         0x02 C2Authorization "c2 authorization" tree "c2-authorization",
     }
@@ -7026,7 +7026,7 @@ impl SorTransparentContainer<'_> {
 
 oxirush_utils::named_values! {
     /// Mapped EPS bearer context operation code (TS 24.501 §9.11.4.8).
-    pub enum MappedEpsBearerOpCode "§9.11.4.8" bits 2 {
+    pub enum MappedEpsBearerOpCode "TS 24.501 §9.11.4.8" bits 2 {
         0x00 Reserved "reserved" tree "reserved",
         0x01 Create "create" tree "create",
         0x02 Delete "delete" tree "delete",
@@ -7038,7 +7038,7 @@ crate::common::enums::values_readable!(MappedEpsBearerOpCode);
 oxirush_utils::named_values! {
     /// EPS parameter identifier in a mapped EPS bearer context (TS 24.501
     /// §9.11.4.8).
-    pub enum MappedEpsBearerParamId "§9.11.4.8" bits 8 {
+    pub enum MappedEpsBearerParamId "TS 24.501 §9.11.4.8" bits 8 {
         0x01 EpsQos "eps qos" tree "eps-qos",
         0x02 ExtendedEpsQos "extended eps qos" tree "extended-eps-qos",
         0x03 TrafficFlowTemplate "traffic flow template" tree "traffic-flow-template",
@@ -7382,7 +7382,7 @@ crate::common::readable::serde_by_readable!(MbsTmgi);
 
 oxirush_utils::named_values! {
     /// Requested MBS operation.
-    pub enum RequestedMbsOperation "" bits 8 {
+    pub enum RequestedMbsOperation "TS 24.501 Table 9.11.4.30.1" bits 8 {
         1 Join "join" tree "join",
         2 Leave "leave" tree "leave",
     }
@@ -7443,7 +7443,7 @@ impl RequestedMbsSession {
 
 oxirush_utils::named_values! {
     /// Network MBS decision. Reserved received values fall back to NoIndication.
-    pub enum MbsDecision "" bits 8 {
+    pub enum MbsDecision "TS 24.501 Table 9.11.4.31.1" bits 8 {
         0 NoIndication "no indication" tree "no-indication",
         1 ServiceAreaUpdate "service area update" tree "service-area-update",
         2 JoinAccepted "join accepted" tree "join-accepted",
@@ -7469,7 +7469,7 @@ impl MbsDecision {
 
 oxirush_utils::named_values! {
     /// MBS rejection/removal cause. Reserved received values fall back to NoAdditionalInformation.
-    pub enum MbsRejectionCause "" bits 8 {
+    pub enum MbsRejectionCause "TS 24.501 Table 9.11.4.31.1" bits 8 {
         0 NoAdditionalInformation "no additional information" tree "no-additional-information",
         1 InsufficientResources "insufficient resources" tree "insufficient-resources",
         2 NotAuthorized "not authorized" tree "not-authorized",
@@ -8110,7 +8110,7 @@ impl RequestedMbsContainer<'_> {
 oxirush_utils::named_values! {
     /// Cause value for an entry in [`ExtendedRejectedNssai`] (TS 24.501
     /// §9.11.3.75).
-    pub enum ExtendedRejectedSNssaiCause "§9.11.3.75" bits 8 {
+    pub enum ExtendedRejectedSNssaiCause "TS 24.501 §9.11.3.75" bits 8 {
         0x00 NotAvailableInPlmn "not available in plmn" tree "not-available-in-plmn",
         0x01 NotAvailableInRegArea "not available in reg area" tree "not-available-in-reg-area",
         0x02 FailedOrRevokedAuth "failed or revoked auth" tree "failed-or-revoked-auth",
@@ -9716,7 +9716,7 @@ impl PduSessionReactivationResultErrorCause<'_> {
 
 oxirush_utils::named_values! {
     /// Paging restriction type (TS 24.501 §9.11.3.77).
-    pub enum PagingRestrictionType "§9.11.3.77" bits 8 {
+    pub enum PagingRestrictionType "TS 24.501 §9.11.3.77" bits 8 {
         0x01 AllRestricted "all restricted" tree "all-restricted",
         0x02 AllRestrictedExceptVoice "all restricted except voice" tree "all-restricted-except-voice",
         0x03 AllRestrictedExceptSpecifiedPduSessions "all restricted except specified pdu sessions" tree "all-restricted-except-specified-pdu-sessions",
@@ -9740,7 +9740,7 @@ crate::common::ts24301::paging_restriction_ie!(
 
 oxirush_utils::named_values! {
     /// Ethernet header compression CID length (TS 24.501 §9.11.4.28).
-    pub enum EthHdrCompCidLen "§9.11.4.28" bits 2 others as 0x01 {
+    pub enum EthHdrCompCidLen "TS 24.501 §9.11.4.28" bits 2 others as 0x01 {
         0x00 NotUsed "not used" tree "not-used",
         0x01 SevenBits "seven bits" tree "seven-bits",
         0x02 FifteenBits "fifteen bits" tree "fifteen-bits",
@@ -9808,7 +9808,7 @@ impl DsTtEthernetPortMacAddress<'_> {
 
 oxirush_utils::named_values! {
     /// "Allowed type" for a partial service area list (TS 24.501 §9.11.3.49).
-    pub enum ServiceAreaListAllowedType "§9.11.3.49" bits 8 {
+    pub enum ServiceAreaListAllowedType "TS 24.501 §9.11.3.49" bits 8 {
         0 Allowed "allowed" tree "allowed",
         1 NonAllowed "non allowed" tree "non-allowed",
     }
@@ -10203,7 +10203,7 @@ pub use crate::common::ts24008::MsRevisionLevel;
 
 oxirush_utils::named_values! {
     /// NB-N1 mode DRX value (TS 24.501 §9.11.3.73).
-    pub enum NbN1DrxValue "§9.11.3.73" bits 4 others as 0x00 {
+    pub enum NbN1DrxValue "TS 24.501 §9.11.3.73" bits 4 others as 0x00 {
         0x00 NotSpecified "not specified" tree "not-specified",
         0x01 T32 "t32" tree "t32",
         0x02 T64 "t64" tree "t64",
@@ -10492,7 +10492,7 @@ impl PeipsAssistanceInformation<'_> {
 
 oxirush_utils::named_values! {
     /// PEIPS assistance information type (TS 24.501 §9.11.3.80).
-    pub enum PeipsAssistanceInformationType "§9.11.3.80" bits 8 {
+    pub enum PeipsAssistanceInformationType "TS 24.501 §9.11.3.80" bits 8 {
         0x00 PagingSubgroupId "paging subgroup id" tree "paging-subgroup-id",
         0x01 UePagingProbabilityInformation "ue paging probability information" tree "ue-paging-probability-information",
     }
@@ -10564,7 +10564,7 @@ impl PeipsAssistanceInformationEntry {
 
 oxirush_utils::named_values! {
     /// UE parameters update data type values.
-    pub enum UeParametersUpdateDataType "" bits 1 {
+    pub enum UeParametersUpdateDataType "TS 24.501 Table 9.11.3.53A.1" bits 1 {
         0x00 UpdateList "update list" tree "update-list",
         0x01 Acknowledgement "acknowledgement" tree "acknowledgement",
     }
@@ -11077,7 +11077,7 @@ impl UeParametersUpdateTransparentContainer<'_> {
 
 oxirush_utils::named_values! {
     /// Type of ECS address (TS 24.501 §9.11.4.34, octet 4 bits 1-4).
-    pub enum EcsAddressType "§9.11.4.34" bits 4 {
+    pub enum EcsAddressType "TS 24.501 §9.11.4.34" bits 4 {
         0x00 Ipv4 "ipv4" tree "ipv4",
         0x01 Ipv6 "ipv6" tree "ipv6",
         0x02 Fqdn "fqdn" tree "fqdn",
@@ -11088,7 +11088,7 @@ crate::common::enums::values_readable!(EcsAddressType);
 
 oxirush_utils::named_values! {
     /// Type of spatial validity condition (TS 24.501 §9.11.4.34, octet 4 bits 5-8).
-    pub enum EcsSpatialValidityType "§9.11.4.34" bits 4 {
+    pub enum EcsSpatialValidityType "TS 24.501 §9.11.4.34" bits 4 {
         0x00 None "none" tree "none",
         0x01 GeographicalServiceArea "geographical service area" tree "geographical-service-area",
         0x02 TrackingArea "tracking area" tree "tracking-area",
@@ -13465,7 +13465,7 @@ impl ProtocolDescription<'_> {
 
 oxirush_utils::named_values! {
     /// CIoT small data container type values.
-    pub enum CiotSmallDataContainerType "" bits 3 {
+    pub enum CiotSmallDataContainerType "TS 24.501 Table 9.11.3.18B.1" bits 3 {
         0x00 ControlPlaneUserData "control plane user data" tree "control-plane-user-data",
         0x01 Sms "sms" tree "sms",
         0x02 LocationServicesMessageContainer "location services message container" tree "location-services-message-container",
@@ -13475,7 +13475,7 @@ crate::common::enums::values_readable!(CiotSmallDataContainerType);
 
 oxirush_utils::named_values! {
     /// CIoT small data downlink data expected values.
-    pub enum CiotSmallDataDownlinkDataExpected "" bits 2 others as 0x03 {
+    pub enum CiotSmallDataDownlinkDataExpected "TS 24.501 Table 9.11.3.18B.1" bits 2 others as 0x03 {
         0x00 NoInformationAvailable "no information available" tree "no-information-available",
         0x01 NoFurtherUplinkOrDownlink "no further uplink or downlink" tree "no-further-uplink-or-downlink",
         0x02 SingleDownlinkNoFurtherUplink "single downlink no further uplink" tree "single-downlink-no-further-uplink",
@@ -14265,7 +14265,7 @@ impl SNssaiLocationValidityInformation<'_> {
 
 oxirush_utils::named_values! {
     /// S NSSAI time window recurrence pattern values.
-    pub enum SNssaiTimeWindowRecurrencePattern "" bits 4 {
+    pub enum SNssaiTimeWindowRecurrencePattern "TS 24.501 Table 9.11.3.101.1" bits 4 {
         0 Everyday "everyday" tree "everyday",
         1 EveryWeekday "every weekday" tree "every-weekday",
         2 EveryWeek "every week" tree "every-week",
@@ -14476,7 +14476,7 @@ impl SNssaiTimeValidityInformation<'_> {
 
 oxirush_utils::named_values! {
     /// N3IWF identifier address type (TS 24.501 §9.11.3.93).
-    pub enum N3iwfIdentifierType "§9.11.3.93" bits 8 {
+    pub enum N3iwfIdentifierType "TS 24.501 §9.11.3.93" bits 8 {
         0x01 Ipv4 "ipv4" tree "ipv4",
         0x02 Ipv6 "ipv6" tree "ipv6",
         0x03 Ipv4v6 "ipv4v6" tree "ipv4v6",
@@ -14777,7 +14777,7 @@ impl Aun3Indication<'_> {
 
 oxirush_utils::named_values! {
     /// MBSRAI — MBS receiver authorization indicator (TS 24.501 §9.11.3.105).
-    pub enum FeatureAuthMbsraiValue "§9.11.3.105" bits 2 {
+    pub enum FeatureAuthMbsraiValue "TS 24.501 §9.11.3.105" bits 2 {
         0 NoInformation "no information" tree "no-information",
         1 NotAuthorizedAsMbsrAllowedAsUe "not authorized as mbsr allowed as ue" tree "not-authorized-as-mbsr-allowed-as-ue",
         2 AuthorizedAsMbsr "authorized as mbsr" tree "authorized-as-mbsr",
@@ -14827,7 +14827,7 @@ impl PayloadContainerInformation {
 
 oxirush_utils::named_values! {
     /// ASKT — AUN3 Security Key Type (TS 24.501 §9.11.3.107).
-    pub enum Aun3DeviceSecurityKeyType "§9.11.3.107" bits 2 others as 0 {
+    pub enum Aun3DeviceSecurityKeyType "TS 24.501 §9.11.3.107" bits 2 others as 0 {
         0 MasterSessionKey "master session key" tree "master-session-key",
         1 KWagfKey "k wagf key" tree "k-wagf-key",
     }
@@ -15014,7 +15014,7 @@ impl ExtendedGmmCause<'_> {
 
 oxirush_utils::named_values! {
     /// LP-WUSPS assistance information element type (TS 24.501 §9.11.3.111).
-    pub enum LpWuspsAssistanceInformationType "§9.11.3.111" bits 3 {
+    pub enum LpWuspsAssistanceInformationType "TS 24.501 §9.11.3.111" bits 3 {
         0 PagingSubgroupId "paging subgroup id" tree "paging-subgroup-id",
         1 UePagingProbability "ue paging probability" tree "ue-paging-probability",
     }

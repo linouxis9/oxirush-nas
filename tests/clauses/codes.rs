@@ -13,6 +13,43 @@ use oxirush_nas::nas_5gs::{
     ServiceLevelAaServerAddressType, ServiceTypeValue, SessionAmbrUnit, SscModeValue,
 };
 
+/// `TABLE` of each enum names the document and the table or the clause that define the codes.
+#[test]
+fn every_enum_of_codes_names_its_table() {
+    assert_eq!(PayloadContainerKind::TABLE, "TS 24.501 Table 9.11.3.40.1");
+    let sources = [
+        include_str!("../../src/common/ts24008.rs"),
+        include_str!("../../src/common/ts24301.rs"),
+        include_str!("../../src/common/ts24501.rs"),
+        include_str!("../../src/nas_5gs/ie.rs"),
+        include_str!("../../src/nas_eps/ie.rs"),
+    ];
+    let mut enums = 0;
+    for line in sources.iter().flat_map(|source| source.lines()) {
+        let Some((name, rest)) = (line.trim_start().strip_prefix("pub enum "))
+            .and_then(|declared| declared.split_once(" \""))
+        else {
+            continue;
+        };
+        let table = rest.split('"').next().unwrap();
+        let place = [
+            "TS 24.501 ",
+            "TS 24.301 ",
+            "TS 24.008 ",
+            "TS 24.161 ",
+            "RFC 3748 ",
+        ]
+        .iter()
+        .find_map(|document| table.strip_prefix(document));
+        assert!(
+            place.is_some_and(|place| place.starts_with("Table ") || place.starts_with('§')),
+            "{name}: {table:?}"
+        );
+        enums += 1;
+    }
+    assert!(enums > 90, "{enums}");
+}
+
 #[test]
 fn a_unit_of_the_session_ambr_is_one_of_the_25_steps_of_table_9_11_4_14_1() {
     let units = [

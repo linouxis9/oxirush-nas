@@ -122,7 +122,7 @@ impl AuthenticationFailureParameter<'_> {
 
 oxirush_utils::named_values! {
     /// Unit of a GPRS timer or GPRS timer 2 value (TS 24.008 §10.5.7.3).
-    pub enum GprsTimerUnit "§10.5.7.3" bits 8 others as 1 {
+    pub enum GprsTimerUnit "TS 24.008 §10.5.7.3" bits 8 others as 1 {
         0 TwoSeconds "two seconds" tree "two-seconds",
         1 OneMinute "one minute" tree "one-minute",
         2 SixMinutes "six minutes" tree "six-minutes",
@@ -148,7 +148,7 @@ impl GprsTimerUnit {
 
 oxirush_utils::named_values! {
     /// Unit of a GPRS timer 3 value (TS 24.008 §10.5.7.4a).
-    pub enum GprsTimer3Unit "§10.5.7.4a" bits 3 others as 7 {
+    pub enum GprsTimer3Unit "TS 24.008 §10.5.7.4a" bits 3 others as 7 {
         0 TenMinutes "ten minutes" tree "ten-minutes",
         1 OneHour "one hour" tree "one-hour",
         2 TenHours "ten hours" tree "ten-hours",
@@ -506,7 +506,7 @@ impl GprsTimer3<'_> {
 
 oxirush_utils::named_values! {
     /// IMEISV request value (TS 24.008 §10.5.5.10, Table 10.5.143).
-    pub enum ImeisvRequestValue "Table 10.5.143" bits 3 others as 0x00 {
+    pub enum ImeisvRequestValue "TS 24.008 Table 10.5.143" bits 3 others as 0x00 {
         0x00 NotRequested "not requested" tree "not-requested",
         0x01 Requested "requested" tree "requested",
     }
@@ -561,7 +561,7 @@ impl Non3GppNwProvidedPolicies {
 
 oxirush_utils::named_values! {
     /// Revision level of a mobile station classmark (TS 24.008 §10.5.1.6).
-    pub enum MsRevisionLevel "§10.5.1.6" bits 2 others as 2 {
+    pub enum MsRevisionLevel "TS 24.008 §10.5.1.6" bits 2 others as 2 {
         0 GsmPhase1 "gsm phase1" tree "gsm-phase1",
         1 GsmPhase2 "gsm phase2" tree "gsm-phase2",
         2 R99OrLater "r99 or later" tree "r99-or-later",
@@ -1006,7 +1006,7 @@ impl ExtendedProtocolConfigurationOptions<'_> {
 
 oxirush_utils::named_values! {
     /// Network name coding scheme (TS 24.008 Table 10.5.94).
-    pub enum NetworkNameCodingScheme "Table 10.5.94" bits 3 {
+    pub enum NetworkNameCodingScheme "TS 24.008 Table 10.5.94" bits 3 {
         0x00 Gsm7Bit "gsm7 bit" tree "gsm7-bit",
         0x01 Ucs2 "ucs2" tree "ucs2",
     }
@@ -1273,7 +1273,7 @@ pub(crate) fn to_swapped_bcd_value(value: u8) -> u8 {
 
 oxirush_utils::named_values! {
     /// Daylight saving time adjustment (TS 24.008 Table 10.5.97a).
-    pub enum DaylightSavingAdjustment "Table 10.5.97a" bits 2 {
+    pub enum DaylightSavingAdjustment "TS 24.008 Table 10.5.97a" bits 2 {
         0 NoAdjustment "no adjustment" tree "no-adjustment",
         1 PlusOneHour "plus one hour" tree "plus-one-hour",
         2 PlusTwoHours "plus two hours" tree "plus-two-hours",

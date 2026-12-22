@@ -293,6 +293,30 @@ impl From<crate::common::ValueError> for Error {
     }
 }
 
+/// `?` converts the error of a path too, so that a function that edits the tree
+/// of a message needs one error type.
+///
+/// ```
+/// use oxirush_nas::{Error, nas_5gs::Message, paths, tree, tree::Value};
+///
+/// fn with_cause(message: &[u8], cause: Value) -> Result<Vec<u8>, Error> {
+///     let message = Message::decode(message)?;
+///     let mut tree = message.to_tree();
+///     paths::set(&mut tree, "/nas/5gmm-cause", cause)?;
+///     message.with_tree(tree)?.encode()
+/// }
+/// // 5GMM STATUS, cause #22 "congestion"
+/// let status = [0x7e, 0x00, 0x64, 0x16];
+/// assert_eq!(with_cause(&status, tree!("illegal-ue"))?, [0x7e, 0x00, 0x64, 0x03]);
+/// # Ok::<(), Error>(())
+/// ```
+#[cfg(feature = "tree")]
+impl From<oxirush_utils::tree::Error> for Error {
+    fn from(error: oxirush_utils::tree::Error) -> Self {
+        Self::EncodingError(error.to_string())
+    }
+}
+
 /// The name of an IE in an error.
 ///
 /// It prints as the specification writes it, such as `5gs-mobile-identity`.

@@ -38,7 +38,7 @@ use crate::prelude::*;
 
 oxirush_utils::named_values! {
     /// EmmCauseValue values from TS 24.301 Table 9.9.3.9.1.
-    pub enum EmmCauseValue "Table 9.9.3.9.1" bits 8 others as 0x6F {
+    pub enum EmmCauseValue "TS 24.301 Table 9.9.3.9.1" bits 8 others as 0x6F {
         0x02 ImsiUnknownInHss "IMSI unknown in HSS" tree "imsi-unknown-in-hss",
         0x03 IllegalUe "Illegal UE" tree "illegal-ue",
         0x05 ImeiNotAccepted "IMEI not accepted" tree "imei-not-accepted",
@@ -113,7 +113,7 @@ impl EmmCause {
 
 oxirush_utils::named_values! {
     /// EsmCauseValue values from TS 24.301 Table 9.9.4.4.1.
-    pub enum EsmCauseValue "Table 9.9.4.4.1" bits 8 {
+    pub enum EsmCauseValue "TS 24.301 Table 9.9.4.4.1" bits 8 {
         0x08 OperatorDeterminedBarring "Operator Determined Barring" tree "operator-determined-barring",
         0x1A InsufficientResources "Insufficient resources" tree "insufficient-resources",
         0x1B MissingOrUnknownApn "Missing or unknown APN" tree "missing-or-unknown-apn",
@@ -240,7 +240,7 @@ impl EsmMessageContainer<'_> {
 
 oxirush_utils::named_values! {
     /// Paging restriction type (TS 24.301 Table 9.9.3.66.1).
-    pub enum PagingRestrictionType "Table 9.9.3.66.1" bits 8 {
+    pub enum PagingRestrictionType "TS 24.301 Table 9.9.3.66.1" bits 8 {
         1 AllRestricted "all restricted" tree "all-restricted",
         2 AllRestrictedExceptVoice "all restricted except voice" tree "all-restricted-except-voice",
         3 AllRestrictedExceptSpecifiedPdnConnections "all restricted except specified pdn connections" tree "all-restricted-except-specified-pdn-connections",
@@ -266,7 +266,7 @@ crate::common::ts24301::additional_request_result_ie!(EpsAdditionalRequestResult
 oxirush_utils::named_values! {
     /// DRX value for S1 mode, the DRX cycle parameter T (TS 24.008 Table
     /// 10.5.139).
-    pub enum S1DrxValue "" bits 8 others as 0 {
+    pub enum S1DrxValue "TS 24.008 Table 10.5.139" bits 8 others as 0 {
         0 NotSpecified "not specified" tree "not-specified",
         6 T32 "t32" tree "t32",
         7 T64 "t64" tree "t64",
@@ -334,7 +334,7 @@ impl DrxParameter<'_> {
 
 oxirush_utils::named_values! {
     /// Voice domain preference for E-UTRAN (TS 24.008 Table 10.5.166A).
-    pub enum VoiceDomainPreference "Table 10.5.166A" bits 8 {
+    pub enum VoiceDomainPreference "TS 24.008 Table 10.5.166A" bits 8 {
         0 CsVoiceOnly "cs voice only" tree "cs-voice-only",
         1 ImsPsVoiceOnly "ims ps voice only" tree "ims-ps-voice-only",
         2 CsVoicePreferred "cs voice preferred" tree "cs-voice-preferred",
@@ -429,7 +429,7 @@ pub use crate::common::ts24008::MsRevisionLevel;
 
 oxirush_utils::named_values! {
     /// NBIFOM parameter identifiers (TS 24.161 Table 6.1.1-1).
-    pub enum NbifomParameterId "Table 6.1.1" bits 8 {
+    pub enum NbifomParameterId "TS 24.161 Table 6.1.1-1" bits 8 {
         0x01 Mode "mode" tree "mode",
         0x02 DefaultAccess "default access" tree "default-access",
         0x03 Status "status" tree "status",
@@ -477,7 +477,7 @@ crate::common::readable::serde_by_readable!(NbifomParameter);
 
 oxirush_utils::named_values! {
     /// NBIFOM status parameter (TS 24.161 Table 6.1.3-1).
-    pub enum NbifomStatus "Table 6.1.3" bits 8 others as 0x6f {
+    pub enum NbifomStatus "TS 24.161 Table 6.1.3-1" bits 8 others as 0x6f {
         0x00 Accepted "accepted" tree "accepted",
         0x1a InsufficientResources "insufficient resources" tree "insufficient-resources",
         0x22 ServiceOptionTemporarilyOutOfOrder "service option temporarily out of order" tree "service-option-temporarily-out-of-order",
@@ -949,7 +949,7 @@ pub use crate::common::ts24501::PortRange;
 
 oxirush_utils::named_values! {
     /// Type of a remote UE user identity (TS 24.301 Table 9.9.4.20.2).
-    pub enum RemoteUeIdentityType "Table 9.9.4.20.2" bits 8 {
+    pub enum RemoteUeIdentityType "TS 24.301 Table 9.9.4.20.2" bits 8 {
         1 EncryptedImsi "encrypted imsi" tree "encrypted-imsi",
         2 Imsi "imsi" tree "imsi",
         3 Msisdn "msisdn" tree "msisdn",
@@ -1330,7 +1330,7 @@ impl RemoteUeContextList<'_> {
 
 oxirush_utils::named_values! {
     /// PKMF address type (TS 24.301 Table 9.9.4.21.1).
-    pub enum PkmfAddressType "Table 9.9.4.21.1" bits 8 {
+    pub enum PkmfAddressType "TS 24.301 Table 9.9.4.21.1" bits 8 {
         1 Ipv4 "ipv4" tree "ipv4",
         2 Ipv6 "ipv6" tree "ipv6",
     }
@@ -1411,7 +1411,7 @@ crate::common::ts24301::nas_security_algorithms_ie!(SecurityAlgorithms, 0x07);
 
 oxirush_utils::named_values! {
     /// EPS attach type from TS 24.301 table 9.9.3.11.1.
-    pub enum AttachType "" bits 3 others as 1 {
+    pub enum AttachType "TS 24.301 Table 9.9.3.11.1" bits 3 others as 1 {
         1 EpsAttach "eps attach" tree "eps-attach",
         2 CombinedEpsImsiAttach "combined eps imsi attach" tree "combined-eps-imsi-attach",
         3 EpsRlosAttach "eps rlos attach" tree "eps-rlos-attach",
@@ -1438,7 +1438,7 @@ impl EpsAttachType {
 
 oxirush_utils::named_values! {
     /// Extended SERVICE REQUEST service type (TS 24.301 table 9.9.3.27.1).
-    pub enum ServiceTypeValue "" bits 4 read [3 ..= 3 as 0, 4 ..= 4 as 0, 9 ..= 11 as 8] {
+    pub enum ServiceTypeValue "TS 24.301 Table 9.9.3.27.1" bits 4 read [3 ..= 3 as 0, 4 ..= 4 as 0, 9 ..= 11 as 8] {
         0 MobileOriginatingCsFallbackOr1xCsFallback "mobile originating cs fallback or 1x cs fallback" tree "mobile-originating-cs-fallback-or-1x-cs-fallback",
         1 MobileTerminatingCsFallbackOr1xCsFallback "mobile terminating cs fallback or 1x cs fallback" tree "mobile-terminating-cs-fallback-or-1x-cs-fallback",
         2 MobileOriginatingCsFallbackEmergencyCallOr1xCsFallbackEmergencyCall "mobile originating cs fallback emergency call or 1x cs fallback emergency call" tree "mobile-originating-cs-fallback-emergency-call-or-1x-cs-fallback-emergency-call",
@@ -1464,7 +1464,7 @@ impl ServiceType {
 
 oxirush_utils::named_values! {
     /// CONTROL PLANE SERVICE REQUEST service type (table 9.9.3.47.1).
-    pub enum ControlPlaneServiceTypeValue "" bits 3 others as 0 {
+    pub enum ControlPlaneServiceTypeValue "TS 24.301 Table 9.9.3.47.1" bits 3 others as 0 {
         0 MobileOriginatingRequest "mobile originating request" tree "mobile-originating-request",
         1 MobileTerminatingRequest "mobile terminating request" tree "mobile-terminating-request",
     }
@@ -1489,7 +1489,7 @@ impl ControlPlaneServiceType {
 
 oxirush_utils::named_values! {
     /// EPS PDN type from TS 24.301 table 9.9.4.10.1.
-    pub enum PdnTypeValue "" bits 3 read [4 ..= 4 as 2] {
+    pub enum PdnTypeValue "TS 24.301 Table 9.9.4.10.1" bits 3 read [4 ..= 4 as 2] {
         1 Ipv4 "ipv4" tree "ipv4",
         2 Ipv6 "ipv6" tree "ipv6",
         3 Ipv4v6 "ipv4v6" tree "ipv4v6",
@@ -1518,7 +1518,7 @@ impl PdnType {
 
 oxirush_utils::named_values! {
     /// EPS attach result from TS 24.301 table 9.9.3.10.1.
-    pub enum AttachResult "" bits 3 {
+    pub enum AttachResult "TS 24.301 Table 9.9.3.10.1" bits 3 {
         1 EpsOnly "eps only" tree "eps-only",
         2 CombinedEpsImsiAttach "combined eps imsi attach" tree "combined-eps-imsi-attach",
     }
@@ -1542,7 +1542,7 @@ impl EpsAttachResult {
 
 oxirush_utils::named_values! {
     /// EPS update type from TS 24.301 table 9.9.3.14.1.
-    pub enum UpdateType "" bits 3 read [4 ..= 4 as 0, 5 ..= 5 as 0] {
+    pub enum UpdateType "TS 24.301 Table 9.9.3.14.1" bits 3 read [4 ..= 4 as 0, 5 ..= 5 as 0] {
         0 TaUpdating "ta updating" tree "ta-updating",
         1 CombinedTaLaUpdating "combined ta la updating" tree "combined-ta-la-updating",
         2 CombinedTaLaUpdatingWithImsiAttach "combined ta la updating with imsi attach" tree "combined-ta-la-updating-with-imsi-attach",
@@ -1570,7 +1570,7 @@ impl EpsUpdateType {
 
 oxirush_utils::named_values! {
     /// EPS update result from TS 24.301 table 9.9.3.13.1.
-    pub enum UpdateResult "" bits 3 {
+    pub enum UpdateResult "TS 24.301 Table 9.9.3.13.1" bits 3 {
         0 TaUpdated "ta updated" tree "ta-updated",
         1 CombinedTaLaUpdated "combined ta la updated" tree "combined-ta-la-updated",
         4 TaUpdatedAndIsrActivated "ta updated and isr activated" tree "ta-updated-and-isr-activated",
@@ -1837,7 +1837,7 @@ impl Default for KeySetIdentifier {
 
 oxirush_utils::named_values! {
     /// UE-originated detach kind from TS 24.301 table 9.9.3.7.1.
-    pub enum UeDetachKind "" bits 3 others as 3 {
+    pub enum UeDetachKind "TS 24.301 Table 9.9.3.7.1" bits 3 others as 3 {
         1 EpsDetach "eps detach" tree "eps-detach",
         2 ImsiDetach "imsi detach" tree "imsi-detach",
         3 CombinedEpsImsiDetach "combined eps imsi detach" tree "combined-eps-imsi-detach",
@@ -1847,7 +1847,7 @@ crate::common::enums::values_readable!(UeDetachKind);
 
 oxirush_utils::named_values! {
     /// Network-originated detach kind from TS 24.301 table 9.9.3.7.1.
-    pub enum NetworkDetachKind "" bits 3 others as 2 {
+    pub enum NetworkDetachKind "TS 24.301 Table 9.9.3.7.1" bits 3 others as 2 {
         1 ReattachRequired "reattach required" tree "reattach-required",
         2 ReattachNotRequired "reattach not required" tree "reattach-not-required",
         3 ImsiDetach "imsi detach" tree "imsi-detach",
@@ -2989,7 +2989,7 @@ impl UeSecurityCapability<'_> {
 
 oxirush_utils::named_values! {
     /// Traffic flow template operation from TS 24.008 §10.5.6.12.
-    pub enum TftOperation "§10.5.6.12" bits 8 {
+    pub enum TftOperation "TS 24.008 §10.5.6.12" bits 8 {
         0 Ignore "ignore" tree "ignore",
         1 Create "create" tree "create",
         2 Delete "delete" tree "delete",
@@ -3029,7 +3029,7 @@ impl TftError {
 
 oxirush_utils::named_values! {
     /// Direction of a TFT packet filter (octet 4 bits 6-5).
-    pub enum TftPacketFilterDirection "" bits 2 {
+    pub enum TftPacketFilterDirection "TS 24.008 Table 10.5.162" bits 2 {
         0 PreRel7 "pre rel7" tree "pre-rel7",
         1 Downlink "downlink" tree "downlink",
         2 Uplink "uplink" tree "uplink",
@@ -4118,7 +4118,7 @@ pub use crate::common::ts24008::ImeisvRequestValue;
 
 oxirush_utils::named_values! {
     /// EPS PDN connectivity request type (TS 24.008 §10.5.6.17).
-    pub enum RequestTypeValue "§10.5.6.17" bits 3 {
+    pub enum RequestTypeValue "TS 24.008 §10.5.6.17" bits 3 {
         1 Initial "initial" tree "initial",
         2 Handover "handover" tree "handover",
         3 Rlos "rlos" tree "rlos",
@@ -4168,7 +4168,7 @@ impl EsmInformationTransferFlag {
 
 oxirush_utils::named_values! {
     /// CS location services indicator (TS 24.301 §9.9.3.12A, octet 3 bits 5-4).
-    pub enum CsLcsSupport "§9.9.3.12A" bits 2 {
+    pub enum CsLcsSupport "TS 24.301 §9.9.3.12A" bits 2 {
         0 NoInformation "no information" tree "no-information",
         1 Supported "supported" tree "supported",
         2 NotSupported "not supported" tree "not-supported",
@@ -4309,7 +4309,7 @@ impl HeaderCompressionConfigurationStatus<'_> {
 
 oxirush_utils::named_values! {
     /// Additional result for combined attach or tracking-area update (§9.9.3.0A).
-    pub enum AdditionalUpdateResultValue "§9.9.3.0A" bits 2 {
+    pub enum AdditionalUpdateResultValue "TS 24.301 §9.9.3.0A" bits 2 {
         0 NoAdditionalInformation "no additional information" tree "no-additional-information",
         1 CsFallbackNotPreferred "cs fallback not preferred" tree "cs-fallback-not-preferred",
         2 SmsOnly "sms only" tree "sms-only",
@@ -4349,7 +4349,7 @@ impl TmsiStatus {
 
 oxirush_utils::named_values! {
     /// Radio priority level (TS 24.008 §10.5.7.2).
-    pub enum RadioPriorityLevel "§10.5.7.2" bits 3 others as 4 {
+    pub enum RadioPriorityLevel "TS 24.008 §10.5.7.2" bits 3 others as 4 {
         1 One "one" tree "one",
         2 Two "two" tree "two",
         3 Three "three" tree "three",
@@ -4375,7 +4375,7 @@ impl RadioPriority {
 
 oxirush_utils::named_values! {
     /// Type-of-number values for the CLI calling-party number.
-    pub enum CallingPartyTypeOfNumber "" bits 3 {
+    pub enum CallingPartyTypeOfNumber "TS 24.008 Table 10.5.118" bits 3 {
         0 Unknown "unknown" tree "unknown",
         1 International "international" tree "international",
         2 National "national" tree "national",
@@ -4387,7 +4387,7 @@ crate::common::enums::values_readable!(CallingPartyTypeOfNumber);
 
 oxirush_utils::named_values! {
     /// Numbering-plan values for the CLI calling-party number.
-    pub enum CallingPartyNumberingPlan "" bits 4 {
+    pub enum CallingPartyNumberingPlan "TS 24.008 Table 10.5.118" bits 4 {
         0 Unknown "unknown" tree "unknown",
         1 Isdn "isdn" tree "isdn",
         3 Data "data" tree "data",
@@ -4400,7 +4400,7 @@ crate::common::enums::values_readable!(CallingPartyNumberingPlan);
 
 oxirush_utils::named_values! {
     /// Presentation indicator in CLI octet 3a.
-    pub enum CallingPartyPresentation "" bits 2 {
+    pub enum CallingPartyPresentation "TS 24.008 Table 10.5.120" bits 2 {
         0 Allowed "allowed" tree "allowed",
         1 Restricted "restricted" tree "restricted",
         2 Unavailable "unavailable" tree "unavailable",
@@ -4410,7 +4410,7 @@ crate::common::enums::values_readable!(CallingPartyPresentation);
 
 oxirush_utils::named_values! {
     /// Screening indicator in CLI octet 3a.
-    pub enum CallingPartyScreening "" bits 8 {
+    pub enum CallingPartyScreening "TS 24.008 Table 10.5.120" bits 8 {
         0 UserProvidedNotScreened "user provided not screened" tree "user-provided-not-screened",
         1 UserProvidedVerifiedPassed "user provided verified passed" tree "user-provided-verified-passed",
         2 UserProvidedVerifiedFailed "user provided verified failed" tree "user-provided-verified-failed",
@@ -4615,7 +4615,7 @@ impl DcnId<'_> {
 oxirush_utils::named_values! {
     /// The DRX cycle T of NB-S1 mode (table 9.9.3.63.1). T = 1024 is 0110 here,
     /// and 0111 in the 5G IE for NB-N1 mode.
-    pub enum NbS1DrxValue "" bits 4 others as 0 {
+    pub enum NbS1DrxValue "TS 24.301 Table 9.9.3.63.1" bits 4 others as 0 {
         0 NotSpecified "not specified" tree "not-specified",
         1 T32 "t32" tree "t32",
         2 T64 "t64" tree "t64",
@@ -4667,7 +4667,7 @@ impl ImsiOffset<'_> {
 
 oxirush_utils::named_values! {
     /// Notification indicator value (TS 24.301 Table 9.9.4.7A.1).
-    pub enum NotificationIndicatorValue "Table 9.9.4.7A.1" bits 8 {
+    pub enum NotificationIndicatorValue "TS 24.301 Table 9.9.4.7A.1" bits 8 {
         1 SrvccHandoverCancelledImsSessionReestablishmentRequired "srvcc handover cancelled ims session reestablishment required" tree "srvcc-handover-cancelled-ims-session-reestablishment-required",
     }
 }
@@ -5321,7 +5321,7 @@ impl ExtendedEmmCause {
 
 oxirush_utils::named_values! {
     /// Defined generic message container types (§9.9.3.42).
-    pub enum GenericMessageContainerTypeValue "§9.9.3.42" bits 8 {
+    pub enum GenericMessageContainerTypeValue "TS 24.301 §9.9.3.42" bits 8 {
         1 Lpp "lpp" tree "lpp",
         2 Lcs "lcs" tree "lcs",
     }
@@ -5395,7 +5395,7 @@ impl GutiType {
 oxirush_utils::named_values! {
     /// The identity that the network pages with for non-EPS services (Table
     /// 9.9.3.25A.1).
-    pub enum PagingIdentityValue "" bits 8 {
+    pub enum PagingIdentityValue "TS 24.301 Table 9.9.3.25A.1" bits 8 {
         0 Imsi "imsi" tree "imsi",
         1 Tmsi "tmsi" tree "tmsi",
     }
@@ -5419,7 +5419,7 @@ impl PagingIdentity {
 
 oxirush_utils::named_values! {
     /// Defined SMS service status values (§9.9.3.4B).
-    pub enum SmsServicesStatusValue "§9.9.3.4B" bits 3 {
+    pub enum SmsServicesStatusValue "TS 24.301 §9.9.3.4B" bits 3 {
         0 Unavailable "unavailable" tree "unavailable",
         1 UnavailableInPlmn "unavailable in plmn" tree "unavailable-in-plmn",
         2 NetworkFailure "network failure" tree "network-failure",
@@ -5538,7 +5538,7 @@ impl MsNetworkFeatureSupport {
 
 oxirush_utils::named_values! {
     /// LLC SAPI (TS 24.008 Table 10.5.165).
-    pub enum LlcSapi "Table 10.5.165" bits 4 {
+    pub enum LlcSapi "TS 24.008 Table 10.5.165" bits 4 {
         0 NotAssigned "not assigned" tree "not-assigned",
         3 Sapi3 "sapi3" tree "sapi3",
         5 Sapi5 "sapi5" tree "sapi5",
