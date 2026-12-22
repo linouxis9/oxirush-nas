@@ -8,8 +8,9 @@ A decoded message now borrows the received octets, so decoding copies less. See
 ### Security
 
 - `to_string()` of a received 5G message could overflow the stack and stop the process, in
-  0.5.0 to 0.8.0. A message of 13 kilobytes with thousands of messages inside each other is
-  enough, and the sender needs no keys. Upgrade if you log received messages.
+  0.5.0 to 0.8.0. The message contains thousands of messages inside each other. 13 kilobytes
+  were enough in 0.5.0 and 28 kilobytes in 0.8.0, on a thread with a stack of 2 MiB. The sender
+  needs no keys. Upgrade if you log received messages.
 - `Debug` (0.1.1 to 0.8.0) and `Display` (0.6.0 to 0.8.0) printed the PAP password in the
   protocol configuration options. They now print the length: `hidden (13 octets)`. If you
   logged messages with one of these versions, look for passwords in the log.
@@ -35,8 +36,8 @@ A decoded message now borrows the received octets, so decoding copies less. See
 - `set_ie()` of a `Message`: sets one IE from its tree. The other IEs keep their octets.
 - `present_ies()` of `GmmMessage`, `GsmMessage`, `EmmMessage` and `EsmMessage`: the names of
   the IEs that a message has.
-- `answers()` of a message type: the message types that it is an answer to. For a SERVICE
-  REQUEST of 4G, use `EmmMessageType::answers_service_request()`.
+- `answers()` of a message type: the requests that it answers. For a SERVICE REQUEST of 4G,
+  use `EmmMessageType::answers_service_request()`.
 - `is_defined_in()` of a message type: whether it exists in a direction.
 - `From<tree::Error>` for `Error`: `?` converts the error of `paths::set()` too.
 - `TIMERS` of `nas_5gs` and `nas_eps`: the timers of the specification, with their values.
@@ -58,15 +59,7 @@ A decoded message now borrows the received octets, so decoding copies less. See
   `ExtendedLadnInformationEntry`.
 - **Breaking:** the trait `Decode` has a lifetime, and the method to implement is
   `decode_from_with`. The trait `Encode` has a new method, `encoded_len()`.
-- The texts of most errors are new: `invalid mcc: expected 3 digits, found 2`. If your tests
-  compare them, compare the fields of the error instead.
-- The error of a tree ends with the path of the value:
-  `expected 3 octets, found "0102" at /nas/allowed-nssai/0/sd`.
-- `unprotect()` returns `Error::DecodingError` for a message that ends inside its security
-  header, and `Error::UnknownProtocolDiscriminator` for a message of the other system. They
-  were `Error::BufferTooShort` and `Error::DecodingError`.
-- **Breaking:** `unprotect_raw()` returns the plain octets only as `message`. Write `message`
-  instead of `plain`.
+- **Breaking:** `unprotect_raw()` returns the plain octets in `message`. `plain` is `()`.
 - **Breaking:** the crate needs oxirush-utils 0.6 and oxirush-security 0.6. If you also use
   one of them, update it together: types of different versions do not mix.
 - **Breaking:** `protect_re_establishment()` returns a `ReEstablishmentNasMac`, with the
@@ -74,6 +67,13 @@ A decoded message now borrows the received octets, so decoding copies less. See
 - **Breaking:** the EPS `DetachType` is now two types, `UeDetachType` and `NetworkDetachType`,
   because the bits have different meanings in the two directions. A tree has only
   `ue-detach-kind` and `switch-off`, or only `network-detach-kind`.
+- The texts of most errors are new: `invalid mcc: expected 3 digits, found 2`. If your tests
+  compare them, compare the fields of the error instead.
+- The error of a tree ends with the path of the value:
+  `expected 3 octets, found "0102" at /nas/allowed-nssai/0/sd`.
+- `unprotect()` returns `Error::DecodingError` for a message that ends inside its security
+  header, and `Error::UnknownProtocolDiscriminator` for a message of the other system. They
+  were `Error::BufferTooShort` and `Error::DecodingError`.
 - `answer_to()` and `answer_to_refused()` check the identities in the header of a session
   message first (§7.3). They answer with cause #81, #43 or #47, or not at all, where they
   gave another cause.
@@ -88,11 +88,8 @@ A decoded message now borrows the received octets, so decoding copies less. See
   `ignored: [0x5f repeated, 0x04 unknown]`.
 - `Display` of a payload container shows only a 5GSM message. A NAS message container inside
   another container shows its length.
-- The functions take fewer instructions than in 0.8.0, on 13 messages of 5G and 4G:
-  - `decode()`: 18 to 37 % fewer.
-  - `encode()`: 18 to 67 % fewer.
-  - `validate()`: 57 to 85 % fewer.
-  - `from_tree()`: 8 to 37 % fewer.
+- `decode()`, `encode()`, `validate()` and `from_tree()` run fewer instructions:
+  [figures](benches/README.md#instructions).
 - `decode()`, `encode()` and `protect()` allocate once for most messages, and `validate()`
   allocates nothing for most valid ones.
 
@@ -100,8 +97,8 @@ A decoded message now borrows the received octets, so decoding copies less. See
 
 - An optional IE that was added to a received message could be written after an IE that the
   receiver ignores or that is cut short. The receiver then ignored the new IE too.
-- An IE that was removed from a received message came back if the message had a repetition of
-  it: `encode()` wrote the repetition in its place.
+- An IE that was removed from a received message came back if the message contained it twice:
+  `encode()` wrote the second one.
 - `answer_to_refused()` gave no answer to a protected message of the other direction.
 - `rules()` of the QoS rules returned rules that a UE refuses, such as a new rule without a
   precedence. It now returns the rules that `parse_rules()` accepts.
@@ -158,7 +155,8 @@ names or types: see [Migration from 0.7](#migration-from-07).
 
 - **Breaking:** the getter of a coded field returns the value of the IE, not an `Option`.
   `effective()` gives the value as a receiver reads it, and `name()` is `None` for a value
-  that the table does not have. The `_strict` getters are gone.
+  that the table does not have. The `_strict` getters are gone, but for
+  `identity_type_strict()` and `key_sequence_number_strict()`.
 - **Breaking:** the setter of a field of several bits returns an error for a value that does
   not fit. The setters of flags return `&mut Self`.
 - **Breaking:** the enums of values have `Other(u8)`, `from_value()`, `named()`, `value()`,

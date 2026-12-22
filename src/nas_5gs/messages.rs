@@ -1461,6 +1461,38 @@ crate::common::nas_messages! {
     ///
     /// It converts from and to `u8`. A value that the table does not have is
     /// `Unknown`.
+    ///
+    /// It lists the IEs of its message, the messages that it answers and the
+    /// timers that it starts:
+    ///
+    /// ```rust
+    /// # #[cfg(feature = "tree")] {
+    /// use oxirush_nas::nas_5gs::*;
+    ///
+    /// // The IEs of a REGISTRATION REJECT: the mandatory one, then the optional
+    /// // ones with their IEIs
+    /// let rows: Vec<String> = (GmmMessageType::RegistrationReject.ies().iter())
+    ///     .map(|row| format!("{} {:02x?} {}", row.name, row.iei, row.mandatory))
+    ///     .collect();
+    /// assert_eq!(rows.len(), 16);
+    /// let first = ["5gmm-cause [] true", "t3346-value [5f] false", "t3502-value [16] false"];
+    /// assert_eq!(rows[..3], first);
+    ///
+    /// // The IEs that a SERVICE REQUEST sends in clear, outside its container
+    /// let cleartext = GmmMessageType::ServiceRequest.cleartext_ies();
+    /// assert_eq!(cleartext, Some(&["ngksi", "service-type", "5g-s-tmsi"][..]));
+    ///
+    /// // A REGISTRATION COMPLETE answers the ACCEPT, which answers the REQUEST
+    /// let accept = GmmMessageType::RegistrationAccept;
+    /// assert_eq!(GmmMessageType::RegistrationComplete.answers(), [accept]);
+    /// assert_eq!(accept.answers(), [GmmMessageType::RegistrationRequest]);
+    ///
+    /// // The REQUEST starts T3510 in the UE, and T3519 when it has a fresh SUCI
+    /// let timers = GmmMessageType::RegistrationRequest.timers(TimerSide::Ue);
+    /// let values: Vec<_> = timers.iter().map(|timer| (timer.name, timer.seconds)).collect();
+    /// assert_eq!(values, [("T3510", Some(15)), ("T3519", Some(60))]);
+    /// # }
+    /// ```
     pub enum GmmMessageType;
     {
         /// Registration request (TS 24.501 §8.2.6).
@@ -1853,6 +1885,11 @@ impl<'a> Message<'a> {
     /// It does not verify the MAC. Use a
     /// [`SecurityContext`](crate::nas_5gs::SecurityContext) if you have the
     /// keys.
+    ///
+    /// # Errors
+    ///
+    /// The errors of [`Self::decode`], and [`Error::DecodingError`] if this
+    /// message has no security header.
     pub fn decode_null_ciphered_payload(&self) -> Result<Message<'_>> {
         let Self::SecurityProtected(_, inner) = self else {
             return Err(Error::DecodingError(
@@ -1889,8 +1926,17 @@ impl<'a> Message<'a> {
         Message::Gsm(header, message)
     }
 
-    /// Returns the wrap a plain 5GMM message with security protection per TS
-    /// 24.501 `§8.2.28` / `§9.9`.
+    /// Adds a security header with the MAC and the sequence number that you
+    /// give.
+    ///
+    /// It computes no MAC and does not cipher. To send a message, use
+    /// `SecurityContext::protect`.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::EncodingError`] for a header type that ciphers or that does not
+    /// go with the message, for a 5GSM message, and for a message that has a
+    /// security header already.
     pub fn protect(
         message: Message<'a>,
         security_header_type: SecurityHeaderType,
@@ -2265,8 +2311,22 @@ impl<'a> Message<'a> {
     /// Decodes a whole NAS message, such as the contents of the NAS-PDU IE of
     /// NGAP.
     ///
-    /// The message can have a security header. Octets after the message are an
-    /// error.
+    /// The message can have a security header. Octets after the last IE are read
+    /// as unknown IEs: see [`Self::unknown_ies`].
+    ///
+    /// # Errors
+    ///
+    /// - [`Error::MessageTooShort`]: the message ends inside its header.
+    /// - [`Error::UnknownProtocolDiscriminator`]: this is no message of 5G.
+    /// - [`Error::UnknownMessageType`], [`Error::UnknownSessionMessageType`]: the
+    ///   message type does not exist.
+    /// - [`Error::ReservedPduSessionIdentity`]: the PDU session identity is above
+    ///   15.
+    /// - [`Error::InvalidMandatoryIe`]: a mandatory IE is missing or malformed.
+    /// - [`Error::UnknownIeCutShort`]: the message ends inside an unknown IE that
+    ///   the receiver must understand.
+    /// - [`Error::ReservedSecurityHeaderType`], [`Error::DecodingError`]: the
+    ///   security header is wrong, or the PTI is the reserved value 255.
     ///
     /// ```
     /// use oxirush_nas::nas_5gs::*;
@@ -2432,8 +2492,9 @@ impl<'a> Message<'a> {
     /// | UE | PDU SESSION ESTABLISHMENT ACCEPT or REJECT, MODIFICATION REJECT, RELEASE REJECT | no PTI | none |
     /// | UE | any | no PDU session identity, or a reserved one | none |
     ///
-    /// Your program must check what depends on its state: a PTI that is not in
-    /// use, a PDU session that does not exist, and a UL NAS TRANSPORT that it
+    /// `answer_to` returns `None` for the faults that depend on the state of your
+    /// program. Check them yourself: a PTI that is not in use (cause #47), a PDU
+    /// session that does not exist, and a UL NAS TRANSPORT that the network
     /// cannot forward (cause #90).
     ///
     /// # Conditional IE errors
@@ -2727,6 +2788,9 @@ impl<'a> Message<'a> {
     /// header. A security context returns the plain octets of a protected
     /// message in [`Error::AuthenticMessageRefused`].
     ///
+    /// For a message in a container, call it again with the octets of the
+    /// container.
+    ///
     /// ```
     /// use oxirush_nas::nas_5gs::Message;
     /// use oxirush_nas::{DecodeOptions, IeName, tree};
@@ -2787,6 +2851,10 @@ impl<'a> Message<'a> {
     /// Decodes a message with options, such as to accept optional IEs that are
     /// out of sequence. See [`DecodeOptions`](crate::DecodeOptions).
     ///
+    /// # Errors
+    ///
+    /// The same as [`Self::decode`].
+    ///
     /// ```
     /// use oxirush_nas::DecodeOptions;
     /// use oxirush_nas::nas_5gs::{GmmMessage, Message};
@@ -2823,6 +2891,11 @@ impl<'a> Message<'a> {
     }
 
     /// Encodes the message.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::EncodingError`]: a value does not fit into its IE, such as a DNN
+    /// of 300 octets. Or a header does not go with the message after it.
     ///
     /// ```
     /// use oxirush_nas::nas_5gs::*;

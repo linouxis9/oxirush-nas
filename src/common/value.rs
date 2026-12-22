@@ -100,7 +100,7 @@ pub enum ValueFault {
     },
     /// The member is wrong for another reason, such as the other members.
     Combination {
-        /// What was expected, such as `` `mapped-sst` with it ``.
+        /// What was expected, such as "`mapped-sst` with it".
         rule: &'static str,
     },
     /// The identity is not valid. The error of oxirush-utils says why.

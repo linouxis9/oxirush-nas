@@ -90,9 +90,9 @@
 //! | [`paths`] | Messages as JSON trees, and paths to their values | `tree` |
 //! | [`tree`](mod@tree) | The type of a JSON tree, and the macro [`tree!`](macro@tree) | `tree` |
 //!
-//! [`nas_5gs::Message`] and [`nas_eps::Message`] have the same functions. A 5G
-//! message starts with `7e` or `2e`. The first octet of a 4G message ends with
-//! `7` or `2`.
+//! The two modules have the same shape. The names follow the system:
+//! `Message::new_5gmm` in 5G is `Message::new_emm` in 4G. A 5G message starts with
+//! `7e` or `2e`. The first octet of a 4G message ends with `7` or `2`.
 //!
 //! # Messages and their IEs
 //!
@@ -143,18 +143,22 @@
 //! assert_eq!((slices[1].sst, slices[1].sd), (1, Some([1, 2, 3])));
 //! ```
 //!
-//! The specification gives some undefined codes a meaning for the receiver. A
-//! getter returns that meaning. Where there is a second getter that ends in
-//! `_raw`, it returns the code.
+//! A getter returns the code that was received, and `Other` for a code without a
+//! name. The specification gives some of these codes a meaning for the receiver:
+//! `effective()` returns it. A few getters return this meaning at once. Where
+//! there is a second getter that ends in `_raw`, it returns the code.
 //!
 //! A constructor or a setter returns a [`ValueError`] if the IE cannot hold the
-//! value.
+//! value. A setter that returns an error does not change the IE. A constructor
+//! that cannot return an error keeps only the bits of an `Other` code that fit
+//! into the field.
 //!
 //! # Security
 //!
 //! With the feature `security`, a [`nas_5gs::SecurityContext`] or
 //! [`nas_eps::SecurityContext`] holds the keys, the algorithms and the NAS COUNTs
-//! of one UE.
+//! of one UE. Functions of a context take the integrity algorithm first, then
+//! the ciphering algorithm.
 //!
 //! ```rust
 //! # #[cfg(feature = "security")] {
@@ -165,7 +169,7 @@
 //! // The two ends of a link have the same KAMF, the key that the UE and
 //! // the network share after authentication, and the same algorithms
 //! let kamf = KAmf::new(&[0x11; 32]);
-//! let (nia, nea) = (Algorithm::Aes, Algorithm::Aes);
+//! let (nia, nea) = (Algorithm::Aes, Algorithm::Snow3g);
 //! let mut network = SecurityContext::from_fresh_kamf(&kamf, nia, nea).unwrap();
 //! let mut ue = SecurityContext::from_fresh_kamf(&kamf, nia, nea).unwrap();
 //!
@@ -216,7 +220,7 @@
 //! | [`Error::MessageTooShort`], [`Error::UnknownProtocolDiscriminator`] | ignores the message |
 //! | [`Error::UnknownMessageType`], [`Error::UnknownSessionMessageType`] | answers with a STATUS message, cause #97 |
 //! | [`Error::InvalidMandatoryIe`], [`Error::UnknownIeCutShort`] | answers with a STATUS message or a reject, cause #96 |
-//! | [`Error::ReservedPduSessionIdentity`] | rejects a request of a UE with cause #43, and ignores any other message |
+//! | [`Error::ReservedPduSessionIdentity`] | rejects a PDU SESSION MODIFICATION or RELEASE REQUEST with cause #43, and ignores any other message |
 //!
 //! `Message::answer_to` returns the answer. It also covers the faults that are
 //! no error of `decode`, such as a message of the wrong direction.
@@ -230,11 +234,12 @@
 //! | An unknown IE that the receiver must understand ("comprehension required") | Skipped. `validate()` reports it. It is an error if the message ends inside the IE |
 //! | An IE that is there twice | The first one counts |
 //! | An optional IE that is malformed or out of sequence | The message is read as if the IE was absent |
-//! | A mandatory IE that is missing or malformed | An error. `decode_lenient` and `read_incomplete` read the message |
+//! | A mandatory IE that is malformed | An error. `decode_lenient` reads the message |
+//! | A mandatory IE that is missing | An error. `read_incomplete` (feature `tree`) reads the message |
 //! | A DETACH REQUEST in 4G | Both directions use one message type. `decode` guesses the direction from the contents. Give the direction to [`nas_eps::Message::decode_with`] |
 //!
-//! `unknown_ies()` returns every IE that was skipped. A message that you did not
-//! change encodes to the octets that were received.
+//! `unknown_ies()` returns a copy of every IE that was skipped. A message that you
+//! did not change encodes to the octets that were received.
 //!
 //! # Limits
 //!
@@ -245,7 +250,7 @@
 //!   test tool can send them. `validate()` reports them.
 //! - A security context is not saved. Save the keys and the next NAS COUNTs, and
 //!   restore the context from them.
-//! - Some IE types have only octets in a tree ([list][ie types with a value]).
+//! - Some IE types have only octets in a tree ([list][ie types without a value]).
 //!
 //! # Specification versions
 //!
@@ -281,7 +286,7 @@
 //! [`nas_5gs::SecurityContext`]: crate::nas_5gs::SecurityContext
 //! [`nas_eps::SecurityContext`]: crate::nas_eps::SecurityContext
 //! [`paths`]: crate::paths
-//! [ie types with a value]: crate::paths#ie-types-that-have-a-value
+//! [ie types without a value]: crate::paths#ie-types-without-a-value
 // What the features `security` and `tree` have is a link where the build
 // has them: the links are checked in the build of every feature, which
 // docs.rs makes.
@@ -334,22 +339,17 @@ pub use common::{
 };
 #[cfg(feature = "security")]
 pub use common::{MAX_REPLAY_WINDOW, replayed_count};
-/// The COUNT of a NAS security context and the errors of NAS security, of the
-/// `oxirush-security` that this crate is built with.
+/// A `SecurityContext` keeps the NAS COUNTs of a UE. You need this type to save and
+/// to restore them.
 #[cfg(feature = "security")]
-pub use oxirush_security::{NasCount, SecurityError};
-/// What a decoded value is made of and how it is kept, of the `oxirush-utils`
-/// that this crate is built with: [`Octets`] borrows what it is decoded from,
-/// [`IntoOwned`] copies it into a value of `'static`, and [`Borrowing`] and
-/// [`Copying`] are the two ways of [`Decode::decode_from_with`].
+pub use oxirush_security::NasCount;
+#[cfg(feature = "security")]
+pub use oxirush_security::SecurityError;
+// How a decoded value keeps its octets: borrowed or copied
 pub use oxirush_utils::fields::{Borrowing, Copying, IntoOwned, MakeOctets, OwnedOctets};
-/// The identities of the OxiRush crates: those of both systems, which
-/// [`nas_5gs`] and [`nas_eps`] name as their system does.
 pub use oxirush_utils::identity;
-/// The trees of the OxiRush crates, of the `oxirush-utils` that this crate is
-/// built with: the tree of a message, [`tree::Value`], JSON
-/// whose objects keep their members in the order of the message, and
-/// `tree!`, which writes one in the code as `serde_json::json!` does.
+/// To read or edit a message by path, use the functions of [`paths`]. Their paths
+/// start with `/nas`.
 #[cfg(feature = "tree")]
 pub use oxirush_utils::tree;
 

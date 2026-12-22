@@ -268,7 +268,7 @@ impl TryFrom<AccessTypeValue> for NasConnection {
 ///
 /// // The AMF and the UE, with the KAMF of their authentication
 /// let kamf = KAmf::new(&[0x11; 32]);
-/// let (nia, nea) = (Algorithm::Aes, Algorithm::Aes);
+/// let (nia, nea) = (Algorithm::Aes, Algorithm::Snow3g);
 /// let mut amf = SecurityContext::from_fresh_kamf(&kamf, nia, nea).unwrap();
 /// let mut ue = SecurityContext::from_fresh_kamf(&kamf, nia, nea).unwrap();
 ///
@@ -343,10 +343,13 @@ impl SecurityContext {
     /// Call it once for a pair of keys. See [`Self::reselect_algorithms`] for
     /// an existing KAMF.
     ///
+    /// The integrity algorithm comes first. In
+    /// [`SecurityAlgorithms::from_algorithms`], the ciphering algorithm does.
+    ///
     /// # Errors
     ///
-    /// [`Error::SecurityRefused`] if an algorithm is reserved, or if
-    /// `integrity` is NIA0 and `ciphering` is not NEA0.
+    /// [`Error::SecurityRefused`] if `integrity` is `Null` and `ciphering` is
+    /// not.
     pub fn from_fresh_keys(
         knas_int: &KNasInt,
         knas_enc: &KNasEnc,
@@ -366,10 +369,13 @@ impl SecurityContext {
     /// Call it once for a KAMF. After that, use [`Self::reselect_algorithms`]
     /// or [`Self::restore_from_kamf`].
     ///
+    /// The integrity algorithm comes first. In
+    /// [`SecurityAlgorithms::from_algorithms`], the ciphering algorithm does.
+    ///
     /// # Errors
     ///
-    /// [`Error::SecurityRefused`] if an algorithm is reserved, or if
-    /// `integrity` is NIA0 and `ciphering` is not NEA0.
+    /// [`Error::SecurityRefused`] if `integrity` is `Null` and `ciphering` is
+    /// not.
     ///
     /// ```
     /// use oxirush_nas::identity::Algorithm;
@@ -378,7 +384,7 @@ impl SecurityContext {
     ///
     /// // After the authentication: each direction starts at NAS COUNT 0
     /// let kamf = KAmf::new(&[0x11; 32]);
-    /// let (nia, nea) = (Algorithm::Aes, Algorithm::Aes);
+    /// let (nia, nea) = (Algorithm::Aes, Algorithm::Snow3g);
     /// let amf = SecurityContext::from_fresh_kamf(&kamf, nia, nea).unwrap();
     /// let count = amf.nas_count(Direction::Downlink, NasConnection::ThreeGpp);
     /// assert_eq!(count, Some(NasCount::ZERO));
@@ -460,9 +466,11 @@ impl SecurityContext {
     /// it. With a window of `size`, the context also accepts a COUNT that is up
     /// to `size` lower than the highest one, but each COUNT only once.
     ///
-    /// Messages with a lower COUNT than the next one, at the time of this call,
-    /// stay replays. With NIA0 there is no replay protection, and the window
-    /// has no effect.
+    /// A size of 0, the default, turns the window off. Messages from before it
+    /// was turned on stay replays. A change of the size does not make a COUNT
+    /// valid again.
+    ///
+    /// With NIA0 there is no replay protection, and the window has no effect.
     ///
     /// # Errors
     ///
@@ -475,7 +483,7 @@ impl SecurityContext {
     /// use oxirush_nas::{Direction, NasCount};
     ///
     /// let kamf = KAmf::new(&[0x11; 32]);
-    /// let (nia, nea) = (Algorithm::Aes, Algorithm::Aes);
+    /// let (nia, nea) = (Algorithm::Aes, Algorithm::Snow3g);
     /// let mut amf = SecurityContext::from_fresh_kamf(&kamf, nia, nea).unwrap();
     /// let mut ue = SecurityContext::from_fresh_kamf(&kamf, nia, nea).unwrap();
     /// ue.set_replay_window(32).unwrap();
@@ -508,6 +516,13 @@ impl SecurityContext {
     /// COUNTs come from another program, add one to those of the receiving
     /// direction.
     ///
+    /// The integrity algorithm comes first. In
+    /// [`SecurityAlgorithms::from_algorithms`], the ciphering algorithm does.
+    ///
+    /// # Errors
+    ///
+    /// The same as [`Self::from_fresh_kamf`].
+    ///
     /// ```
     /// use oxirush_nas::identity::Algorithm;
     /// use oxirush_nas::nas_5gs::*;
@@ -516,7 +531,7 @@ impl SecurityContext {
     /// // The next uplink and downlink COUNTs of 3GPP access, as `nas_count` gave
     /// // them before a restart
     /// let kamf = KAmf::new(&[0x11; 32]);
-    /// let (nia, nea) = (Algorithm::Aes, Algorithm::Aes);
+    /// let (nia, nea) = (Algorithm::Aes, Algorithm::Snow3g);
     /// let three_gpp = (Some(NasCount::new(2).unwrap()), Some(NasCount::new(3).unwrap()));
     /// let amf = SecurityContext::restore_from_kamf(&kamf, nia, nea, three_gpp, (None, None));
     /// let next = amf.unwrap().nas_count(Direction::Downlink, NasConnection::ThreeGpp);
@@ -543,6 +558,9 @@ impl SecurityContext {
     /// Derives the NAS keys of other algorithms from the same KAMF. The COUNTs
     /// do not change.
     ///
+    /// The integrity algorithm comes first. In
+    /// [`SecurityAlgorithms::from_algorithms`], the ciphering algorithm does.
+    ///
     /// # Errors
     ///
     /// - [`Error::SecurityRefused`] if `integrity` is `Null` and `ciphering` is
@@ -567,11 +585,11 @@ impl SecurityContext {
     /// let first = amf.protect(&status, header, Direction::Downlink, access).unwrap();
     /// ue.unprotect(&first, Direction::Downlink, access).unwrap();
     ///
-    /// // A SECURITY MODE COMMAND selects 128-NIA1 and 128-NEA1: each end takes
+    /// // A SECURITY MODE COMMAND selects 128-NIA1 and 128-NEA3: each end takes
     /// // the keys of the new algorithms, and its NAS COUNTs go on
-    /// let (nia1, nea1) = (Algorithm::Snow3g, Algorithm::Snow3g);
-    /// amf.reselect_algorithms(&kamf, nia1, nea1).unwrap();
-    /// ue.reselect_algorithms(&kamf, nia1, nea1).unwrap();
+    /// let (nia1, nea3) = (Algorithm::Snow3g, Algorithm::Zuc);
+    /// amf.reselect_algorithms(&kamf, nia1, nea3).unwrap();
+    /// ue.reselect_algorithms(&kamf, nia1, nea3).unwrap();
     /// let second = amf.protect(&status, header, Direction::Downlink, access).unwrap();
     /// let received = ue.unprotect(&second, Direction::Downlink, access).unwrap();
     /// assert_eq!((received.message, received.count.get()), (status, 1));
@@ -595,6 +613,10 @@ impl SecurityContext {
     /// `tau_ul_nas_count` is the 4G uplink COUNT of the TRACKING AREA UPDATE
     /// REQUEST that the REGISTRATION REQUEST of the UE contains. Every COUNT of
     /// the new context starts at zero.
+    ///
+    /// # Errors
+    ///
+    /// The same as [`Self::from_fresh_kamf`].
     pub fn from_mapped_kamf_idle(
         kasme: &KAsme,
         tau_ul_nas_count: NasCount,
@@ -609,6 +631,10 @@ impl SecurityContext {
 
     /// Derives the 5G context of a UE that is handed over from 4G. `nh` is the
     /// NH of the handover. Every COUNT of the new context starts at zero.
+    ///
+    /// # Errors
+    ///
+    /// The same as [`Self::from_fresh_kamf`].
     pub fn from_mapped_kamf_handover(
         kasme: &KAsme,
         nh: &Nh,
@@ -621,8 +647,8 @@ impl SecurityContext {
         })
     }
 
-    /// Encodes a message, ciphers it if `security_header_type` says so, and
-    /// adds the security header with the MAC.
+    /// Encodes a message, ciphers it if `sht` is a type that ciphers, and adds
+    /// the security header with the MAC.
     ///
     /// The COUNT of the direction advances by one.
     ///
@@ -643,7 +669,7 @@ impl SecurityContext {
     ///
     /// // The two ends of a link, with the same KAMF and the same algorithms
     /// let kamf = KAmf::new(&[0x11; 32]);
-    /// let (nia, nea) = (Algorithm::Aes, Algorithm::Aes);
+    /// let (nia, nea) = (Algorithm::Aes, Algorithm::Snow3g);
     /// let mut amf = SecurityContext::from_fresh_kamf(&kamf, nia, nea).unwrap();
     /// let mut ue = SecurityContext::from_fresh_kamf(&kamf, nia, nea).unwrap();
     ///
@@ -680,7 +706,7 @@ impl SecurityContext {
     /// use oxirush_nas::Direction;
     ///
     /// let kamf = KAmf::new(&[0x11; 32]);
-    /// let (nia, nea) = (Algorithm::Aes, Algorithm::Aes);
+    /// let (nia, nea) = (Algorithm::Aes, Algorithm::Snow3g);
     /// let mut amf = SecurityContext::from_fresh_kamf(&kamf, nia, nea).unwrap();
     /// let mut ue = SecurityContext::from_fresh_kamf(&kamf, nia, nea).unwrap();
     ///
@@ -728,6 +754,10 @@ impl SecurityContext {
     /// clear, use [`Self::protect`] with
     /// [`SecurityHeaderType::IntegrityProtected`].
     ///
+    /// # Errors
+    ///
+    /// The same as [`Self::protect`].
+    ///
     /// ```rust
     /// use oxirush_nas::identity::Algorithm;
     /// use oxirush_nas::Direction;
@@ -735,7 +765,7 @@ impl SecurityContext {
     /// use oxirush_nas::nas_5gs::*;
     ///
     /// let kamf = KAmf::new(&[0x11; 32]);
-    /// let (nia, nea) = (Algorithm::Aes, Algorithm::Aes);
+    /// let (nia, nea) = (Algorithm::Aes, Algorithm::Snow3g);
     /// let mut ue = SecurityContext::from_fresh_kamf(&kamf, nia, nea).unwrap();
     /// let mut amf = SecurityContext::from_fresh_kamf(&kamf, nia, nea).unwrap();
     ///
@@ -895,9 +925,13 @@ impl SecurityContext {
     /// Protects any octets, also those that are no valid message. It is for
     /// tests.
     ///
-    /// The octets are not checked. The security header type is 1 to 4. A type
-    /// that announces a new context changes nothing in this context. The COUNT
-    /// advances by one.
+    /// The octets are not checked. A header type that announces a new context
+    /// changes nothing in this context. The COUNT advances by one.
+    ///
+    /// # Errors
+    ///
+    /// - [`Error::SecurityRefused`]: `sht` is not one of the types 1 to 4.
+    /// - [`Error::NasCountExhausted`]: every COUNT of the direction was used.
     ///
     /// ```
     /// use oxirush_nas::identity::Algorithm;
@@ -905,7 +939,7 @@ impl SecurityContext {
     /// use oxirush_nas::{Direction, Error};
     ///
     /// let kamf = KAmf::new(&[0x11; 32]);
-    /// let (nia, nea) = (Algorithm::Aes, Algorithm::Aes);
+    /// let (nia, nea) = (Algorithm::Aes, Algorithm::Snow3g);
     /// let mut amf = SecurityContext::from_fresh_kamf(&kamf, nia, nea).unwrap();
     /// let mut ue = SecurityContext::from_fresh_kamf(&kamf, nia, nea).unwrap();
     ///
@@ -916,8 +950,8 @@ impl SecurityContext {
     /// let access = NasConnection::ThreeGpp;
     /// let octets = amf.protect_opaque_payload(cut, header, Direction::Downlink, access).unwrap();
     ///
-    /// // The UE verifies the MAC, and refuses the message, whose plain octets
-    /// // it has to answer it
+    /// // The MAC is right, and the UE refuses the message. The error has the
+    /// // plain octets, so that the UE can answer
     /// let refused = ue.unprotect(&octets, Direction::Downlink, access).unwrap_err();
     /// let Error::AuthenticMessageRefused { plain, .. } = refused else {
     ///     unreachable!()
@@ -986,10 +1020,9 @@ impl SecurityContext {
     /// ([`Self::protect_initial`]). `unprotect` returns the complete message,
     /// and the message as it came in [`Verified::sent`].
     ///
-    /// Verify a SECURITY MODE COMMAND with the context that it takes into use:
-    /// one of [`Self::from_fresh_kamf`] after an authentication, or one of
-    /// [`Self::restore_from_kamf`] for new algorithms. With NIA0, no MAC is
-    /// checked and no message is a replay.
+    /// With NIA0, no MAC is checked and no message is a replay.
+    ///
+    /// The first example shows how a UE verifies a SECURITY MODE COMMAND.
     ///
     /// # Errors
     ///
@@ -1000,7 +1033,9 @@ impl SecurityContext {
     /// - [`Error::AuthenticMessageRefused`]: the MAC is right, but the message
     ///   does not decode or is not allowed. [`Message::answer_to_refused`]
     ///   returns the answer.
-    /// - [`Error::NasCountExhausted`]: every COUNT of the direction was used.
+    /// - [`Error::NasCountExhausted`]: every COUNT of the direction was used, or
+    ///   the sequence number needs a COUNT above the last one. The MAC was not
+    ///   checked, so a forged message can also cause this error.
     /// - [`Error::DecodingError`], [`Error::UnknownProtocolDiscriminator`] and
     ///   [`Error::ReservedSecurityHeaderType`]: this is no protected 5GMM
     ///   message.
@@ -1009,6 +1044,52 @@ impl SecurityContext {
     /// around it, the message is refused too. The AMF then asks for it again in
     /// the SECURITY MODE COMMAND (§5.4.2.2).
     ///
+    /// # Examples
+    ///
+    /// The SECURITY MODE COMMAND contains the algorithms that the context of
+    /// the UE needs. It is not ciphered, so the UE reads them first:
+    ///
+    /// ```
+    /// use oxirush_nas::Direction;
+    /// use oxirush_nas::identity::Algorithm;
+    /// use oxirush_nas::nas_5gs::*;
+    ///
+    /// // The AMF selects the algorithms and sends the command
+    /// let kamf = KAmf::new(&[0x11; 32]);
+    /// let (nia, nea) = (Algorithm::Aes, Algorithm::Snow3g);
+    /// let mut amf = SecurityContext::from_fresh_kamf(&kamf, nia, nea).unwrap();
+    /// let ngksi = KeySetIdentifier::from_key_set_identifier(KeySetIdentifierValue::Native(0));
+    /// let capability = UeSecurityCapability::new(vec![0xe0, 0x60]);
+    /// let command =
+    ///     SecurityModeCommand::new(amf.selected_algorithms(), ngksi.unwrap(), capability.clone());
+    /// let command = Message::new_5gmm(command);
+    /// let header = SecurityHeaderType::IntegrityProtectedWithNewFiveGNasSecurityContext;
+    /// let (downlink, access) = (Direction::Downlink, NasConnection::ThreeGpp);
+    /// let received = amf.protect(&command, header, downlink, access).unwrap();
+    ///
+    /// // The UE reads the algorithms in the command, which it cannot trust yet
+    /// let unverified = Message::decode(&received).unwrap();
+    /// let Message::Gmm(_, GmmMessage::SecurityModeCommand(read)) = unverified.innermost() else {
+    ///     unreachable!()
+    /// };
+    /// let algorithms = &read.selected_nas_security_algorithms;
+    /// // A reserved algorithm is an error, with its number
+    /// let (nia, nea) = (algorithms.integrity().unwrap(), algorithms.ciphering().unwrap());
+    ///
+    /// // It creates its context with them, and verifies the command
+    /// let mut ue = SecurityContext::from_fresh_kamf(&kamf, nia, nea).unwrap();
+    /// let verified = ue.unprotect(&received, downlink, access).unwrap();
+    /// assert_eq!(verified.message, command);
+    ///
+    /// // The command repeats the capability that the UE sent: another one is an attack
+    /// assert_eq!(read.replayed_ue_security_capabilities, capability);
+    /// ```
+    ///
+    /// If the KAMF was used before, the UE creates the context with
+    /// [`Self::restore_from_kamf`] and its COUNTs.
+    ///
+    /// A replay and a forged message are refused:
+    ///
     /// ```
     /// use oxirush_nas::identity::Algorithm;
     /// use oxirush_nas::nas_5gs::*;
@@ -1016,7 +1097,7 @@ impl SecurityContext {
     ///
     /// // The two ends of a link, with the same KAMF and the same algorithms
     /// let kamf = KAmf::new(&[0x11; 32]);
-    /// let (nia, nea) = (Algorithm::Aes, Algorithm::Aes);
+    /// let (nia, nea) = (Algorithm::Aes, Algorithm::Snow3g);
     /// let mut amf = SecurityContext::from_fresh_kamf(&kamf, nia, nea).unwrap();
     /// let mut ue = SecurityContext::from_fresh_kamf(&kamf, nia, nea).unwrap();
     ///
@@ -1070,7 +1151,7 @@ impl SecurityContext {
     /// use oxirush_nas::Direction;
     ///
     /// let kamf = KAmf::new(&[0x11; 32]);
-    /// let (nia, nea) = (Algorithm::Aes, Algorithm::Aes);
+    /// let (nia, nea) = (Algorithm::Aes, Algorithm::Snow3g);
     /// let mut amf = SecurityContext::from_fresh_kamf(&kamf, nia, nea).unwrap();
     /// let mut ue = SecurityContext::from_fresh_kamf(&kamf, nia, nea).unwrap();
     /// let status = Message::decode(&[0x7e, 0x00, 0x64, 0x16]).unwrap();
@@ -1200,6 +1281,11 @@ impl SecurityContext {
     ///
     /// Returns the protected message and its COUNT, the input of the 4G keys.
     /// The uplink COUNT of 3GPP access advances by one.
+    ///
+    /// # Errors
+    ///
+    /// - [`Error::EncodingError`]: `eps_plain` is not one of these two messages.
+    /// - [`Error::NasCountExhausted`]: every uplink COUNT was used.
     pub fn protect_eps_message(&mut self, eps_plain: &[u8]) -> Result<(Vec<u8>, NasCount)> {
         check_eps_mobility_request(eps_plain)?;
         let (uplink, three_gpp) = (Direction::Uplink, NasConnection::ThreeGpp);
@@ -1220,6 +1306,11 @@ impl SecurityContext {
     ///
     /// Returns the plain message and its COUNT, the input of the 4G keys. The
     /// uplink COUNT of 3GPP access advances.
+    ///
+    /// # Errors
+    ///
+    /// The same as [`Self::unprotect`], and [`Error::MessageTooShort`] for fewer
+    /// than 6 octets.
     pub fn unprotect_eps_message(&mut self, pdu: &[u8]) -> Result<(Vec<u8>, NasCount)> {
         let [first, _, _, _, _, _, plain @ ..] = pdu else {
             return Err(Error::MessageTooShort);
@@ -1257,7 +1348,7 @@ impl SecurityContext {
     /// use oxirush_nas::{Direction, NasCount};
     ///
     /// let kamf = KAmf::new(&[0x11; 32]);
-    /// let (nia, nea) = (Algorithm::Aes, Algorithm::Aes);
+    /// let (nia, nea) = (Algorithm::Aes, Algorithm::Snow3g);
     /// let mut amf = SecurityContext::from_fresh_kamf(&kamf, nia, nea).unwrap();
     /// let mut ue = SecurityContext::from_fresh_kamf(&kamf, nia, nea).unwrap();
     ///
@@ -1320,7 +1411,7 @@ impl SecurityContext {
     /// // The KASME and the NH that the MME gives, from which the AMF and the
     /// // UE derive the same mapped context
     /// let (kasme, nh) = (KAsme::new(&[0x11; 32]), Nh::new(&[0x22; 32]));
-    /// let (nia, nea) = (Algorithm::Aes, Algorithm::Aes);
+    /// let (nia, nea) = (Algorithm::Aes, Algorithm::Snow3g);
     /// let mut amf = SecurityContext::from_mapped_kamf_handover(&kasme, &nh, nia, nea).unwrap();
     /// let ngksi = KeySetIdentifier::from_key_set_identifier(KeySetIdentifierValue::Mapped(1));
     /// let container = amf.s1_to_n1_container(2, ngksi.unwrap()).unwrap();
@@ -2886,6 +2977,36 @@ mod tests {
             }
             assert!(late > 0, "no message was accepted after a later one");
         }
+    }
+
+    /// A sequence number that needs a COUNT above the last one is refused before
+    /// the MAC is checked, whatever the MAC is.
+    #[test]
+    fn a_sequence_number_beyond_the_last_count_is_exhausted_before_the_mac() {
+        let (mut amf, mut ue) = two_ends();
+        let (downlink, access) = (Direction::Downlink, NasConnection::ThreeGpp);
+        // The next COUNT is the last but one: its sequence number is 0xfe
+        let next = NasCount::new(NasCount::MAX.get() - 1).ok();
+        amf.set_nas_count(downlink, access, next);
+        ue.set_nas_count(downlink, access, next);
+        let mut wire = sent(&mut amf, 1).remove(0);
+        assert_eq!(wire[6], 0xfe);
+
+        // A forged sequence number of a lower COUNT, with a MAC that is wrong
+        let right = wire[6];
+        wire[6] = 0xfd;
+        assert_eq!(
+            ue.unprotect(&wire, downlink, access),
+            Err(Error::NasCountExhausted)
+        );
+
+        // The context did not change: the message itself is accepted
+        wire[6] = right;
+        assert_eq!(ue.nas_count(downlink, access), next);
+        assert_eq!(
+            ue.unprotect(&wire, downlink, access).unwrap().count,
+            next.unwrap()
+        );
     }
 
     #[test]

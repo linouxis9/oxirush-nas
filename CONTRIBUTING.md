@@ -83,6 +83,15 @@ cargo +nightly fuzz run decode_5gs -- -max_total_time=60 -max_len=512 -dict=fuzz
 
 CI runs each target for a minute on every push, and for longer on most days.
 
+## Types that can grow
+
+A struct or an enum is `#[non_exhaustive]` if a later release of the specification can add to
+it. Examples are an entry of a list, and an octet of flags with spare bits. Its `new(..)` takes
+the members of today. A new member gets a default there, so adding one is not a breaking change.
+
+A type is not `#[non_exhaustive]` if its clause leaves no room for more. Examples are the header
+of a message, and an identifier with its contents.
+
 ## Benchmarks
 
 See [`benches/README.md`](benches/README.md).

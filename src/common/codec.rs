@@ -26,8 +26,8 @@ use oxirush_utils::fields::{Borrowing, MakeOctets};
 
 /// Why a message or an IE does not decode, encode or verify.
 ///
-/// Chapter 7 of TS 24.501 and TS 24.301 says what a receiver does for each
-/// error. `Message::answer_to` returns its answer.
+/// Chapter 7 of TS 24.501 and TS 24.301 says what a receiver does with a faulty
+/// message. `Message::answer_to` returns its answer.
 ///
 /// ```
 /// use oxirush_nas::Error;
@@ -50,8 +50,7 @@ pub enum Error {
     BufferTooShort,
 
     /// The message type does not exist. A receiver answers with a STATUS
-    /// message, cause
-    /// #97 (§7.4).
+    /// message and cause #97 (§7.4).
     UnknownMessageType(u8),
 
     /// The message or the tree cannot be encoded. The text says why.
@@ -120,6 +119,9 @@ pub enum Error {
 
     /// Every NAS COUNT of this direction was used. The context needs new keys
     /// (§4.4.3.5).
+    ///
+    /// For a received message, it can also mean that the sequence number needs
+    /// a COUNT above the last one. The MAC was not checked.
     NasCountExhausted,
 
     /// The MAC is right, but the message does not decode or is not allowed. Its
@@ -134,9 +136,10 @@ pub enum Error {
         plain: Box<[u8]>,
     },
 
-    /// The security context does not do this. The text says why, such as a
-    /// reserved algorithm or a header type that protects nothing.
+    /// The security context does not do this. The text says why, such as
+    /// ciphering without integrity, or a header type that protects nothing.
     SecurityRefused(String),
+
     /// The MAC is wrong, or the message is a replay. The security context did
     /// not change.
     ///

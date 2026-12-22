@@ -783,8 +783,8 @@ macro_rules! nas_message {
 
             /// Findings on the optional IEs that a receiver ignores.
             pub(crate) fn ie_order_findings(&self) -> Vec<crate::common::ValidationError> {
-                // The usual message came in the order of its table, with nothing
-                // kept beside its IEs.
+                // Without an order of its own, a message has its IEs in the order of
+                // the table, and a decoded one ignored none.
                 match self.optional_ie_order.is_empty() {
                     true => Vec::new(),
                     false => self.optional_part().findings(),

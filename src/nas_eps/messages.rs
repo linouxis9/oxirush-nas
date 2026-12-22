@@ -2558,6 +2558,11 @@ impl<'a> Message<'a> {
     /// It does not verify the MAC. Use a
     /// [`SecurityContext`](crate::nas_eps::SecurityContext) if you have the
     /// keys.
+    ///
+    /// # Errors
+    ///
+    /// The errors of [`Self::decode`], and [`Error::DecodingError`] if this
+    /// message has no security header.
     pub fn decode_null_ciphered_payload(&self) -> Result<Message<'_>> {
         let Self::SecurityProtected(_, inner) = self else {
             return Err(Error::DecodingError(
@@ -3000,12 +3005,25 @@ impl<'a> Message<'a> {
     /// Decodes a whole NAS message, such as the contents of the NAS-PDU IE of
     /// S1AP.
     ///
-    /// The message can have a security header. Octets after the message are an
-    /// error.
+    /// The message can have a security header. Octets after the last IE are read
+    /// as unknown IEs: see [`Self::unknown_ies`]. A SERVICE REQUEST has a fixed
+    /// length, and more octets are an error.
     ///
     /// The UE and the network send a DETACH REQUEST with the same type, so the
     /// decoder guesses the direction from the octets. Use [`Self::decode_with`]
     /// to give it.
+    ///
+    /// # Errors
+    ///
+    /// - [`Error::MessageTooShort`]: the message ends inside its header.
+    /// - [`Error::UnknownProtocolDiscriminator`]: this is no message of 4G.
+    /// - [`Error::UnknownMessageType`], [`Error::UnknownSessionMessageType`]: the
+    ///   message type does not exist.
+    /// - [`Error::InvalidMandatoryIe`]: a mandatory IE is missing or malformed.
+    /// - [`Error::UnknownIeCutShort`]: the message ends inside an unknown IE that
+    ///   the receiver must understand.
+    /// - [`Error::ReservedSecurityHeaderType`], [`Error::DecodingError`]: the
+    ///   security header is wrong, or a SERVICE REQUEST has another length.
     ///
     /// ```
     /// use oxirush_nas::nas_eps::*;
@@ -3028,6 +3046,10 @@ impl<'a> Message<'a> {
 
     /// Decodes a message with options, such as its direction. See
     /// [`DecodeOptions`](crate::DecodeOptions).
+    ///
+    /// # Errors
+    ///
+    /// The same as [`Self::decode`].
     ///
     /// ```
     /// use oxirush_nas::nas_eps::{EmmMessage, Message};
@@ -3054,6 +3076,11 @@ impl<'a> Message<'a> {
     }
 
     /// Encodes the message.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::EncodingError`]: a value does not fit into its IE, such as a DNN
+    /// of 300 octets. Or a header does not go with the message after it.
     pub fn encode(&self) -> Result<Vec<u8>> {
         <Self as Encode>::encode(self)
     }
@@ -3191,12 +3218,22 @@ impl<'a> Message<'a> {
     /// | both | any other | reserved PTI | none |
     /// | UE | any other but ESM DATA TRANSPORT | no EPS bearer identity | none |
     ///
-    /// Your program must check what depends on its state: a PTI that is not in
-    /// use, and an EPS bearer that does not exist. It checks the PTI first.
+    /// `answer_to` returns `None` for the faults that depend on the state of your
+    /// program. Check them yourself: a PTI that is not in use, then an EPS bearer
+    /// that does not exist.
     ///
-    /// A DEACTIVATE EPS BEARER CONTEXT REQUEST can have a PTI and no EPS bearer
-    /// identity. The UE then answers with the ACCEPT if the PTI is in use, and
-    /// else with ESM STATUS, cause #47.
+    /// It also returns `None` for these messages to a UE, because the answer
+    /// depends on whether the PTI is in use:
+    ///
+    /// | Message with a PTI | Fault | Answer if the PTI is in use |
+    /// |---------|--------|--------|
+    /// | ESM INFORMATION REQUEST | an EPS bearer identity | ESM STATUS, cause #43 |
+    /// | ACTIVATE DEFAULT, ACTIVATE DEDICATED or MODIFY EPS BEARER CONTEXT REQUEST | no EPS bearer identity | the REJECT, cause #43 |
+    /// | DEACTIVATE EPS BEARER CONTEXT REQUEST | no EPS bearer identity | DEACTIVATE EPS BEARER CONTEXT ACCEPT |
+    ///
+    /// If the PTI is not in use, the cause is #47: in the REJECT for the ACTIVATE
+    /// and MODIFY requests, and in an ESM STATUS for the other two. If the network
+    /// repeats a request that you accepted, send the ACCEPT again (§7.3.1).
     ///
     /// # Conditional IE errors
     ///
@@ -3495,6 +3532,11 @@ impl<'a> Message<'a> {
     /// ends inside an IE ([`IeFault::Truncated`]), and one with a security
     /// header. A security context returns the plain octets of a protected
     /// message in [`Error::AuthenticMessageRefused`].
+    ///
+    /// It also returns `None` for a SERVICE REQUEST, which has no message type.
+    ///
+    /// For a message in a container, call it again with the octets of the
+    /// container.
     ///
     /// ```
     /// use oxirush_nas::nas_eps::Message;

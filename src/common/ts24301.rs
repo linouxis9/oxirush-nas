@@ -247,7 +247,10 @@ macro_rules! nas_security_algorithms_ie {
                 self.value & $field
             }
 
-            /// Creates the IE with the spare bits clear.
+            /// Creates the IE.
+            ///
+            /// The ciphering algorithm comes first. A `SecurityContext` takes
+            /// the integrity algorithm first.
             pub fn from_algorithms(
                 ciphering: oxirush_utils::identity::Algorithm,
                 integrity: oxirush_utils::identity::Algorithm,

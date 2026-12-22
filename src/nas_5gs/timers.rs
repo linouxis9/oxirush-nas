@@ -191,8 +191,8 @@ const T3594: Timer = sm_network(
     &[case(WB_N1, 23), case(SATELLITE, 21)],
 );
 
-/// The timers of 5GMM and 5GSM: every row of tables 10.2.1, 10.2.2, 10.3.1 and
-/// 10.3.2 of TS 24.501, in this order.
+/// The timers of 5GMM and 5GSM, in the order of tables 10.2.1, 10.2.2, 10.3.1 and
+/// 10.3.2 of TS 24.501. T3540 has three rows there, and one here.
 ///
 /// Timers that other specifications define, such as T3346 and T3396, are not in
 /// the list. [`GmmMessageType::timers`] and [`GsmMessageType::timers`] return
@@ -201,7 +201,7 @@ const T3594: Timer = sm_network(
 /// ```
 /// use oxirush_nas::nas_5gs::{TIMERS, TimerSide};
 ///
-/// // The first of the AMF to expire, 6 seconds outside its cases
+/// // The shortest timer of the AMF
 /// let amf = TIMERS.iter().filter(|timer| timer.side == TimerSide::Network);
 /// let first = amf.min_by_key(|timer| timer.seconds.unwrap_or(u32::MAX)).unwrap();
 /// assert_eq!((first.name, first.seconds), ("T3522", Some(6)));

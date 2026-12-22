@@ -75,8 +75,12 @@ pub const MAX_REPLAY_WINDOW: u8 = 64;
 ///
 /// `next` is the next COUNT of the receiver, from `nas_count()`. The result is
 /// the highest COUNT below `next` that ends with `sequence_number`. It is
-/// `None` if there is none. If the MAC of the message is right with this COUNT,
-/// the message is a replay.
+/// `None` if there is none.
+///
+/// If the MAC of the message is right with this COUNT, the message is a replay.
+/// To check it, create a second context with `restore_from_kamf` or
+/// `restore_from_kasme` at this COUNT, and give it the message. Use this context
+/// for nothing else.
 ///
 /// ```
 /// use oxirush_nas::{NasCount, replayed_count};

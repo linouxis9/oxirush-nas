@@ -15,7 +15,7 @@
    limitations under the License.
 */
 
-//! Protect and recover a mobility reject with 5GS NAS security, and print
+//! Protect and unprotect a REGISTRATION REJECT with 5GS NAS security, and print
 //! each step: the plain message, the protected octets with the fields of
 //! their security header, and what the receiver recovers.
 //!
@@ -45,10 +45,10 @@ fn main() {
 
     // The two ends of one link: the same KAMF and the same algorithms
     let kamf = KAmf::new(&[0x11; 32]);
-    let (nia, nea) = (Algorithm::Aes, Algorithm::Aes);
+    let (nia, nea) = (Algorithm::Aes, Algorithm::Snow3g);
     let context = || SecurityContext::from_fresh_kamf(&kamf, nia, nea);
-    let mut sender = context().expect("algorithms that are not reserved");
-    let mut receiver = context().expect("algorithms that are not reserved");
+    let mut sender = context().expect("no context");
+    let mut receiver = context().expect("no context");
     // A context counts the messages of each access: here 3GPP access
     let access = NasConnection::ThreeGpp;
 

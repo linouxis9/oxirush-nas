@@ -52,8 +52,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 }
 ```
 
-- **All messages** of TS 24.501 and TS 24.301, Release 19, with a type for each field.
-- **No copies**: a decoded message borrows the received octets.
+- **All messages** of TS 24.501 and TS 24.301, Release 19.
+- **No copies**: a decoded message borrows the received octets. Only the IEs that it skips
+  are copied.
 - **Checks**: `validate()` lists what is wrong with a message, and `answer_to()`
   returns the answer that the specification gives to a faulty one.
 - **Security**: integrity protection, ciphering, message counters and replay
@@ -102,14 +103,16 @@ Use `default-features = false` for `no_std`. The minimum supported Rust version 
 
 ## Which function to use
 
-The modules `nas_5gs` and `nas_eps` have the same functions.
+The modules `nas_5gs` and `nas_eps` have the same shape. The names follow the system:
+`new_5gmm` in 5G is `new_emm` in 4G.
 
 | To | Use |
 |----|-----|
+| Know whether a received message is protected | `is_security_protected` |
 | Read a message while its buffer lives | `Message::decode` |
 | Read a message and keep it | `OwnedMessage::decode_owned` |
 | Read a message that has a wrong IE | `Message::decode_lenient` |
-| Read a message that ends too early | `Message::read_incomplete` |
+| Read a message that ends too early | `Message::read_incomplete`, with the feature `tree` |
 | Verify and decipher a message | `SecurityContext::unprotect` |
 | The same, inside the received buffer | `SecurityContext::unprotect_in_place` |
 | Build a 5GMM or 5GSM message | `Message::new_5gmm`, `Message::new_5gsm` |
@@ -138,7 +141,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let sn_name = b"5G:mnc093.mcc208.3gppnetwork.org";
 
     // REGISTRATION REQUEST, plain. Its SUCI has the null scheme: the SUPI is in it
-    let received = hex::decode("7e004179000d0102f8390000000000000010022e08a020000000000000")?;
+    let received = hex::decode("7e004179000d0102f8390000000000000010022e08e060000000000000")?;
     let registration = Message::decode(&received)?;
     let Message::Gmm(_, GmmMessage::RegistrationRequest(request)) = &registration else {
         unreachable!()
@@ -187,8 +190,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let k_amf = derive_kamf(&k_seaf, supi.identity(), &[0, 0])?;
 
     // The UE derives the same KAMF. Each side keeps a context: the NAS keys,
-    // the algorithms and the NAS COUNTs of each access, here 3GPP access
-    let (nia, nea) = (Algorithm::Aes, Algorithm::Aes);
+    // the algorithms and the NAS COUNTs of each access, here 3GPP access.
+    // A UE reads the algorithms in the command below: see `SecurityContext::unprotect`
+    let (nia, nea) = (Algorithm::Aes, Algorithm::Snow3g);
     let mut amf_context = SecurityContext::from_fresh_kamf(&k_amf, nia, nea)?;
     let mut ue_context = SecurityContext::from_fresh_kamf(&k_amf, nia, nea)?;
     let access = NasConnection::ThreeGpp;
@@ -202,8 +206,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let sent = amf_context.protect(&command, header, Direction::Downlink, access)?;
     assert_eq!(
         ue_context.unprotect(&sent, Direction::Downlink, access)?.message.to_string(),
-        "5GMM SecurityModeCommand (selected-nas-security-algorithms: NEA2 NIA2, ngksi: 0, \
-         replayed-ue-security-capabilities: EA0 EA2 / IA2)"
+        "5GMM SecurityModeCommand (selected-nas-security-algorithms: NEA1 NIA2, ngksi: 0, \
+         replayed-ue-security-capabilities: EA0 EA1 EA2 / IA1 IA2)"
     );
 
     // SECURITY MODE COMPLETE, integrity protected and ciphered, has the whole
@@ -237,7 +241,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     );
     assert_eq!(
         hex::encode(&sent),
-        "7e02818e2ede0169e2dfa47cf0a4a5ff3e8b5143585d5033635f8eebad491ccf140fb7eaa8bbe3b0d8e5"
+        "7e0217010338012ed64856d29ce0de8c3c71ea777b7dbe13f5a3e5323eecaa5c2f23f26a3e8182625524"
     );
     Ok(())
 }
@@ -257,6 +261,9 @@ Each message is a struct with a public field for each IE. An optional IE is an
 | `with_<ie>()` | Returns the message with this IE |
 | `set_<ie>()` | Sets the IE in place |
 | `clear_<ie>()` | Removes an optional IE |
+
+A Rust name cannot start with a digit. A field writes `5gs`, `5gmm`, `5gsm` and `5g` as
+`fgs`, `fgmm`, `fgsm` and `fg`. A type leaves out the 5: `GmmCause`, `GsmCause`.
 
 ```rust
 use oxirush_nas::nas_5gs::*;
@@ -297,7 +304,8 @@ use oxirush_nas::nas_5gs::*;
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     // PDU SESSION ESTABLISHMENT REQUEST for PDU session 5, with PTI 1
-    let rate = IntegrityProtectionMaximumDataRate::new(0xffff);
+    let full = MaxDataRate::FullRate;
+    let rate = IntegrityProtectionMaximumDataRate::from_rates(full, full);
     let request = Message::new_5gsm(PduSessionEstablishmentRequest::new(rate), 5, 1);
 
     // UL NAS TRANSPORT has it in its payload container
@@ -376,7 +384,7 @@ use oxirush_nas::Validate;
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     // REGISTRATION REJECT whose T3346 value is there twice, then an unknown IE
-    // that is encoded as "comprehension required"
+    // that the receiver must understand ("comprehension required")
     let bytes = hex::decode("7e0044165f012a5f012a0400")?;
     let msg = Message::decode(&bytes)?;
     assert_eq!(
@@ -437,9 +445,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     assert_eq!(
         message.to_string(),
         "5GMM RegistrationRequest (5gs-registration-type: {registration-type: \
-         initial-registration, follow-on-request: true}, ngksi: no key, 5gs-mobile-identity: \
-         5G-GUTI \
-         (f202f839cafe00112233), ue-security-capability: EA0 EA2 / IA2)"
+         initial-registration, follow-on-request: true}, ngksi: no key, \
+         5gs-mobile-identity: 5G-GUTI (f202f839cafe00112233), \
+         ue-security-capability: EA0 EA2 / IA2)"
     );
 
     // A message that is too short is ignored: no answer
@@ -553,10 +561,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 - The crate runs no procedure, no timer and no transport. You keep the
   `SecurityContext` of each UE.
 - `validate()` checks one message. It does not know which messages came before.
-- `encode()` does not check the values, so that a test tool can send a wrong
-  message. Call `validate()` first.
+- `encode()` checks only that a value fits into its IE, so that a test tool can
+  send a wrong message. Call `validate()` first.
 - 11 IE types of 5GS and 19 of EPS have only octets in a tree
-  ([list](https://docs.rs/oxirush-nas/latest/oxirush_nas/paths/index.html#ie-types-that-have-a-value)).
+  ([list](https://docs.rs/oxirush-nas/latest/oxirush_nas/paths/index.html#ie-types-without-a-value)).
 - Two IEs follow Release 20, not Release 19
   ([list](https://docs.rs/oxirush-nas#specification-versions)).
 - With Rust 1.88 and Cargo's resolver 2, run `cargo update -p aes --precise 0.9.2`:
@@ -564,12 +572,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 ## Performance
 
-| Operation, on the plain messages of the fixtures | This crate | packet-dissector 0.6.1 | free5GC nas v1.2.3 | Open5GS v2.8.0 |
+| Time of one message | This crate | packet-dissector 0.6.1 | free5GC nas v1.2.3 | Open5GS v2.8.0 |
 |---|---|---|---|---|
-| Decode a 5GS message | 225 ns | 1.1× slower | 3.9× slower | 14× slower |
-| Decode an EPS message | 196 ns | about the same | | 10× slower |
-| Encode a 5GS message | 75.5 ns | | 4.5× slower | 44× slower |
-| Encode an EPS message | 74.5 ns | | | 44× slower |
+| Decode, 87 messages of 5G | 225 ns | 1.1× slower | 3.9× slower | 14× slower |
+| Decode, 95 messages of 4G | 196 ns | about the same | | 10× slower |
+| Encode, 72 messages of 5G | 75.5 ns | | 4.5× slower | 44× slower |
+| Encode, 82 messages of 4G | 74.5 ns | | | 44× slower |
 
 These are medians of ten runs on one core of an Intel Xeon E5-2680 v4, for version 0.8. An empty
 cell means that the implementation cannot do it.
@@ -587,8 +595,11 @@ cargo test --all-features
 
 The tests decode and encode at least one message of each type, and 170 messages
 that Open5GS, free5GC and PacketRusher sent in a lab. The examples of this page run
-as tests. [CONTRIBUTING.md](CONTRIBUTING.md) has the other tests and the fuzz
-targets. [SECURITY.md](SECURITY.md) says how to report a vulnerability.
+as tests. The folder [`examples/`](examples) has more programs, such as
+`cargo run --example decode_message_nas_5gs`.
+
+[CONTRIBUTING.md](CONTRIBUTING.md) has the other tests and the fuzz targets.
+[SECURITY.md](SECURITY.md) says how to report a vulnerability.
 
 ## The OxiRush family
 

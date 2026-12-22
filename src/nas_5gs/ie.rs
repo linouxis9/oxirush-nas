@@ -441,6 +441,25 @@ impl N1ModeToS1ModeNasTransparentContainer {
 
 oxirush_utils::named_values! {
     /// The type of a registration (§9.11.3.7).
+    ///
+    /// ```
+    /// use oxirush_nas::nas_5gs::{RegistrationType, RegistrationTypeValue};
+    ///
+    /// // The table has no registration type 0. A receiver reads it as an initial
+    /// // registration
+    /// let received = RegistrationType::new(0x08).registration_type();
+    /// assert_eq!(received, RegistrationTypeValue::Other(0));
+    /// assert_eq!(received.effective(), RegistrationTypeValue::InitialRegistration);
+    ///
+    /// // 8 does not fit into the three bits of the field
+    /// let mut kind = RegistrationType::new(0x08);
+    /// let refused = kind.set_registration_type(RegistrationTypeValue::Other(8)).unwrap_err();
+    /// assert_eq!(
+    ///     refused.to_string(),
+    ///     "invalid 5GS registration type value: expected at most 7, found 8"
+    /// );
+    /// assert_eq!(kind.value, 0x08);
+    /// ```
     pub enum RegistrationTypeValue "TS 24.501 Table 9.11.3.7.1" bits 3 others as 1 {
         1 InitialRegistration "initial registration" tree "initial-registration",
         2 MobilityRegistrationUpdating "mobility registration updating" tree "mobility-registration-updating",
@@ -481,7 +500,6 @@ crate::common::field_table::table_ie!(RegistrationType, octet, 1..=1, receives 1
 // NAS Key Set Identifier (§9.11.3.32)
 // ---------------------------------------------------------------------------
 
-/// Special value indicating no NAS key is available.
 pub use crate::common::ts24301::NAS_KSI_NO_KEY_AVAILABLE;
 
 impl Default for KeySetIdentifier {
@@ -1680,9 +1698,12 @@ impl Nssai<'_> {
 
     /// Returns the S-NSSAIs that a receiver stores, at most 16 (§9.11.3.37).
     ///
+    /// Use it for a requested, configured or pending NSSAI, and
+    /// [`Self::parse_allowed`] for an allowed one.
+    ///
     /// It returns an empty list if one of the first 8 is malformed, and stops
     /// at a malformed one after them. Use [`Self::try_parse_all`] to refuse a
-    /// malformed list, and [`Self::parse_allowed`] for an allowed NSSAI.
+    /// malformed list.
     pub fn parse_all(&self) -> Vec<SNssaiContents> {
         self.receiver_entries(16, true).unwrap_or_default()
     }
@@ -4555,6 +4576,12 @@ impl QosRule {
     ///     .with_qfi(1);
     /// let rules = QosRules::from_rules(&[rule]).unwrap();
     /// assert_eq!(hex::encode(&rules.value), "01000631310101ff01");
+    ///
+    /// // A UE reads them
+    /// for rule in rules.rules() {
+    ///     assert_eq!((rule.rule_id, rule.qfi, rule.precedence), (1, Some(1), Some(255)));
+    ///     assert!(rule.dqr && matches!(rule.packet_filters[..], [QosPacketFilter::Match { .. }]));
+    /// }
     /// ```
     pub fn new(rule_id: u8, op_code: QosRuleOpCode) -> Self {
         Self {
@@ -4602,8 +4629,8 @@ impl QosRule {
 /// The kind of error in a received QoS rule (§6.3.2.4 and §6.4.1.3).
 ///
 /// It is an error of the procedure: the message is valid, and a receiver
-/// answers with the 5GSM cause. [`crate::nas_eps::TftError`] is the same for a
-/// TFT in 4G.
+/// answers with the 5GSM cause. [`TftError`](crate::nas_eps::TftError) is the
+/// same for a TFT in 4G.
 #[non_exhaustive]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum QosError {

@@ -116,7 +116,7 @@
 //!
 //! // KASME, from the CK, the IK and the AUTN of the vector and the serving network
 //! let kasme = derive_kasme(vector.ck(), vector.ik(), Plmn::new("208", "93")?, vector.autn());
-//! let (eia, eea) = (Algorithm::Aes, Algorithm::Aes);
+//! let (eia, eea) = (Algorithm::Aes, Algorithm::Snow3g);
 //! let mut mme_context = SecurityContext::from_fresh_kasme(&kasme, eia, eea)?;
 //! let mut ue_context = SecurityContext::from_fresh_kasme(&kasme, eia, eea)?;
 //!
@@ -129,7 +129,7 @@
 //! let sent = mme_context.protect(&command, header, Direction::Downlink)?;
 //! assert_eq!(
 //!     ue_context.unprotect(&sent, Direction::Downlink)?.message.to_string(),
-//!     "EMM SecurityModeCommand (selected-nas-security-algorithms: EEA2 EIA2, \
+//!     "EMM SecurityModeCommand (selected-nas-security-algorithms: EEA1 EIA2, \
 //!      nas-key-set-identifier: 0, replayed-ue-security-capabilities: EEA0 EEA1 EEA2 / \
 //!      EIA0 EIA1 EIA2)"
 //! );

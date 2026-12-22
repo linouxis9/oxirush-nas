@@ -143,11 +143,11 @@ nas_ie_v!(
     /// use oxirush_nas::identity::Algorithm;
     /// use oxirush_nas::nas_5gs::SecurityAlgorithms;
     ///
-    /// let (nea, nia) = (Algorithm::Aes, Algorithm::Aes);
+    /// let (nea, nia) = (Algorithm::Snow3g, Algorithm::Aes);
     /// let algorithms = SecurityAlgorithms::from_algorithms(nea, nia);
-    /// assert_eq!(algorithms.value, 0x22);
+    /// assert_eq!(algorithms.value, 0x12);
     /// assert_eq!(algorithms.integrity(), Ok(Algorithm::Aes));
-    /// assert_eq!(algorithms.to_string(), "NEA2 NIA2");
+    /// assert_eq!(algorithms.to_string(), "NEA1 NIA2");
     /// ```
     SecurityAlgorithms
 );

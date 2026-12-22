@@ -15,7 +15,7 @@
    limitations under the License.
 */
 
-//! Protect and recover a mobility reject with EPS NAS security, and print
+//! Protect and unprotect an ATTACH REJECT with EPS NAS security, and print
 //! each step: the plain message, the protected octets with the fields of
 //! their security header, and what the receiver recovers.
 //!
@@ -44,10 +44,10 @@ fn main() {
 
     // The two ends of one link: the same KASME and the same algorithms
     let kasme = KAsme::new(&[0x11; 32]);
-    let (eia, eea) = (Algorithm::Aes, Algorithm::Aes);
+    let (eia, eea) = (Algorithm::Aes, Algorithm::Snow3g);
     let context = || SecurityContext::from_fresh_kasme(&kasme, eia, eea);
-    let mut sender = context().expect("algorithms that are not reserved");
-    let mut receiver = context().expect("algorithms that are not reserved");
+    let mut sender = context().expect("no context");
+    let mut receiver = context().expect("no context");
 
     // Protect: integrity and ciphering
     let header_type = SecurityHeaderType::IntegrityProtectedAndCiphered;

@@ -274,7 +274,7 @@ fn validate_sht_message(
 ///
 /// // The MME and the UE have the same KASME and the same algorithms
 /// let kasme = KAsme::new(&[0x11; 32]);
-/// let (eia, eea) = (Algorithm::Aes, Algorithm::Aes);
+/// let (eia, eea) = (Algorithm::Aes, Algorithm::Snow3g);
 /// let mut mme = SecurityContext::from_fresh_kasme(&kasme, eia, eea).unwrap();
 /// let mut ue = SecurityContext::from_fresh_kasme(&kasme, eia, eea).unwrap();
 ///
@@ -356,10 +356,13 @@ impl SecurityContext {
     /// Call it once for a pair of keys. See [`Self::reselect_algorithms`] for
     /// an existing KASME.
     ///
+    /// The integrity algorithm comes first. In
+    /// [`SecurityAlgorithms::from_algorithms`], the ciphering algorithm does.
+    ///
     /// # Errors
     ///
-    /// [`Error::SecurityRefused`] if an algorithm is reserved, or if
-    /// `integrity` is EIA0 and `ciphering` is not EEA0.
+    /// [`Error::SecurityRefused`] if `integrity` is `Null` and `ciphering` is
+    /// not.
     pub fn from_fresh_keys(
         knas_int: &KNasInt,
         knas_enc: &KNasEnc,
@@ -379,10 +382,13 @@ impl SecurityContext {
     /// Call it once for a KASME. After that, use [`Self::reselect_algorithms`]
     /// or [`Self::restore_from_kasme`].
     ///
+    /// The integrity algorithm comes first. In
+    /// [`SecurityAlgorithms::from_algorithms`], the ciphering algorithm does.
+    ///
     /// # Errors
     ///
-    /// [`Error::SecurityRefused`] if an algorithm is reserved, or if
-    /// `integrity` is EIA0 and `ciphering` is not EEA0.
+    /// [`Error::SecurityRefused`] if `integrity` is `Null` and `ciphering` is
+    /// not.
     pub fn from_fresh_kasme(
         kasme: &KAsme,
         integrity: Algorithm,
@@ -461,7 +467,7 @@ impl SecurityContext {
     /// use oxirush_nas::Direction;
     ///
     /// let (int, enc) = (KNasInt::new(&[0x11; 16]), KNasEnc::new(&[0x22; 16]));
-    /// let (eia, eea) = (Algorithm::Aes, Algorithm::Aes);
+    /// let (eia, eea) = (Algorithm::Aes, Algorithm::Snow3g);
     /// let mut mme = SecurityContext::from_fresh_keys(&int, &enc, eia, eea).unwrap();
     /// let mut ue = SecurityContext::from_fresh_keys(&int, &enc, eia, eea).unwrap();
     /// ue.set_replay_window(32).unwrap();
@@ -488,6 +494,13 @@ impl SecurityContext {
     /// TS 24.301 §4.4.3.1 stores the highest COUNT that was received. If your
     /// COUNTs come from another program, add one to that of the receiving
     /// direction.
+    ///
+    /// The integrity algorithm comes first. In
+    /// [`SecurityAlgorithms::from_algorithms`], the ciphering algorithm does.
+    ///
+    /// # Errors
+    ///
+    /// The same as [`Self::from_fresh_kasme`].
     pub fn restore_from_kasme(
         kasme: &KAsme,
         integrity: Algorithm,
@@ -507,6 +520,9 @@ impl SecurityContext {
 
     /// Derives the NAS keys of other algorithms from the same KASME. The COUNTs
     /// do not change.
+    ///
+    /// The integrity algorithm comes first. In
+    /// [`SecurityAlgorithms::from_algorithms`], the ciphering algorithm does.
     ///
     /// # Errors
     ///
@@ -762,7 +778,7 @@ impl SecurityContext {
     /// use oxirush_nas::Direction;
     ///
     /// let (int, enc) = (KNasInt::new(&[0x11; 16]), KNasEnc::new(&[0x22; 16]));
-    /// let (eia, eea) = (Algorithm::Aes, Algorithm::Aes);
+    /// let (eia, eea) = (Algorithm::Aes, Algorithm::Snow3g);
     /// let mut mme = SecurityContext::from_fresh_keys(&int, &enc, eia, eea).unwrap();
     /// let mut ue = SecurityContext::from_fresh_keys(&int, &enc, eia, eea).unwrap();
     ///
@@ -791,9 +807,13 @@ impl SecurityContext {
     /// Protects any octets, also those that are no valid message. It is for
     /// tests.
     ///
-    /// The octets are not checked. The security header type is 1 to 4. A type
-    /// that announces a new context changes nothing in this context. The COUNT
-    /// advances by one.
+    /// The octets are not checked. A header type that announces a new context
+    /// changes nothing in this context. The COUNT advances by one.
+    ///
+    /// # Errors
+    ///
+    /// - [`Error::SecurityRefused`]: `sht` is not one of the types 1 to 4.
+    /// - [`Error::NasCountExhausted`]: every COUNT of the direction was used.
     pub fn protect_opaque_payload(
         &mut self,
         inner_bytes: Vec<u8>,
@@ -886,11 +906,13 @@ impl SecurityContext {
     /// The COUNT of the direction advances if the MAC is right, even if the
     /// message is then refused.
     ///
-    /// Verify a SECURITY MODE COMMAND with the context that it takes into use:
-    /// one of [`Self::from_fresh_kasme`] after an authentication, or one of
-    /// [`Self::restore_from_kasme`] for new algorithms. With EIA0, no MAC is
-    /// checked and no message is a replay. For a SERVICE REQUEST, use
-    /// [`Self::unprotect_service_request`].
+    /// With EIA0, no MAC is checked and no message is a replay. For a SERVICE
+    /// REQUEST, use [`Self::unprotect_service_request`].
+    ///
+    /// A UE reads the algorithms in a SECURITY MODE COMMAND before it can
+    /// verify the command. The example of
+    /// [`nas_5gs::SecurityContext::unprotect`](crate::nas_5gs::SecurityContext::unprotect)
+    /// shows how.
     ///
     /// # Errors
     ///
@@ -901,7 +923,9 @@ impl SecurityContext {
     /// - [`Error::AuthenticMessageRefused`]: the MAC is right, but the message
     ///   does not decode or is not allowed. [`Message::answer_to_refused`]
     ///   returns the answer.
-    /// - [`Error::NasCountExhausted`]: every COUNT of the direction was used.
+    /// - [`Error::NasCountExhausted`]: every COUNT of the direction was used, or
+    ///   the sequence number needs a COUNT above the last one. The MAC was not
+    ///   checked, so a forged message can also cause this error.
     /// - [`Error::DecodingError`], [`Error::UnknownProtocolDiscriminator`] and
     ///   [`Error::ReservedSecurityHeaderType`]: this is no protected message.
     pub fn unprotect(
@@ -931,7 +955,7 @@ impl SecurityContext {
     /// use oxirush_nas::Direction;
     ///
     /// let kasme = KAsme::new(&[0x11; 32]);
-    /// let (eia, eea) = (Algorithm::Aes, Algorithm::Aes);
+    /// let (eia, eea) = (Algorithm::Aes, Algorithm::Snow3g);
     /// let mut mme = SecurityContext::from_fresh_kasme(&kasme, eia, eea).unwrap();
     /// let mut ue = SecurityContext::from_fresh_kasme(&kasme, eia, eea).unwrap();
     /// let status = Message::decode(&[0x07, 0x60, 0x16]).unwrap();
