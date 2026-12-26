@@ -432,6 +432,9 @@ impl SecurityContext {
     /// Sets the next NAS COUNT of a direction and access. `None` says that
     /// every COUNT was used.
     ///
+    /// Never reuse a COUNT under the same keys. After a restart, use
+    /// [`Self::restore_from_kamf`] with all saved COUNTs.
+    ///
     /// The keys and the other COUNTs do not change. Messages with a lower COUNT
     /// are replays from now on.
     ///
@@ -516,6 +519,10 @@ impl SecurityContext {
     /// COUNTs come from another program, add one to those of the receiving
     /// direction.
     ///
+    /// Restore the algorithms in use when you saved the COUNTs. With NIA0,
+    /// saved COUNTs cannot show whether a counter wrapped. The restored
+    /// context permits only NIA0 until the UE authenticates again.
+    ///
     /// The integrity algorithm comes first. In
     /// [`SecurityAlgorithms::from_algorithms`], the ciphering algorithm does.
     ///
@@ -552,6 +559,7 @@ impl SecurityContext {
             *context.core.count_mut(Direction::Uplink, connection) = NextCount::of(uplink);
             *context.core.count_mut(Direction::Downlink, connection) = NextCount::of(downlink);
         }
+        context.core.mark_restored();
         Ok(context)
     }
 
@@ -565,9 +573,9 @@ impl SecurityContext {
     ///
     /// - [`Error::SecurityRefused`] if `integrity` is `Null` and `ciphering` is
     ///   not.
-    /// - [`Error::NasCountExhausted`] if a COUNT started again from zero with
-    ///   NIA0 and `integrity` is not `Null`. The old keys may have been used
-    ///   with these COUNTs: authenticate the UE again.
+    /// - [`Error::NasCountExhausted`] when leaving NIA0 after a COUNT
+    ///   wrapped or the context was restored with NIA0. Authenticate again
+    ///   before selecting a non-null integrity algorithm.
     ///
     /// ```
     /// use oxirush_nas::identity::Algorithm;

@@ -233,8 +233,8 @@ pub(crate) struct Core<S: System> {
     /// The replay window, in the heap, which a context has only once it is
     /// set: a context without one takes no COUNT below the next one.
     window: Option<Box<Window<S::Accepted>>>,
-    /// Whether a COUNT went on from zero, with the null integrity algorithm.
-    wrapped: bool,
+    /// A COUNT restarted under null integrity, or its history was not saved.
+    may_have_wrapped: bool,
 }
 
 impl<S: System> Clone for Core<S> {
@@ -245,7 +245,7 @@ impl<S: System> Clone for Core<S> {
             ciphering: self.ciphering,
             counts: self.counts,
             window: self.window.clone(),
-            wrapped: self.wrapped,
+            may_have_wrapped: self.may_have_wrapped,
         }
     }
 }
@@ -281,7 +281,7 @@ impl<S: System> Core<S> {
             ciphering,
             counts: S::Counts::default(),
             window: None,
-            wrapped: false,
+            may_have_wrapped: false,
         })
     }
 
@@ -311,7 +311,7 @@ impl<S: System> Core<S> {
         derive: impl FnOnce(Algorithm, Algorithm) -> Keys<S::IntegrityKey, S::CipheringKey>,
     ) -> Result<(), Error> {
         Self::check_algorithms(integrity, ciphering)?;
-        if self.wrapped && integrity != Algorithm::Null {
+        if self.may_have_wrapped && integrity != Algorithm::Null {
             return Err(Error::NasCountExhausted);
         }
         let keys = &mut *self.keys;
@@ -321,6 +321,11 @@ impl<S: System> Core<S> {
         self.integrity = integrity;
         self.ciphering = ciphering;
         Ok(())
+    }
+
+    /// Saved COUNTs alone cannot show whether a null-integrity context wrapped.
+    pub(crate) fn mark_restored(&mut self) {
+        self.may_have_wrapped |= self.wraps();
     }
 
     /// Whether the COUNTs wrap around: with the null integrity algorithm
@@ -362,7 +367,7 @@ impl<S: System> Core<S> {
         let (before, after) = (next.0, NextCount::after(count, wraps));
         *next = after;
         if wraps {
-            self.wrapped |= after.0 <= before;
+            self.may_have_wrapped |= after.0 <= before;
             // Nothing is a replay for the null integrity algorithm, and
             // everything below the next COUNT for the one that comes after it
             if let Some(window) = self.window.as_deref_mut() {

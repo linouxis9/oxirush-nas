@@ -428,6 +428,9 @@ impl SecurityContext {
     /// Sets the next NAS COUNT of a direction. `None` says that every COUNT was
     /// used.
     ///
+    /// Never reuse a COUNT under the same keys. After a restart, use
+    /// [`Self::restore_from_kasme`] with all saved COUNTs.
+    ///
     /// The keys and the other COUNT do not change. Messages with a lower COUNT
     /// are replays from now on.
     ///
@@ -495,6 +498,10 @@ impl SecurityContext {
     /// COUNTs come from another program, add one to that of the receiving
     /// direction.
     ///
+    /// Restore the algorithms in use when you saved the COUNTs. With EIA0,
+    /// saved COUNTs cannot show whether a counter wrapped. The restored
+    /// context permits only EIA0 until the UE authenticates again.
+    ///
     /// The integrity algorithm comes first. In
     /// [`SecurityAlgorithms::from_algorithms`], the ciphering algorithm does.
     ///
@@ -509,6 +516,7 @@ impl SecurityContext {
     ) -> Result<Self> {
         let mut context = Self::from_fresh_kasme(kasme, integrity, ciphering)?;
         context.set_counts(counts.0, counts.1);
+        context.core.mark_restored();
         Ok(context)
     }
 
@@ -528,9 +536,9 @@ impl SecurityContext {
     ///
     /// - [`Error::SecurityRefused`] if `integrity` is `Null` and `ciphering` is
     ///   not.
-    /// - [`Error::NasCountExhausted`] if a COUNT started again from zero with
-    ///   EIA0 and `integrity` is not `Null`. The old keys may have been used
-    ///   with these COUNTs: authenticate the UE again.
+    /// - [`Error::NasCountExhausted`] when leaving EIA0 after a COUNT
+    ///   wrapped or the context was restored with EIA0. Authenticate again
+    ///   before selecting a non-null integrity algorithm.
     pub fn reselect_algorithms(
         &mut self,
         kasme: &KAsme,

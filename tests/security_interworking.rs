@@ -998,3 +998,91 @@ fn aes_protected_messages_match_fixed_wire_vectors() {
         assert_eq!(hex::encode(wire), expected, "{name}");
     }
 }
+
+/// A saved next COUNT does not say whether NIA0 already wrapped it.
+#[test]
+fn restored_nia0_needs_fresh_authentication_before_reselection() {
+    use Algorithm::{Aes, Null};
+    use f::NasConnection::{Non3Gpp, ThreeGpp};
+    use oxirush_nas::Direction::{Downlink, Uplink};
+    use oxirush_nas::Error;
+
+    let kamf = f::KAmf::new(&MASTER);
+    let status = f::Message::new_5gmm(f::GmmStatus::new(f::GmmCause::new(3)));
+    let header = f::SecurityHeaderType::IntegrityProtected;
+    for access in [ThreeGpp, Non3Gpp] {
+        let mut context = f::SecurityContext::from_fresh_kamf(&kamf, Null, Null).unwrap();
+        context.set_nas_count(Downlink, access, Some(NasCount::MAX));
+        context.protect(&status, header, Downlink, access).unwrap();
+        assert_eq!(context.nas_count(Downlink, access), next(0));
+        let counts = |access| {
+            (
+                context.nas_count(Uplink, access),
+                context.nas_count(Downlink, access),
+            )
+        };
+        let mut restored = f::SecurityContext::restore_from_kamf(
+            &kamf,
+            Null,
+            Null,
+            counts(ThreeGpp),
+            counts(Non3Gpp),
+        )
+        .unwrap();
+        for end in [&mut context, &mut restored] {
+            assert_eq!(
+                end.reselect_algorithms(&kamf, Aes, Aes),
+                Err(Error::NasCountExhausted)
+            );
+            assert_eq!(end.integrity_algorithm(), Null);
+            assert_eq!(end.nas_count(Downlink, access), next(0));
+            end.protect(&status, header, Downlink, access).unwrap();
+            assert_eq!(end.nas_count(Downlink, access), next(1));
+        }
+    }
+    // Even non-zero saved counts do not prove that no wrap occurred.
+    let mut unknown = fctx(Null, Null, 9);
+    unknown.reselect_algorithms(&kamf, Null, Null).unwrap();
+    assert_eq!(
+        unknown.reselect_algorithms(&kamf, Aes, Aes),
+        Err(Error::NasCountExhausted)
+    );
+    let mut ordinary = fctx(Aes, Aes, 9);
+    ordinary.reselect_algorithms(&kamf, Aes, Null).unwrap();
+    assert_eq!(ordinary.nas_count(Uplink, Non3Gpp), next(9));
+}
+
+/// EPS has the same restart rule on its single access.
+#[test]
+fn restored_eia0_needs_fresh_authentication_before_reselection() {
+    use Algorithm::{Aes, Null};
+    use oxirush_nas::Direction::{Downlink, Uplink};
+    use oxirush_nas::Error;
+
+    let kasme = e::KAsme::new(&MASTER);
+    let mut context = e::SecurityContext::from_fresh_kasme(&kasme, Null, Null).unwrap();
+    context.set_nas_count(Uplink, Some(NasCount::MAX));
+    context.protect_service_request(1).unwrap();
+    let counts = (context.nas_count(Uplink), context.nas_count(Downlink));
+    assert_eq!(counts, (next(0), next(0)));
+    let mut restored = e::SecurityContext::restore_from_kasme(&kasme, Null, Null, counts).unwrap();
+    for end in [&mut context, &mut restored] {
+        assert_eq!(
+            end.reselect_algorithms(&kasme, Aes, Aes),
+            Err(Error::NasCountExhausted)
+        );
+        assert_eq!(end.integrity_algorithm(), Null);
+        assert_eq!(end.nas_count(Uplink), next(0));
+        end.protect_service_request(1).unwrap();
+        assert_eq!(end.nas_count(Uplink), next(1));
+    }
+    let mut unknown = ectx(Null, Null, 9);
+    unknown.reselect_algorithms(&kasme, Null, Null).unwrap();
+    assert_eq!(
+        unknown.reselect_algorithms(&kasme, Aes, Aes),
+        Err(Error::NasCountExhausted)
+    );
+    let mut ordinary = ectx(Aes, Aes, 9);
+    ordinary.reselect_algorithms(&kasme, Aes, Null).unwrap();
+    assert_eq!(ordinary.nas_count(Downlink), next(9));
+}

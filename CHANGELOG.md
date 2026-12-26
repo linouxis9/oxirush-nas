@@ -7,6 +7,9 @@ A decoded message now borrows the received octets, so decoding copies less. See
 
 ### Security
 
+- A restored NIA0 or EIA0 context now refuses a non-null integrity algorithm. Saved
+  COUNTs cannot establish whether a counter wrapped. Authenticate the UE again.
+
 - `to_string()` of a received 5G message could overflow the stack and stop the process, in
   0.5.0 to 0.8.0. The message contains thousands of messages inside each other. 13 kilobytes
   were enough in 0.5.0 and 28 kilobytes in 0.8.0, on a thread with a stack of 2 MiB. The sender

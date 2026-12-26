@@ -122,6 +122,9 @@ pub enum Error {
     ///
     /// For a received message, it can also mean that the sequence number needs
     /// a COUNT above the last one. The MAC was not checked.
+    ///
+    /// Reselecting algorithms can also fail if a COUNT may have wrapped
+    /// under null integrity. Authenticate again to get fresh keys.
     NasCountExhausted,
 
     /// The MAC is right, but the message does not decode or is not allowed. Its
