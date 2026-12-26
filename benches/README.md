@@ -10,7 +10,18 @@ cargo bench --bench heap -- decode/5gs-fixtures    # where they are made
 cargo bench --features security --bench codec -- protect
 ```
 
-Add part of a name to run fewer benchmarks: `cargo bench --bench codec -- decode/5gs-fixtures`.
+Pass an operation or input name to select benchmarks.
+
+```sh
+cargo bench --bench codec -- decode/5gs-fixtures
+cargo bench --bench codec -- select-octets
+cargo bench --bench codec -- delete-t3346-encode
+cargo bench --bench codec -- 5gs-eap
+```
+
+`select-octets` reads a payload from 64- and 1,500-octet messages in each system.
+`delete-t3346-encode` removes a repeated timer and encodes the result, preserving an
+unrelated IE. Path parsing and cloning take place before timing.
 
 `measure` runs one operation on one input, to compare two builds in turns:
 

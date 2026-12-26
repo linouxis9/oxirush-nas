@@ -370,6 +370,21 @@ pub fn inputs() -> Vec<Input> {
             "a message with 68,227 unknown IEs",
             unknown_ies(68_227),
         ),
+        single(
+            "5gs-eap",
+            "PDU SESSION AUTHENTICATION COMMAND",
+            fixture("PduSessionAuthenticationCommand"),
+        ),
+        single(
+            "5gs-repeated",
+            "REGISTRATION REJECT with repeated T3346 and an unknown IE",
+            octets("7e004416 5f0121 6a0105 5f0122"),
+        ),
+        Input::new(
+            "eps-repeated",
+            "TRACKING AREA UPDATE REJECT with repeated T3346 and an unknown IE".to_owned(),
+            eps_downlink(octets("074b16 5f0121 6a0105 5f0122")),
+        ),
         single("5gs-64", "DL NAS TRANSPORT", sized_5gs(64)),
         single("5gs-1500", "DL NAS TRANSPORT", sized_5gs(1500)),
         Input::new(
@@ -402,6 +417,10 @@ fn sized_eps(octets: usize) -> Messages {
     let mut message = vec![0x07, 0x68, 0x01];
     message.extend((payload as u16).to_be_bytes());
     message.extend((0..payload).map(|at| at as u8));
+    eps_downlink(message)
+}
+
+fn eps_downlink(message: Vec<u8>) -> Messages {
     let decoded = decode_eps_owned(&message, Direction::Downlink);
     assert_eq!(encode_eps(&decoded), message);
     Messages::Eps(vec![(message, Direction::Downlink, decoded)])
@@ -447,11 +466,73 @@ fn prepared<'a, C: FnOnce() + 'a>(
     }
 }
 
+/// Parse the path and check the returned bytes before timing the lookup.
+fn select_octets<'a>(
+    path: &str,
+    expected: &[u8],
+    select: impl Fn(
+        &oxirush_nas::tree::Path,
+    ) -> Result<Vec<oxirush_nas::tree::Value>, oxirush_nas::tree::Error>
+    + 'a,
+) -> Operation<'a> {
+    let path = oxirush_nas::tree::Path::new(path).unwrap();
+    assert_eq!(
+        select(&path).unwrap(),
+        [oxirush_nas::tree::octets(expected)]
+    );
+    operation("select-octets", 1, move |_| {
+        done(select(black_box(&path)).unwrap())
+    })
+}
+
+/// Clone before timing deletion and encoding. The unrelated raw IE must stay.
+fn delete_timer<'a, M: Clone>(
+    message: &'a M,
+    expected: &str,
+    edit: fn(&mut M) -> Vec<u8>,
+) -> Operation<'a> {
+    assert_eq!(edit(&mut message.clone()), octets(expected));
+    prepared("delete-t3346-encode", 1, move |_| {
+        let mut message = message.clone();
+        move || done(edit(&mut message))
+    })
+}
+
 impl Input {
     /// The operations on this input, in the order of the reports.
     pub fn operations(&self) -> Vec<Operation<'_>> {
-        #[allow(unused_mut)]
         let mut operations = self.codec_operations();
+        match (&self.messages, self.name) {
+            (Messages::FiveGs(messages), "5gs-64" | "5gs-1500") => {
+                let (wire, message) = &messages[0];
+                operations.push(select_octets(
+                    "/nas/payload-container/octets",
+                    &wire[6..],
+                    |path| message.select_at(path),
+                ));
+            }
+            (Messages::Eps(messages), "eps-64" | "eps-1500") => {
+                let (wire, _, message) = &messages[0];
+                operations.push(select_octets(
+                    "/nas/generic-message-container/octets",
+                    &wire[5..],
+                    |path| message.select_at(path),
+                ));
+            }
+            (Messages::FiveGs(messages), "5gs-repeated") => {
+                operations.push(delete_timer(&messages[0].1, "7e0044166a0105", |message| {
+                    message.set_ie("t3346-value", None).unwrap();
+                    message.encode().unwrap()
+                }));
+            }
+            (Messages::Eps(messages), "eps-repeated") => {
+                operations.push(delete_timer(&messages[0].2, "074b166a0105", |message| {
+                    message.set_ie("t3346-value", None).unwrap();
+                    message.encode().unwrap()
+                }));
+            }
+            _ => {}
+        }
         #[cfg(feature = "security")]
         operations.extend({
             // One message of a given size: with each algorithm
@@ -559,6 +640,25 @@ mod tests {
     use super::*;
     use oxirush_nas::Severity;
     use oxirush_nas::nas_5gs::GmmMessage;
+
+    #[test]
+    fn selector_and_edit_inputs_have_the_expected_octets() {
+        let mut selected = 0;
+        let mut edited = 0;
+        for input in inputs() {
+            for operation in input.operations() {
+                match operation.name {
+                    "select-octets" => selected += 1,
+                    "delete-t3346-encode" => edited += 1,
+                    _ => continue,
+                }
+                for call in operation.calls() {
+                    call();
+                }
+            }
+        }
+        assert_eq!((selected, edited), (4, 2));
+    }
 
     /// The messages that stand for what a network sends are ones that a
     /// network may send: `validate()` finds no error in them.
