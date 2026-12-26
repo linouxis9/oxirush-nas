@@ -478,8 +478,8 @@ fn a_tree_gives_back_what_the_review_saw_it_lose() {
         ("2e0101c1ffff2803ffffff", "5gsm-capability", "ffffff"),
         // A service-level-AA container with a parameter of a type that
         // the crate does not read
-        ("2e0101d80003010131", "service-level-aa-container", "010131"),
-        ("2e0101d80003feffff", "service-level-aa-container", "feffff"),
+        ("2e0100d80003010131", "service-level-aa-container", "010131"),
+        ("2e0100d80003feffff", "service-level-aa-container", "feffff"),
     ] {
         let message = f::Message::decode_owned(&hex::decode(wire).unwrap()).unwrap();
         let tree = message.to_tree();
