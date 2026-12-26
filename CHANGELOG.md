@@ -103,6 +103,11 @@ A decoded message now borrows the received octets, so decoding copies less. See
 
 ### Fixed
 
+- A repeated IE stays ignored after a tree or JSON round trip. Deleting a timer also
+  removes repetitions that would otherwise become effective.
+- `validate()` reports known IEIs appended through `unknown_ies`. A tree rejects raw
+  entries that would set a named field or change the IE boundaries.
+
 - Tree edits no longer reuse the MAC after changing the sequence number or any protected
   octets, including ignored IEs, EPS SERVICE REQUEST and EMM TRANSPORT.
 - Removing `unknown-ies` from a tree now removes the raw IEs from the edited message.

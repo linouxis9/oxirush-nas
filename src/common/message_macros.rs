@@ -160,8 +160,19 @@ pub(crate) fn decode_optional_ies<'i>(
     known: &mut DecodeKnown<'_, 'i>,
 ) -> Result<()> {
     // The places of the table that had an IE, and those whose IE was kept.
-    let (mut seen, mut kept) = (0_u64, 0_u64);
-    let mut in_table_order = true;
+    let mut seen = 0_u64;
+    let mut in_table_order = order.is_empty();
+    // A tree can append raw IEs to an existing optional part.
+    if !in_table_order {
+        for entry in order.iter() {
+            if let Placed::Known(iei) = entry
+                && let Some(at) = place_of(index, iei)
+            {
+                seen |= 1 << at;
+            }
+        }
+    }
+    let mut kept = seen;
     while let Some(&peek) = buffer.first() {
         let iei = table_iei(peek);
         let at = index[usize::from(iei)];
@@ -355,6 +366,19 @@ impl<'m> OptionalPart<'m> {
             visit(OptionalIe::Known(self.table[at][0]))?;
         }
         Ok(())
+    }
+
+    /// Keep the order and original IEIs of the named fields when replacing raw IEs.
+    #[cfg(feature = "tree")]
+    pub(crate) fn named_order(&self) -> IeOrder {
+        let mut order = IeOrder::new();
+        let _ = self.visit(|ie| {
+            if let OptionalIe::Known(iei) = ie {
+                order.push(Placed::Known(iei));
+            }
+            Ok(())
+        });
+        order
     }
 
     /// The IEs of `unknown_ies` that the message writes, each with why a receiver ignored it.
@@ -568,6 +592,10 @@ pub(crate) trait MessageBody: crate::common::Encode + crate::common::Validate {
     /// has the IEs of the table first.
     #[cfg(feature = "tree")]
     fn set_kept(&mut self, kept: (UnknownIes, IeOrder));
+    /// Read raw IEs after the named fields. Repeated and out-of-sequence
+    /// IEs must keep their reason when the next edit removes a field.
+    #[cfg(feature = "tree")]
+    fn read_raw_ies(&mut self, raw: &[u8]) -> Result<()>;
     /// The field whose IE prints as `name`, to write it.
     #[cfg(feature = "tree")]
     fn slot(&mut self, name: &str) -> Option<&mut dyn crate::common::message_tree::Slot>;
@@ -785,7 +813,7 @@ macro_rules! nas_message {
             pub(crate) fn ie_order_findings(&self) -> Vec<crate::common::ValidationError> {
                 // Without an order of its own, a message has its IEs in the order of
                 // the table, and a decoded one ignored none.
-                match self.optional_ie_order.is_empty() {
+                match self.optional_ie_order.is_empty() && self.unknown_ies.is_empty() {
                     true => Vec::new(),
                     false => self.optional_part().findings(),
                 }
@@ -1015,6 +1043,14 @@ macro_rules! nas_message {
                 (self.unknown_ies, self.optional_ie_order) = kept;
             }
             #[cfg(feature = "tree")]
+            fn read_raw_ies(&mut self, mut raw: &[u8]) -> Result<()> {
+                self.optional_ie_order = self.optional_part().named_order();
+                self.unknown_ies = UnknownIes::new();
+                crate::common::Keeping::decode_optional_ies::<oxirush_utils::fields::Copying>(
+                    self, &mut raw, crate::common::DecodeOptions::STRICT,
+                )
+            }
+            #[cfg(feature = "tree")]
             #[allow(unused_variables, unused_mut, unused_assignments)]
             fn encode_mandatory(&self, buffer: &mut Vec<u8>, count: usize) -> Result<()> {
                 let mut place = 0;
@@ -1158,9 +1194,8 @@ macro_rules! nas_message {
             ) -> Result<()> {
                 #[allow(unused_imports)]
                 use crate::common::Reader;
-                // Those of the message are empty.
                 let mut unknown_ies = UnknownIes::new();
-                let mut order = crate::common::IeOrder::new();
+                let mut order = core::mem::take(&mut self.optional_ie_order);
                 // A value the receiver does not accept is treated as not
                 // present, and its IE is kept with the unknown IEs.
                 #[allow(unused_variables)]

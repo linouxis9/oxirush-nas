@@ -182,3 +182,107 @@ fn an_ignored_ie_goes_only_with_the_ie_that_it_followed() {
         assert_eq!(set, edited, "{name}");
     }
 }
+
+/// A raw entry that has a place in the table cannot bypass sender validation.
+#[test]
+fn sender_reports_a_known_iei_in_the_raw_list() {
+    let mut reject = TrackingAreaUpdateReject::new(nas_eps::EmmCause::new(22));
+    reject.unknown_ies.push(0x5f, &[1, 0x22]);
+    let message = nas_eps::Message::new_emm(reject);
+    assert!(
+        message
+            .validate()
+            .iter()
+            .any(|error| error.field == "unknown_ies")
+    );
+    assert_eq!(hex::encode(message.encode().unwrap()), "074b165f0122");
+
+    let mut reject = nas_5gs::RegistrationReject::new(nas_5gs::GmmCause::new(22));
+    reject.unknown_ies.push(0x5f, &[1, 0x22]);
+    let message = nas_5gs::Message::new_5gmm(reject);
+    assert!(
+        message
+            .validate()
+            .iter()
+            .any(|error| error.field == "unknown_ies")
+    );
+    assert_eq!(hex::encode(message.encode().unwrap()), "7e0044165f0122");
+}
+
+#[cfg(feature = "tree")]
+#[test]
+fn a_rebuilt_tree_keeps_ignored_fields_and_their_order() {
+    use oxirush_nas::tree;
+    macro_rules! check {
+        ($system:ident, $prefix:literal, $later:literal, $name:literal) => {{
+            let input = hex::decode(concat!($prefix, $later, "6a01055f01225f01235f")).unwrap();
+            let received = $system::Message::decode(&input).unwrap();
+            let mut rebuilt = $system::Message::from_tree(received.to_tree()).unwrap();
+            let findings = rebuilt.validate();
+            assert!(
+                findings
+                    .iter()
+                    .any(|error| error.message.contains("out of sequence"))
+            );
+            assert!(
+                findings
+                    .iter()
+                    .any(|error| error.message.contains("repeated"))
+            );
+            assert_eq!(
+                rebuilt.to_tree()["unknown-ies"],
+                tree!("6a0105 5f0122 5f0123 5f")
+            );
+            rebuilt.set_ie($name, None).unwrap();
+            assert_eq!(
+                hex::encode(rebuilt.encode().unwrap()),
+                concat!($prefix, "6a0105")
+            );
+
+            let mut raw = rebuilt.to_tree();
+            for entry in ["5f0122", "6a01055f0122"] {
+                raw["unknown-ies"] = tree!(entry);
+                for error in [
+                    $system::Message::from_tree(raw.clone()).unwrap_err(),
+                    rebuilt.with_tree(raw.clone()).unwrap_err(),
+                ] {
+                    assert!(error.to_string().ends_with(" at /nas/unknown-ies"));
+                }
+            }
+            // A malformed timer cannot make a later timer effective.
+            raw["unknown-ies"] = tree!("5f00 5f0122 6a05");
+            let edited = rebuilt.with_tree(raw).unwrap();
+            let wire = edited.encode().unwrap();
+            assert_eq!(hex::encode(&wire), concat!($prefix, "5f005f01226a05"));
+            let decoded = $system::Message::decode(&wire).unwrap();
+            assert!(decoded.to_tree().get("t3346-value").is_none());
+            assert_eq!(decoded.to_tree(), edited.to_tree());
+        }};
+    }
+    check!(nas_5gs, "7e004416", "160121", "t3502-value");
+    check!(nas_eps, "074b16", "a1", "extended-emm-cause");
+}
+
+#[cfg(feature = "tree")]
+#[test]
+fn replacing_raw_ies_preserves_the_iei_of_an_earlier_release() {
+    use oxirush_nas::tree;
+    let input = hex::decode("7e0044163b070002f839000001").unwrap();
+    let mut message = nas_5gs::Message::decode(&input).unwrap();
+    assert!(message.unknown_ies().is_empty());
+    assert!(
+        message
+            .validate()
+            .iter()
+            .any(|error| error.field == "optional_ies")
+    );
+    message
+        .set_ie("unknown-ies", Some(tree!("6a0105")))
+        .unwrap();
+    assert_eq!(
+        hex::encode(message.encode().unwrap()),
+        "7e0044163b070002f8390000016a0105"
+    );
+    message.set_ie("unknown-ies", None).unwrap();
+    assert_eq!(message.encode().unwrap(), input);
+}

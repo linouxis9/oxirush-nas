@@ -422,7 +422,8 @@
 //! **Unknown IEs.** `unknown-ies` is one text with the IEs that the decoder did
 //! not read: unknown, repeated, malformed or out of sequence. Each IE is in
 //! hexadecimal, starts with its IEI, and is separated from the next one by a
-//! space.
+//! space. When you replace this member, the raw IEs follow the named ones.
+//! An entry that would set a named field or change IE boundaries is an error.
 //!
 //! **Errors.** `from_tree()` and `with_tree()` refuse:
 //!

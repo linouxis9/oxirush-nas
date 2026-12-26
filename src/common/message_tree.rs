@@ -2153,7 +2153,19 @@ fn with_unknown_ies<M: TreeMessage>(
     let kept = received.body().map(|body| body.kept().0);
     if kept.is_none_or(|kept| kept != unknown) {
         match message.body_mut() {
-            Some(body) => body.set_kept((unknown, crate::common::IeOrder::new())),
+            Some(body) => {
+                let mut raw = Vec::new();
+                for ie in unknown.iter() {
+                    raw.push(ie.iei);
+                    raw.extend_from_slice(ie.data);
+                }
+                body.read_raw_ies(&raw)
+                    .map_err(|error| Refusal::from(error).at(UNKNOWN_IES))?;
+                if *body.unknown_ies() != unknown {
+                    let why = "expected one ignored IE per entry, found octets that change the decoded fields or IE boundaries";
+                    return Err(Refusal::from(why).at(UNKNOWN_IES));
+                }
+            }
             None if !unknown.is_empty() => {
                 return Err(format!(
                     "a message without IEs of its own cannot have `{UNKNOWN_IES}`"

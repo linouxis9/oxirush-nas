@@ -4769,6 +4769,42 @@ fn the_short_request_and_emm_transport_refuse_a_stale_code() {
 }
 
 #[test]
+fn a_repeated_timer_cannot_become_effective_after_rebuilding_the_tree() {
+    use crate::Validate;
+    macro_rules! check {
+        ($module:ident, $prefix:literal) => {{
+            let input = hex::decode(concat!($prefix, "5f01216a01055f0122")).unwrap();
+            let original = $module::Message::decode(&input).unwrap();
+            let tree = original.to_tree();
+            let from_tree = $module::Message::from_tree(tree.clone()).unwrap();
+            let text = serde_json::to_string(&original).unwrap();
+            let from_json: $module::OwnedMessage = serde_json::from_str(&text).unwrap();
+            let mut inserted = $module::Message::decode(&input[..input.len() - 6]).unwrap();
+            inserted
+                .set_ie("unknown-ies", Some(tree["unknown-ies"].clone()))
+                .unwrap();
+            let errors = original.validate();
+            assert!(errors.iter().any(|e| e.message.contains("repeated")));
+            for mut message in [original, from_tree, from_json, inserted] {
+                let findings = message.validate();
+                assert_eq!(findings.len(), errors.len());
+                assert!(findings.iter().any(|e| e.message.contains("repeated")));
+                message.set_ie("t3346-value", None).unwrap();
+                let wire = message.encode().unwrap();
+                assert_eq!(hex::encode(&wire), concat!($prefix, "6a0105"));
+                assert_eq!(
+                    $module::Message::decode(&wire).unwrap().to_tree(),
+                    message.to_tree()
+                );
+                assert!(message.to_tree().get("t3346-value").is_none());
+            }
+        }};
+    }
+    check!(f, "7e004416");
+    check!(e, "074b16");
+}
+
+#[test]
 fn a_dash_appends_but_only_an_index_reads_the_new_entry() {
     use crate::paths;
     let transport = fgs("7e00680100172e0101c211000901000631310101ff01060600640600321201");
