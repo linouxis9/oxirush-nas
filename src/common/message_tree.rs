@@ -1439,6 +1439,30 @@ pub(crate) fn ie_of_path(path: &oxirush_utils::tree::Path) -> Option<&str> {
     }
 }
 
+/// Select raw IE octets directly. Other paths need the value of the
+/// selected IE, or the whole tree for a wildcard.
+pub(crate) fn select_at<M: TreeMessage>(
+    message: &M,
+    path: &tree::Path,
+) -> Result<Vec<Value>, tree::Error> {
+    let named = ie_of_path(path);
+    if let (Some(name), [_, _, last]) = (named, path.segments())
+        && tree::same_name(last, "octets")
+    {
+        let mut octets = None;
+        message.ies(Scope::NONE, &mut |field| {
+            if tree::same_name(field.printed, name) {
+                octets = Some(field.octets.hex());
+            }
+        });
+        if let Some(octets) = octets {
+            return Ok(vec![octets.into()]);
+        }
+    }
+    let tree = tree_of(message, Scope::NONE, named);
+    crate::paths::of_message(&tree, path, |ie| ie_octets(message, ie))
+}
+
 /// [`tree`], with its header and, of its IEs, only those that `wanted` names as a path
 /// writes the name of an IE: a selection of a path that names one IE reads the same
 /// values, and makes the tree of that IE alone. The tree of each IE is the one that
@@ -1681,7 +1705,7 @@ pub(crate) fn with_edits<M: TreeMessage>(
     scope: Scope,
 ) -> Result<M, Refusal> {
     // An edit that changes nothing leaves the message as it is.
-    if edits.members.iter().all(|(_, member)| member.is_none()) {
+    if edits.is_empty() {
         return Ok(original.clone());
     }
     let mut message = written_entries(original, edits, Mode::Edit, scope, &mut Vec::new())?;
@@ -1719,14 +1743,14 @@ pub(crate) fn checked_edit<M: TreeMessage>(original: &M, message: M) -> Result<M
 /// What the IE that `names` names in a message has, found by [`ie_octets`]:
 /// its octets, `None` for an optional IE that the message does not have, or
 /// why it has none.
-pub(crate) type Found = Result<Option<Vec<u8>>, (ErrorKind, String)>;
+pub(crate) type Found = Result<Option<Value>, (ErrorKind, String)>;
 
 /// A member of the tree of a message, as [`ie_octets`] reads it.
 pub(crate) enum Entry {
     /// A field of a header, or a member without octets of its own.
     Field,
     /// Octets of the message that are no IE.
-    Octets(Vec<u8>),
+    Octets(Value),
     /// The IE at this place among those that the message has.
     Ie(usize),
     /// An optional IE that the message does not have.
@@ -1739,7 +1763,7 @@ pub(crate) enum Entry {
 pub(crate) fn ie_octets<M: TreeMessage>(
     message: &M,
     path: &str,
-) -> Result<Option<Vec<u8>>, tree::Error> {
+) -> Result<Option<Value>, tree::Error> {
     let error = |kind, reason: String| tree::Error::new(kind, path, reason);
     let segments = tree::segments(path)?;
     match segments.split_first() {
@@ -1759,8 +1783,7 @@ pub(crate) fn octets_at<M: TreeMessage>(message: &M, names: &[String], scope: Sc
     if let Some((_, ciphered)) = message.protection() {
         entries.push((SECURITY_HEADER, Entry::Field));
         if let Some(ciphered) = ciphered {
-            let octets = ciphered.as_str().and_then(oxirush_utils::tree::unhex);
-            entries.push((CIPHERED, octets.map_or(Entry::Field, Entry::Octets)));
+            entries.push((CIPHERED, Entry::Octets(ciphered)));
         }
     }
     let header = message.header();
@@ -1785,11 +1808,11 @@ pub(crate) fn octets_at<M: TreeMessage>(message: &M, names: &[String], scope: Sc
             format!("the message has no IE `{name}`"),
         ));
     };
-    let (name, entry) = &entries[at];
+    let (name, entry) = entries.swap_remove(at);
     let inside = || (ErrorKind::Refused, format!("`{name}` holds no message"));
     match (entry, &names[1..]) {
         (Entry::Absent, _) => Ok(None),
-        (Entry::Octets(octets), []) => Ok(Some(octets.clone())),
+        (Entry::Octets(octets), []) => Ok(Some(octets)),
         (Entry::Field, []) => Err((
             ErrorKind::Refused,
             format!("`{name}` is a field of a header and has no octets of its own"),
@@ -1798,9 +1821,9 @@ pub(crate) fn octets_at<M: TreeMessage>(message: &M, names: &[String], scope: Sc
             let mut found = None;
             let mut place = 0;
             message.ies(scope, &mut |field| {
-                if place == *at {
+                if place == at {
                     found = match rest {
-                        [] => Some(Ok(oxirush_utils::tree::unhex(&field.octets.hex()))),
+                        [] => Some(Ok(Some(field.octets.hex().into()))),
                         rest => field.ie.and_then(|ie| ie.octets_inside(rest, field.scope)),
                     };
                 }
@@ -1868,6 +1891,10 @@ impl Entries {
             ends,
             starts,
         })
+    }
+
+    pub(crate) fn is_empty(&self) -> bool {
+        self.members.iter().all(|(_, member)| member.is_none())
     }
 
     /// The changes to a message without an IE table.

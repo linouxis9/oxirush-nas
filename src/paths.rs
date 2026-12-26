@@ -873,7 +873,7 @@ pub fn insert(tree: &mut Value, path: &str, value: Value) -> Result<(), Error> {
 pub(crate) fn of_message(
     tree: &Value,
     path: &tree::Path,
-    ie_octets: impl Fn(&str) -> Result<Option<Vec<u8>>, Error>,
+    ie_octets: impl Fn(&str) -> Result<Option<Value>, Error>,
 ) -> Result<Vec<Value>, Error> {
     let trees = Trees::of_message();
     let places = tree::places_in(&trees, tree, path);
@@ -885,7 +885,7 @@ pub(crate) fn of_message(
             (None, Shape::Octets(Some(ie))) => {
                 let octets = ie_octets(ie)
                     .map_err(|error| Error::new(error.kind(), path, error.reason()))?;
-                selected.extend(octets.map(|octets| tree::octets(&octets)));
+                selected.extend(octets);
             }
             (Some(value), _) if !value.is_null() => selected.push(value.clone()),
             _ => {}

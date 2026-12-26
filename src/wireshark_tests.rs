@@ -172,7 +172,7 @@ fn reading_of<M: crate::common::message_tree::TreeMessage + Tree>(
         let path = format!("/nas/{name}");
         let mut entry = oxirush_utils::tree!({ "value": member });
         if let Ok(Some(octets)) = crate::common::message_tree::ie_octets(message, &path) {
-            entry["octets"] = oxirush_utils::tree::hex(&octets).into();
+            entry["octets"] = octets;
         }
         (name, entry)
     });

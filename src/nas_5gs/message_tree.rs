@@ -661,14 +661,13 @@ impl Message<'_> {
         &self,
         path: &str,
     ) -> core::result::Result<Vec<oxirush_utils::tree::Value>, oxirush_utils::tree::Error> {
-        self.select_in(&self.to_tree(), path)
+        self.select_at(&oxirush_utils::tree::Path::new(path)?)
     }
 
     /// Returns the values at a path in `tree`, which must be the
     /// [tree](Self::to_tree) of the message.
     ///
-    /// It is faster than [`Self::select`] if you read several paths of one
-    /// message.
+    /// Use this method when you already have the tree of a message.
     ///
     /// ```
     /// use oxirush_nas::nas_5gs::Message;
@@ -699,9 +698,8 @@ impl Message<'_> {
 
     /// Returns the values at a parsed path.
     ///
-    /// It returns what [`Self::select`] returns, and is faster: it parses no
-    /// path, and builds only the tree of the IE that the path names. For a path
-    /// with `*` instead of an IE, it builds the whole tree.
+    /// Reuse a parsed path when reading the same IE in many messages.
+    /// A path to `octets` reads a top-level IE without decoding its value.
     ///
     /// ```
     /// use oxirush_nas::nas_5gs::Message;
@@ -723,9 +721,7 @@ impl Message<'_> {
         &self,
         path: &oxirush_utils::tree::Path,
     ) -> core::result::Result<Vec<oxirush_utils::tree::Value>, oxirush_utils::tree::Error> {
-        let named = message_tree::ie_of_path(path);
-        let tree = message_tree::tree_of(self, message_tree::Scope::NONE, named);
-        crate::paths::of_message(&tree, path, |ie| message_tree::ie_octets(self, ie))
+        message_tree::select_at(self, path)
     }
 
     /// Returns the message with the changes of an edited [tree](Self::to_tree).
@@ -792,7 +788,9 @@ impl Message<'_> {
         let before = message_tree::tree_of(self, scope, Some(name));
         let tree = message_tree::with_member(&before, name, value);
         let edits = message_tree::edits::<Self>(before, tree, scope)?;
-        *self = message_tree::with_edits(self, edits, scope)?;
+        if !edits.is_empty() {
+            *self = message_tree::with_edits(self, edits, scope)?;
+        }
         Ok(())
     }
 }

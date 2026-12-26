@@ -129,3 +129,29 @@ fn a_message_of_thousands_of_unknown_ies_takes_little_more_than_its_octets() {
     assert_eq!((extra, count), (0, 19_997));
     assert!(taken < 16 * octets.len(), "{taken}");
 }
+
+/// A pre-parsed path to an IE's octets allocates the result text and the
+/// vector containing that one value.
+#[cfg(feature = "tree")]
+#[test]
+fn raw_selection_allocates_the_output_once_in_both_systems() {
+    use oxirush_nas::{nas_eps, tree};
+    let packet = transport();
+    let message = Message::decode(&packet).unwrap();
+    let path = tree::Path::new("/nas/payload-container/octets").unwrap();
+    let (fgs_bytes, selected) = allocated(|| message.select_at(&path).unwrap());
+    assert_eq!(selected, [tree::octets(&packet[6..])]);
+
+    let mut packet = vec![0x52, 0x00, 0xeb, 0x05, 0xdc];
+    packet.extend((0..1500).map(|at| at as u8));
+    let message = nas_eps::Message::decode(&packet).unwrap();
+    let path = tree::Path::new("/nas/user-data-container/octets").unwrap();
+    let (eps_bytes, selected) = allocated(|| message.select_at(&path).unwrap());
+    assert_eq!(selected, [tree::octets(&packet[5..])]);
+
+    let limit = 2 * 1500 + core::mem::size_of::<tree::Value>();
+    assert!(
+        fgs_bytes <= limit && eps_bytes <= limit,
+        "5GS {fgs_bytes}, EPS {eps_bytes}, limit {limit}"
+    );
+}

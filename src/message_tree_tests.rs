@@ -1548,7 +1548,11 @@ fn select_at_reads_what_select_reads() {
         compare(
             name,
             &message.to_tree(),
-            &|path| message.select(path),
+            &|path| {
+                let from_tree = message.select_in(&message.to_tree(), path);
+                assert_eq!(message.select(path), from_tree, "{name} {path}");
+                from_tree
+            },
             &|path| message.select_at(path),
         );
     }
@@ -1557,7 +1561,11 @@ fn select_at_reads_what_select_reads() {
         compare(
             name,
             &message.to_tree(),
-            &|path| message.select(path),
+            &|path| {
+                let from_tree = message.select_in(&message.to_tree(), path);
+                assert_eq!(message.select(path), from_tree, "{name} {path}");
+                from_tree
+            },
             &|path| message.select_at(path),
         );
     }

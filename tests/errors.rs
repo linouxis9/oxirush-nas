@@ -1466,6 +1466,46 @@ fn the_5gmm_cause_is_a_scalar_without_a_name_member() {
 
 #[cfg(feature = "tree")]
 #[test]
+fn parsed_paths_work_on_both_short_eps_message_forms() {
+    use oxirush_nas::tree;
+    for (wire, path, expected) in [
+        (
+            "c725abcd",
+            "/nas/ksi-and-sequence-number/sequence-number",
+            tree!(5),
+        ),
+        (
+            "c725abcd",
+            "/nas/message-authentication-code/octets",
+            tree!("abcd"),
+        ),
+        (
+            "b7aabbccdd051234",
+            "/nas/security-header/sequence-number",
+            tree!(5),
+        ),
+        (
+            "b7aabbccdd051234",
+            "/nas/ciphered-message/octets",
+            tree!("1234"),
+        ),
+    ] {
+        let wire = hex::decode(wire).unwrap();
+        let message = e::Message::decode(&wire).unwrap();
+        let parsed = tree::Path::new(path).unwrap();
+        assert_eq!(message.select(path).unwrap(), [expected.clone()]);
+        assert_eq!(message.select_at(&parsed).unwrap(), [expected]);
+        assert_eq!(
+            message
+                .select_at(&tree::Path::new("/nas").unwrap())
+                .unwrap(),
+            [message.to_tree()]
+        );
+    }
+}
+
+#[cfg(feature = "tree")]
+#[test]
 fn tree_diagnostics_distinguish_fields_and_values_without_parsing_text() {
     use oxirush_nas::{TreeErrorKind::*, paths, tree};
     for (tree, kind, member, path) in [

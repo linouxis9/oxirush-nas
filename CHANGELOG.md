@@ -111,6 +111,9 @@ A decoded message now borrows the received octets, so decoding copies less. See
 
 ### Fixed
 
+- `select_at()` handles EPS SERVICE REQUEST and EMM TRANSPORT. Selecting a top-level
+  IE's octets no longer builds the tree of its value or converts the result twice.
+
 - `validate()` checks the EAP packet shape and the codes allowed in its NAS message.
   Malformed packets remain available as octets for inspection.
 
