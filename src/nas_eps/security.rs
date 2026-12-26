@@ -1573,6 +1573,30 @@ mod tests {
     /// deciphered, which `unprotect_raw` gives: the receiver has both from
     /// one NAS COUNT. The octets of an EMM TRANSPORT are its data container.
     #[test]
+    fn protected_attach_accept_keeps_the_inner_message() {
+        let plain =
+            hex::decode("07420121060002f839000100155201c101090908696e7465726e657405010a000001")
+                .unwrap();
+        let accept = Message::decode(&plain).unwrap();
+        assert!(matches!(
+            accept,
+            Message::Emm(_, EmmMessage::AttachAccept(_))
+        ));
+        assert!(accept.validate().is_empty());
+        let header = SecurityHeaderType::IntegrityProtectedAndCiphered;
+        let wire = context()
+            .protect(&accept, header, Direction::Downlink)
+            .unwrap();
+        let verified = context().unprotect(&wire, Direction::Downlink).unwrap();
+        assert_eq!(verified.plain, plain);
+        assert_eq!(verified.message, accept);
+        assert_eq!(
+            hex::encode(wire),
+            "27c90952d500deb5e3760a28f0eb1367191ed6608ca313644c686023d0b4d64b645aa108a8134e4a"
+        );
+    }
+
+    #[test]
     fn a_verified_message_carries_its_plain_octets() {
         let message = Message::new_emm(EmmStatus::new(EmmCause::new(3)));
         let plain = message.encode().unwrap();
