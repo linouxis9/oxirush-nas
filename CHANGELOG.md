@@ -128,6 +128,9 @@ A decoded message now borrows the received octets, so decoding copies less. See
 - `answer_to()` reports cause #100 for a reserved conditional PDU session ID in
   DL NAS TRANSPORT and CONTROL PLANE SERVICE REQUEST, or a reserved EPS CSFB response.
 
+- Tracking area and service area list builders and sender checks reject reserved
+  TACs, including codes inside a consecutive range. Received lists keep their octets.
+
 - APN and DNN builders and sender checks reject reserved network identifiers and
   enforce their 63-octet encoded limit. Decoding still accepts complete labels.
 

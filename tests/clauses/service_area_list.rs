@@ -157,17 +157,19 @@ fn a_ue_takes_the_first_16_tais_and_ignores_the_octets_after_them() {
 }
 
 #[test]
-fn consecutive_tacs_end_at_the_last_tac_of_24_bits() {
+fn consecutive_tacs_must_be_assignable_and_fit_in_24_bits() {
     let plmn = plmn();
     let consecutive = |first_tac, count| {
         ServiceAreaList::from_consecutive_tacs(Allowed::Allowed, &plmn, first_tac, count)
     };
+    assert!(consecutive(0, 1).is_err());
     assert_eq!(
-        consecutive(0, 1).unwrap().value,
-        hex::decode("2002f839000000").unwrap()
+        consecutive(1, 1).unwrap().value,
+        hex::decode("2002f839000001").unwrap()
     );
     assert!(consecutive(0x00ff_ffff, 1).is_ok());
-    assert!(consecutive(0x00ff_fffe, 2).is_ok());
+    assert!(consecutive(0x00ff_fffd, 3).is_err());
+    assert!(consecutive(0x00ff_fffe, 2).is_err());
     assert!(consecutive(0x00ff_ffff, 2).is_err());
     assert!(consecutive(u32::MAX, 1).is_err());
     assert!(consecutive(u32::MAX, 16).is_err());

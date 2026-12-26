@@ -1836,7 +1836,7 @@ impl TrackingAreaIdentity<'_> {
     /// Creates a TAI from a PLMN and a TAC of 24 bits. 000000 and FFFFFE are
     /// errors: they mean a deleted TAI.
     pub fn from_plmn_tac(plmn: &Plmn, tac: u32) -> core::result::Result<Self, ValueError> {
-        if matches!(tac, 0x00ff_fffe | 0 | 0x0100_0000..) {
+        if !Tai5gs::is_assignable_tac(tac) {
             let assigned = "a TAC of 24 bits other than 0 and 0xfffffe, which mark a deleted TAI";
             return Err(ValueError::value("tac", tac, assigned));
         }
@@ -8426,11 +8426,7 @@ fn tai_list_value_is_received(value: &[u8]) -> bool {
 }
 
 fn tai_list_value_is_well_formed(value: &[u8]) -> bool {
-    if value.is_empty() {
-        return false;
-    }
-    let parsed = TrackingAreaIdentityList::new(value).entries();
-    TrackingAreaIdentityList::from_entries(&parsed).is_ok_and(|canonical| canonical.value == value)
+    TrackingAreaIdentityList::new(value).is_well_formed()
 }
 
 /// The S-NSSAIs that a configured NSSAI holds at most (§9.11.3.87).
@@ -10169,8 +10165,8 @@ impl ServiceAreaList<'_> {
 
     /// The sender rule that [`Self::is_well_formed`] checks, as `validate()` says it.
     pub(crate) const SENDER_RULE: &'static str =
-        "complete partial lists of tracking areas, as `from_entries` writes them";
-    /// Returns whether a sender may send this value: one Allowed type.
+        "complete partial lists with assignable TACs and one allowed or non-allowed type";
+    /// Returns whether the partial lists have one type and assignable TACs.
     pub fn is_well_formed(&self) -> bool {
         let entries = self.entries();
         self.receiver_prefix_length() == Some(self.value.len())
@@ -10238,7 +10234,8 @@ impl ServiceAreaList<'_> {
     ///
     /// The lists have 1 to 16 tracking areas and the same "allowed" type. A
     /// list of the type "11", which is every tracking area of a PLMN, must be
-    /// an allowed one.
+    /// an allowed one. The network must be able to assign every tracking
+    /// area code in the list, including the codes inside a range.
     pub fn from_entries(
         entries: &[ServiceAreaListEntry],
     ) -> core::result::Result<Self, ValueError> {
@@ -10268,10 +10265,18 @@ impl ServiceAreaList<'_> {
                 Ok(non_allowed << 7 | list_type << 5 | (count - 1) as u8)
             };
 
-        // A TAC of three octets.
-        let tac24 = |member: &'static str, tac: u32| match tac {
-            0..=0x00ff_ffff => Ok([(tac >> 16) as u8, (tac >> 8) as u8, tac as u8]),
-            _ => Err(ValueError::value(member, tac, "a TAC of 24 bits")),
+        let tac24 = |member: &'static str, tac: u32| {
+            if tac > 0x00ff_ffff {
+                return Err(ValueError::value(member, tac, "a TAC of 24 bits"));
+            }
+            if !Tai5gs::is_assignable_tac(tac) {
+                return Err(ValueError::value(
+                    member,
+                    tac,
+                    "an assignable tracking area code",
+                ));
+            }
+            Ok([(tac >> 16) as u8, (tac >> 8) as u8, tac as u8])
         };
         let mut value = Vec::new();
         let mut total_tais = 0usize;
@@ -10296,7 +10301,9 @@ impl ServiceAreaList<'_> {
                     // The first TAC has 24 bits, so that the last one is counted
                     // without overflow.
                     let first = tac24("first-tac", *first_tac).map_err(at)?;
-                    tac24("first-tac", first_tac + u32::from(*count) - 1).map_err(at)?;
+                    for offset in 1..u32::from(*count) {
+                        tac24("first-tac", first_tac + offset).map_err(at)?;
+                    }
                     total_tais += usize::from(*count);
                     value.push(header("count", 1, usize::from(*count)).map_err(at)?);
                     value.extend_from_slice(&plmn.to_nas_octets());
@@ -10306,6 +10313,7 @@ impl ServiceAreaList<'_> {
                     total_tais += tais.len();
                     value.push(header("tais", 2, tais.len()).map_err(at)?);
                     for tai in tais {
+                        tac24("tac", tai.tac()).map_err(at)?;
                         value.extend_from_slice(&tai.to_nas_octets());
                     }
                 }
@@ -13946,8 +13954,7 @@ impl ExtendedLadnInformation<'_> {
 
     fn is_well_formed(&self) -> bool {
         let entries = self.entries();
-        entries.iter().all(|entry| entry.tai_list.is_well_formed())
-            && Self::from_entries(&entries).is_ok_and(|ie| ie.value == self.value)
+        Self::from_entries(&entries).is_ok_and(|ie| ie.value == self.value)
     }
     /// Returns the entries before the first malformed one.
     pub fn entries(&self) -> Vec<ExtendedLadnInformationEntry> {
@@ -14013,7 +14020,12 @@ impl ExtendedLadnInformation<'_> {
             if !entry.s_nssai.is_well_formed() {
                 return Err(at(ValueError::combination("s-nssai", S_NSSAI_LENGTHS)));
             }
-            sized("tai-list", "octets", entry.tai_list.value.len(), 0, 255).map_err(at)?;
+            if !entry.tai_list.is_well_formed() {
+                return Err(at(ValueError::combination(
+                    "tai-list",
+                    TrackingAreaIdentityList::SENDER_RULE,
+                )));
+            }
             value.push(entry.dnn.value.len() as u8);
             value.extend_from_slice(&entry.dnn.value);
             value.push(entry.s_nssai.value.len() as u8);

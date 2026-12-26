@@ -1823,19 +1823,26 @@ macro_rules! tai_list_ie {
                 self.receiver_prefix_length().is_some()
             }
 
+            // The count is in 1..=16. Check the entire range because its
+            // endpoints can straddle the reserved penultimate code.
+            fn assigned_range(first: $tac, count: usize) -> bool {
+                first.checked_add((count - 1) as $tac)
+                    .is_some_and(|last| (first..=last).all($tai::is_assignable_tac))
+            }
+
             /// The sender rule that [`Self::is_well_formed`] checks, as `validate()` says it.
-            pub(crate) const SENDER_RULE: &'static str = "one to sixteen tracking areas, in partial lists as `from_entries` writes them";
+            pub(crate) const SENDER_RULE: &'static str = "one to sixteen tracking areas with assignable TACs in complete partial lists";
             /// Returns whether a sender may send this value: 1 to 16 tracking
-            /// areas in complete partial lists.
+            /// areas in complete partial lists. Each TAC must be assignable.
             pub fn is_well_formed(&self) -> bool {
                 use crate::common::ts24301::MAX_TAI_LIST_ELEMENTS;
-                // The octets that `from_entries` writes of what `entries`
-                // reads, read once: a header with its spare bit 0, a list
-                // type, and a count of 1 to 16 that keeps the list at 16
-                // tracking areas; valid PLMNs; a range whose last TAC fits;
-                // nothing after the last partial list.
+                // Apply the same rules as `from_entries` in one pass.
+                // The high bit of the header is spare. Each partial list
+                // must end within the input and keep the total at most 16.
                 let data = self.value.as_slice();
                 let plmn = |at: usize| data.get(at..at + 3).and_then(crate::common::plmn_at);
+                let assigned = |at: usize| data.get(at..at + $tac_len)
+                    .is_some_and(|raw| $tai::is_assignable_tac(Self::tac_at(raw)));
                 let (mut pos, mut total) = (0usize, 0usize);
                 while let Some(&header) = data.get(pos) {
                     let (list_type, field) = (header >> 5, usize::from(header & 0x1f));
@@ -1850,36 +1857,42 @@ macro_rules! tai_list_ie {
                             if plmn(pos).is_none() {
                                 return false;
                             }
-                            pos += 3 + $tac_len * count;
+                            pos += 3;
+                            for _ in 0..count {
+                                if !assigned(pos) {
+                                    return false;
+                                }
+                                pos += $tac_len;
+                            }
                         }
                         1 => {
                             let Some(first) = data.get(pos + 3..pos + 3 + $tac_len) else {
                                 return false;
                             };
-                            let last = u64::from(Self::tac_at(first)) + count as u64 - 1;
-                            if plmn(pos).is_none() || last > u64::from(TaiListEntry::MAX_TAC) {
+                            if plmn(pos).is_none() || !Self::assigned_range(Self::tac_at(first), count) {
                                 return false;
                             }
                             pos += 3 + $tac_len;
                         }
                         _ => {
                             for _ in 0..count {
-                                if plmn(pos).is_none() {
+                                if plmn(pos).is_none() || !assigned(pos + 3) {
                                     return false;
                                 }
                                 pos += 3 + $tac_len;
                             }
                         }
                     }
-                    if pos > data.len() {
-                        return false;
-                    }
                 }
                 total > 0
             }
 
-            /// Creates the IE from partial lists with 1 to 16 tracking areas in
-            /// all.
+            /// Creates a list of 1 to 16 tracking areas.
+            ///
+            /// # Errors
+            ///
+            /// Rejects empty or oversized lists and ranges containing a
+            /// reserved TAC. A reserved TAC can still be decoded.
             pub fn from_entries(
                 entries: &[TaiListEntry],
             ) -> core::result::Result<Self, crate::common::ValueError> {
@@ -1891,6 +1904,9 @@ macro_rules! tai_list_ie {
                 let push_tac = |value: &mut Vec<u8>, tac: $tac| {
                     if u64::from(tac) > u64::from(TaiListEntry::MAX_TAC) {
                         return Err(ValueError::value("tac", tac, "a TAC of 24 bits"));
+                    }
+                    if !$tai::is_assignable_tac(tac) {
+                        return Err(ValueError::value("tac", tac, "an assignable tracking area code"));
                     }
                     let octets = <$tac>::to_be_bytes(tac);
                     value.extend_from_slice(&octets[octets.len() - $tac_len..]);
@@ -1916,9 +1932,8 @@ macro_rules! tai_list_ie {
                             count: tacs,
                         } => {
                             within_usize("count", *tacs, 1, MAX_TAI_LIST_ELEMENTS).map_err(at)?;
-                            let last = u64::from(*first_tac) + *tacs as u64 - 1;
-                            if last > u64::from(TaiListEntry::MAX_TAC) {
-                                let fits = "a TAC with which the last TAC of the range fits";
+                            if !Self::assigned_range(*first_tac, *tacs) {
+                                let fits = "a range of assignable tracking area codes";
                                 return Err(at(ValueError::value("first-tac", *first_tac, fits)));
                             }
                             value.push(0x20 | (*tacs - 1) as u8);

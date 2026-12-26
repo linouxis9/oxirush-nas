@@ -125,3 +125,13 @@ fn the_sender_checks_a_ladn_dnn_but_the_receiver_keeps_the_labels() {
     let error = ExtendedLadnInformation::from_entries(&entries).unwrap_err();
     assert_eq!((error.entry, error.member), (Some(0), "dnn"));
 }
+
+#[test]
+fn an_extended_ladn_needs_an_assignable_tracking_area() {
+    let raw = octets(&format!("{DNN} 01 01 07 00 02f839 fffffe"));
+    assert_eq!(received(&raw).len(), 1);
+    let entries = ExtendedLadnInformation::new(raw).entries();
+    assert_eq!(entries.len(), 1);
+    let error = ExtendedLadnInformation::from_entries(&entries).unwrap_err();
+    assert_eq!((error.entry, error.member), (Some(0), "tai-list"));
+}

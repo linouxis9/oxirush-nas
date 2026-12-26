@@ -140,3 +140,116 @@ fn sender_checks_apn_and_dnn_without_losing_received_labels() {
         );
     }
 }
+
+/// TS 23.003 §§19.4.2.3 and 28.6 reserve zero and the code immediately
+/// below the all-ones value. A range must not contain either code.
+#[test]
+fn assigned_tracking_areas_exclude_reserved_codes_in_both_systems() {
+    use oxirush_nas::{
+        Validate,
+        identity::{Plmn, Tai5gs, TaiEps},
+        nas_5gs as f, nas_eps as e,
+    };
+    let plmn = Plmn::new("208", "93").unwrap();
+    for (code, valid) in [
+        (0, false),
+        (1, true),
+        (0xff_fffd, true),
+        (0xff_fffe, false),
+        (0xff_ffff, true),
+    ] {
+        assert_eq!(
+            f::TrackingAreaIdentityList::from_plmn_tacs(&plmn, &[code]).is_ok(),
+            valid
+        );
+        let identity = Tai5gs::new(plmn, code).unwrap();
+        assert_eq!(
+            f::TrackingAreaIdentityList::from_tais(&[identity]).is_ok(),
+            valid
+        );
+        assert_eq!(
+            f::ServiceAreaList::from_different_plmns(
+                f::ServiceAreaListAllowedType::Allowed,
+                &[identity]
+            )
+            .is_ok(),
+            valid
+        );
+        for kind in [0x00, 0x20, 0x40] {
+            let mut wire = hex::decode("7e004201015407").unwrap();
+            wire.push(kind);
+            wire.extend_from_slice(&identity.to_nas_octets());
+            let service = f::ServiceAreaList::new(&wire[7..]);
+            assert!(service.receiver_syntax_is_valid());
+            assert_eq!(service.is_well_formed(), valid);
+            let received = f::Message::decode(&wire).unwrap();
+            assert!(received.unknown_ies().is_empty());
+            assert_eq!(received.encode().unwrap(), wire);
+            assert_eq!(
+                !received.validate().iter().any(|e| e.field == "tai_list"),
+                valid
+            );
+        }
+    }
+    for (code, valid) in [
+        (0, false),
+        (1, true),
+        (0xfffd, true),
+        (0xfffe, false),
+        (0xffff, true),
+    ] {
+        assert_eq!(
+            e::TrackingAreaIdentityList::from_plmn_tacs(&plmn, &[code]).is_ok(),
+            valid
+        );
+        let identity = TaiEps::new(plmn, code);
+        assert_eq!(
+            e::TrackingAreaIdentityList::from_tais(&[identity]).is_ok(),
+            valid
+        );
+        for kind in [0x00, 0x20, 0x40] {
+            let mut wire = hex::decode("0749015406").unwrap();
+            wire.push(kind);
+            wire.extend_from_slice(&identity.to_nas_octets());
+            let received = e::Message::decode(&wire).unwrap();
+            assert!(received.unknown_ies().is_empty());
+            assert_eq!(received.encode().unwrap(), wire);
+            assert_eq!(
+                !received.validate().iter().any(|e| e.field == "tai_list"),
+                valid
+            );
+        }
+    }
+    for (first, count, valid) in [
+        (0xfd, 1, true),
+        (0xfd, 2, false),
+        (0xfd, 3, false),
+        (0xff, 1, true),
+        (0xff, 2, false),
+    ] {
+        assert_eq!(
+            e::TrackingAreaIdentityList::from_consecutive_tacs(&plmn, 0xff00 | first, count)
+                .is_ok(),
+            valid
+        );
+        assert_eq!(
+            f::TrackingAreaIdentityList::from_consecutive_tacs(
+                &plmn,
+                0xff_ff00 | u32::from(first),
+                count
+            )
+            .is_ok(),
+            valid
+        );
+        let header = 0x20 | (count as u8 - 1);
+        let mut raw = vec![header, 0x02, 0xf8, 0x39, 0xff, first as u8];
+        let eps = e::TrackingAreaIdentityList::new(raw.as_slice());
+        assert!(eps.receiver_syntax_is_valid());
+        assert_eq!(eps.is_well_formed(), valid);
+        raw.insert(4, 0xff);
+        let fgs = f::TrackingAreaIdentityList::new(raw.as_slice());
+        assert!(fgs.receiver_syntax_is_valid());
+        assert_eq!(fgs.is_well_formed(), valid);
+        assert_eq!(f::ServiceAreaList::new(raw).is_well_formed(), valid);
+    }
+}
