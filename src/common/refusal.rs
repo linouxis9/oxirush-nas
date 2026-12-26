@@ -119,7 +119,8 @@ impl Refusal {
 
     /// Returns the member or name that caused the error, when known.
     ///
-    /// An error in a sensitive field can omit the supplied name.
+    /// An error in a sensitive field omits names supplied by the caller.
+    /// A missing field has a name from the schema, which is safe to report.
     pub fn member(&self) -> Option<&str> {
         self.0.member.as_deref()
     }
@@ -146,7 +147,10 @@ impl Refusal {
 
     #[cold]
     pub(crate) fn missing(kind: TreeErrorKind, name: &str) -> Self {
-        Self::from(format!("missing `{name}`")).named(kind, name)
+        // The name is part of the schema even when the value is sensitive.
+        let mut detail = Self::from(format!("missing `{name}`")).classified(kind);
+        detail.0.member = Some(name.to_owned());
+        detail
     }
 
     #[cold]

@@ -1646,3 +1646,35 @@ fn the_direction_selects_the_eps_detach_request_and_its_diagnostic() {
         [7, 0x45, 1]
     );
 }
+
+/// A PCO can contain sensitive values. A required field name comes from
+/// the codec and is safe to report even when the value itself is hidden.
+#[cfg(feature = "tree")]
+#[test]
+fn a_missing_pco_member_is_a_schema_name_even_in_a_sensitive_ie() {
+    use oxirush_nas::{TreeErrorKind, tree};
+    let wire = hex::decode("5201c101090908696e7465726e657405010a000001").unwrap();
+    let message = e::Message::decode(&wire).unwrap();
+    for field in [
+        "protocol-configuration-options",
+        "extended-protocol-configuration-options",
+    ] {
+        let mut written = message.to_tree();
+        written[field] = tree!([{"s-nssai": {"sst": 1}}]);
+        let Error::Tree(error) = e::Message::from_tree(written.clone()).unwrap_err() else {
+            panic!("expected a tree diagnostic")
+        };
+        assert_eq!(error.kind(), TreeErrorKind::MissingMember);
+        assert_eq!(error.member(), Some("plmn"));
+        assert_eq!(error.path(), format!("/nas/{field}/0/s-nssai"));
+
+        let marker = "unexpected-sensitive-value";
+        written[field][0]["s-nssai"][marker] = tree!(true);
+        let Error::Tree(error) = e::Message::from_tree(written).unwrap_err() else {
+            panic!("expected a tree diagnostic")
+        };
+        assert_eq!(error.kind(), TreeErrorKind::UnknownMember);
+        assert!(error.member().is_none());
+        assert!(!format!("{error} {error:?}").contains(marker));
+    }
+}
