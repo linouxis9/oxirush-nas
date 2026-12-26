@@ -25,6 +25,8 @@ A decoded message now borrows the received octets, so decoding copies less. See
 
 ### Added
 
+- `Message::ignored_ies()` pairs each skipped IE with its reason in wire order.
+
 - `OwnedMessage::decode_owned()` and `decode_owned_with()`: decode a message to keep.
 - `into_owned()` on every message and IE that borrows, and an alias for each such type:
   `OwnedMessage`, `OwnedRegistrationRequest`, `OwnedDnn`. They are `Send + 'static`.

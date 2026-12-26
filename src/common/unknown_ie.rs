@@ -304,9 +304,13 @@ impl IeOrder {
 
 /// Why a known optional IE was ignored by the receiver.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum IgnoredIeReason {
+#[non_exhaustive]
+pub enum IgnoredIeReason {
+    /// The IE was malformed or cut short.
     Malformed,
+    /// Another occurrence of the IE came first.
     Repeated,
+    /// An IE from a later row of the message table came first.
     OutOfSequence,
 }
 
@@ -320,8 +324,8 @@ crate::common::readable::readable!(
 );
 
 impl IgnoredIeReason {
-    /// The reason in a word.
-    pub(crate) fn name(self) -> &'static str {
+    /// Returns the reason as shown in the message.
+    pub fn name(self) -> &'static str {
         match self {
             Self::Repeated => "repeated",
             Self::Malformed => "malformed",

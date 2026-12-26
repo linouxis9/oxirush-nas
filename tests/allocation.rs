@@ -125,5 +125,7 @@ fn a_message_of_thousands_of_unknown_ies_takes_little_more_than_its_octets() {
     octets.resize(20_000, 0x85);
     let (taken, message) = allocated(|| Message::decode(&octets).unwrap());
     assert_eq!(message.unknown_ies().len(), 19_997);
+    let (extra, count) = allocated(|| message.ignored_ies().count());
+    assert_eq!((extra, count), (0, 19_997));
     assert!(taken < 16 * octets.len(), "{taken}");
 }

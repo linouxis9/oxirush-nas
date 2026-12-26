@@ -75,12 +75,7 @@ impl TreeMessage for Message<'_> {
     }
 
     fn body(&self) -> Option<&dyn crate::common::MessageBody> {
-        match self {
-            Self::Emm(_, message) => Some(message.body()),
-            Self::Esm(_, message) => Some(message.body()),
-            Self::SecurityProtected(_, inner) => inner.body(),
-            Self::ServiceRequest(_) | Self::EmmTransport(_) | Self::Opaque(_) => None,
-        }
+        Self::body(self)
     }
 
     fn body_mut(&mut self) -> Option<&mut dyn crate::common::MessageBody> {

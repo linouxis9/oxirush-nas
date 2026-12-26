@@ -554,6 +554,24 @@ impl SenderFindings {
     }
 }
 
+/// Pair each retained IE with its recorded reason. Entries for known
+/// fields have no corresponding item in the raw list.
+pub(crate) fn ignored_ies(
+    body: Option<&dyn MessageBody>,
+) -> impl Iterator<Item = (UnknownIe<'_>, Option<IgnoredIeReason>)> {
+    let mut reasons = body
+        .into_iter()
+        .flat_map(|body| body.ie_order().iter())
+        .filter_map(|entry| match entry {
+            Placed::Known(_) => None,
+            Placed::Ignored(reason) => Some(Some(reason)),
+            Placed::Unknown => Some(None),
+        });
+    body.into_iter()
+        .flat_map(|body| body.unknown_ies().iter())
+        .map(move |ie| (ie, reasons.next().flatten()))
+}
+
 /// What the message enums use of every message struct, so that each enum
 /// lists its variants once. `nas_message!` implements it.
 pub(crate) trait MessageBody: crate::common::Encode + crate::common::Validate {
@@ -562,6 +580,8 @@ pub(crate) trait MessageBody: crate::common::Encode + crate::common::Validate {
     fn show(&self, f: &mut core::fmt::Formatter<'_>, carried: bool) -> core::fmt::Result;
     /// Unknown IEs and ignored known IEs, as decoded.
     fn unknown_ies(&self) -> &UnknownIes;
+    /// The wire order and the reasons for skipping optional IEs.
+    fn ie_order(&self) -> &IeOrder;
     /// Findings on the optional IEs that a receiver ignores.
     fn ie_order_findings(&self) -> Vec<ValidationError>;
     /// Whether `encode_into` takes the IEs to which the message table gives
@@ -956,6 +976,9 @@ macro_rules! nas_message {
             }
             fn unknown_ies(&self) -> &UnknownIes {
                 &self.unknown_ies
+            }
+            fn ie_order(&self) -> &crate::common::IeOrder {
+                &self.optional_ie_order
             }
             fn ie_order_findings(&self) -> Vec<crate::common::ValidationError> {
                 Self::ie_order_findings(self)

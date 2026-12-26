@@ -286,3 +286,39 @@ fn replacing_raw_ies_preserves_the_iei_of_an_earlier_release() {
     message.set_ie("unknown-ies", None).unwrap();
     assert_eq!(message.encode().unwrap(), input);
 }
+
+#[test]
+fn raw_ie_reasons_follow_wire_order_in_both_systems() {
+    use oxirush_nas::IgnoredIeReason::{Malformed, OutOfSequence, Repeated};
+    let wire = hex::decode("7e01aabbccdd057e0044161601216a01055f01225f01233a").unwrap();
+    let message = nas_5gs::Message::decode(&wire).unwrap();
+    let reasons: Vec<_> = message
+        .ignored_ies()
+        .map(|(ie, why)| (ie.iei, why))
+        .collect();
+    assert_eq!(
+        reasons,
+        [
+            (0x6a, None),
+            (0x5f, Some(OutOfSequence)),
+            (0x5f, Some(Repeated)),
+            (0x3a, Some(Malformed))
+        ]
+    );
+
+    let wire = hex::decode("17aabbccdd05074b16a16a01055f01225f01231c").unwrap();
+    let message = nas_eps::Message::decode(&wire).unwrap();
+    let reasons: Vec<_> = message
+        .ignored_ies()
+        .map(|(ie, why)| (ie.iei, why))
+        .collect();
+    assert_eq!(
+        reasons,
+        [
+            (0x6a, None),
+            (0x5f, Some(OutOfSequence)),
+            (0x5f, Some(Repeated)),
+            (0x1c, Some(Malformed))
+        ]
+    );
+}

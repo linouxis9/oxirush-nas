@@ -71,7 +71,7 @@ pub(crate) use labels::{
 };
 pub(crate) use message_macros::{
     IeiIndex, IeiTable, MessageBody, OptionalPart, SenderFindings, decode_mandatory_ie,
-    decode_optional_ies, iei_index, invalid_ie, nas_message, nas_message_empty,
+    decode_optional_ies, iei_index, ignored_ies, invalid_ie, nas_message, nas_message_empty,
     nas_message_impl_default, nas_messages,
 };
 pub use oxirush_utils::fields::Octets;
@@ -82,9 +82,9 @@ pub(crate) use security::{Core, Keys, NextCount, System, short_header};
 #[cfg(feature = "security")]
 pub use security::{MAX_REPLAY_WINDOW, replayed_count};
 pub(crate) use unknown_ie::{
-    IeOrder, IgnoredIe, IgnoredIeReason, NO_UNKNOWN_IES, Placed, generic_ie_length, table_iei,
+    IeOrder, IgnoredIe, NO_UNKNOWN_IES, Placed, generic_ie_length, table_iei,
 };
-pub use unknown_ie::{UnknownIe, UnknownIes, UnknownIesIter};
+pub use unknown_ie::{IgnoredIeReason, UnknownIe, UnknownIes, UnknownIesIter};
 pub(crate) use validate::{
     Bounded, IeRules, ReceiverSyntaxCheck, ie_rules, joined, octet_range, with_optional_ie_checks,
 };

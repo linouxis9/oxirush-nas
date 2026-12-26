@@ -2021,11 +2021,26 @@ impl<'a> Message<'a> {
     /// Returns the IEs that the decoder did not read, also of a message inside
     /// a security header. See [`GmmMessage::unknown_ies`].
     pub fn unknown_ies(&self) -> &UnknownIes {
-        match self {
-            Self::Gmm(_, message) => message.unknown_ies(),
-            Self::Gsm(_, message) => message.unknown_ies(),
-            Self::SecurityProtected(_, inner) => inner.unknown_ies(),
-            Self::Opaque(_) => &crate::common::NO_UNKNOWN_IES,
+        self.body()
+            .map_or(&crate::common::NO_UNKNOWN_IES, |body| body.unknown_ies())
+    }
+
+    /// Returns the raw IEs in wire order and why the decoder skipped each one.
+    ///
+    /// An unknown IEI or a raw IE added by hand has no recorded reason.
+    /// After changing fields directly, decode the edited bytes to inspect
+    /// what a new receiver ignores.
+    pub fn ignored_ies(
+        &self,
+    ) -> impl Iterator<Item = (crate::UnknownIe<'_>, Option<crate::IgnoredIeReason>)> {
+        crate::common::ignored_ies(self.body())
+    }
+
+    pub(crate) fn body(&self) -> Option<&dyn crate::common::MessageBody> {
+        match self.innermost() {
+            Self::Gmm(_, message) => Some(message.body()),
+            Self::Gsm(_, message) => Some(message.body()),
+            Self::SecurityProtected(..) | Self::Opaque(_) => None,
         }
     }
 
