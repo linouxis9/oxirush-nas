@@ -1262,3 +1262,96 @@ fn the_esm_sender_checks_the_pti_of_bearer_requests() {
         }
     }
 }
+
+/// A reserved identity in a required 5GMM IE is a conditional IE error.
+/// The reserved identity rule for the 5GSM header does not apply here.
+#[test]
+fn the_first_required_conditional_ie_must_be_syntactically_correct() {
+    use oxirush_nas::Direction::Downlink;
+    for (wire, expected) in [
+        ("7e0068080001aa", "7e006464"),
+        ("7e0068080001aa12", "7e006464"),
+        ("7e0068080001aa1210", "7e006464"),
+        ("7e0068080001aa12ff1205", "7e006464"),
+        ("7e0068080001aa12051210", ""),
+        ("7e0068080001aa120512", ""),
+        ("7e0068080001aa120f", ""),
+        ("7e00680100042e0501d61210", "7e006464"),
+        ("7e0068080001aa1210030100", "7e006460"),
+        // TS 24.007 §11.4.1 allows ignoring an unnecessary IE.
+        ("7e00680200030901001210", ""),
+        ("7e006802000309010012", ""),
+    ] {
+        let wire = hex::decode(wire).unwrap();
+        let received = f::Message::decode(&wire);
+        assert_eq!(received.as_ref().unwrap().encode().unwrap(), wire);
+        let reply = f::Message::answer_to(&wire, &received, Downlink);
+        assert_eq!(
+            reply
+                .map(|reply| hex::encode(reply.encode().unwrap()))
+                .unwrap_or_default(),
+            expected,
+            "{}",
+            hex::encode(wire)
+        );
+    }
+    for (wire, expected) in [
+        ("074e275b", "076064"),
+        ("074e275b215b", ""),
+        ("074e095b", ""),
+    ] {
+        let wire = hex::decode(wire).unwrap();
+        let received = e::Message::decode(&wire);
+        assert_eq!(received.as_ref().unwrap().encode().unwrap(), wire);
+        let reply = e::Message::answer_to(&wire, &received, Downlink);
+        assert_eq!(
+            reply
+                .map(|reply| hex::encode(reply.encode().unwrap()))
+                .unwrap_or_default(),
+            expected,
+            "{}",
+            hex::encode(wire)
+        );
+    }
+}
+
+/// A network may report a syntax error in a required or permitted
+/// conditional IE (§7.7.2). UL NAS TRANSPORT has its own routing rule.
+#[test]
+fn conditional_uplink_syntax_respects_the_message_procedure() {
+    use oxirush_nas::Direction::Uplink;
+    for (wire, expected) in [
+        ("7e004f01887b0001aa1210", "7e006464"),
+        ("7e004f01887b0001aa12051210", ""),
+        ("7e0067080001aa1210", ""),
+    ] {
+        let wire = hex::decode(wire).unwrap();
+        let received = f::Message::decode(&wire);
+        let reply = f::Message::answer_to(&wire, &received, Uplink);
+        assert!(received.is_ok());
+        assert_eq!(
+            reply
+                .map(|reply| hex::encode(reply.encode().unwrap()))
+                .unwrap_or_default(),
+            expected
+        );
+    }
+    for (response, expected) in [
+        ("b2", "076064"),
+        ("b7b1", "076064"),
+        ("b1b2", ""),
+        ("b8", ""),
+        ("b9", ""),
+    ] {
+        let wire = hex::decode(format!("074c0105f412345678{response}")).unwrap();
+        let received = e::Message::decode(&wire);
+        let reply = e::Message::answer_to(&wire, &received, Uplink);
+        assert!(received.is_ok());
+        assert_eq!(
+            reply
+                .map(|reply| hex::encode(reply.encode().unwrap()))
+                .unwrap_or_default(),
+            expected
+        );
+    }
+}

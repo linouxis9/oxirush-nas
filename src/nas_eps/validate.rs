@@ -428,10 +428,12 @@ impl Validate for AuthenticationRequest<'_> {
 }
 
 impl ExtendedServiceRequest<'_> {
-    /// Whether the message has the CSFB response, its conditional IE, with a
-    /// service type that excludes it (TS 24.301 §8.2.15.2).
+    /// A CSFB response must be allowed by the service type and use an
+    /// assigned code (TS 24.301 §§7.7.2, 8.2.15.2 and 9.9.3.5).
     pub(crate) fn has_conditional_ie_error(&self) -> bool {
-        self.csfb_response.is_some() && self.service_type.value & 0x0f != 1
+        self.csfb_response.as_ref().is_some_and(|response| {
+            self.service_type.value & 0x0f != 1 || response.accepted().is_none()
+        })
     }
 }
 
@@ -444,7 +446,7 @@ impl Validate for ExtendedServiceRequest<'_> {
             self.m_tmsi.as_tmsi().is_some() && self.m_tmsi.is_well_formed(),
             "an M-TMSI as TS 24.008 §10.5.1.4 codes it",
         );
-        if self.has_conditional_ie_error() {
+        if self.csfb_response.is_some() && self.service_type.value & 0x0f != 1 {
             errors.push(ValidationError {
                 severity: Severity::Error,
                 field: "csfb_response",

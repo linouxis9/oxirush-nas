@@ -103,6 +103,9 @@ A decoded message now borrows the received octets, so decoding copies less. See
 
 ### Fixed
 
+- `answer_to()` reports cause #100 for a reserved conditional PDU session ID in
+  DL NAS TRANSPORT and CONTROL PLANE SERVICE REQUEST, or a reserved EPS CSFB response.
+
 - `validate()` checks the PTI of 5GSM authentication, replies to UE requests,
   remote UE reports and EPS default bearer activation.
 

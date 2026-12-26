@@ -2504,8 +2504,12 @@ impl<'a> Message<'a> {
     /// | `UlNasTransport`, `DlNasTransport` | no PDU session ID, for the payload "N1 SM information" or "CIoT user data container" (§8.2.10.2, §8.2.11.2) |
     /// | `ControlPlaneServiceRequest` | no PDU session ID, for the payload "CIoT user data container" (§8.2.30.5) |
     ///
-    /// A PDU session ID that the message does not need is not an error. A
-    /// network can process a message with a conditional IE error (§7.7.2).
+    /// A required ID above 15 also gives cause #100 in DL NAS TRANSPORT
+    /// and CONTROL PLANE SERVICE REQUEST. UL NAS TRANSPORT has its own
+    /// forwarding rule for a reserved ID (§7.3.2).
+    ///
+    /// An unnecessary PDU session ID is ignored. A network can process a
+    /// message with a conditional IE error (§7.7.2).
     pub fn answer_to(
         octets: &[u8],
         received: &Result<Self>,
@@ -2552,8 +2556,8 @@ impl<'a> Message<'a> {
         }
     }
 
-    /// Whether a plain message lacks a conditional IE that its other IEs
-    /// make due (TS 24.007 §11.2.5). No table of a 5GSM message has one.
+    /// Whether a plain message has a conditional IE error. No 5GSM message
+    /// has a conditional IE (TS 24.007 §11.2.5).
     fn has_conditional_ie_error(&self) -> bool {
         let Self::Gmm(_, message) = self else {
             return false;

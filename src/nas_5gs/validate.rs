@@ -1214,15 +1214,20 @@ impl Validate for UlNasTransport<'_> {
 }
 
 impl DlNasTransport<'_> {
-    /// Whether the message lacks the PDU session ID, its conditional IE,
-    /// that its payload container type
-    /// makes due (TS 24.501 §8.2.11.2).
+    /// A required PDU session ID must be present and syntactically valid
+    /// (TS 24.501 §§7.7.2, 8.2.11.2 and 9.11.3.41).
     pub(crate) fn has_conditional_ie_error(&self) -> bool {
         matches!(
             self.payload_container_type.kind(),
             PayloadContainerKind::N1SmInformation | PayloadContainerKind::CIoT
-        ) && self.pdu_session_id.is_none()
+        ) && missing_or_reserved(self.pdu_session_id.as_ref())
     }
+}
+
+// TS 24.007 Table 11.2.3.1b.1 and §11.4.2. Zero is unassigned. Only
+// values above 15 are reserved and therefore syntactically incorrect.
+fn missing_or_reserved(id: Option<&PduSessionIdentity2>) -> bool {
+    id.is_none_or(|id| id.value > 15)
 }
 
 impl Validate for DlNasTransport<'_> {
@@ -1238,7 +1243,7 @@ impl Validate for DlNasTransport<'_> {
             &self.payload_container,
             SorTransparentContainerDirection::NetworkToUe,
         );
-        if self.has_conditional_ie_error() {
+        if self.pdu_session_id.is_none() && self.has_conditional_ie_error() {
             errs.push(ValidationError {
                 severity: Severity::Error,
                 field: "pdu_session_id",
@@ -1275,14 +1280,13 @@ impl Validate for DlNasTransport<'_> {
 }
 
 impl ControlPlaneServiceRequest<'_> {
-    /// Whether the message lacks the PDU session ID, its conditional IE,
-    /// that its payload container type
-    /// makes due (TS 24.501 §8.2.30.5).
+    /// A CIoT container requires a syntactically valid PDU session ID
+    /// (TS 24.501 §§7.7.2 and 8.2.30.5).
     pub(crate) fn has_conditional_ie_error(&self) -> bool {
         matches!(
             self.payload_container_type.as_ref().map(|kind| kind.kind()),
             Some(PayloadContainerKind::CIoT)
-        ) && self.pdu_session_id.is_none()
+        ) && missing_or_reserved(self.pdu_session_id.as_ref())
     }
 }
 
@@ -1324,7 +1328,7 @@ impl Validate for ControlPlaneServiceRequest<'_> {
             });
         }
 
-        if self.has_conditional_ie_error() {
+        if self.pdu_session_id.is_none() && self.has_conditional_ie_error() {
             errs.push(ValidationError {
                 severity: Severity::Error,
                 field: "pdu_session_id",

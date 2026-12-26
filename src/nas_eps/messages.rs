@@ -3240,7 +3240,7 @@ impl<'a> Message<'a> {
     /// | Message | Error |
     /// |---------|--------|
     /// | `ServiceReject` | no T3442 value, with cause #39 (§8.2.24.2) |
-    /// | `ExtendedServiceRequest` | a CSFB response, with a service type other than mobile terminating CS fallback (§8.2.15.2) |
+    /// | `ExtendedServiceRequest` | a CSFB response with a reserved value or the wrong service type (§8.2.15.2, §9.9.3.5) |
     ///
     /// A T3442 value that the message does not need is not an error. A network
     /// can process a message with a conditional IE error (§7.7.2).
