@@ -2581,7 +2581,17 @@ impl<'a> Message<'a> {
         Ok(message)
     }
 
-    /// Creates an ESM message with its header.
+    /// Creates an ESM message with its bearer and transaction identities.
+    ///
+    /// ```
+    /// use oxirush_nas::nas_eps::*;
+    ///
+    /// // A default bearer accept uses the assigned bearer and an unassigned PTI.
+    /// let (bearer_id, pti) = (5, 0);
+    /// let accept = ActivateDefaultEpsBearerContextAccept::new();
+    /// let message = Message::new_esm(accept, bearer_id, pti);
+    /// assert_eq!(message.encode().unwrap(), [0x52, 0x00, 0xc2]);
+    /// ```
     pub fn new_esm(
         message: impl Into<EsmMessage<'a>>,
         eps_bearer_identity: u8,
@@ -3183,10 +3193,12 @@ impl<'a> Message<'a> {
     /// Returns the answer to a received message with an error (clause 7), or
     /// `None` if there is none.
     ///
-    /// `received` is the result of [`Self::decode`] or of a security context
-    /// for `octets`. `direction` is that of the received message: `Uplink` for
-    /// a network, `Downlink` for a UE. The answer is plain. Protect it before
-    /// you send it.
+    /// Pass the result of decoding `octets`. For a protected message, call
+    /// `unprotect` once and use `.map(|verified| verified.message)` on its
+    /// result to preserve errors.
+    ///
+    /// Use `Uplink` when the network receives the message and `Downlink` when
+    /// the UE receives it. Protect the plain answer when required.
     ///
     /// ```
     /// use oxirush_nas::nas_eps::Message;
@@ -3495,8 +3507,8 @@ impl<'a> Message<'a> {
     ///
     /// The IE has its octets as received. The list has an
     /// [`Error::InvalidMandatoryIe`] for each such IE, and is empty for a valid
-    /// message. A receiver refuses such a message (§7.5.1). Use this method to
-    /// log it and to choose the answer.
+    /// message. A receiver refuses such a message (§7.5.1). Report the IE
+    /// name and fault. Keep the received octets out of logs.
     ///
     /// # Errors
     ///
@@ -3541,8 +3553,11 @@ impl<'a> Message<'a> {
     /// names of the missing IEs.
     ///
     /// [`Self::decode_with`] refuses such a message with [`IeFault::Missing`].
-    /// Use this method to log it and to choose the answer. A DETACH REQUEST
-    /// without a direction in `options` is read as one from the network.
+    /// Report the missing IE names. Keep the partial tree out of logs
+    /// because it can contain keys or passwords.
+    ///
+    /// A DETACH REQUEST without a direction in `options` is read as one
+    /// from the network.
     ///
     /// It returns `None` for any other message, including a valid one, one that
     /// ends inside an IE ([`IeFault::Truncated`]), and one with a security

@@ -27,12 +27,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     );
 
     // Read its IEs through typed accessors
-    if let Message::Gmm(_, GmmMessage::RegistrationRequest(reg)) = &msg {
-        let kind = reg.fgs_registration_type.registration_type();
-        let plmn = reg.fgs_mobile_identity.plmn().ok_or("no PLMN")?;
-        assert_eq!(kind, RegistrationTypeValue::InitialRegistration);
-        assert_eq!((plmn.mcc(), plmn.mnc()), ("208", "93"));
-    }
+    let Message::Gmm(_, GmmMessage::RegistrationRequest(reg)) = &msg else {
+        return Err("expected a registration request".into());
+    };
+    let kind = reg.fgs_registration_type.registration_type();
+    let plmn = reg.fgs_mobile_identity.plmn().ok_or("no PLMN")?;
+    assert_eq!(kind, RegistrationTypeValue::InitialRegistration);
+    assert_eq!((plmn.mcc(), plmn.mnc()), ("208", "93"));
 
     // `validate()` finds nothing wrong, and it encodes back to the same octets
     assert!(msg.validate().is_empty());
@@ -52,14 +53,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 }
 ```
 
-- **All messages** of TS 24.501 and TS 24.301, Release 19.
-- **No copies**: a decoded message borrows the received octets. Only the IEs that it skips
-  are copied.
-- **Checks**: `validate()` lists what is wrong with a message, and `answer_to()`
-  returns the answer that the specification gives to a faulty one.
-- **Security**: integrity protection, ciphering, message counters and replay
-  protection, with the feature `security`.
-- **JSON**: messages as JSON trees that you edit by path, with the feature `tree`.
+- The codec covers TS 24.501 and TS 24.301 Release 19, with [two exceptions](#limits).
+- Decoding borrows the input buffer and copies skipped IEs. See
+  [how to reuse the buffer](#receive-messages-into-one-buffer).
+- `validate()` checks sender rules. `answer_to()` returns a candidate reply to a faulty message.
+- The `security` feature adds integrity protection, ciphering, counters and replay protection.
+- The `tree` feature lets you inspect and edit messages by JSON path.
 - `no_std` with an allocator, and no `unsafe`.
 
 ## Terms
@@ -81,15 +80,19 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 ## Installation
 
-Version 0.9 is not released yet. Until then, take it from Git:
+Version 0.9 is in development. These two public Git revisions work together.
 
 ```toml
 [dependencies]
-oxirush-nas = { git = "https://github.com/linouxis9/oxirush-nas", features = ["security", "tree"] }
+oxirush-nas = { git = "https://github.com/linouxis9/oxirush-nas", rev = "b07b3e6f01d6b3f4fddf19a790f7e2b7399c4b53", features = ["security", "tree"] }
 # For the examples of this page
 oxirush-security = { git = "https://github.com/linouxis9/oxirush-security", rev = "10b1b276af88b826e1a52ded2c43a43c624a9489" }
 hex = "0.4"
 ```
+
+The examples below use this checkout. New diagnostics such as `ignored_ies()`
+are absent from the pinned Git revision. Run `cargo test --all-features --doc`
+in this checkout to exercise every example.
 
 | Feature | Adds | Needs |
 |---------|------|-------|
@@ -111,18 +114,23 @@ The modules `nas_5gs` and `nas_eps` have the same shape. The names follow the sy
 | Know whether a received message is protected | `is_security_protected` |
 | Read a message while its buffer lives | `Message::decode` |
 | Read a message and keep it | `OwnedMessage::decode_owned` |
-| Read a message that has a wrong IE | `Message::decode_lenient` |
-| Read a message that ends too early | `Message::read_incomplete`, with the feature `tree` |
+| Inspect a malformed mandatory IE | `Message::decode_lenient` returns the message and its faults when possible |
+| Read a message that ends before a mandatory IE | `Message::read_incomplete` returns a partial tree and the missing names with `tree` |
+| Diagnose a message that ends inside a mandatory IE | Keep the decoding error. `read_incomplete` returns `None` |
+| Decode a 4G DETACH REQUEST | Give `Message::decode_with` the direction. Both directions use the same type code |
 | Verify and decipher a message | `SecurityContext::unprotect` |
 | The same, inside the received buffer | `SecurityContext::unprotect_in_place` |
 | Build a 5GMM or 5GSM message | `Message::new_5gmm`, `Message::new_5gsm` |
 | Build an EMM or ESM message | `Message::new_emm`, `Message::new_esm` |
 | Send a message | `Message::encode`, `SecurityContext::protect` |
 
+For a 4G attach, see [`nas_eps`](https://github.com/linouxis9/oxirush-nas/blob/b07b3e6f01d6b3f4fddf19a790f7e2b7399c4b53/src/nas_eps/mod.rs).
+
 ## Register a UE
 
-This is the network side of a 5G registration. It reads the SUCI, authenticates
-the UE, starts NAS security and accepts the UE. The keys come from
+The network reads the SUCI, authenticates the UE and starts NAS security.
+The UE acknowledges its new temporary identity with REGISTRATION COMPLETE.
+The example uses the authentication and key derivation functions of
 [oxirush-security](https://github.com/linouxis9/oxirush-security).
 
 ```rust
@@ -243,12 +251,16 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         hex::encode(&sent),
         "7e0217010338012ed64856d29ce0de8c3c71ea777b7dbe13f5a3e5323eecaa5c2f23f26a3e8182625524"
     );
+
+    // The UE acknowledges the new 5G-GUTI under the same security context.
+    let complete = Message::new_5gmm(RegistrationComplete::new());
+    let sent = ue_context.protect(&complete, header, Direction::Uplink, access)?;
+    let verified = amf_context.unprotect(&sent, Direction::Uplink, access)?;
+    assert_eq!(verified.message, complete);
+    assert_eq!(verified.count.get(), 1);
     Ok(())
 }
 ```
-
-[The page of `nas_eps`](https://docs.rs/oxirush-nas/latest/oxirush_nas/nas_eps/index.html)
-has the same example for 4G.
 
 ## Change a decoded message
 
@@ -297,26 +309,32 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 ## Send a session message
 
-A 5GSM message travels inside a 5GMM message, UL NAS TRANSPORT.
+The UE puts a 5GSM request inside UL NAS TRANSPORT. Check both layers.
+The example shows the plain message before the UE protects it.
 
 ```rust
 use oxirush_nas::nas_5gs::*;
+use oxirush_nas::Validate;
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     // PDU SESSION ESTABLISHMENT REQUEST for PDU session 5, with PTI 1
     let full = MaxDataRate::FullRate;
     let rate = IntegrityProtectionMaximumDataRate::from_rates(full, full);
-    let request = Message::new_5gsm(PduSessionEstablishmentRequest::new(rate), 5, 1);
+    let (session_id, pti) = (5, 1);
+    let request = Message::new_5gsm(PduSessionEstablishmentRequest::new(rate), session_id, pti);
+    assert!(request.validate().is_empty());
 
     // UL NAS TRANSPORT has it in its payload container
     let transport = UlNasTransport::new(
         PayloadContainerType::from_kind(PayloadContainerKind::N1SmInformation),
         PayloadContainer::from_n1_sm_message(&request)?,
     )
-    .with_pdu_session_id(PduSessionIdentity2::from_pdu_session_id(5))
+    .with_pdu_session_id(PduSessionIdentity2::from_pdu_session_id(session_id))
     .with_request_type(RequestType::from_request_type(RequestTypeValue::InitialRequest))
     .with_dnn(Dnn::from_string("internet")?);
-    let octets = Message::new_5gmm(transport).encode()?;
+    let transport = Message::new_5gmm(transport);
+    assert!(transport.validate().is_empty());
+    let octets = transport.encode()?;
     assert_eq!(
         hex::encode(&octets),
         "7e00670100062e0501c1ffff120581250908696e7465726e6574"
@@ -403,9 +421,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         ]
     );
 
-    // Both are kept as they came, and go out again
-    assert_eq!(msg.unknown_ies().len(), 2);
-    assert!(msg.unknown_ies().get(1).is_some_and(|ie| ie.is_comprehension_required()));
+    // Use the IEI and the reason directly, without parsing error strings.
+    let mut skipped = msg.ignored_ies();
+    let (first, reason) = skipped.next().unwrap();
+    assert_eq!(first.iei, 0x5f);
+    assert_eq!(reason, Some(oxirush_nas::IgnoredIeReason::Repeated));
+    let (other, reason) = skipped.next().unwrap();
+    assert!(other.is_comprehension_required());
+    assert_eq!(reason, None);
+    assert!(skipped.next().is_none());
     assert_eq!(bytes, msg.encode()?);
     Ok(())
 }
@@ -413,8 +437,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 ## Answer a faulty message
 
-`answer_to()` returns the answer that chapter 7 of the specification requires.
-`decode_lenient()` returns the message and its faults.
+`answer_to()` returns a candidate plain reply under chapter 7 of the specification.
+The direction, message type and procedure determine the reply.
+Your application decides whether to send it and applies the required protection.
 
 ```rust
 use oxirush_nas::nas_5gs::*;
@@ -431,7 +456,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
          expected 11 octets, found 10"
     );
 
-    // What a network answers: 5GMM STATUS with cause #96
+    // A possible plain reply from the network is 5GMM STATUS with cause #96.
     let answer = Message::answer_to(&octets, &received, Direction::Uplink).ok_or("no answer")?;
     assert_eq!(
         answer.to_string(),
@@ -439,7 +464,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     );
     assert_eq!(answer.encode()?, [0x7e, 0x00, 0x64, 0x60]);
 
-    // What the message has, to log it or to treat it all the same
+    // Inspect the malformed IE locally. Report the IE name and fault in logs.
     let (message, faults) = Message::decode_lenient(&octets, oxirush_nas::DecodeOptions::STRICT)?;
     assert_eq!(faults.first(), Some(&error));
     assert_eq!(
@@ -464,8 +489,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 specification. `with_tree()` returns the edited message. An IE that you did not
 change keeps its octets.
 
-Do not log a tree: it contains the keys and passwords of the message. `Display`
-and `Debug` print only their length.
+Keep trees and raw bytes out of logs. They can contain keys or passwords.
+For a rejected edit, use `Error::Tree` to report the error kind and path.
 
 ```rust
 use oxirush_nas::nas_5gs::Message;
@@ -565,27 +590,25 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
   send a wrong message. Call `validate()` first.
 - 11 IE types of 5GS and 19 of EPS have only octets in a tree
   ([list](https://docs.rs/oxirush-nas/latest/oxirush_nas/paths/index.html#ie-types-without-a-value)).
-- Two IEs follow Release 20, not Release 19
-  ([list](https://docs.rs/oxirush-nas#specification-versions)).
+- The VLAN ID and bits 2 and 3 of 5GMM capability octet 13 use Release 20
+  ([details](https://docs.rs/oxirush-nas#specification-versions)).
 - With Rust 1.88 and Cargo's resolver 2, run `cargo update -p aes --precise 0.9.2`:
   `aes` 0.9.3 needs Rust 1.89.
 
 ## Performance
 
-| Time of one message | This crate | packet-dissector 0.6.1 | free5GC nas v1.2.3 | Open5GS v2.8.0 |
-|---|---|---|---|---|
-| Decode, 87 messages of 5G | 225 ns | 1.1× slower | 3.9× slower | 14× slower |
-| Decode, 95 messages of 4G | 196 ns | about the same | | 10× slower |
-| Encode, 72 messages of 5G | 75.5 ns | | 4.5× slower | 44× slower |
-| Encode, 82 messages of 4G | 74.5 ns | | | 44× slower |
+These per-message medians come from ten alternating runs of version 0.8 (commit `626037a`)
+on one Intel Xeon E5-2680 v4 core. All compared decoders accepted the selected inputs.
+The encoders produced identical octets for their selected inputs.
 
-These are medians of ten runs on one core of an Intel Xeon E5-2680 v4, for version 0.8. An empty
-cell means that the implementation cannot do it.
+| Operation | 5GS | EPS |
+|-----------|-----|-----|
+| Decode | 224.6 ns over 87 messages | 196.1 ns over 95 messages |
+| Encode | 75.5 ns over 72 messages | 74.5 ns over 82 messages |
 
-Version 0.9 no longer copies the received octets. It decodes a DL NAS TRANSPORT of 1,500 octets
-in 104 ns, not 198 ns.
-
-[`benches/README.md`](benches/README.md) has all figures, the method and the commands.
+A separate test decoded one 1,500-octet DL NAS TRANSPORT. The borrowed decoder took
+104 ns, the owned decoder 172 ns and the earlier copying decoder 198 ns.
+See [benchmarks](benches/README.md) for the builds, inputs and commands.
 
 ## Tests
 
@@ -601,17 +624,11 @@ as tests. The folder [`examples/`](examples) has more programs, such as
 [CONTRIBUTING.md](CONTRIBUTING.md) has the other tests and the fuzz targets.
 [SECURITY.md](SECURITY.md) says how to report a vulnerability.
 
-## The OxiRush family
+## Related crates
 
-- [oxirush-utils](https://github.com/linouxis9/oxirush-utils): 3GPP identities and JSON trees.
-- [oxirush-aper](https://github.com/linouxis9/oxirush-aper): the aligned PER codec of NGAP and S1AP.
-- [oxirush-nas](https://github.com/linouxis9/oxirush-nas): the NAS messages of 5G and 4G.
-- [oxirush-security](https://github.com/linouxis9/oxirush-security): NAS security, AKA and key derivation.
-- [oxirush-ngap](https://github.com/linouxis9/oxirush-ngap): NGAP, between a gNB and an AMF.
-- [oxirush-s1ap](https://github.com/linouxis9/oxirush-s1ap): S1AP, between an eNB and an MME.
-- [oxirush-gtp-u](https://github.com/linouxis9/oxirush-gtp-u): GTP-U tunnels and a test UPF.
-- [oxirush-pfcp](https://github.com/linouxis9/oxirush-pfcp): PFCP, between an SMF and a UPF.
-- [oxirush-sctp](https://github.com/linouxis9/oxirush-sctp): SCTP sockets for NGAP and S1AP.
+- [oxirush-ngap](https://github.com/linouxis9/oxirush-ngap) carries 5G NAS between a gNB and an AMF.
+- [oxirush-s1ap](https://github.com/linouxis9/oxirush-s1ap) carries 4G NAS between an eNB and an MME.
+- [oxirush-security](https://github.com/linouxis9/oxirush-security) provides authentication and key derivation.
 
 ## License
 

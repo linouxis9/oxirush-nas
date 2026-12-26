@@ -627,11 +627,11 @@ nas_message! {
 }
 
 nas_message_empty!(
-    /// Deregistration Accept from UE (TS 24.501 §8.2.13).
+    /// Deregistration Accept sent to the UE (TS 24.501 §8.2.13).
     DeregistrationAcceptUeOriginating
 );
 nas_message_empty!(
-    /// Deregistration Accept to UE (TS 24.501 §8.2.15).
+    /// Deregistration Accept sent by the UE (TS 24.501 §8.2.15).
     DeregistrationAcceptUeTerminated
 );
 nas_message_empty!(
@@ -1909,7 +1909,8 @@ impl<'a> Message<'a> {
     /// use oxirush_nas::nas_5gs::*;
     ///
     /// // A PDU SESSION RELEASE COMPLETE of PDU session 5, PTI 1
-    /// let complete = Message::new_5gsm(PduSessionReleaseComplete::new(), 5, 1);
+    /// let (session_id, pti) = (5, 1);
+    /// let complete = Message::new_5gsm(PduSessionReleaseComplete::new(), session_id, pti);
     /// assert_eq!(complete.encode().unwrap(), [0x2e, 0x05, 0x01, 0xd4]);
     /// ```
     pub fn new_5gsm(
@@ -2452,10 +2453,12 @@ impl<'a> Message<'a> {
     /// Returns the answer to a received message with an error (clause 7), or
     /// `None` if there is none.
     ///
-    /// `received` is the result of [`Self::decode`] or of a security context
-    /// for `octets`. `direction` is that of the received message: `Uplink` for
-    /// a network, `Downlink` for a UE. The answer is plain. Protect it before
-    /// you send it.
+    /// Pass the result of decoding `octets`. For a protected message, call
+    /// `unprotect` once and use `.map(|verified| verified.message)` on its
+    /// result to preserve errors.
+    ///
+    /// Use `Uplink` when the network receives the message and `Downlink` when
+    /// the UE receives it. Protect the plain answer when required.
     ///
     /// ```
     /// use oxirush_nas::nas_5gs::Message;
@@ -2727,8 +2730,8 @@ impl<'a> Message<'a> {
     ///
     /// The IE has its octets as received. The list has an
     /// [`Error::InvalidMandatoryIe`] for each such IE, and is empty for a valid
-    /// message. A receiver refuses such a message (§7.5.1). Use this method to
-    /// log it and to choose the answer.
+    /// message. A receiver refuses such a message (§7.5.1). Report the IE
+    /// name and fault. Keep the received octets out of logs.
     ///
     /// # Errors
     ///
@@ -2756,7 +2759,7 @@ impl<'a> Message<'a> {
     /// };
     /// assert_eq!(Message::decode(&octets), Err(refusal.clone()));
     ///
-    /// // What the AMF reads of it, to log it and to choose its answer
+    /// // The AMF can inspect the malformed IE before choosing its answer.
     /// let (message, faults) = Message::decode_lenient(&octets, oxirush_nas::DecodeOptions::STRICT).unwrap();
     /// assert_eq!(faults, [refusal]);
     /// let Message::Gmm(_, GmmMessage::RegistrationRequest(request)) = &message else {
@@ -2788,8 +2791,9 @@ impl<'a> Message<'a> {
     /// Returns the tree of a message that ends before a mandatory IE, and the
     /// names of the missing IEs.
     ///
-    /// [`Self::decode`] refuses such a message with [`IeFault::Missing`]. Use
-    /// this method to log it and to choose the answer.
+    /// [`Self::decode`] refuses such a message with [`IeFault::Missing`].
+    /// Report the missing IE names. Keep the partial tree out of logs
+    /// because it can contain keys or passwords.
     ///
     /// It returns `None` for any other message, including a valid one, one that
     /// ends inside an IE ([`IeFault::Truncated`]), and one with a security

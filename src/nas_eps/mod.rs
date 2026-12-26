@@ -64,8 +64,8 @@
 //!
 //! # Attach a UE
 //!
-//! This is the network side of an attach. It authenticates the UE, starts NAS
-//! security and sends the ATTACH ACCEPT. The keys come from
+//! The network authenticates the UE and starts NAS security. The UE accepts
+//! the default bearer in ATTACH COMPLETE. The keys come from
 //! [oxirush-security](https://docs.rs/oxirush-security).
 //!
 //! ```rust
@@ -151,6 +151,17 @@
 //!      ActivateDefaultEpsBearerContextRequest (eps-qos: QCI 9, access-point-name: internet, \
 //!      pdn-address: IPv4 10.0.0.1))"
 //! );
+//!
+//! // The UE acknowledges bearer 5 without a PTI. It keeps its uplink COUNT.
+//! let (bearer_id, pti) = (5, 0);
+//! let bearer = ActivateDefaultEpsBearerContextAccept::new();
+//! let answer = Message::new_esm(bearer, bearer_id, pti);
+//! let container = EsmMessageContainer::from_esm_message(&answer)?;
+//! let complete = Message::new_emm(AttachComplete::new(container));
+//! let sent = ue_context.protect(&complete, header, Direction::Uplink)?;
+//! let verified = mme_context.unprotect(&sent, Direction::Uplink)?;
+//! assert_eq!(verified.count.get(), 1);
+//! assert_eq!(verified.message, complete);
 //! # }
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```

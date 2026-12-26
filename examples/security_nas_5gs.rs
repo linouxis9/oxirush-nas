@@ -71,10 +71,11 @@ fn main() {
     println!("  ciphered message {}", hex::encode(&wire[7..]));
 
     // Unprotect: MAC check, deciphering and decoding
-    let decoded = receiver
+    let received = receiver
         .unprotect(&wire, Direction::Downlink, access)
-        .expect("unprotect failed")
-        .message;
+        .map(|verified| verified.message);
+    assert!(Message::answer_to(&wire, &received, Direction::Downlink).is_none());
+    let decoded = received.expect("unprotect failed");
     assert_eq!(decoded, message);
     println!("recovered message  {decoded}");
 

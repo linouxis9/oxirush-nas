@@ -44,17 +44,18 @@
 //!     );
 //!
 //!     // Read its IEs through typed accessors
-//!     if let Message::Gmm(_, GmmMessage::RegistrationRequest(reg)) = &msg {
-//!         let kind = reg.fgs_registration_type.registration_type();
-//!         assert_eq!(kind, RegistrationTypeValue::InitialRegistration);
+//!     let Message::Gmm(_, GmmMessage::RegistrationRequest(reg)) = &msg else {
+//!         return Err("expected a registration request".into());
+//!     };
+//!     let kind = reg.fgs_registration_type.registration_type();
+//!     assert_eq!(kind, RegistrationTypeValue::InitialRegistration);
 //!
-//!         let identity = &reg.fgs_mobile_identity;
-//!         assert_eq!(identity.identity_type(), Some(MobileIdentityType5gs::Suci));
+//!     let identity = &reg.fgs_mobile_identity;
+//!     assert_eq!(identity.identity_type(), Some(MobileIdentityType5gs::Suci));
 //!
-//!         // The PLMN identity names the network: a country code and a network code
-//!         let plmn = identity.plmn().ok_or("no PLMN")?;
-//!         assert_eq!((plmn.mcc(), plmn.mnc()), ("208", "93"));
-//!     }
+//!     // The PLMN identity names the network: a country code and a network code
+//!     let plmn = identity.plmn().ok_or("no PLMN")?;
+//!     assert_eq!((plmn.mcc(), plmn.mnc()), ("208", "93"));
 //!
 //!     // Check it, and encode it again
 //!     assert!(msg.validate().is_empty());
@@ -173,7 +174,8 @@
 //! let mut network = SecurityContext::from_fresh_kamf(&kamf, nia, nea).unwrap();
 //! let mut ue = SecurityContext::from_fresh_kamf(&kamf, nia, nea).unwrap();
 //!
-//! // The network protects a 5GMM STATUS: MAC, then ciphering
+//! // The network ciphers the 5GMM STATUS and then computes the MAC
+//! // over the sequence number and ciphertext.
 //! let status = Message::decode(&[0x7e, 0x00, 0x64, 0x16]).unwrap();
 //! let header_type = SecurityHeaderType::IntegrityProtectedAndCiphered;
 //! let (downlink, access) = (Direction::Downlink, NasConnection::ThreeGpp);
@@ -181,8 +183,9 @@
 //! assert_eq!(octets.len(), 7 + 4);
 //!
 //! // The UE checks the MAC, deciphers and decodes
-//! let received = ue.unprotect(&octets, downlink, access).unwrap();
-//! assert_eq!(received.message, status);
+//! let received = ue.unprotect(&octets, downlink, access).map(|verified| verified.message);
+//! assert!(Message::answer_to(&octets, &received, downlink).is_none());
+//! assert_eq!(received.unwrap(), status);
 //! # }
 //! ```
 //!
@@ -212,18 +215,24 @@
 //!
 //! # Errors
 //!
-//! Decoding returns an [`Error`] that tells what a receiver must do, by chapter 7
-//! of TS 24.501 and TS 24.301:
+//! [`nas_5gs::Message::answer_to`] and [`nas_eps::Message::answer_to`] return
+//! a candidate plain answer to an error. Pass the receiving direction and the
+//! original result, including any decoding error. Protect the reply when required.
 //!
-//! | Error | The receiver |
-//! |-------|--------------|
-//! | [`Error::MessageTooShort`], [`Error::UnknownProtocolDiscriminator`] | ignores the message |
-//! | [`Error::UnknownMessageType`], [`Error::UnknownSessionMessageType`] | answers with a STATUS message, cause #97 |
-//! | [`Error::InvalidMandatoryIe`], [`Error::UnknownIeCutShort`] | answers with a STATUS message or a reject, cause #96 |
-//! | [`Error::ReservedPduSessionIdentity`] | rejects a PDU SESSION MODIFICATION or RELEASE REQUEST with cause #43, and ignores any other message |
+//! The answer depends on the procedure. For example, when a mandatory IE is
+//! missing, a UE answers as follows (TS 24.501 and TS 24.301 §7.5.3).
 //!
-//! `Message::answer_to` returns the answer. It also covers the faults that are
-//! no error of `decode`, such as a message of the wrong direction.
+//! | Received | Answer |
+//! |----------|--------|
+//! | DEACTIVATE EPS BEARER CONTEXT REQUEST | DEACTIVATE EPS BEARER CONTEXT ACCEPT |
+//! | PDU SESSION ESTABLISHMENT ACCEPT | PDU SESSION RELEASE REQUEST |
+//! | PDU SESSION RELEASE COMMAND | PDU SESSION RELEASE COMPLETE |
+//!
+//! Both methods also check direction, header identities and conditional IEs.
+//! A network can have a choice of responses. The caller handles procedure state.
+//!
+//! With `tree`, [`Error::Tree`] identifies the error kind, path and member.
+//! Report the kind and path. A tree or the original octets can contain secrets.
 //!
 //! # What decoding accepts
 //!
@@ -234,12 +243,13 @@
 //! | An unknown IE that the receiver must understand ("comprehension required") | Skipped. `validate()` reports it. It is an error if the message ends inside the IE |
 //! | An IE that is there twice | The first one counts |
 //! | An optional IE that is malformed or out of sequence | The message is read as if the IE was absent |
-//! | A mandatory IE that is malformed | An error. `decode_lenient` reads the message |
-//! | A mandatory IE that is missing | An error. `read_incomplete` (feature `tree`) reads the message |
+//! | A malformed mandatory IE | An error. `decode_lenient` can recover the message when the IE is complete |
+//! | The message ends before a mandatory IE | `read_incomplete` (feature `tree`) can return a partial tree and the missing names |
+//! | The message ends inside a mandatory IE | Keep the decoding error. `read_incomplete` returns `None` |
 //! | A DETACH REQUEST in 4G | Both directions use one message type. `decode` guesses the direction from the contents. Give the direction to [`nas_eps::Message::decode_with`] |
 //!
-//! `unknown_ies()` returns a copy of every IE that was skipped. A message that you
-//! did not change encodes to the octets that were received.
+//! `unknown_ies()` borrows the skipped IEs. `ignored_ies()` also gives the reason
+//! for each skipped IE. An unchanged message encodes to the original octets.
 //!
 //! # Limits
 //!
@@ -248,8 +258,9 @@
 //! - `validate()` checks one message. It does not know which messages came before.
 //! - `encode()` accepts values that the specification does not allow, so that a
 //!   test tool can send them. `validate()` reports them.
-//! - A security context is not saved. Save the keys and the next NAS COUNTs, and
-//!   restore the context from them.
+//! - Persist security state securely. Restore the same algorithms and next COUNTs
+//!   for each access and direction. A context restored with null integrity needs
+//!   fresh authentication before selecting a non-null integrity algorithm.
 //! - Some IE types have only octets in a tree ([list][ie types without a value]).
 //!
 //! # Specification versions
@@ -271,17 +282,11 @@
 //! - `idna`: checks of internationalized names in a SUCI. It adds about forty
 //!   dependencies.
 //!
-//! # The OxiRush family
+//! # Related crates
 //!
-//! - [oxirush-utils](https://docs.rs/oxirush-utils): 3GPP identities and JSON trees.
-//! - [oxirush-aper](https://docs.rs/oxirush-aper): the aligned PER codec of NGAP and S1AP.
-//! - [oxirush-nas](https://docs.rs/oxirush-nas): the NAS messages of 5G and 4G.
-//! - [oxirush-security](https://docs.rs/oxirush-security): NAS security, AKA and key derivation.
-//! - [oxirush-ngap](https://docs.rs/oxirush-ngap): NGAP, between a gNB and an AMF.
-//! - [oxirush-s1ap](https://docs.rs/oxirush-s1ap): S1AP, between an eNB and an MME.
-//! - [oxirush-gtp-u](https://docs.rs/oxirush-gtp-u): GTP-U tunnels and a test UPF.
-//! - [oxirush-pfcp](https://docs.rs/oxirush-pfcp): PFCP, between an SMF and a UPF.
-//! - [oxirush-sctp](https://docs.rs/oxirush-sctp): SCTP sockets for NGAP and S1AP.
+//! - [oxirush-ngap](https://docs.rs/oxirush-ngap) carries 5G NAS between a gNB and an AMF.
+//! - [oxirush-s1ap](https://docs.rs/oxirush-s1ap) carries 4G NAS between an eNB and an MME.
+//! - [oxirush-security](https://docs.rs/oxirush-security) provides authentication and key derivation.
 //!
 //! [`nas_5gs::SecurityContext`]: crate::nas_5gs::SecurityContext
 //! [`nas_eps::SecurityContext`]: crate::nas_eps::SecurityContext
