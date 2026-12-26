@@ -3930,8 +3930,13 @@ oxirush_utils::named_values! {
 crate::common::enums::values_readable!(EapType);
 
 impl EapMessage<'_> {
-    /// Returns an error if the EAP packet does not have 4 to 1500 octets, or not
-    /// as many as it says (§9.11.2.2).
+    /// Checks the packet length and the fields allowed for its code.
+    ///
+    /// # Errors
+    ///
+    /// - The length is outside 4 to 1500 octets or differs from the EAP header.
+    /// - A Request or Response lacks its Type (RFC 3748 §4.1).
+    /// - A Success or Failure contains data after the header (RFC 3748 §4.2).
     pub fn validate_strict(&self) -> Result<()> {
         if !(4..=1500).contains(&self.value.len())
             || self.eap_length() != Some(self.value.len() as u16)
@@ -3942,7 +3947,19 @@ impl EapMessage<'_> {
                     .into(),
             ));
         }
-        Ok(())
+        match self.eap_code() {
+            Some(EapCode::Request | EapCode::Response) if self.value.len() == 4 => {
+                Err(Error::DecodingError(
+                    "invalid EAP message: expected a type after the header".into(),
+                ))
+            }
+            Some(EapCode::Success | EapCode::Failure) if self.value.len() != 4 => {
+                Err(Error::DecodingError(
+                    "invalid EAP message: expected no data after a success or failure".into(),
+                ))
+            }
+            _ => Ok(()),
+        }
     }
 
     /// Returns the type of the EAP packet.

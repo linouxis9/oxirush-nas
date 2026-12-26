@@ -608,12 +608,12 @@ macro_rules! impl_validate_empty {
 }
 
 macro_rules! impl_validate_mandatory_eap {
-    ($($name:ty $(=> $epco:ident)?),+ $(,)?) => {
+    ($($name:ty : $($code:ident)|+ $(=> $epco:ident)?),+ $(,)?) => {
         $(
             impl Validate for $name {
                 fn validate(&self) -> Vec<ValidationError> {
                     let mut errors = self.sender_check_findings();
-                    push_ie_strict_result(&mut errors, "eap_message", self.eap_message.validate_strict());
+                    push_eap(&mut errors, Some(&self.eap_message), &[$(EapCode::$code),+]);
                     $(push_optional_epco(&mut errors, self.$epco.as_ref());)?
                     errors
                 }
@@ -623,12 +623,12 @@ macro_rules! impl_validate_mandatory_eap {
 }
 
 macro_rules! impl_validate_optional_eap {
-    ($($name:ty $(=> $epco:ident)?),+ $(,)?) => {
+    ($($name:ty : $($code:ident)|+ $(=> $epco:ident)?),+ $(,)?) => {
         $(
             impl Validate for $name {
                 fn validate(&self) -> Vec<ValidationError> {
                     let mut errors = self.sender_check_findings();
-                    push_optional_eap(&mut errors, self.eap_message.as_ref());
+                    push_eap(&mut errors, self.eap_message.as_ref(), &[$(EapCode::$code),+]);
                     $(push_optional_epco(&mut errors, self.$epco.as_ref());)?
                     errors
                 }
@@ -638,7 +638,7 @@ macro_rules! impl_validate_optional_eap {
 }
 
 macro_rules! impl_validate_snssai_eap {
-    ($($name:ty),+ $(,)?) => {
+    ($($name:ty : $($code:ident)|+),+ $(,)?) => {
         $(
             impl Validate for $name {
                 fn validate(&self) -> Vec<ValidationError> {
@@ -651,7 +651,7 @@ macro_rules! impl_validate_snssai_eap {
                                       SST".into(),
                         });
                     }
-                    push_ie_strict_result(&mut errors, "eap_message", self.eap_message.validate_strict());
+                    push_eap(&mut errors, Some(&self.eap_message), &[$(EapCode::$code),+]);
                     errors
                 }
             }
@@ -687,9 +687,22 @@ fn push_ie_strict_result(
     }
 }
 
-fn push_optional_eap(errors: &mut Vec<ValidationError>, eap: Option<&EapMessage>) {
-    if let Some(eap) = eap {
-        push_ie_strict_result(errors, "eap_message", eap.validate_strict());
+// The packet syntax is common to all carriers. The procedure determines
+// the permitted codes (TS 24.501 §§5.4.1.2, 5.4.7, 5.5.4 and 6.3.1).
+fn push_eap(errors: &mut Vec<ValidationError>, eap: Option<&EapMessage>, allowed: &[EapCode]) {
+    let Some(eap) = eap else { return };
+    if let Err(error) = eap.validate_strict() {
+        push_ie_strict_result(errors, "eap_message", Err(error));
+    } else if !eap.eap_code().is_some_and(|code| allowed.contains(&code)) {
+        let expected = match allowed {
+            [code] => code.to_string(),
+            _ => "success or failure".into(),
+        };
+        errors.push(ValidationError {
+            severity: Severity::Error,
+            field: "eap_message",
+            message: format!("expected EAP {expected}, found code {}", eap.value[0]),
+        });
     }
 }
 
@@ -893,7 +906,7 @@ impl Validate for RegistrationRequest<'_> {
 impl Validate for RegistrationAccept<'_> {
     fn validate(&self) -> Vec<ValidationError> {
         let mut errs = self.sender_check_findings();
-        push_optional_eap(&mut errs, self.eap_message.as_ref());
+        push_eap(&mut errs, self.eap_message.as_ref(), &[EapCode::Failure]);
 
         // Registration result must not be empty
         if self.fgs_registration_result.value.is_empty() {
@@ -929,7 +942,7 @@ impl Validate for RegistrationAccept<'_> {
 impl Validate for RegistrationReject<'_> {
     fn validate(&self) -> Vec<ValidationError> {
         let mut errs = self.sender_check_findings();
-        push_optional_eap(&mut errs, self.eap_message.as_ref());
+        push_eap(&mut errs, self.eap_message.as_ref(), &[EapCode::Failure]);
         if GmmCause::new(self.fgmm_cause.value)
             .cause()
             .name()
@@ -968,7 +981,7 @@ impl Validate for ConfigurationUpdateCommand<'_> {
 impl Validate for AuthenticationRequest<'_> {
     fn validate(&self) -> Vec<ValidationError> {
         let mut errs = self.sender_check_findings();
-        push_optional_eap(&mut errs, self.eap_message.as_ref());
+        push_eap(&mut errs, self.eap_message.as_ref(), &[EapCode::Request]);
 
         let has_rand = self.authentication_parameter_rand.is_some();
         let has_autn = self.authentication_parameter_autn.is_some();
@@ -1011,7 +1024,7 @@ impl Validate for AuthenticationFailure<'_> {
 impl Validate for SecurityModeCommand<'_> {
     fn validate(&self) -> Vec<ValidationError> {
         let mut errs = self.sender_check_findings();
-        push_optional_eap(&mut errs, self.eap_message.as_ref());
+        push_eap(&mut errs, self.eap_message.as_ref(), &[EapCode::Success]);
 
         let sa = &self.selected_nas_security_algorithms;
         if CipheringAlgorithm::named(sa.ciphering_raw()).is_none() {
@@ -1430,7 +1443,7 @@ impl Validate for PduSessionEstablishmentAccept<'_> {
             &mut errs,
             self.extended_protocol_configuration_options.as_ref(),
         );
-        push_optional_eap(&mut errs, self.eap_message.as_ref());
+        push_eap(&mut errs, self.eap_message.as_ref(), &[EapCode::Success]);
 
         if let Some(address) = &self.pdu_address
             && !address.is_well_formed()
@@ -1475,7 +1488,7 @@ impl Validate for PduSessionEstablishmentReject<'_> {
             &mut errs,
             self.extended_protocol_configuration_options.as_ref(),
         );
-        push_optional_eap(&mut errs, self.eap_message.as_ref());
+        push_eap(&mut errs, self.eap_message.as_ref(), &[EapCode::Failure]);
         if self.fgsm_cause.cause().name().is_none() {
             errs.push(ValidationError {
                 severity: Severity::Warning,
@@ -1566,7 +1579,7 @@ impl Validate for PduSessionReleaseCommand<'_> {
             &mut errs,
             self.extended_protocol_configuration_options.as_ref(),
         );
-        push_optional_eap(&mut errs, self.eap_message.as_ref());
+        push_eap(&mut errs, self.eap_message.as_ref(), &[EapCode::Failure]);
         if let Some(container) = &self.service_level_aa_container {
             push_ie_strict_result(
                 &mut errs,
@@ -1640,7 +1653,7 @@ impl Validate for RelayKeyAccept<'_> {
                 message: "expected at least 49 octets".into(),
             });
         }
-        push_optional_eap(&mut errors, self.eap_message.as_ref());
+        push_eap(&mut errors, self.eap_message.as_ref(), &[EapCode::Success]);
         errors
     }
 }
@@ -1804,26 +1817,26 @@ impl_validate_empty!(
 );
 
 impl_validate_mandatory_eap!(
-    AuthenticationResult<'_>,
-    RelayAuthenticationRequest<'_>,
-    RelayAuthenticationResponse<'_>,
-    PduSessionAuthenticationCommand<'_> => extended_protocol_configuration_options,
-    PduSessionAuthenticationComplete<'_> => extended_protocol_configuration_options,
+    AuthenticationResult<'_>: Success | Failure,
+    RelayAuthenticationRequest<'_>: Request,
+    RelayAuthenticationResponse<'_>: Response,
+    PduSessionAuthenticationCommand<'_>: Request => extended_protocol_configuration_options,
+    PduSessionAuthenticationComplete<'_>: Response => extended_protocol_configuration_options,
 );
 
 impl_validate_optional_eap!(
-    ServiceReject<'_>,
-    ServiceAccept<'_>,
-    AuthenticationResponse<'_>,
-    AuthenticationReject<'_>,
-    RelayKeyReject<'_>,
-    PduSessionAuthenticationResult<'_> => extended_protocol_configuration_options,
+    ServiceReject<'_>: Failure,
+    ServiceAccept<'_>: Failure,
+    AuthenticationResponse<'_>: Response,
+    AuthenticationReject<'_>: Failure,
+    RelayKeyReject<'_>: Failure,
+    PduSessionAuthenticationResult<'_>: Success => extended_protocol_configuration_options,
 );
 
 impl_validate_snssai_eap!(
-    NetworkSliceSpecificAuthenticationCommand<'_>,
-    NetworkSliceSpecificAuthenticationComplete<'_>,
-    NetworkSliceSpecificAuthenticationResult<'_>,
+    NetworkSliceSpecificAuthenticationCommand<'_>: Request,
+    NetworkSliceSpecificAuthenticationComplete<'_>: Response,
+    NetworkSliceSpecificAuthenticationResult<'_>: Success | Failure,
 );
 
 impl_validate_optional_epco!(
@@ -2019,8 +2032,9 @@ mod tests {
                 .iter()
                 .any(|error| error.field == "eap_message")
         );
-        let valid =
-            PduSessionAuthenticationCommand::new(EapMessage::new(vec![0x03, 0x01, 0x00, 0x04]));
+        let valid = PduSessionAuthenticationCommand::new(EapMessage::new(vec![
+            0x01, 0x01, 0x00, 0x05, 0x01,
+        ]));
         assert!(valid.validate().is_empty());
         let mismatched =
             PduSessionAuthenticationCommand::new(EapMessage::new(vec![0x03, 0x01, 0x00, 0x05]));
@@ -2070,7 +2084,7 @@ mod tests {
         );
         let slice = NetworkSliceSpecificAuthenticationCommand::new(
             SNssai::new(vec![]),
-            EapMessage::new(vec![3, 1, 0, 4]),
+            EapMessage::new(vec![1, 1, 0, 5, 1]),
         );
         assert!(
             slice
@@ -2131,7 +2145,7 @@ mod tests {
                 .any(|error| { error.field == "extended_protocol_configuration_options" })
         );
         let authentication =
-            PduSessionAuthenticationCommand::new(EapMessage::new(vec![3, 1, 0, 4]))
+            PduSessionAuthenticationCommand::new(EapMessage::new(vec![1, 1, 0, 5, 1]))
                 .with_extended_protocol_configuration_options(
                     ExtendedProtocolConfigurationOptions::new(vec![]),
                 );
@@ -2325,10 +2339,10 @@ mod tests {
             .with_authentication_parameter_autn(AuthenticationParameterAutn::new(vec![0; 16]));
         assert!(aka.validate().is_empty());
 
-        let eap = base().with_eap_message(EapMessage::new(vec![3, 1, 0, 4]));
+        let eap = base().with_eap_message(EapMessage::new(vec![1, 1, 0, 5, 1]));
         assert!(eap.validate().is_empty());
         assert!(
-            aka.with_eap_message(EapMessage::new(vec![3, 1, 0, 4]))
+            aka.with_eap_message(EapMessage::new(vec![1, 1, 0, 5, 1]))
                 .validate()
                 .iter()
                 .any(|e| e.field == "eap_message")

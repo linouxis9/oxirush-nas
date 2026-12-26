@@ -1710,10 +1710,8 @@ impl EapPacket {
 decoded_ie!(
     EapMessage<'_>: EapPacket,
     |ie| {
-        let (header, rest) = ie.value.split_at_checked(4)?;
-        if usize::from(ie.eap_length()?) != ie.value.len() {
-            return None;
-        }
+        ie.validate_strict().ok()?;
+        let (header, rest) = ie.value.split_at(4);
         let code = ie.eap_code()?;
         let (kind, contents) = match code {
             EapCode::Request | EapCode::Response => {

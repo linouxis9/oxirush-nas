@@ -103,6 +103,9 @@ A decoded message now borrows the received octets, so decoding copies less. See
 
 ### Fixed
 
+- `validate()` checks the EAP packet shape and the codes allowed in its NAS message.
+  Malformed packets remain available as octets for inspection.
+
 - `answer_to()` reports cause #100 for a reserved conditional PDU session ID in
   DL NAS TRANSPORT and CONTROL PLANE SERVICE REQUEST, or a reserved EPS CSFB response.
 

@@ -1315,6 +1315,39 @@ fn the_first_required_conditional_ie_must_be_syntactically_correct() {
     }
 }
 
+#[test]
+fn eap_shape_and_carrier_are_checked_without_losing_the_octets() {
+    use oxirush_nas::Validate;
+    for (wire, accepted) in [
+        ("2e0100c5000401010004", false),
+        ("2e0100c500050101000501", true),
+        ("2e0100c500050201000501", false),
+        ("2e0100c5000403010004", false),
+        ("2e0100c6000402010004", false),
+        ("2e0100c600050201000501", true),
+        ("2e0100c600050101000501", false),
+        ("2e0100c77800050301000500", false),
+        ("2e0100c77800050401000500", false),
+        ("2e0100c778000403010004", true),
+        ("2e0100c778000404010004", false),
+    ] {
+        let wire = hex::decode(wire).unwrap();
+        let message = f::Message::decode(&wire).unwrap();
+        let findings = message.validate();
+        let error = findings.iter().any(|e| e.field == "eap_message");
+        assert_eq!(!error, accepted, "{}", hex::encode(&wire));
+        assert_eq!(message.encode().unwrap(), wire);
+    }
+    // An extension code has its own payload rules.
+    for code in [5, 6, 42] {
+        assert!(
+            f::EapMessage::new(vec![code, 1, 0, 5, 0])
+                .validate_strict()
+                .is_ok()
+        );
+    }
+}
+
 /// A network may report a syntax error in a required or permitted
 /// conditional IE (§7.7.2). UL NAS TRANSPORT has its own routing rule.
 #[test]
