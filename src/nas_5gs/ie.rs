@@ -6754,7 +6754,16 @@ fn sor_cmci_is_valid(contents: &[u8], canonical: bool) -> bool {
                 let Some(length) = 3usize.checked_add(dnn_length) else {
                     return false;
                 };
-                if rule.len() < length || !Dnn::new(&rule[3..length]).is_well_formed() {
+                let Some(value) = rule.get(3..length) else {
+                    return false;
+                };
+                let dnn = Dnn::new(value);
+                let valid = if canonical {
+                    dnn.is_well_formed()
+                } else {
+                    dnn.receiver_syntax_is_valid()
+                };
+                if !valid {
                     return false;
                 }
                 length
@@ -8918,10 +8927,7 @@ impl OperatorDefinedAccessCategoryDefinitions<'_> {
                         counted("dnns", dnns.len(), 1, 255).map_err(at)?;
                         criteria.extend_from_slice(&[0, dnns.len() as u8]);
                         for dnn in dnns {
-                            if !crate::common::labels_are_valid(dnn, 100) {
-                                let rule = "the labels of a DNN, at most 100 octets";
-                                return Err(at(ValueError::combination("dnn", rule)));
-                            }
+                            Dnn::check_name(dnn).map_err(at)?;
                             criteria.push(dnn.len() as u8);
                             criteria.extend_from_slice(dnn);
                         }
@@ -9005,11 +9011,11 @@ impl LadnIndication<'_> {
             if end > self.value.len() {
                 break;
             }
-            let dnn = self.value[pos..end].to_vec();
-            if !Dnn::new(dnn.clone()).is_well_formed() {
+            let dnn = &self.value[pos..end];
+            if !Dnn::new(dnn).receiver_syntax_is_valid() {
                 break;
             }
-            out.push(dnn);
+            out.push(dnn.to_vec());
             pos = end;
         }
         out
@@ -9021,10 +9027,7 @@ impl LadnIndication<'_> {
         counted("dnns", dnns.len(), 0, 8)?;
         let mut value = Vec::new();
         for (at, dnn) in dnns.iter().enumerate() {
-            if !Dnn::new(dnn.clone()).is_well_formed() {
-                let rule = "the labels of a DNN, at most 100 octets";
-                return Err(ValueError::combination("dnn", rule).at(at));
-            }
+            Dnn::check_name(dnn).map_err(|error| error.at(at))?;
             value.push(dnn.len() as u8);
             value.extend_from_slice(dnn);
         }
@@ -9071,8 +9074,8 @@ impl LadnInformation<'_> {
             if dnn_end > self.value.len() {
                 break;
             }
-            let dnn = self.value[pos..dnn_end].to_vec();
-            if !Dnn::new(dnn.clone()).is_well_formed() {
+            let dnn = &self.value[pos..dnn_end];
+            if !Dnn::new(dnn).receiver_syntax_is_valid() {
                 break;
             }
             pos = dnn_end;
@@ -9090,7 +9093,10 @@ impl LadnInformation<'_> {
             if !tai_list_value_is_received(&tai_list) {
                 break;
             }
-            out.push(LadnInfoEntry { dnn, tai_list });
+            out.push(LadnInfoEntry {
+                dnn: dnn.to_vec(),
+                tai_list,
+            });
             pos = tai_end;
         }
         out
@@ -9102,12 +9108,7 @@ impl LadnInformation<'_> {
         let mut value = Vec::new();
         for (at, entry) in entries.iter().enumerate() {
             let at = |error: ValueError| error.at(at);
-            if !Dnn::new(entry.dnn.clone()).is_well_formed() {
-                return Err(at(ValueError::combination(
-                    "dnn",
-                    "the labels of a DNN, at most 100 octets",
-                )));
-            }
+            Dnn::check_name(&entry.dnn).map_err(at)?;
             if !tai_list_value_is_well_formed(&entry.tai_list) {
                 let rule = "the value of a 5GS tracking area identity list";
                 return Err(at(ValueError::combination("tai-list", rule)));
@@ -13945,11 +13946,8 @@ impl ExtendedLadnInformation<'_> {
 
     fn is_well_formed(&self) -> bool {
         let entries = self.entries();
-        entries.iter().all(|entry| {
-            entry.dnn.is_well_formed()
-                && entry.s_nssai.is_well_formed()
-                && entry.tai_list.is_well_formed()
-        }) && Self::from_entries(&entries).is_ok_and(|ie| ie.value == self.value)
+        entries.iter().all(|entry| entry.tai_list.is_well_formed())
+            && Self::from_entries(&entries).is_ok_and(|ie| ie.value == self.value)
     }
     /// Returns the entries before the first malformed one.
     pub fn entries(&self) -> Vec<ExtendedLadnInformationEntry> {
@@ -14011,8 +14009,10 @@ impl ExtendedLadnInformation<'_> {
         let mut value = Vec::new();
         for (at, entry) in entries.iter().enumerate() {
             let at = |error: ValueError| error.at(at);
-            sized("dnn", "octets", entry.dnn.value.len(), 0, 100).map_err(at)?;
-            SNssai::from_value(entry.s_nssai.value.to_vec()).map_err(at)?;
+            Dnn::check_name(&entry.dnn.value).map_err(at)?;
+            if !entry.s_nssai.is_well_formed() {
+                return Err(at(ValueError::combination("s-nssai", S_NSSAI_LENGTHS)));
+            }
             sized("tai-list", "octets", entry.tai_list.value.len(), 0, 255).map_err(at)?;
             value.push(entry.dnn.value.len() as u8);
             value.extend_from_slice(&entry.dnn.value);

@@ -99,3 +99,29 @@ fn a_type_6_ie_container_holds_the_partially_rejected_nssai() {
     )]);
     assert_eq!(written.unwrap().value, container.value);
 }
+
+#[test]
+fn the_sender_checks_a_ladn_dnn_but_the_receiver_keeps_the_labels() {
+    // The label "rac1" has a reserved prefix. It still has a valid length.
+    let reserved = "05 0472616331";
+    let indication = LadnIndication::new(octets(reserved));
+    let dnns = indication.dnn_values();
+    assert_eq!(dnns, [octets("0472616331")]);
+    let error = LadnIndication::from_dnn_values(&dnns).unwrap_err();
+    assert_eq!((error.entry, error.member), (Some(0), "dnn"));
+    assert!(!indication.is_well_formed());
+
+    let information = LadnInformation::new(octets(&format!("{reserved} {TAIS}")));
+    let entries = information.entries();
+    assert_eq!(entries.len(), 1);
+    let error = LadnInformation::from_entries(&entries).unwrap_err();
+    assert_eq!((error.entry, error.member), (Some(0), "dnn"));
+    assert!(!information.is_well_formed());
+
+    let raw = octets(&extended(reserved, "01 01"));
+    assert_eq!(received(&raw).len(), 1);
+    let entries = ExtendedLadnInformation::new(raw).entries();
+    assert_eq!(entries.len(), 1);
+    let error = ExtendedLadnInformation::from_entries(&entries).unwrap_err();
+    assert_eq!((error.entry, error.member), (Some(0), "dnn"));
+}

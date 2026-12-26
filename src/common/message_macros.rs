@@ -525,8 +525,8 @@ impl SenderFindings {
         table: Option<(usize, usize)>,
         length: Option<usize>,
     ) {
-        if let Some(rule) = ie.sender_fault() {
-            self.rules.push(invalid_ie(field, rule));
+        if let Some(finding) = ie.sender_finding(field) {
+            self.rules.push(finding);
         } else if let Some(rule) = ie.sender_length_fault() {
             self.rules.push(invalid_ie(field, &rule));
         } else if let Some((least, most)) = table

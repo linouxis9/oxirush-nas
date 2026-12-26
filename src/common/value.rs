@@ -103,6 +103,8 @@ pub enum ValueFault {
         /// What was expected, such as "`mapped-sst` with it".
         rule: &'static str,
     },
+    /// The APN or DNN breaks a network name rule in TS 23.003.
+    NetworkName(&'static str),
     /// The identity is not valid. The error of oxirush-utils says why.
     Identity(oxirush_utils::identity::Error),
 }
@@ -165,6 +167,10 @@ impl ValueError {
     /// `member` does not go with the others: `rule` says how they go.
     pub(crate) fn combination(member: &'static str, rule: &'static str) -> Self {
         Self::of(member, ValueFault::Combination { rule })
+    }
+
+    pub(crate) fn network_name(member: &'static str, reason: &'static str) -> Self {
+        Self::of(member, ValueFault::NetworkName(reason))
     }
 
     fn of(member: &'static str, fault: ValueFault) -> Self {
@@ -367,6 +373,7 @@ impl fmt::Display for ValueError {
                 write!(f, "expected {expected}, found {given}")
             }
             ValueFault::Combination { rule } => write!(f, "expected {rule}"),
+            ValueFault::NetworkName(reason) => f.write_str(reason),
             ValueFault::Identity(error) => write!(f, "{error}"),
         }
     }

@@ -59,7 +59,7 @@ crate::common::ie_rules! {
     ControlPlaneOnlyIndication: sender;
     ControlPlaneServiceType;
     DeRegistrationType;
-    Dnn<'_>: lengths(1, 100), sender, receiver, display;
+    Dnn<'_>: lengths(1, 100), sender_apn, receiver, display;
     DrxParameters<'_>: lengths(1, 1);
     DsTtEthernetPortMacAddress<'_>: lengths(6, 6);
     EapMessage<'_>: lengths(4, 1500), display;
@@ -754,7 +754,7 @@ fn push_sor_direction(
     }
 }
 
-fn push_payload_sor_direction(
+fn push_payload_checks(
     errors: &mut Vec<ValidationError>,
     container_type: &PayloadContainerType,
     payload: &PayloadContainer,
@@ -768,7 +768,17 @@ fn push_payload_sor_direction(
         PayloadContainerKind::MultiplePayloads => {
             match payload.decode_as_multiple_payload_container() {
                 Ok(multiple) => {
-                    for entry in multiple.entries {
+                    let mut fields = crate::common::Bounded::new();
+                    for (at, entry) in multiple.entries.into_iter().enumerate() {
+                        for ie in entry.optional_ies {
+                            if let MultiplePayloadOptionalIe::Dnn(dnn) = ie
+                                && let Err(reason) = oxirush_utils::fields::check_apn(&dnn.value)
+                            {
+                                fields.error("payload_container", || {
+                                    format!("entry {at}, DNN: {reason}")
+                                });
+                            }
+                        }
                         if entry.payload_container_type.kind()
                             == PayloadContainerKind::SorTransparentContainer
                         {
@@ -776,6 +786,7 @@ fn push_payload_sor_direction(
                             push_sor_direction(errors, &container, direction);
                         }
                     }
+                    errors.extend(fields.into_findings());
                 }
                 Err(err) => errors.push(ValidationError {
                     severity: Severity::Error,
@@ -1179,7 +1190,7 @@ impl Validate for UlNasTransport<'_> {
         push_payload_container_type(&mut errs, Some(&self.payload_container_type));
 
         let kind = self.payload_container_type.kind();
-        push_payload_sor_direction(
+        push_payload_checks(
             &mut errs,
             &self.payload_container_type,
             &self.payload_container,
@@ -1276,7 +1287,7 @@ impl Validate for DlNasTransport<'_> {
         push_payload_container_type(&mut errs, Some(&self.payload_container_type));
 
         let kind = self.payload_container_type.kind();
-        push_payload_sor_direction(
+        push_payload_checks(
             &mut errs,
             &self.payload_container_type,
             &self.payload_container,

@@ -1580,13 +1580,19 @@ macro_rules! access_point_name_ie {
                 crate::common::decode_labels(&self.value)
             }
 
-            /// Creates the IE from a name such as `internet.example`. A label
-            /// contains letters, digits and hyphens, and the value has at most
-            /// 100 octets.
+            /// Creates the IE from a name such as `internet.example`.
+            ///
+            /// # Errors
+            ///
+            /// Rejects invalid labels and reserved network identifiers
+            /// (TS 23.003 §§9.1 and 9A). The encoded network identifier has
+            /// at most 63 octets. The full name has at most 100.
             pub fn from_string(
                 name: &str,
             ) -> core::result::Result<Self, crate::common::ValueError> {
-                Ok(Self::new(crate::common::encode_labels($member, name, 100)?))
+                let value = crate::common::encode_labels($member, name, 100)?;
+                Self::check_name(&value)?;
+                Ok(Self::new(value))
             }
 
             /// Splits the label octets without checking their characters, or
@@ -1602,13 +1608,17 @@ macro_rules! access_point_name_ie {
                 Some(labels)
             }
 
-            /// The sender rule that [`Self::is_well_formed`] checks, as `validate()` says it.
-            pub(crate) const SENDER_RULE: &'static str =
-                "valid labels of at most 100 octets in total";
-            /// Returns whether a sender may send this value: valid labels of at
-            /// most 100 octets in total.
+            pub(crate) fn check_name(
+                value: &[u8],
+            ) -> core::result::Result<(), crate::common::ValueError> {
+                oxirush_utils::fields::check_apn(value)
+                    .map_err(|reason| crate::common::ValueError::network_name($member, reason))
+            }
+
+            /// Returns whether the labels and network identifier follow
+            /// TS 23.003 §§9.1 and 9A.
             pub fn is_well_formed(&self) -> bool {
-                crate::common::labels_are_valid(&self.value, 100)
+                Self::check_name(&self.value).is_ok()
             }
 
             /// Returns whether a receiver accepts this value: complete labels

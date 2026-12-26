@@ -25,6 +25,8 @@ A decoded message now borrows the received octets, so decoding copies less. See
 
 ### Added
 
+- `ValueFault::NetworkName` gives the APN or DNN rule that a builder rejected.
+
 - EPS `Message::from_tree_with_direction` selects one form of DETACH REQUEST
   and reports only the errors in that direction.
 
@@ -125,6 +127,9 @@ A decoded message now borrows the received octets, so decoding copies less. See
 
 - `answer_to()` reports cause #100 for a reserved conditional PDU session ID in
   DL NAS TRANSPORT and CONTROL PLANE SERVICE REQUEST, or a reserved EPS CSFB response.
+
+- APN and DNN builders and sender checks reject reserved network identifiers and
+  enforce their 63-octet encoded limit. Decoding still accepts complete labels.
 
 - `validate()` checks the PTI of 5GSM authentication, replies to UE requests,
   remote UE reports and EPS default bearer activation.

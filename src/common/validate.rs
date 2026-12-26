@@ -197,8 +197,8 @@ pub(crate) trait IeRules {
         true
     }
 
-    /// The rule of a sender that the IE breaks, if it breaks one.
-    fn sender_fault(&self) -> Option<&'static str> {
+    /// The sender rule that the IE breaks, if it breaks one.
+    fn sender_finding(&self, _field: &'static str) -> Option<ValidationError> {
         None
     }
 
@@ -225,7 +225,8 @@ pub(crate) trait IeRules {
 /// - `lengths(least, most)`: the octets of the value that its clause gives;
 /// - `sender`: what `is_well_formed()` checks, which `SENDER_RULE` says;
 ///   `sender(pattern)`: the values that a sender sets; `sender_own`: the
-///   type's own `sender_check()` and `sender_rule()`; `sender_table`: the
+///   type's own `sender_check()` and `sender_rule()`; `sender_apn`: the
+///   network name rules of TS 23.003; `sender_table`: the
 ///   spare bits of the type's table of fields are zero;
 /// - `receiver`: the grammar of its [`ReceiverSyntaxCheck`];
 /// - `display`: its own `Display`, which the `Display` of a message shows; a
@@ -284,8 +285,8 @@ macro_rules! ie_rules {
             self.is_well_formed()
         }
 
-        fn sender_fault(&self) -> Option<&'static str> {
-            (!self.is_well_formed()).then_some(Self::SENDER_RULE)
+        fn sender_finding(&self, field: &'static str) -> Option<$crate::common::ValidationError> {
+            (!self.is_well_formed()).then(|| $crate::common::invalid_ie(field, Self::SENDER_RULE))
         }
     };
     (@sender ($values:pat)) => {
@@ -294,9 +295,23 @@ macro_rules! ie_rules {
             matches!(self.value, $values)
         }
 
-        fn sender_fault(&self) -> Option<&'static str> {
+        fn sender_finding(&self, field: &'static str) -> Option<$crate::common::ValidationError> {
             let rule = concat!("a value that a sender sets: ", stringify!($values));
-            (!matches!(self.value, $values)).then_some(rule)
+            (!matches!(self.value, $values)).then(|| $crate::common::invalid_ie(field, rule))
+        }
+    };
+    (@sender_apn) => {
+        #[cfg(feature = "tree")]
+        fn sender_ok(&self) -> bool {
+            self.is_well_formed()
+        }
+
+        fn sender_finding(&self, field: &'static str) -> Option<$crate::common::ValidationError> {
+            oxirush_utils::fields::check_apn(&self.value).err().map(|message| $crate::common::ValidationError {
+                severity: $crate::common::Severity::Error,
+                field,
+                message: message.into(),
+            })
         }
     };
     (@sender_table) => {
@@ -305,8 +320,8 @@ macro_rules! ie_rules {
             self.spare_bits_are_zero()
         }
 
-        fn sender_fault(&self) -> Option<&'static str> {
-            (!self.spare_bits_are_zero()).then_some("spare bits of zero")
+        fn sender_finding(&self, field: &'static str) -> Option<$crate::common::ValidationError> {
+            (!self.spare_bits_are_zero()).then(|| $crate::common::invalid_ie(field, "spare bits of zero"))
         }
     };
     (@sender_own) => {
@@ -315,8 +330,8 @@ macro_rules! ie_rules {
             self.sender_check()
         }
 
-        fn sender_fault(&self) -> Option<&'static str> {
-            (!self.sender_check()).then(|| self.sender_rule())
+        fn sender_finding(&self, field: &'static str) -> Option<$crate::common::ValidationError> {
+            (!self.sender_check()).then(|| $crate::common::invalid_ie(field, self.sender_rule()))
         }
     };
     (@receiver) => {

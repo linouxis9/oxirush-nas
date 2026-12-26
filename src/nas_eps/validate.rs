@@ -124,7 +124,7 @@ impl ReceiverSyntaxCheck for UeNetworkCapability<'_> {
 // The rules of the IE types that `validate()` checks: the value lengths of
 // their clauses, the values that a sender sets, and a receiver's grammar.
 crate::common::ie_rules! {
-    AccessPointName<'_>: sender, receiver, display;
+    AccessPointName<'_>: sender_apn, receiver, display;
     AdditionalInformation<'_>;
     AdditionalInformationRequested: sender(0 | 1);
     AdditionalUpdateResult: sender(0..=2);
