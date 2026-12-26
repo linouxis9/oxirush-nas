@@ -382,21 +382,18 @@ impl Validate for Message<'_> {
                         message: format!("expected 1 to 15, found {}", hdr.pdu_session_identity),
                     });
                 }
-                if hdr.procedure_transaction_identity == 255
-                    || hdr.procedure_transaction_identity == 0
-                        && matches!(
-                            msg,
-                            GsmMessage::PduSessionEstablishmentRequest(_)
-                                | GsmMessage::PduSessionModificationRequest(_)
-                                | GsmMessage::PduSessionReleaseRequest(_)
-                        )
-                {
+                let pti = hdr.procedure_transaction_identity;
+                let range = msg.message_type().pti_range();
+                if !range.contains(&pti) {
+                    let expected = match (*range.start(), *range.end()) {
+                        (0, 0) => "0",
+                        (1, _) => "1 to 254",
+                        _ => "0 to 254",
+                    };
                     errs.push(ValidationError {
                         severity: Severity::Error,
                         field: "procedure_transaction_identity",
-                        message: "expected 1 to 254 in a request of the UE, and 0 to 254 in \
-                                  another message"
-                            .into(),
+                        message: format!("expected {expected}, found {pti}"),
                     });
                 }
                 joined(errs, msg.validate())

@@ -64,12 +64,12 @@ PduSessionEstablishmentAccept	5GSM (PSI=1, PTI=1) PduSessionEstablishmentAccept 
 PduSessionEstablishmentAccept-optional	5GSM (PSI=1, PTI=1) PduSessionEstablishmentAccept (selected-pdu-session-type: ipv4, selected-ssc-mode: ssc1, authorized-qos-rules: [{rule-id: 1, op-code: create, dqr: true, packet-filters: [{match: {direction: bidirectional, identifier: 1, components: [match-all]}}], precedence: 255, qfi: 1, segregation: false}], session-ambr: DL 100 Mbps UL 50 Mbps, 5gsm-cause: #26 (Insufficient resources), s-nssai: 1, eap-message: Success, extended-protocol-configuration-options: hidden (1 octet), dnn: internet, service-level-aa-container: [DeviceId("1")])
 PduSessionEstablishmentReject	5GSM (PSI=1, PTI=1) PduSessionEstablishmentReject (5gsm-cause: #26 (Insufficient resources))
 PduSessionEstablishmentReject-optional	5GSM (PSI=1, PTI=1) PduSessionEstablishmentReject (5gsm-cause: #26 (Insufficient resources), back-off-timer-value: 10 min, eap-message: Success, extended-protocol-configuration-options: hidden (1 octet), service-level-aa-container: [DeviceId("1")])
-PduSessionAuthenticationCommand	5GSM (PSI=1, PTI=1) PduSessionAuthenticationCommand (eap-message: Request)
-PduSessionAuthenticationCommand-optional	5GSM (PSI=1, PTI=1) PduSessionAuthenticationCommand (eap-message: Request, extended-protocol-configuration-options: hidden (1 octet))
-PduSessionAuthenticationComplete	5GSM (PSI=1, PTI=1) PduSessionAuthenticationComplete (eap-message: Response)
-PduSessionAuthenticationComplete-optional	5GSM (PSI=1, PTI=1) PduSessionAuthenticationComplete (eap-message: Response, extended-protocol-configuration-options: hidden (1 octet))
-PduSessionAuthenticationResult	5GSM (PSI=1, PTI=1) PduSessionAuthenticationResult
-PduSessionAuthenticationResult-optional	5GSM (PSI=1, PTI=1) PduSessionAuthenticationResult (eap-message: Success, extended-protocol-configuration-options: hidden (1 octet))
+PduSessionAuthenticationCommand	5GSM (PSI=1, PTI=0) PduSessionAuthenticationCommand (eap-message: Request)
+PduSessionAuthenticationCommand-optional	5GSM (PSI=1, PTI=0) PduSessionAuthenticationCommand (eap-message: Request, extended-protocol-configuration-options: hidden (1 octet))
+PduSessionAuthenticationComplete	5GSM (PSI=1, PTI=0) PduSessionAuthenticationComplete (eap-message: Response)
+PduSessionAuthenticationComplete-optional	5GSM (PSI=1, PTI=0) PduSessionAuthenticationComplete (eap-message: Response, extended-protocol-configuration-options: hidden (1 octet))
+PduSessionAuthenticationResult	5GSM (PSI=1, PTI=0) PduSessionAuthenticationResult
+PduSessionAuthenticationResult-optional	5GSM (PSI=1, PTI=0) PduSessionAuthenticationResult (eap-message: Success, extended-protocol-configuration-options: hidden (1 octet))
 PduSessionModificationRequest	5GSM (PSI=1, PTI=1) PduSessionModificationRequest
 PduSessionModificationRequest-optional	5GSM (PSI=1, PTI=1) PduSessionModificationRequest (5gsm-capability: {atsss-st: not-supported, atsss-ll: not-supported, tpmic: false, ept-s1: false, mh6-pdu: false, rqos: true, mpquic-ip: false, mpquic-udp: false, mptcp: false, rtpmmii: false, sdnaepc: false, apmqf: false, e8pcpdei: false, mpquic-e: false}, 5gsm-cause: #26 (Insufficient resources), integrity-protection-maximum-data-rate: {ul: full-rate, dl: full-rate}, requested-qos-rules: [{rule-id: 1, op-code: create, dqr: true, packet-filters: [{match: {direction: bidirectional, identifier: 1, components: [match-all]}}], precedence: 255, qfi: 1, segregation: false}], extended-protocol-configuration-options: hidden (1 octet), service-level-aa-container: [DeviceId("1")])
 PduSessionModificationReject	5GSM (PSI=1, PTI=1) PduSessionModificationReject (5gsm-cause: #26 (Insufficient resources))
@@ -89,8 +89,8 @@ PduSessionReleaseCommand-optional	5GSM (PSI=1, PTI=1) PduSessionReleaseCommand (
 PduSessionReleaseComplete	5GSM (PSI=1, PTI=1) PduSessionReleaseComplete
 PduSessionReleaseComplete-optional	5GSM (PSI=1, PTI=1) PduSessionReleaseComplete (5gsm-cause: #26 (Insufficient resources), extended-protocol-configuration-options: hidden (1 octet))
 FiveGsmStatus	5GSM (PSI=1, PTI=1) GsmStatus (5gsm-cause: #26 (Insufficient resources))
-ServiceLevelAuthenticationCommand	5GSM (PSI=1, PTI=1) ServiceLevelAuthenticationCommand (service-level-aa-container: [DeviceId("1")])
-ServiceLevelAuthenticationComplete	5GSM (PSI=1, PTI=1) ServiceLevelAuthenticationComplete (service-level-aa-container: [DeviceId("1")])
+ServiceLevelAuthenticationCommand	5GSM (PSI=1, PTI=0) ServiceLevelAuthenticationCommand (service-level-aa-container: [DeviceId("1")])
+ServiceLevelAuthenticationComplete	5GSM (PSI=1, PTI=0) ServiceLevelAuthenticationComplete (service-level-aa-container: [DeviceId("1")])
 RemoteUeReport	5GSM (PSI=1, PTI=1) RemoteUeReport
 RemoteUeReportResponse	5GSM (PSI=1, PTI=1) RemoteUeReportResponse
 RegistrationRequest-lab	5GMM RegistrationRequest (5gs-registration-type: {registration-type: initial-registration, follow-on-request: true}, ngksi: no key, 5gs-mobile-identity: suci-0-999-70-0000-0-0-0000000120, ue-security-capability: EA0 EA2 / IA2)

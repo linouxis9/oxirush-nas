@@ -2595,29 +2595,18 @@ impl<'a> Message<'a> {
         let session = (1..=15).contains(&identity);
         match (direction, kind) {
             _ if pti == 255 => Some(None),
-            (
-                Uplink,
-                Type::PduSessionEstablishmentRequest
-                | Type::PduSessionModificationRequest
-                | Type::PduSessionReleaseRequest,
-            ) if pti == 0 => invalid_pti(),
-            (
-                Uplink,
-                Type::PduSessionAuthenticationComplete | Type::ServiceLevelAuthenticationComplete,
-            )
-            | (
-                Downlink,
-                Type::PduSessionAuthenticationCommand
-                | Type::PduSessionAuthenticationResult
-                | Type::ServiceLevelAuthenticationCommand,
-            ) if pti != 0 => invalid_pti(),
-            (
-                Downlink,
-                Type::PduSessionEstablishmentAccept
-                | Type::PduSessionEstablishmentReject
-                | Type::PduSessionModificationReject
-                | Type::PduSessionReleaseReject,
-            ) if pti == 0 => Some(None),
+            // §7.3.1 specifies no special answer to a remote UE report
+            // with an unassigned PTI. A type in the wrong direction is §7.4.
+            _ if kind.is_defined_in(direction)
+                && !matches!(kind, Type::RemoteUeReport | Type::RemoteUeReportResponse)
+                && !kind.pti_range().contains(&pti) =>
+            {
+                if direction == Downlink && pti == 0 {
+                    Some(None)
+                } else {
+                    invalid_pti()
+                }
+            }
             (Uplink, Type::PduSessionModificationRequest | Type::PduSessionReleaseRequest)
                 if !session =>
             {

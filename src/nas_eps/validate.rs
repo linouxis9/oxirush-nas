@@ -1305,7 +1305,12 @@ impl Validate for Message<'_> {
             let pti = header.procedure_transaction_identity;
             let invalid_pti = if pti == 255 {
                 true
-            } else if transaction || remote_report {
+            } else if transaction
+                || remote_report
+                // Default activation copies the PTI from PDN CONNECTIVITY
+                // REQUEST (TS 24.301 §§6.4.1.2 and 7.3.1 h).
+                || matches!(message, EsmMessage::ActivateDefaultEpsBearerContextRequest(_))
+            {
                 pti == 0
             } else if bearer_response || esm_data_transport {
                 pti != 0

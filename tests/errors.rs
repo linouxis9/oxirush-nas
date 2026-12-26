@@ -1168,3 +1168,97 @@ fn an_answer_outlives_the_octets_that_it_answers() {
     };
     assert_eq!(answer.unwrap().encode().unwrap(), [0x7e, 0x00, 0x64, 0x61]);
 }
+
+/// Static PTI rules apply to the header. A receiver can ignore an invalid
+/// transaction identity even when a sender must never use it (TS 24.501 §7.3.1).
+#[test]
+fn the_5gsm_sender_checks_the_pti_of_each_procedure() {
+    use oxirush_nas::{Direction, Validate};
+    for line in include_str!("fixtures/nas-5gs.tsv")
+        .lines()
+        .filter(|line| !line.starts_with('#'))
+    {
+        let (name, encoded) = line.split_once('\t').unwrap();
+        let mut wire = hex::decode(encoded).unwrap();
+        if wire[0] != 0x2e {
+            continue;
+        }
+        let kind = f::GsmMessageType::from(wire[3]);
+        let direction = if kind.is_defined_in(Direction::Downlink) {
+            Direction::Downlink
+        } else {
+            Direction::Uplink
+        };
+        let mut sent = f::Message::decode_owned(&wire).unwrap();
+        for pti in [0, 1, 254, 255] {
+            // The decoder refuses 255. A sender can still construct this header.
+            let f::Message::Gsm(header, _) = &mut sent else {
+                unreachable!()
+            };
+            header.procedure_transaction_identity = pti;
+            let findings = sent.validate();
+            wire[2] = pti;
+            let decoded = f::Message::decode(&wire);
+            assert_eq!(decoded.is_err(), pti == 255, "{name}, PTI {pti}");
+            let refused = findings
+                .iter()
+                .any(|e| e.field == "procedure_transaction_identity");
+            let authentication = matches!(wire[3], 0xc5..=0xc7 | 0xd8 | 0xd9);
+            let assigned = matches!(
+                wire[3],
+                0xc1..=0xc3 | 0xc9 | 0xca | 0xd1 | 0xd2 | 0xda | 0xdb
+            );
+            assert_eq!(
+                refused,
+                pti == 255 || assigned && pti == 0 || authentication && pti != 0,
+                "{name}, PTI {pti}"
+            );
+            let reply = f::Message::answer_to(&wire, &decoded, direction);
+            if authentication && matches!(pti, 1..=254) {
+                assert_eq!(
+                    reply.unwrap().encode().unwrap(),
+                    [0x2e, wire[1], pti, 0xd6, 81]
+                );
+            } else if pti == 255 || pti == 0 && matches!(wire[3], 0xc2 | 0xc3 | 0xca | 0xd2) {
+                assert!(reply.is_none(), "{name}, PTI {pti}");
+            }
+        }
+    }
+}
+
+/// TS 24.301 §7.3.1 h), j), l). Default bearer activation takes the PTI
+/// from the PDN connectivity request. A network-initiated activation of a
+/// dedicated bearer or a modification can have an unassigned PTI.
+#[test]
+fn the_esm_sender_checks_the_pti_of_bearer_requests() {
+    use oxirush_nas::{Direction, Validate};
+    for encoded in [
+        "5201c101090908696e7465726e657405010a000001",
+        "6201c5050109062131ff023011",
+        "5201c9",
+    ] {
+        let mut wire = hex::decode(encoded).unwrap();
+        for pti in [0, 1, 254, 255] {
+            wire[1] = pti;
+            let decoded = e::Message::decode(&wire);
+            let findings = decoded.as_ref().unwrap().validate();
+            let refused = findings
+                .iter()
+                .any(|e| e.field == "procedure_transaction_identity");
+            assert_eq!(
+                refused,
+                pti == 255 || pti == 0 && wire[2] == 0xc1,
+                "{encoded}, PTI {pti}"
+            );
+            let reply = e::Message::answer_to(&wire, &decoded, Direction::Downlink);
+            if refused {
+                assert_eq!(
+                    reply.unwrap().encode().unwrap(),
+                    [wire[0], 0, wire[2] + 2, 81]
+                );
+            } else {
+                assert!(reply.is_none(), "{encoded}, PTI {pti}");
+            }
+        }
+    }
+}

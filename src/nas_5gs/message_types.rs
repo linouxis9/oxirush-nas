@@ -225,6 +225,28 @@ impl GmmMessageType {
 }
 
 impl GsmMessageType {
+    /// PTIs permitted by the procedure, before checking local state
+    /// (TS 24.501 §§6.6.2.2–3 and 7.3.1).
+    pub(super) const fn pti_range(self) -> core::ops::RangeInclusive<u8> {
+        match self {
+            Self::PduSessionAuthenticationCommand
+            | Self::PduSessionAuthenticationResult
+            | Self::PduSessionAuthenticationComplete
+            | Self::ServiceLevelAuthenticationCommand
+            | Self::ServiceLevelAuthenticationComplete => 0..=0,
+            Self::PduSessionEstablishmentRequest
+            | Self::PduSessionEstablishmentAccept
+            | Self::PduSessionEstablishmentReject
+            | Self::PduSessionModificationRequest
+            | Self::PduSessionModificationReject
+            | Self::PduSessionReleaseRequest
+            | Self::PduSessionReleaseReject
+            | Self::RemoteUeReport
+            | Self::RemoteUeReportResponse => 1..=254,
+            _ => 0..=254,
+        }
+    }
+
     /// Returns the message types that a message of this type answers (clause
     /// 6).
     ///

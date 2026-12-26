@@ -103,6 +103,9 @@ A decoded message now borrows the received octets, so decoding copies less. See
 
 ### Fixed
 
+- `validate()` checks the PTI of 5GSM authentication, replies to UE requests,
+  remote UE reports and EPS default bearer activation.
+
 - A repeated IE stays ignored after a tree or JSON round trip. Deleting a timer also
   removes repetitions that would otherwise become effective.
 - `validate()` reports known IEIs appended through `unknown_ies`. A tree rejects raw
