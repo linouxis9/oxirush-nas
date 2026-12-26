@@ -297,8 +297,7 @@ impl From<&str> for Refusal {
     }
 }
 
-/// The refusal of a value of its own: [`Refusal::of`] finds the place in a value
-/// that holds what was refused.
+/// Converts a value error without a containing tree.
 impl From<ValueError> for Refusal {
     fn from(error: ValueError) -> Self {
         error.to_string().into()

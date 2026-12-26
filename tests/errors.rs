@@ -1493,8 +1493,9 @@ fn parsed_paths_work_on_both_short_eps_message_forms() {
         let wire = hex::decode(wire).unwrap();
         let message = e::Message::decode(&wire).unwrap();
         let parsed = tree::Path::new(path).unwrap();
-        assert_eq!(message.select(path).unwrap(), [expected.clone()]);
-        assert_eq!(message.select_at(&parsed).unwrap(), [expected]);
+        let expected = [expected];
+        assert_eq!(message.select(path).unwrap(), expected);
+        assert_eq!(message.select_at(&parsed).unwrap(), expected);
         assert_eq!(
             message
                 .select_at(&tree::Path::new("/nas").unwrap())
