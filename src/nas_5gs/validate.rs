@@ -1227,6 +1227,26 @@ impl Validate for UlNasTransport<'_> {
 }
 
 impl DlNasTransport<'_> {
+    /// A routing failure returns the uplink message and its original ID
+    /// (TS 24.501 §§7.3.2 c), 5.4.5.3.2 and 5.4.5.3.3 g) 6)). Read the
+    /// header directly because a reserved ID precludes normal 5GSM decoding.
+    fn returns_invalid_session_id(&self) -> bool {
+        let (Some(id), Some(cause)) = (&self.pdu_session_id, &self.fgmm_cause) else {
+            return false;
+        };
+        if id.is_well_formed()
+            || !self.payload_container_type.is_n1_sm()
+            || cause.cause() != GmmCauseValue::PayloadWasNotForwarded
+        {
+            return false;
+        }
+        matches!(
+            self.payload_container.value.as_slice(),
+            [EXTENDED_PROTOCOL_DISCRIMINATOR_5GSM, session, _, kind, ..]
+                if *session == id.value && GsmMessageType::from(*kind).is_defined_in(crate::Direction::Uplink)
+        )
+    }
+
     /// A required PDU session ID must be present and syntactically valid
     /// (TS 24.501 §§7.7.2, 8.2.11.2 and 9.11.3.41).
     pub(crate) fn has_conditional_ie_error(&self) -> bool {
@@ -1234,6 +1254,7 @@ impl DlNasTransport<'_> {
             self.payload_container_type.kind(),
             PayloadContainerKind::N1SmInformation | PayloadContainerKind::CIoT
         ) && missing_or_reserved(self.pdu_session_id.as_ref())
+            && !self.returns_invalid_session_id()
     }
 }
 
@@ -1246,6 +1267,11 @@ fn missing_or_reserved(id: Option<&PduSessionIdentity2>) -> bool {
 impl Validate for DlNasTransport<'_> {
     fn validate(&self) -> Vec<ValidationError> {
         let mut errs = self.sender_check_findings();
+        if !errs.is_empty() && self.returns_invalid_session_id() {
+            // The field's normal range is 1 to 15. Only this return may
+            // repeat the unassigned or reserved value that caused it.
+            errs.retain(|finding| finding.field != "pdu_session_id");
+        }
 
         push_payload_container_type(&mut errs, Some(&self.payload_container_type));
 

@@ -1678,3 +1678,63 @@ fn a_missing_pco_member_is_a_schema_name_even_in_a_sensitive_ie() {
         assert!(!format!("{error} {error:?}").contains(marker));
     }
 }
+
+/// A routing failure returns the uplink message and its session identity
+/// (TS 24.501 §§7.3.2 c), 5.4.5.3.2 and 5.4.5.3.3 g) 6)).
+#[test]
+fn the_network_can_return_an_unforwarded_uplink_with_its_original_identity() {
+    use oxirush_nas::{Direction::Downlink, Validate};
+    for id in [16, 255, 0, 1, 15] {
+        let wire = [
+            0x7e, 0, 0x68, 1, 0, 6, 0x2e, id, 1, 0xc1, 0xff, 0xff, 0x12, id, 0x58, 90,
+        ];
+        let received = f::Message::decode(&wire);
+        let message = received.as_ref().unwrap();
+        assert_eq!(message.encode().unwrap(), wire);
+        assert!(
+            f::Message::answer_to(&wire, &received, Downlink).is_none(),
+            "ID {id}"
+        );
+        let findings = message.validate();
+        assert!(findings.is_empty(), "ID {id}: {findings:?}");
+        #[cfg(feature = "tree")]
+        {
+            assert_eq!(
+                message.select("/nas/pdu-session-id").unwrap(),
+                [oxirush_nas::tree!(id)]
+            );
+            assert_eq!(
+                message.select("/nas/payload-container/octets").unwrap(),
+                [oxirush_nas::tree::octets(&wire[6..12])]
+            );
+        }
+    }
+
+    // The returned payload must be an uplink 5GSM message for the same
+    // session. Other conditional errors still require STATUS cause 100.
+    for wire in [
+        "7e00680100062e1001c1ffff585a",     // no outer ID
+        "7e00680100062e1001c1ffff1210",     // no cause
+        "7e00680100062e1001c1ffff1210585b", // another cause
+        "7e00680100062e0101c1ffff1210585a", // another ID
+        "7e00680100042e1001c2585a",         // no outer ID on a downlink
+        "7e00680100052e1001c31a1210585a",   // a downlink 5GSM message
+        "7e00680100032e10011210585a",       // incomplete 5GSM header
+        "7e00680100067e1001c1ffff1210585a", // another discriminator
+        "7e00680800062e1001c1ffff1210585a", // CIoT data
+    ] {
+        let octets = hex::decode(wire).unwrap();
+        let received = f::Message::decode(&octets);
+        let message = received.as_ref().unwrap();
+        assert_eq!(message.encode().unwrap(), octets);
+        assert!(
+            message
+                .validate()
+                .iter()
+                .any(|e| e.field == "pdu_session_id"),
+            "{wire}"
+        );
+        let reply = f::Message::answer_to(&octets, &received, Downlink).expect(wire);
+        assert_eq!(reply.encode().unwrap(), [0x7e, 0, 0x64, 100], "{wire}");
+    }
+}

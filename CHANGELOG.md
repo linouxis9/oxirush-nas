@@ -114,6 +114,9 @@ A decoded message now borrows the received octets, so decoding copies less. See
 
 ### Fixed
 
+- A DL NAS TRANSPORT returning an unforwarded uplink 5GSM message with cause
+  #90 may repeat its unassigned or reserved PDU session ID.
+
 - `select_at()` handles EPS SERVICE REQUEST and EMM TRANSPORT. Selecting a top-level
   IE's octets no longer builds the tree of its value or converts the result twice.
 

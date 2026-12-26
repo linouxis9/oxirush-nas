@@ -2523,8 +2523,10 @@ impl<'a> Message<'a> {
     /// | `ControlPlaneServiceRequest` | no PDU session ID, for the payload "CIoT user data container" (§8.2.30.5) |
     ///
     /// A required ID above 15 also gives cause #100 in DL NAS TRANSPORT
-    /// and CONTROL PLANE SERVICE REQUEST. UL NAS TRANSPORT has its own
-    /// forwarding rule for a reserved ID (§7.3.2).
+    /// and CONTROL PLANE SERVICE REQUEST. A routing failure is an exception.
+    /// DL NAS TRANSPORT with cause #90 returns the uplink 5GSM message
+    /// and its ID, even if the ID caused the failure (§§5.4.5.3.2 and 7.3.2).
+    /// The caller can compare the returned payload with the original uplink.
     ///
     /// An unnecessary PDU session ID is ignored. A network can process a
     /// message with a conditional IE error (§7.7.2).
