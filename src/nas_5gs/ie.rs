@@ -17595,8 +17595,9 @@ mod tests {
             let identity = MobileIdentity::new(hex::decode(octets).unwrap());
             assert_eq!(identity.as_suci(), None, "{octets}");
         }
+        assert!(MobileIdentity::from_suci_nai("bad@@realm").is_err());
         assert_eq!(
-            MobileIdentity::from_suci_nai("bad@@realm")
+            MobileIdentity::from_suci_nai("type1.rid0.schid0.useridexample@example..invalid")
                 .unwrap_err()
                 .member,
             "realm"
