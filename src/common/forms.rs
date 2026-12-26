@@ -111,7 +111,7 @@ pub(crate) mod plmn_list {
     }
 
     use crate::common::Plmn;
-    use crate::common::readable::invalid_type;
+    use crate::common::readable::expected_list;
     use crate::common::refusal::Refusal;
     use crate::prelude::*;
     use oxirush_utils::tree::Value;
@@ -125,7 +125,7 @@ pub(crate) mod plmn_list {
     }
 
     pub(crate) fn read(value: &Value) -> Result<Vec<Plmn>, Refusal> {
-        let items = (value.as_array()).ok_or_else(|| invalid_type(value, "a list"))?;
+        let items = (value.as_array()).ok_or_else(|| expected_list(value))?;
         (items.iter().enumerate())
             .map(|(at, item)| super::plmn::read(item).map_err(|error| error.at(at)))
             .collect()
@@ -214,7 +214,7 @@ pub(crate) mod tai_list {
     }
 
     use crate::common::TaiParts;
-    use crate::common::readable::invalid_type;
+    use crate::common::readable::expected_list;
     use crate::common::refusal::Refusal;
     use crate::prelude::*;
     use oxirush_utils::tree::Value;
@@ -227,7 +227,7 @@ pub(crate) mod tai_list {
     }
 
     pub(crate) fn read<T: TaiParts>(value: &Value) -> Result<Vec<T>, Refusal> {
-        let items = (value.as_array()).ok_or_else(|| invalid_type(value, "a list"))?;
+        let items = (value.as_array()).ok_or_else(|| expected_list(value))?;
         (items.iter().enumerate())
             .map(|(at, item)| super::tai::read(item).map_err(|error| error.at(at)))
             .collect()

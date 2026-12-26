@@ -25,6 +25,9 @@ A decoded message now borrows the received octets, so decoding copies less. See
 
 ### Added
 
+- EPS `Message::from_tree_with_direction` selects one form of DETACH REQUEST
+  and reports only the errors in that direction.
+
 - `Message::ignored_ies()` pairs each skipped IE with its reason in wire order.
 
 - `OwnedMessage::decode_owned()` and `decode_owned_with()`: decode a message to keep.
@@ -53,7 +56,7 @@ A decoded message now borrows the received octets, so decoding copies less. See
 ### Changed
 
 - Tree operations return `Error::Tree` with the error kind, member, path and reason.
-  Match `TreeErrorKind` instead of parsing text from `Error::EncodingError`.
+  `TreeErrorKind` also distinguishes an expected object, list or variant.
 
 - **Breaking:** messages, and IEs that hold octets, have a lifetime: `Message<'a>`,
   `RegistrationRequest<'a>`, `Dnn<'a>`. Use the `Owned` alias in your own structs.

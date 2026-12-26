@@ -289,6 +289,10 @@ pub(crate) fn invalid_type(value: &Value, expected: &str) -> Refusal {
     format!("expected {expected}, found {found}").into()
 }
 
+pub(crate) fn expected_list(value: &Value) -> Refusal {
+    invalid_type(value, "a list").classified(crate::TreeErrorKind::ExpectedList)
+}
+
 /// Octets as the member or the variant `name` shows them.
 pub(crate) fn octets_of(name: &'static str, octets: &[u8]) -> Value {
     let is = |names: &[&str]| {
@@ -483,7 +487,10 @@ pub(crate) fn members_into<'v>(
                 read[at] = Some(item);
             }
         }
-        value => return Err(invalid_type(value, &format!("an object ({name})"))),
+        value => {
+            return Err(invalid_type(value, &format!("an object ({name})"))
+                .classified(crate::TreeErrorKind::ExpectedObject));
+        }
     }
     Ok(())
 }
@@ -520,11 +527,11 @@ pub(crate) fn variant<'v>(
             (name, Some(contents))
         }
         value => {
-            return Err(format!(
+            return Err(Refusal::from(format!(
                 "expected a name, or a name with its contents, found {}",
                 written(value)
-            )
-            .into());
+            ))
+            .classified(crate::TreeErrorKind::ExpectedVariant));
         }
     };
     Ok((known(name, variants, "name")?, contents))
@@ -798,7 +805,7 @@ impl<T: Readable> Readable for Vec<T> {
                 entries(items, |item| T::read(item).map(|item| read.push(item)))?;
                 Ok(read)
             }
-            (value, _) => Err(invalid_type(value, "a list")),
+            (value, _) => Err(expected_list(value)),
         }
     }
 }

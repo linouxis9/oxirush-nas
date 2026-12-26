@@ -1588,3 +1588,60 @@ fn structured_diagnostics_never_expose_unknown_sensitive_names() {
     assert!(detail.member().is_none());
     assert_eq!(detail.path(), "/nas/eap-message");
 }
+
+#[cfg(feature = "tree")]
+#[test]
+fn the_expected_shape_is_part_of_a_tree_diagnostic() {
+    use oxirush_nas::{TreeErrorKind, tree};
+    for (field, kind) in [
+        ("5gs-registration-result", TreeErrorKind::ExpectedObject),
+        ("allowed-nssai", TreeErrorKind::ExpectedList),
+        ("5g-guti", TreeErrorKind::ExpectedVariant),
+    ] {
+        let mut tree =
+            tree!({"message-type":"registration-accept", "5gs-registration-result":{"result":1}});
+        tree[field] = tree!(7);
+        let Error::Tree(error) = f::Message::from_tree(tree).unwrap_err() else {
+            panic!("expected a tree diagnostic")
+        };
+        assert_eq!(error.kind(), kind, "{field}: {error}");
+        assert_eq!(error.path(), format!("/nas/{field}"));
+    }
+}
+
+#[cfg(feature = "tree")]
+#[test]
+fn the_direction_selects_the_eps_detach_request_and_its_diagnostic() {
+    use oxirush_nas::{Direction::*, TreeErrorKind, tree};
+    for (wire, own, other) in [
+        ("074511082980391032547698", Uplink, Downlink),
+        ("074501", Downlink, Uplink),
+    ] {
+        let wire = hex::decode(wire).unwrap();
+        let options = oxirush_nas::DecodeOptions::STRICT.with_direction(own);
+        let tree = e::Message::decode_owned_with(&wire, options)
+            .unwrap()
+            .to_tree();
+        let message = e::Message::from_tree_with_direction(tree.clone(), own).unwrap();
+        assert_eq!(message.encode().unwrap(), wire);
+        assert!(e::Message::from_tree_with_direction(tree, other).is_err());
+    }
+    let partial = tree!({"message-type":"detach-request","detach-type":{"network-detach-kind":"reattach-required"}});
+    let Error::Tree(error) =
+        e::Message::from_tree_with_direction(partial.clone(), Uplink).unwrap_err()
+    else {
+        panic!("expected a tree diagnostic")
+    };
+    assert!(
+        matches!(
+            error.kind(),
+            TreeErrorKind::UnknownMember | TreeErrorKind::MissingIe
+        ),
+        "{error}"
+    );
+    assert!(error.member().is_some());
+    assert_eq!(
+        e::Message::from_tree(partial).unwrap().encode().unwrap(),
+        [7, 0x45, 1]
+    );
+}

@@ -42,6 +42,12 @@ pub enum TreeErrorKind {
     DuplicateMember,
     /// This IE must be written as octets.
     OctetsOnly,
+    /// The value requires an object of named members.
+    ExpectedObject,
+    /// The value requires a list.
+    ExpectedList,
+    /// The value requires a variant name, with its contents if applicable.
+    ExpectedVariant,
     /// The value cannot be read or encoded.
     Value,
     /// A path operation failed.
@@ -121,6 +127,12 @@ impl Refusal {
     /// Returns the diagnostic without its path.
     pub fn reason(&self) -> &str {
         &self.0.why
+    }
+
+    #[cold]
+    pub(crate) fn classified(mut self, kind: TreeErrorKind) -> Self {
+        self.0.kind = kind;
+        self
     }
 
     #[cold]

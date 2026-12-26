@@ -20,7 +20,7 @@
 use crate::common::message_tree::{self, TreeMessage, Visit};
 use crate::common::readable::{from_value, same_name};
 use crate::common::refusal::Refusal;
-use crate::common::{Encode, Error, Result};
+use crate::common::{Direction, Encode, Error, Result};
 use crate::nas_eps::{EmmMessageType, EsmMessage, EsmMessageType, Message};
 use crate::nas_eps::{EmmTransport, ServiceRequest};
 use crate::prelude::*;
@@ -287,7 +287,7 @@ impl TreeMessage for Message<'_> {
 impl Message<'_> {
     /// The plain message that a tree writes alone, which its `message-type`
     /// names, or a SERVICE REQUEST, which has none.
-    fn plain(tree: oxirush_utils::tree::Value) -> Result<Self> {
+    fn plain(tree: oxirush_utils::tree::Value, direction: Option<Direction>) -> Result<Self> {
         let (members, named) =
             message_tree::typed_members::<Self>(tree, message_tree::Scope::NONE)?;
         let Some(named) = named else {
@@ -312,12 +312,17 @@ impl Message<'_> {
         };
         match message_type_place(&named) {
             Some((0, place)) => match emm_types().nth(place) {
-                // A tree of neither message is refused as each of the two.
-                Some(EmmMessageType::DetachRequest) => alone("Emm", "DetachRequestUeOriginating")
-                    .or_else(|from_ue| {
-                        let to_ue = alone("Emm", "DetachRequestUeTerminated");
-                        to_ue.map_err(|to_ue| neither(&from_ue, &to_ue))
-                    }),
+                Some(EmmMessageType::DetachRequest) => {
+                    let uplink = || alone("Emm", "DetachRequestUeOriginating");
+                    let downlink = || alone("Emm", "DetachRequestUeTerminated");
+                    match direction {
+                        Some(Direction::Uplink) => uplink(),
+                        Some(Direction::Downlink) => downlink(),
+                        None => {
+                            uplink().or_else(|up| downlink().map_err(|down| neither(&up, &down)))
+                        }
+                    }
+                }
                 Some(kind) => alone("Emm", &format!("{kind:?}")),
                 None => Err(message_tree::unknown_type(&named)),
             },
@@ -809,9 +814,28 @@ impl Message<'_> {
     /// Returns an error for an unknown name, a value that its IE cannot carry,
     /// or a missing mandatory IE. The error has the path of the value.
     pub fn from_tree(tree: oxirush_utils::tree::Value) -> Result<Self> {
+        Self::read_tree(tree, None)
+    }
+
+    /// Builds a message as [`Self::from_tree`] does, using `direction` to
+    /// select the form of DETACH REQUEST (TS 24.301 §8.2.11). Other message
+    /// types are unchanged.
+    ///
+    /// # Errors
+    ///
+    /// Reports only the error of the selected form. A field used in the
+    /// other direction is an unknown IE or member.
+    pub fn from_tree_with_direction(
+        tree: oxirush_utils::tree::Value,
+        direction: Direction,
+    ) -> Result<Self> {
+        Self::read_tree(tree, Some(direction))
+    }
+
+    fn read_tree(tree: oxirush_utils::tree::Value, direction: Option<Direction>) -> Result<Self> {
         let (protection, tree) = message_tree::protection_of(tree)?;
         let Some((header, ciphered)) = protection else {
-            return Self::plain(tree);
+            return Self::plain(tree, direction);
         };
         let header: crate::nas_eps::SecurityHeader = message_tree::security_header(&header, &[])?;
         // An EMM TRANSPORT is its header and a container.
@@ -825,7 +849,7 @@ impl Message<'_> {
         }
         let message = match ciphered {
             Some(octets) => Self::Opaque(octets.into()),
-            None => Self::plain(tree)?,
+            None => Self::plain(tree, direction)?,
         };
         sendable(Self::SecurityProtected(header, Box::new(message)))
     }

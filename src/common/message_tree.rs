@@ -2377,7 +2377,10 @@ pub(crate) fn carried<T: Decoded>(ie: T, written: &Value, scope: Scope) -> Resul
 pub(crate) fn members(value: &Value) -> Result<&Map, Refusal> {
     (value.as_object()).ok_or_else(|| {
         let found = readable::type_of(value);
-        format!("expected an object of the members of the IE, found {found}").into()
+        Refusal::from(format!(
+            "expected an object of the members of the IE, found {found}"
+        ))
+        .classified(crate::TreeErrorKind::ExpectedObject)
     })
 }
 
