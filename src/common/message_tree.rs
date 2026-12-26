@@ -1507,6 +1507,24 @@ pub(crate) fn meant<M: TreeMessage>(message: &M, scope: Scope) -> M {
     meant
 }
 
+/// Takes one top-level member, rejecting another spelling of its name.
+pub(crate) fn take_member(tree: &mut Value, entry: &str) -> Result<Option<Value>, Refusal> {
+    let Some(members) = tree.as_object_mut() else {
+        return Ok(None);
+    };
+    let name = {
+        let mut matches = members.keys().filter(|name| same_name(name, entry));
+        let Some(name) = matches.next() else {
+            return Ok(None);
+        };
+        if matches.next().is_some() {
+            return Err(format!("duplicate member `{name}`").into());
+        }
+        name.to_string()
+    };
+    Ok(members.shift_remove(&name))
+}
+
 /// The security header of the tree `tree`, the octets of a ciphered message,
 /// and the tree of the plain message.
 ///
@@ -1514,30 +1532,24 @@ pub(crate) fn meant<M: TreeMessage>(message: &M, scope: Scope) -> M {
 /// header.
 #[allow(clippy::type_complexity)]
 pub(crate) fn protection_of(
-    tree: Value,
+    mut tree: Value,
 ) -> Result<(Option<(Value, Option<Vec<u8>>)>, Value), Refusal> {
-    let Value::Object(mut members) = tree else {
-        return Ok((None, tree));
-    };
-    let mut taken = |entry: &str| {
-        let name = (members.keys().find(|name| same_name(name, entry)))?.to_string();
-        members.shift_remove(&name)
-    };
-    let (header, ciphered) = (taken(SECURITY_HEADER), taken(CIPHERED));
+    let header = take_member(&mut tree, SECURITY_HEADER)?;
+    let ciphered = take_member(&mut tree, CIPHERED)?;
     let ciphered = match ciphered {
         Some(written) => Some(octets_member(&written, CIPHERED)?),
         None => None,
     };
     match (header, ciphered) {
-        (None, None) => Ok((None, members.into())),
+        (None, None) => Ok((None, tree)),
         (None, Some(_)) => {
             Err(format!("expected a `{SECURITY_HEADER}` with `{CIPHERED}`, found none").into())
         }
-        (Some(_), Some(_)) if !members.is_empty() => Err(format!(
-            "expected only `{SECURITY_HEADER}` and `{CIPHERED}` in a ciphered message"
-        )
-        .into()),
-        (Some(header), ciphered) => Ok((Some((header, ciphered)), members.into())),
+        (Some(_), Some(_)) if tree.as_object().is_some_and(|members| !members.is_empty()) => Err(
+            format!("expected only `{SECURITY_HEADER}` and `{CIPHERED}` in a ciphered message")
+                .into(),
+        ),
+        (Some(header), ciphered) => Ok((Some((header, ciphered)), tree)),
     }
 }
 
@@ -1587,11 +1599,6 @@ pub(crate) fn protected_incomplete() -> Refusal {
     Refusal::from(why).at(SECURITY_HEADER)
 }
 
-/// The members of an edit of a message, by their names as the tree has them:
-/// each with the value that it is written with, or `None` where it is taken
-/// out ([`edits`]).
-pub(crate) type Edits = Vec<(Cow<'static, str>, Option<Value>)>;
-
 /// `tree`, the tree of a message, with its member `name`, found however it is written,
 /// as `value`, or without it for `None`.
 pub(crate) fn with_member(tree: &Value, name: &str, value: Option<Value>) -> Value {
@@ -1625,43 +1632,43 @@ pub(crate) fn edits<M: TreeMessage>(
     before: Value,
     tree: Value,
     scope: Scope,
-) -> Result<Edits, Refusal> {
+) -> Result<Entries, Refusal> {
     let (Value::Object(before), Value::Object(members)) = (before, tree) else {
         return Err("expected an object of the IEs by name".into());
     };
-    let named = |map: &Map, name: &str| map.keys().any(|key| same_name(key, name));
-    let mut edits: Edits = Vec::new();
-    // What the tree leaves out is taken out.
-    for name in before.keys() {
-        if !named(&members, name) {
-            edits.push((name.to_string().into(), None));
+    // Check duplicate names before dropping unchanged members.
+    let mut edits = Entries::of(members)?;
+    for (name, old) in before {
+        if let Some(at) = edits.find(&name) {
+            let member = &mut edits.members[at].1;
+            if matches!(member, Some(Some(value)) if *value == old) {
+                *member = None;
+            }
+        } else {
+            let ends = ends(&name);
+            edits.starts |= letter_bit(ends.0);
+            edits.ends.push(ends);
+            edits.members.push((name, Some(None)));
         }
     }
-    // What the tree changes is written by it.
-    for (name, mut written) in members {
-        let known = before.keys().find(|key| same_name(key, &name));
-        if known.is_some_and(|known| before[known] == written) {
+    for (name, member) in &mut edits.members {
+        let Some(Some(written)) = member else {
             continue;
-        }
+        };
         // A security header has the fields that the system decides, which a
         // tree leaves out.
-        if let (true, Value::Object(fields)) = (same_name(&name, SECURITY_HEADER), &mut written) {
+        if same_name(name, SECURITY_HEADER)
+            && let Value::Object(fields) = written
+        {
             for (field, value) in M::decided(Some(SECURITY_HEADER), None)? {
                 if !fields.keys().any(|name| same_name(name, field)) {
                     fields.insert(field, value);
                 }
             }
         }
-        if let Some(inner) = message_of(&written) {
+        if let Some(inner) = message_of(written) {
             let inside = scope.inside().ok_or(Scope::REFUSED)?;
-            typed::<M>(inner, Some(&name), inside).map_err(|error| error.at(&name))?;
-        }
-        match edits
-            .iter_mut()
-            .find(|(edited, _)| same_name(edited, &name))
-        {
-            Some(edit) => edit.1 = Some(written),
-            None => edits.push((name, Some(written))),
+            typed::<M>(inner, Some(name), inside).map_err(|error| error.at(name))?;
         }
     }
     Ok(edits)
@@ -1671,15 +1678,14 @@ pub(crate) fn edits<M: TreeMessage>(
 /// ([`edits`]).
 pub(crate) fn with_edits<M: TreeMessage>(
     original: &M,
-    edits: Edits,
+    edits: Entries,
     scope: Scope,
 ) -> Result<M, Refusal> {
     // An edit that changes nothing leaves the message as it is.
-    if edits.is_empty() {
+    if edits.members.iter().all(|(_, member)| member.is_none()) {
         return Ok(original.clone());
     }
-    let entries = Entries::of(edits)?;
-    let mut message = written_entries(original, entries, Mode::Edit, scope, &mut Vec::new())?;
+    let mut message = written_entries(original, edits, Mode::Edit, scope, &mut Vec::new())?;
     // A repetition of an IE that the edit takes out goes with it.
     if let Some(body) = (message.body_mut()).filter(|body| !body.unknown_ies().is_empty()) {
         let kept = body.kept();
@@ -1787,7 +1793,7 @@ pub(crate) fn octets_at<M: TreeMessage>(message: &M, names: &[String], scope: Sc
 /// The members of a tree, which are found by their names however these are
 /// written: by the letters of a name ([`letters`]). A member that is `None`
 /// is one that an edit takes out.
-struct Entries {
+pub(crate) struct Entries {
     /// Each member by its name, in the order of the tree, until it is taken.
     members: Vec<(Cow<'static, str>, Option<Option<Value>>)>,
     /// The first and the last letter of the name of each member: names of
@@ -1809,19 +1815,19 @@ fn ends(name: &str) -> Ends {
     (first, letters.next_back().unwrap_or(first))
 }
 
-/// Whether two names have the same letters.
-fn same_letters(one: &str, other: &str) -> bool {
-    one == other || letters_of(one).eq(letters_of(other))
-}
-
 impl Entries {
-    /// The members `members`; an error names the first member that a later
-    /// one names again.
-    fn of(
-        members: impl IntoIterator<Item = (Cow<'static, str>, Option<Value>)>,
-    ) -> Result<Self, Refusal> {
-        let members: Vec<_> = (members.into_iter())
-            .map(|(name, member)| (name, Some(member)))
+    /// Check names once, before reading or editing the message.
+    fn of(members: Map) -> Result<Self, Refusal> {
+        // At most 64 optional IEs. The mandatory IEs, header fields and
+        // unknown-ies together take fewer than 16 more slots in either system.
+        if members.len() > 80 {
+            return Err(
+                format!("too many members in a NAS message, found {}", members.len()).into(),
+            );
+        }
+        let members: Vec<_> = members
+            .into_iter()
+            .map(|(name, member)| (name, Some(Some(member))))
             .collect();
         let ends: Vec<_> = (members.iter()).map(|(name, _)| ends(name)).collect();
         // The first member that a later one names again, as the later one
@@ -1829,7 +1835,7 @@ impl Entries {
         for (at, (name, _)) in members.iter().enumerate() {
             let twice = (0..at)
                 .rev()
-                .find(|&before| ends[before] == ends[at] && same_letters(&members[before].0, name));
+                .find(|&before| ends[before] == ends[at] && same_name(&members[before].0, name));
             if let Some(before) = twice {
                 return Err(format!("duplicate member `{}`", members[before].0).into());
             }
@@ -1842,6 +1848,13 @@ impl Entries {
         })
     }
 
+    /// The changes to a message without an IE table.
+    pub(crate) fn changes(self) -> impl Iterator<Item = (Cow<'static, str>, Option<Value>)> {
+        self.members
+            .into_iter()
+            .filter_map(|(name, member)| member.map(|value| (name, value)))
+    }
+
     /// The place of the member that `name` names, if it is still there. No
     /// two members have the same letters.
     fn find(&self, name: &str) -> Option<usize> {
@@ -1852,7 +1865,7 @@ impl Entries {
         let ends = ends(name);
         let members = self.ends.iter().zip(&self.members);
         members.into_iter().position(|(its, (member, value))| {
-            *its == ends && value.is_some() && same_letters(member, name)
+            *its == ends && value.is_some() && same_name(member, name)
         })
     }
 
@@ -1886,7 +1899,7 @@ fn written<M: TreeMessage>(
     scope: Scope,
     missing: &mut Vec<&'static str>,
 ) -> Result<M, Refusal> {
-    let entries = Entries::of(members.into_iter().map(|(name, entry)| (name, Some(entry))))?;
+    let entries = Entries::of(members)?;
     written_entries(original, entries, mode, scope, missing)
 }
 
@@ -2042,7 +2055,7 @@ fn written_entries<M: TreeMessage>(
         // The IEs of the message, which the error lists.
         let mut ie_names = Vec::new();
         message.ies(scope, &mut |visited| ie_names.push(visited.printed));
-        if let Some(body) = original.body() {
+        if let Some(body) = message.body() {
             body.absent(&mut |absent, _| ie_names.push(absent));
         }
         return Err(readable::none_of(&name, &ie_names, "IE").into());

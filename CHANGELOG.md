@@ -103,6 +103,10 @@ A decoded message now borrows the received octets, so decoding copies less. See
 
 ### Fixed
 
+- `with_tree()` rejects two spellings of the same member, even if one value is unchanged.
+  `from_tree()` and `with_tree()` reject duplicate security headers.
+- An unknown IE error lists each valid name once, including newly added IEs.
+
 - An optional IE that was added to a received message could be written after an IE that the
   receiver ignores or that is cut short. The receiver then ignored the new IE too.
 - An IE that was removed from a received message came back if the message contained it twice:

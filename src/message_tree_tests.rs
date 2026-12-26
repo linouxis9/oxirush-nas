@@ -599,6 +599,129 @@ fn an_ie_is_taken_out_and_none_is_made_up() {
 }
 
 #[test]
+fn duplicate_names_are_refused_before_an_edit_discards_unchanged_members() {
+    fn check<M: core::fmt::Debug>(
+        before: Value,
+        name: &str,
+        other: &str,
+        build: impl Fn(Value) -> crate::Result<M>,
+        edit: impl Fn(Value) -> crate::Result<M>,
+    ) {
+        for (first, last) in [(name, other), (other, name)] {
+            for changed in [false, true] {
+                let mut tree = before.clone();
+                let original = tree.as_object_mut().unwrap().shift_remove(name).unwrap();
+                tree[first] = if changed { tree!(9) } else { original };
+                tree[last] = tree!(11);
+                for error in [build(tree.clone()).unwrap_err(), edit(tree).unwrap_err()] {
+                    let why = error.to_string();
+                    assert!(
+                        why.contains(&format!("duplicate member `{first}`")),
+                        "{why}"
+                    );
+                }
+            }
+        }
+    }
+    let status = fgs("7e006416");
+    check(
+        status.to_tree(),
+        "5gmm-cause",
+        "5GMM Cause",
+        f::Message::from_tree,
+        |tree| status.with_tree(tree),
+    );
+    let reject = eps("074403");
+    check(
+        reject.to_tree(),
+        "emm-cause",
+        "EMM Cause",
+        e::Message::from_tree,
+        |tree| reject.with_tree(tree),
+    );
+}
+
+#[test]
+fn duplicate_security_headers_are_refused_before_reading_the_body() {
+    let twice = |mut tree: Value| {
+        tree["Security Header"] = tree["security-header"].clone();
+        tree
+    };
+    let status = fgs("7e01aabbccdd057e006416");
+    let tree = twice(status.to_tree());
+    let mut errors = vec![
+        f::Message::from_tree(tree.clone()).unwrap_err(),
+        status.with_tree(tree).unwrap_err(),
+    ];
+    for message in [eps("17aabbccdd05074403"), eps("b70000000000abcd")] {
+        assert_eq!(e::Message::from_tree(message.to_tree()).unwrap(), message);
+        let tree = twice(message.to_tree());
+        errors.push(e::Message::from_tree(tree.clone()).unwrap_err());
+        errors.push(message.with_tree(tree).unwrap_err());
+    }
+    for error in errors {
+        let why = error.to_string();
+        assert!(why.contains("duplicate member `security-header`"), "{why}");
+    }
+}
+
+#[test]
+fn duplicate_emm_transport_containers_are_refused() {
+    let message = eps("b70000000000abcd");
+    for name in ["ciphered-message", "data-container"] {
+        let mut tree = message.to_tree();
+        tree.as_object_mut()
+            .unwrap()
+            .shift_remove("ciphered-message");
+        tree[name] = tree!({"octets": "1234"});
+        tree[name.to_uppercase().as_str()] = tree!({"octets": "abcd"});
+        for error in [
+            e::Message::from_tree(tree.clone()).unwrap_err(),
+            message.with_tree(tree).unwrap_err(),
+        ] {
+            let why = error.to_string();
+            assert!(why.contains("duplicate member"), "{why}");
+        }
+    }
+}
+
+#[test]
+fn an_impossible_number_of_members_is_refused_before_matching_names() {
+    let status = fgs("7e006416");
+    let mut tree = status.to_tree();
+    for n in 0..80 {
+        tree.as_object_mut()
+            .unwrap()
+            .insert(format!("extra-{n}"), tree!(0));
+    }
+    for error in [
+        f::Message::from_tree(tree.clone()).unwrap_err(),
+        status.with_tree(tree).unwrap_err(),
+    ] {
+        assert!(
+            error
+                .to_string()
+                .contains("too many members in a NAS message")
+        );
+    }
+}
+
+#[test]
+fn a_new_optional_ie_is_listed_once_in_an_unknown_name_error() {
+    let complete = fgs("7e005e");
+    let mut tree = complete.to_tree();
+    tree["imeisv"] = tree!({"octets": "0123456789012345ff"});
+    tree["imeiv"] = tree!(1);
+    for error in [
+        f::Message::from_tree(tree.clone()).unwrap_err(),
+        complete.with_tree(tree).unwrap_err(),
+    ] {
+        let why = error.to_string();
+        assert_eq!(why.matches("`imeisv`").count(), 1, "{why}");
+    }
+}
+
+#[test]
 fn a_tree_is_read_through_a_security_header_which_it_shows() {
     // Integrity protected 5GMM STATUS.
     let protected = fgs("7e01aabbccdd057e006416");

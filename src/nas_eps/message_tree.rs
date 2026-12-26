@@ -493,8 +493,16 @@ impl EmmTransport<'_> {
                     message_tree::octets_value(octets, 0).map_err(|error| error.at(name))
                 });
             match octets {
-                Some(octets) if same_name(name, "ciphered-message") => ciphered = Some(octets?),
-                Some(octets) if same_name(name, Self::DATA_CONTAINER) => data = Some(octets?),
+                Some(octets) if same_name(name, "ciphered-message") => {
+                    if ciphered.replace(octets?).is_some() {
+                        return Err("duplicate member `ciphered-message`".into());
+                    }
+                }
+                Some(octets) if same_name(name, Self::DATA_CONTAINER) => {
+                    if data.replace(octets?).is_some() {
+                        return Err("duplicate member `data-container`".into());
+                    }
+                }
                 _ => {
                     return Err(format!(
                         "unknown member `{name}` of an EMM TRANSPORT, expected a \
@@ -797,7 +805,7 @@ impl Message<'_> {
         }
         let message = match ciphered {
             Some(octets) => Self::Opaque(octets.into()),
-            None => Self::from_tree(tree)?,
+            None => Self::plain(tree)?,
         };
         sendable(Self::SecurityProtected(header, Box::new(message)))
     }
@@ -926,18 +934,15 @@ impl Message<'_> {
             // A message that has no table: its fields.
             Self::ServiceRequest(request) => {
                 let edits = message_tree::edits::<Self>(before, tree, message_tree::Scope::NONE);
-                edits.and_then(|edits| request.written(edits, false).map(Self::ServiceRequest))
+                edits.and_then(|edits| {
+                    request
+                        .written(edits.changes(), false)
+                        .map(Self::ServiceRequest)
+                })
             }
             Self::EmmTransport(_) => {
                 let mut rest = tree;
-                let header = (rest.as_object_mut())
-                    .and_then(|members| {
-                        let name = members
-                            .keys()
-                            .find(|name| same_name(name, "security-header"))?
-                            .to_string();
-                        members.shift_remove(&name)
-                    })
+                let header = message_tree::take_member(&mut rest, "security-header")?
                     .ok_or_else(|| Refusal::from("missing `security-header`"))?;
                 let header = message_tree::security_header(&header, &[])?;
                 EmmTransport::of_tree(header, None, &rest).map(Self::EmmTransport)

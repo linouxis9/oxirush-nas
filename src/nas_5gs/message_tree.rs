@@ -624,7 +624,7 @@ impl Message<'_> {
             message_tree::security_header(&header, &given)?;
         let message = match ciphered {
             Some(octets) => Self::Opaque(octets.into()),
-            None => Self::from_tree(tree)?,
+            None => Self::plain(tree)?,
         };
         sendable(Self::SecurityProtected(header, Box::new(message)))
     }
