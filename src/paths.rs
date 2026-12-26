@@ -419,11 +419,13 @@
 //! **Order.** `to_tree()` keeps the order of the message table. You can write
 //! the members in any order.
 //!
-//! **Unknown IEs.** `unknown-ies` is one text with the IEs that the decoder did
-//! not read: unknown, repeated, malformed or out of sequence. Each IE is in
-//! hexadecimal, starts with its IEI, and is separated from the next one by a
-//! space. When you replace this member, the raw IEs follow the named ones.
-//! An entry that would set a named field or change IE boundaries is an error.
+//! **Unknown IEs.** `unknown-ies` contains unknown, repeated, malformed and
+//! out-of-sequence IEs. Write each IE in hexadecimal, starting with its IEI.
+//! Separate entries with a space.
+//!
+//! Replacing this member puts the raw IEs after the named ones. A tree can
+//! write a truncated final IE. It rejects entries that would set a named
+//! field or change IE boundaries.
 //!
 //! **Errors.** `from_tree()` and `with_tree()` refuse:
 //!

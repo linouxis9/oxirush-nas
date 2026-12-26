@@ -1069,9 +1069,18 @@ macro_rules! nas_message {
             fn read_raw_ies(&mut self, mut raw: &[u8]) -> Result<()> {
                 self.optional_ie_order = self.optional_part().named_order();
                 self.unknown_ies = UnknownIes::new();
-                crate::common::Keeping::decode_optional_ies::<oxirush_utils::fields::Copying>(
+                match crate::common::Keeping::decode_optional_ies::<oxirush_utils::fields::Copying>(
                     self, &mut raw, crate::common::DecodeOptions::STRICT,
-                )
+                ) {
+                    // A tree can deliberately write an unknown IE without
+                    // its last octets. Decoding the wire still refuses it.
+                    Err(crate::common::Error::UnknownIeCutShort { .. }) => {
+                        self.unknown_ies.push_raw(raw);
+                        self.optional_ie_order.push(crate::common::Placed::Unknown);
+                        Ok(())
+                    }
+                    result => result,
+                }
             }
             #[cfg(feature = "tree")]
             #[allow(unused_variables, unused_mut, unused_assignments)]
@@ -1240,7 +1249,7 @@ macro_rules! nas_message {
                         _ => Ok(false),
                     }
                 };
-                crate::common::decode_optional_ies(
+                let result = crate::common::decode_optional_ies(
                     buffer,
                     Self::OPTIONAL_IEIS,
                     Self::OPTIONAL_IEI_INDEX,
@@ -1249,13 +1258,13 @@ macro_rules! nas_message {
                     &mut unknown_ies,
                     &mut order,
                     &mut known,
-                )?;
-                // Each unknown IE has its place in the order.
+                );
+                // Keep the parsed prefix even if a final raw IE was cut short.
                 if !order.is_empty() {
                     self.unknown_ies = unknown_ies;
                     self.optional_ie_order = order;
                 }
-                Ok(())
+                result
             }
         }
 

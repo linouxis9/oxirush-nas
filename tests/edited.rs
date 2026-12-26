@@ -322,3 +322,30 @@ fn raw_ie_reasons_follow_wire_order_in_both_systems() {
         ]
     );
 }
+
+/// A test can put a cut-short comprehension-required IE last. An ordinary
+/// receiver still refuses it with the original error.
+#[cfg(feature = "tree")]
+#[test]
+fn a_tree_can_write_a_truncated_unknown_ie_last() {
+    use oxirush_nas::{Error, tree};
+    for (name, prefix) in [
+        ("registration-complete", "7e0043"),
+        ("detach-accept", "0746"),
+    ] {
+        let tree = tree!({"message-type": name, "unknown-ies": "6a0105 0102aa"});
+        let expected = hex::decode(format!("{prefix}6a01050102aa")).unwrap();
+        let error = Error::UnknownIeCutShort { iei: 1, octets: 3 };
+        if prefix == "7e0043" {
+            let message = nas_5gs::Message::from_tree(tree).unwrap();
+            assert_eq!(message.encode().unwrap(), expected);
+            assert!(!message.validate().is_empty());
+            assert_eq!(nas_5gs::Message::decode(&expected), Err(error));
+        } else {
+            let message = nas_eps::Message::from_tree(tree).unwrap();
+            assert_eq!(message.encode().unwrap(), expected);
+            assert!(!message.validate().is_empty());
+            assert_eq!(nas_eps::Message::decode(&expected), Err(error));
+        }
+    }
+}
