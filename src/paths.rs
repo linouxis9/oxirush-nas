@@ -797,7 +797,8 @@ pub fn select<'a>(tree: &'a Value, path: &str) -> Result<Vec<&'a Value>, Error> 
 
 /// Returns every value of the tree of a message, with its path.
 ///
-/// It lists numbers, strings, booleans, `null`, and empty objects and lists.
+/// It lists numbers, strings, booleans, empty objects and lists of plain
+/// values. It skips `null`.
 pub fn paths(tree: &Value) -> Vec<(String, Value)> {
     tree::paths_in(&Trees::default(), tree)
         .into_iter()
@@ -809,6 +810,7 @@ pub fn paths(tree: &Value) -> Vec<(String, Value)> {
 /// that the message does not have.
 ///
 /// A path that ends at `octets` replaces the value of an IE with octets.
+/// A final `-` appends to a list. Read the new entry by its numeric index.
 ///
 /// # Errors
 ///
@@ -831,12 +833,12 @@ pub fn set(tree: &mut Value, path: &str, value: Value) -> Result<(), Error> {
     trees.joined(done, tree, path)
 }
 
-/// Removes the value at `path` from the tree of a message. A path that selects
-/// nothing removes nothing.
+/// Removes the value at `path` from the tree of a message.
 ///
 /// # Errors
 ///
-/// The errors of [`tree::remove_in`]. The tree is then unchanged.
+/// Returns [`ErrorKind::NothingSelected`] if the path selects nothing.
+/// See [`tree::remove_in`] for the other errors. The tree is unchanged on error.
 pub fn remove(tree: &mut Value, path: &str) -> Result<(), Error> {
     let trees = Trees::default();
     let done = tree::remove_in(&trees, tree, path);

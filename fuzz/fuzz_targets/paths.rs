@@ -58,6 +58,34 @@ fn has_a_star(tree: &Value) -> bool {
     }
 }
 
+/// A final `-` appends to each selected list. It is not a readable index.
+fn check_set(before: &Value, edited: &Value, path: &str, value: &Value) {
+    if let Some(parent) = path.strip_suffix("/-")
+        && let Ok(previous) = paths::select(before, parent)
+        && previous.iter().any(|entry| entry.is_array())
+    {
+        let current = paths::select(edited, parent).unwrap();
+        assert_eq!(current.len(), previous.len(), "{path}");
+        for (old, new) in previous.into_iter().zip(current) {
+            if let Some(old) = old.as_array() {
+                let new = new.as_array().unwrap();
+                assert_eq!(new.len(), old.len() + 1, "{path}");
+                assert!(
+                    new[..old.len()] == old[..] && new.last() == Some(value),
+                    "{path}"
+                );
+            }
+        }
+        return;
+    }
+    let selected = paths::select(edited, path)
+        .unwrap_or_else(|error| panic!("{path} is set and refused: {error}"));
+    assert!(
+        !selected.is_empty() && selected.iter().all(|held| *held == value),
+        "{path}"
+    );
+}
+
 pub fn call<M: Message>(input: Call) {
     let message = M::pool().message(input.base);
     let tree = message.to_tree();
@@ -94,12 +122,7 @@ pub fn call<M: Message>(input: Call) {
         0 => match paths::set(&mut edited, &path, value.clone()) {
             // What was set is what is selected, where the value is one.
             Ok(()) if !value.is_null() && plain => {
-                let selected = paths::select(&edited, &path)
-                    .unwrap_or_else(|error| panic!("{path} is set and refused: {error}"));
-                assert!(
-                    !selected.is_empty() && selected.iter().all(|held| **held == value),
-                    "{path}: {selected:?}"
-                );
+                check_set(&tree, &edited, &path, &value);
                 true
             }
             Ok(()) => true,

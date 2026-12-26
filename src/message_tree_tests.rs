@@ -4656,3 +4656,42 @@ fn present_ies_names_the_ies_that_a_message_has() {
         ["ngksi", "abba", "authentication-parameter-rand"]
     );
 }
+
+#[test]
+fn a_dash_appends_but_only_an_index_reads_the_new_entry() {
+    use crate::paths;
+    let transport = fgs("7e00680100172e0101c211000901000631310101ff01060600640600321201");
+    let command = eps("075d220102f070");
+    for (mut tree, list) in [
+        (
+            transport.to_tree(),
+            "/nas/payload-container/authorized-qos-rules",
+        ),
+        (
+            command.to_tree(),
+            "/nas/replayed-ue-security-capabilities/eia*",
+        ),
+    ] {
+        let append = format!("{list}/-");
+        let mut expected = paths::select(&tree, list).unwrap()[0]
+            .as_array()
+            .unwrap()
+            .to_vec();
+        let added = expected[0].clone();
+        let index = expected.len();
+        paths::set(&mut tree, &append, added.clone()).unwrap();
+        expected.push(added.clone());
+        assert_eq!(
+            paths::select(&tree, list).unwrap(),
+            [&Value::Array(expected)]
+        );
+        assert_eq!(
+            paths::select(&tree, &format!("{list}/{index}")).unwrap(),
+            [&added]
+        );
+        assert_eq!(
+            paths::select(&tree, &append).unwrap_err().kind(),
+            tree::ErrorKind::NotAList
+        );
+    }
+}
