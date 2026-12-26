@@ -103,6 +103,10 @@ A decoded message now borrows the received octets, so decoding copies less. See
 
 ### Fixed
 
+- Tree edits no longer reuse the MAC after changing the sequence number or any protected
+  octets, including ignored IEs, EPS SERVICE REQUEST and EMM TRANSPORT.
+- Removing `unknown-ies` from a tree now removes the raw IEs from the edited message.
+
 - `with_tree()` rejects two spellings of the same member, even if one value is unchanged.
   `from_tree()` and `with_tree()` reject duplicate security headers.
 - An unknown IE error lists each valid name once, including newly added IEs.

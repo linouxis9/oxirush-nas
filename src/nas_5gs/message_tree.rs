@@ -185,13 +185,11 @@ impl TreeMessage for Message<'_> {
         }
     }
 
-    fn protected(&self) -> Option<(u32, &Self)> {
-        match self {
-            Self::SecurityProtected(header, inner) => {
-                Some((header.message_authentication_code, &**inner))
-            }
-            _ => None,
-        }
+    fn protected(&self) -> Option<(u32, usize)> {
+        let Self::SecurityProtected(header, _) = self else {
+            return None;
+        };
+        Some((header.message_authentication_code, header.encoded_len() - 1))
     }
 
     fn set_header(
@@ -603,8 +601,9 @@ impl Message<'_> {
     /// `procedure-transaction-identity` of a 5GSM message.
     ///
     /// With a `security-header`, the tree describes a protected message. It
-    /// must have every field of that header, with the message authentication
-    /// code.
+    /// must include the message authentication code. This method copies the
+    /// code without checking it. Rebuilding the inner message can change its
+    /// octets. Protect the plain message again before sending it.
     ///
     /// [`Self::encode`] encodes the result, except for a plain message under a
     /// header that says that it is ciphered. A security context encrypts that
@@ -754,16 +753,16 @@ impl Message<'_> {
     /// Returns an error for an unknown name, a value that its IE cannot carry,
     /// or a missing mandatory IE.
     ///
-    /// It also returns an error if the message inside a security header changes
-    /// and the message authentication code does not.
+    /// It rejects a change to the sequence number or any other protected
+    /// octet if the message authentication code stays the same. It does not
+    /// verify a replacement code.
     pub fn with_tree(&self, tree: oxirush_utils::tree::Value) -> Result<Self> {
         let edits = message_tree::edits::<Self>(self.to_tree(), tree, message_tree::Scope::NONE)?;
-        let edited = message_tree::with_edits(self, edits, message_tree::Scope::NONE)?;
-        // A message that the tree leaves as it is comes back as it is.
-        if edited != *self {
-            message_tree::encodes(&edited)?;
-        }
-        Ok(edited)
+        Ok(message_tree::with_edits(
+            self,
+            edits,
+            message_tree::Scope::NONE,
+        )?)
     }
 
     /// Sets the IE `name` from the tree of its value, or removes an optional IE
@@ -790,12 +789,7 @@ impl Message<'_> {
         let before = message_tree::tree_of(self, scope, Some(name));
         let tree = message_tree::with_member(&before, name, value);
         let edits = message_tree::edits::<Self>(before, tree, scope)?;
-        let edited = message_tree::with_edits(self, edits, scope)?;
-        // A message that the IE leaves as it is stays as it is.
-        if edited != *self {
-            message_tree::encodes(&edited)?;
-            *self = edited;
-        }
+        *self = message_tree::with_edits(self, edits, scope)?;
         Ok(())
     }
 }

@@ -758,7 +758,11 @@ fn a_tree_is_read_through_a_security_header_which_it_shows() {
     let edited = fgs_edited(&protected, |tree| {
         tree["security-header"]["sequence-number"] = tree!(6);
     });
-    assert_eq!(edited.unwrap(), "7e01aabbccdd067e006416");
+    assert!(
+        edited
+            .unwrap_err()
+            .ends_with(" at /nas/security-header/message-authentication-code")
+    );
     let error = fgs_edited(&protected, |tree| {
         tree.as_object_mut()
             .unwrap()
@@ -2418,15 +2422,22 @@ fn a_service_request_reads_and_writes_its_short_header() {
         Ok::<_, String>(hex::encode(message.encode().unwrap()))
     };
     let set = |path: &str, value: Value| edited(&|tree| paths::set(tree, path, value.clone()));
-    assert_eq!(set(sequence, tree!(6)).unwrap(), "c726abcd");
+    let stale = |result: Result<String, String>| {
+        assert!(
+            result
+                .unwrap_err()
+                .ends_with(" at /nas/message-authentication-code")
+        );
+    };
+    stale(set(sequence, tree!(6)));
     let ksi = "/nas/KSI and sequence number/ksi";
-    assert_eq!(set(ksi, tree!(7)).unwrap(), "c7e5abcd");
+    stale(set(ksi, tree!(7)));
     let octets = "/nas/ksi-and-sequence-number";
-    assert_eq!(set(octets, tree!({"octets": "47"})).unwrap(), "c747abcd");
+    stale(set(octets, tree!({"octets": "47"})));
     let mac = "/nas/message-authentication-code";
     assert_eq!(set(mac, tree!({"octets": "0102"})).unwrap(), "c7250102");
     let header_type = "/nas/security-header-type";
-    assert_eq!(set(header_type, tree!(13)).unwrap(), "d725abcd");
+    stale(set(header_type, tree!(13)));
     // The message that a tree writes alone.
     assert_eq!(e::Message::from_tree(tree.clone()).unwrap(), request);
     let mut partial = tree.clone();
@@ -4329,9 +4340,10 @@ fn the_fields_of_an_eps_tree_are_written_by_their_numbers() {
     let written = |sequence: u8| {
         eps_edited(&request, |tree| {
             tree["ksi-and-sequence-number"] = tree!({"ksi": 1, "sequence-number": sequence});
+            tree["message-authentication-code"] = tree!({"octets": "0102"});
         })
     };
-    assert_eq!(written(31), Ok("c73f0000".into()));
+    assert_eq!(written(31), Ok("c73f0102".into()));
     assert!(written(32).is_err());
 }
 
@@ -4623,10 +4635,11 @@ fn an_edit_of_a_security_header_by_its_tree_keeps_what_the_system_decides() {
         "{header}"
     );
     crate::paths::set(&mut tree, "/nas/security-header/sequence-number", tree!(6)).unwrap();
+    tree["security-header"]["message-authentication-code"] = tree!(1);
     let edited = protected.with_tree(tree).unwrap();
     assert_eq!(
         hex::encode(edited.encode().unwrap()),
-        "7e01aabbccdd067e006416"
+        "7e0100000001067e006416"
     );
 }
 
@@ -4655,6 +4668,104 @@ fn present_ies_names_the_ies_that_a_message_has() {
         read.present_ies(),
         ["ngksi", "abba", "authentication-parameter-rand"]
     );
+}
+
+#[test]
+fn protected_edits_compare_the_final_octets() {
+    fn stale(error: crate::Error) {
+        let why = error.to_string();
+        assert!(
+            why.ends_with(" at /nas/security-header/message-authentication-code"),
+            "{why}"
+        );
+    }
+    macro_rules! check {
+        ($message:expr, $cause:literal, $wire:literal) => {{
+            let original = $message;
+            let before = original.to_tree();
+            let wire = original.encode().unwrap();
+            let mut edited = before.clone();
+            let raw = tree!("6a0105");
+            edited["unknown-ies"] = raw.clone();
+            stale(original.with_tree(edited.clone()).unwrap_err());
+            let mut unchanged = original.clone();
+            stale(unchanged.set_ie("unknown-ies", Some(raw)).unwrap_err());
+            assert_eq!(unchanged.encode().unwrap(), wire);
+            let mut mixed = edited.clone();
+            mixed[$cause] = tree!(11);
+            stale(original.with_tree(mixed).unwrap_err());
+
+            edited["security-header"]["message-authentication-code"] = tree!(1);
+            let mut with_raw = original.with_tree(edited.clone()).unwrap();
+            let expected = hex::decode($wire).unwrap();
+            assert_eq!(with_raw.encode().unwrap(), expected);
+            let same = with_raw.with_tree(edited.clone()).unwrap();
+            assert_eq!(same.encode().unwrap(), expected);
+
+            edited.as_object_mut().unwrap().shift_remove("unknown-ies");
+            stale(with_raw.with_tree(edited.clone()).unwrap_err());
+            stale(with_raw.set_ie("unknown-ies", None).unwrap_err());
+            assert_eq!(with_raw.encode().unwrap(), expected);
+            edited["security-header"]["message-authentication-code"] = tree!(0xaabb_ccdd_u32);
+            assert_eq!(with_raw.with_tree(edited).unwrap().encode().unwrap(), wire);
+
+            let mut sequence = before;
+            sequence["security-header"]["sequence-number"] = tree!(6);
+            stale(original.with_tree(sequence).unwrap_err());
+            assert_eq!(original.encode().unwrap(), wire);
+        }};
+    }
+    check!(
+        fgs("7e01aabbccdd057e006416"),
+        "5gmm-cause",
+        "7e0100000001057e0064166a0105"
+    );
+    check!(
+        eps("17aabbccdd05074403"),
+        "emm-cause",
+        "1700000001050744036a0105"
+    );
+}
+
+#[test]
+fn the_short_request_and_emm_transport_refuse_a_stale_code() {
+    let mut request = eps("c725abcd");
+    let changed = tree!({"ksi": 1, "sequence-number": 6});
+    let error = request
+        .set_ie("ksi-and-sequence-number", Some(changed.clone()))
+        .unwrap_err();
+    assert!(
+        error
+            .to_string()
+            .ends_with(" at /nas/message-authentication-code")
+    );
+    assert_eq!(hex::encode(request.encode().unwrap()), "c725abcd");
+    let mut edited = request.to_tree();
+    edited["ksi-and-sequence-number"] = changed;
+    edited["message-authentication-code"] = tree!({"octets": "0102"});
+    let request = request.with_tree(edited).unwrap();
+    assert_eq!(hex::encode(request.encode().unwrap()), "c7260102");
+
+    let mut transport = eps("b7aabbccdd05abcd");
+    let changed = tree!({"octets": "1234"});
+    for replacement in [Some(changed.clone()), None] {
+        let error = transport
+            .set_ie("ciphered-message", replacement)
+            .unwrap_err();
+        assert!(
+            error
+                .to_string()
+                .ends_with(" at /nas/security-header/message-authentication-code")
+        );
+        assert_eq!(hex::encode(transport.encode().unwrap()), "b7aabbccdd05abcd");
+    }
+    let mut edited = transport.to_tree();
+    edited["security-header"]["sequence-number"] = tree!(6);
+    assert!(transport.with_tree(edited.clone()).is_err());
+    edited["ciphered-message"] = changed;
+    edited["security-header"]["message-authentication-code"] = tree!(1);
+    let transport = transport.with_tree(edited).unwrap();
+    assert_eq!(hex::encode(transport.encode().unwrap()), "b700000001061234");
 }
 
 #[test]

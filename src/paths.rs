@@ -429,10 +429,15 @@
 //! - a name that the message or the value does not have,
 //! - a value that the IE cannot hold,
 //! - a mandatory IE that is missing,
-//! - octets of a wrong length, for an IE of fixed length,
-//! - an edited message with the MAC of the original one.
+//! - octets of the wrong length for a fixed-length IE.
 //!
-//! They do not check the rules for a sender. Use `validate()` for that.
+//! `with_tree()` rejects an edit that changes the protected octets and keeps
+//! the original MAC. These octets include the sequence number. The same rule
+//! applies to EPS SERVICE REQUEST and EMM TRANSPORT.
+//!
+//! `from_tree()` has no original message to compare. Both methods copy the
+//! supplied MAC without verifying it. Protect the plain message before sending.
+//! Use `validate()` to check the sender rules.
 //!
 //! **Octets.** `with_tree()` changes only the octets of the IEs that you
 //! edited. A message from `from_tree()` can differ from the original in three

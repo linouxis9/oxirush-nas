@@ -509,7 +509,7 @@ impl<T: Valued> Slot for Option<T> {
 
 /// A message enum: its header and the IEs of the message struct in it,
 /// read through a security header.
-pub(crate) trait TreeMessage: Clone + PartialEq {
+pub(crate) trait TreeMessage: Clone + PartialEq + Encode {
     /// Visit the IEs that the message struct has, in `scope`.
     fn ies(&self, scope: Scope, visit: &mut Visit<'_>);
 
@@ -530,9 +530,8 @@ pub(crate) trait TreeMessage: Clone + PartialEq {
     /// through a security header: `None` for what has no message struct.
     fn header(&self) -> Option<Value>;
 
-    /// The message authentication code of the header that protects the
-    /// message, and the message that it protects.
-    fn protected(&self) -> Option<(u32, &Self)>;
+    /// The MAC and the offset of the first octet it covers.
+    fn protected(&self) -> Option<(u32, usize)>;
 
     /// The readable serde form of the header that protects the message,
     /// with that of the octets of a message that is ciphered.
@@ -1571,7 +1570,7 @@ pub(crate) fn security_header<H: Readable>(
 }
 
 /// Refuses `message`, which a tree wrote, if it does not encode.
-pub(crate) fn encodes<M: TreeMessage + Encode>(message: &M) -> Result<(), Refusal> {
+pub(crate) fn encodes<M: TreeMessage>(message: &M) -> Result<(), Refusal> {
     match message.encode() {
         Ok(_) => Ok(()),
         Err(error) => Err(unencoded(error, message)),
@@ -1690,6 +1689,29 @@ pub(crate) fn with_edits<M: TreeMessage>(
     if let Some(body) = (message.body_mut()).filter(|body| !body.unknown_ies().is_empty()) {
         let kept = body.kept();
         body.set_kept(kept);
+    }
+    checked_edit(original, message)
+}
+
+/// Check the final encoding, including every retained IE. Message equality
+/// alone does not account for the order of those IEs.
+pub(crate) fn checked_edit<M: TreeMessage>(original: &M, message: M) -> Result<M, Refusal> {
+    let encoded = |m: &M| m.encode().map_err(|error| unencoded(error, m));
+    let bytes = encoded(&message)?;
+    if let Some((code, start)) = message.protected()
+        && original.protected() == Some((code, start))
+        && bytes[start..] != encoded(original)?[start..]
+    {
+        let why = "expected the code of the edited message (or an edit of the plain message), \
+                   found the code of the message before the edit";
+        let error = Refusal::from(why).at("message-authentication-code");
+        // The short EPS SERVICE REQUEST starts at the first octet. Its
+        // short MAC follows the protected octets and is unchanged here.
+        return Err(if start == 0 {
+            error
+        } else {
+            error.at(SECURITY_HEADER)
+        });
     }
     Ok(message)
 }
@@ -1961,6 +1983,7 @@ fn written_entries<M: TreeMessage>(
         Taken::Written(written) => {
             Some(unknown_ies(&written).map_err(|error| error.at(UNKNOWN_IES))?)
         }
+        Taken::Out if edit => Some(crate::common::UnknownIes::new()),
         _ => None,
     };
     let mut failure: Option<Refusal> = None;
@@ -2080,7 +2103,7 @@ fn written_entries<M: TreeMessage>(
         }
     }
     if values.is_empty() {
-        return checked(message, received, unknown);
+        return with_unknown_ies(message, received, unknown);
     }
     // The IEs of the values, encoded once the octets that are written are
     // the message's: an IE that says how another is read is among them.
@@ -2109,7 +2132,7 @@ fn written_entries<M: TreeMessage>(
             slot.put(ie);
         }
     }
-    checked(message, received, unknown)
+    with_unknown_ies(message, received, unknown)
 }
 
 /// Keeps `refusal` in `failure`, if it is the first: what is wrong with an IE can come
@@ -2118,28 +2141,12 @@ fn refuse(failure: &mut Option<Refusal>, refusal: Refusal) {
     failure.get_or_insert(refusal);
 }
 
-/// Returns `message`, which a tree wrote from `received`, or an error if its
-/// message authentication code is that of other octets.
-///
-/// If the tree lists other `unknown` IEs than `received` has, the message gets
-/// them after the IEs of its table.
-fn checked<M: TreeMessage>(
+/// An edit of `unknown-ies` replaces the raw IEs at the end of the message.
+fn with_unknown_ies<M: TreeMessage>(
     mut message: M,
     received: &M,
     unknown: Option<crate::common::UnknownIes>,
 ) -> Result<M, Refusal> {
-    // A message that no header protected has no code to keep.
-    if let (Some((code, body)), Some((old_code, old_body))) =
-        (message.protected(), received.protected())
-        && body != old_body
-        && code == old_code
-    {
-        let why = "expected the code of the edited message (or an edit of the plain message), \
-                   found the code of the message before the edit";
-        return Err(Refusal::from(why)
-            .at("message-authentication-code")
-            .at(SECURITY_HEADER));
-    }
     let Some(unknown) = unknown else {
         return Ok(message);
     };
