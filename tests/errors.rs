@@ -1388,3 +1388,163 @@ fn conditional_uplink_syntax_respects_the_message_procedure() {
         );
     }
 }
+
+#[cfg(feature = "tree")]
+#[test]
+fn the_5g_guti_tree_rejects_each_misspelled_member() {
+    use oxirush_nas::tree;
+    let accept = f::Message::decode(&[0x7e, 0, 0x42, 1, 1]).unwrap();
+    let rows = f::GmmMessageType::RegistrationAccept.ies();
+    let identity = rows.iter().find(|row| row.name == "5g-guti").unwrap().takes;
+    for (member, value) in [
+        ("tmsy", tree!({"guti": {"tmsy": null}})),
+        ("sucy", tree!({"sucy": null})),
+        ("valeu", tree!({"valeu": null})),
+    ] {
+        let mut tree = accept.to_tree();
+        tree["5g-guti"] = value;
+        let parent = if member == "tmsy" {
+            identity.member("guti").unwrap()
+        } else {
+            identity
+        };
+        assert!(parent.member(member).is_none());
+        for error in [
+            f::Message::from_tree(tree.clone()).unwrap_err(),
+            accept.with_tree(tree).unwrap_err(),
+        ] {
+            let Error::Tree(detail) = error else {
+                panic!("expected a tree diagnostic")
+            };
+            let (kind, path) = if member == "tmsy" {
+                (
+                    oxirush_nas::TreeErrorKind::UnknownMember,
+                    "/nas/5g-guti/guti",
+                )
+            } else {
+                (oxirush_nas::TreeErrorKind::UnknownName, "/nas/5g-guti")
+            };
+            assert_eq!(detail.kind(), kind);
+            assert_eq!(detail.path(), path);
+            assert_eq!(detail.member(), Some(member));
+        }
+    }
+    for path in [
+        &["suci"][..],
+        &["suci", "imsi", "msin"][..],
+        &["imei"][..],
+        &["guti", "tmsi"][..],
+    ] {
+        assert!(
+            path.iter()
+                .try_fold(identity, |field, name| field.member(name))
+                .is_some(),
+            "{path:?}"
+        );
+    }
+}
+
+#[cfg(feature = "tree")]
+#[test]
+fn the_5gmm_cause_is_a_scalar_without_a_name_member() {
+    use oxirush_nas::tree;
+    let rows = f::GmmMessageType::FiveGmmStatus.ies();
+    let cause = rows
+        .iter()
+        .find(|row| row.name == "5gmm-cause")
+        .unwrap()
+        .takes;
+    assert!(!cause.is_object());
+    assert!(cause.member("name").is_none());
+    let status = f::Message::decode(&[0x7e, 0x00, 0x64, 0x16]).unwrap();
+    let error = status.select("/nas/5gmm-cause/name").unwrap_err();
+    assert_eq!(error.kind(), tree::ErrorKind::Scalar);
+    let mut invalid = status.to_tree();
+    invalid["5gmm-cause"] = tree!({"name": "congestion"});
+    assert!(status.with_tree(invalid).is_err());
+}
+
+#[cfg(feature = "tree")]
+#[test]
+fn tree_diagnostics_distinguish_fields_and_values_without_parsing_text() {
+    use oxirush_nas::{TreeErrorKind::*, paths, tree};
+    for (tree, kind, member, path) in [
+        (
+            tree!({"message-type":"5gmm-status"}),
+            MissingIe,
+            "5gmm-cause",
+            "/nas",
+        ),
+        (
+            tree!({"message-type":"5gsm-status"}),
+            MissingHeader,
+            "pdu-session-identity",
+            "/nas",
+        ),
+        (
+            tree!({"message-type":"5gmm-status", "cause":3}),
+            UnknownIe,
+            "cause",
+            "/nas",
+        ),
+        (
+            tree!({"message-type":"5gmm-status", "5gmm-cause":3, "5GMM Cause":3}),
+            DuplicateMember,
+            "5gmm-cause",
+            "/nas",
+        ),
+        (
+            tree!({"message-type":"5gmm-status", "5gmm-cause":"congestio"}),
+            UnknownName,
+            "congestio",
+            "/nas/5gmm-cause",
+        ),
+        (
+            tree!({"message-type":"registration-accept", "5gs-registration-result":{"result":1}, "5g-guti":{"guti":{}}}),
+            MissingMember,
+            "plmn",
+            "/nas/5g-guti/guti",
+        ),
+    ] {
+        let Error::Tree(detail) = f::Message::from_tree(tree).unwrap_err() else {
+            panic!("expected a tree diagnostic");
+        };
+        assert_eq!(detail.kind(), kind);
+        assert_eq!(detail.member(), Some(member));
+        assert_eq!(detail.path(), path);
+        assert_eq!(detail.to_string(), format!("{} at {path}", detail.reason()));
+    }
+
+    let Error::Tree(detail) =
+        e::Message::from_tree(tree!({"message-type":"attach-reject"})).unwrap_err()
+    else {
+        panic!("expected an EPS tree diagnostic");
+    };
+    assert_eq!(detail.kind(), MissingIe);
+    assert_eq!(detail.member(), Some("emm-cause"));
+
+    let mut invalid = tree!({"message-type":"5gmm-status"});
+    let error = paths::set(&mut invalid, "/nas/no-such-ie", tree!(1)).unwrap_err();
+    let Error::Tree(detail) = Error::from(error) else {
+        panic!("expected a path diagnostic")
+    };
+    assert_eq!(detail.kind(), Path(tree::ErrorKind::NoSuchMember));
+    assert_eq!(detail.path(), "/nas/no-such-ie");
+}
+
+#[cfg(feature = "tree")]
+#[test]
+fn structured_diagnostics_never_expose_unknown_sensitive_names() {
+    use oxirush_nas::tree;
+    let marker = "unexpected-sensitive-value";
+    let mut packet = tree!({"code": "failure", "identifier": 5});
+    packet[marker] = tree!(true);
+    let form = tree!({"message-type": "authentication-reject", "eap-message": packet});
+    let error = f::Message::from_tree(form).unwrap_err();
+    assert!(!format!("{error} {error:?}").contains(marker));
+    let Error::Tree(detail) = error else {
+        panic!("expected a tree diagnostic")
+    };
+    assert!(detail.member().is_none());
+    assert_eq!(detail.path(), "/nas/eap-message");
+}

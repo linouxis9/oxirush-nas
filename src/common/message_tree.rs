@@ -1517,7 +1517,7 @@ pub(crate) fn take_member(tree: &mut Value, entry: &str) -> Result<Option<Value>
             return Ok(None);
         };
         if matches.next().is_some() {
-            return Err(format!("duplicate member `{name}`").into());
+            return Err(Refusal::duplicate(name));
         }
         name.to_string()
     };
@@ -1859,7 +1859,7 @@ impl Entries {
                 .rev()
                 .find(|&before| ends[before] == ends[at] && same_name(&members[before].0, name));
             if let Some(before) = twice {
-                return Err(format!("duplicate member `{}`", members[before].0).into());
+                return Err(Refusal::duplicate(&members[before].0));
             }
         }
         let starts = (ends.iter()).fold(0, |starts, (first, _)| starts | letter_bit(*first));
@@ -1946,7 +1946,12 @@ fn written_entries<M: TreeMessage>(
         // What an edit does not write is the message's own.
         let header = match entries.remove(SECURITY_HEADER) {
             None => kept,
-            Some(None) => return Err(format!("missing `{SECURITY_HEADER}`").into()),
+            Some(None) => {
+                return Err(Refusal::missing(
+                    crate::TreeErrorKind::MissingHeader,
+                    SECURITY_HEADER,
+                ));
+            }
             Some(Some(written)) => match Form::of(&written) {
                 Ok(Form::Value(_)) => written,
                 Ok(Form::Octets(_)) => {
@@ -2005,7 +2010,10 @@ fn written_entries<M: TreeMessage>(
             }
             Some(Err(error)) => refuse(&mut failure, error.at(name)),
             None if M::SPARE.contains(&name) => {}
-            None if alone => refuse(&mut failure, format!("missing `{name}`").into()),
+            None if alone => refuse(
+                &mut failure,
+                Refusal::missing(crate::TreeErrorKind::MissingHeader, name),
+            ),
             _ => refuse(
                 &mut failure,
                 Refusal::from("expected a value, found `octets`").at(name),
@@ -2045,10 +2053,18 @@ fn written_entries<M: TreeMessage>(
             Taken::Written(written) => written,
             Taken::Out if optional => return cleared.push(name),
             Taken::Out if mode == Mode::Incomplete => return missing.push(name),
-            Taken::Out if alone => return refuse(&mut failure, format!("missing `{name}`").into()),
+            Taken::Out if alone => {
+                return refuse(
+                    &mut failure,
+                    Refusal::missing(crate::TreeErrorKind::MissingIe, name),
+                );
+            }
             Taken::Out => {
                 let why = format!("cannot remove the mandatory IE `{name}`");
-                return refuse(&mut failure, why.into());
+                return refuse(
+                    &mut failure,
+                    Refusal::from(why).named(crate::TreeErrorKind::MissingIe, name),
+                );
             }
         };
         // What is written of an IE that is added is written, whatever it
@@ -2081,7 +2097,7 @@ fn written_entries<M: TreeMessage>(
         if let Some(body) = message.body() {
             body.absent(&mut |absent, _| ie_names.push(absent));
         }
-        return Err(readable::none_of(&name, &ie_names, "IE").into());
+        return Err(readable::unknown(&name, &ie_names, "IE"));
     }
     if let Some(failure) = failure {
         return Err(failure);
@@ -2116,7 +2132,12 @@ fn written_entries<M: TreeMessage>(
         let (_, value) = values.swap_remove(at);
         let Some(ie) = visited.ie else {
             let why = "expected the `octets` of the IE, which has no value to write";
-            refuse(&mut failure, Refusal::from(why).at(name));
+            refuse(
+                &mut failure,
+                Refusal::from(why)
+                    .named(crate::TreeErrorKind::OctetsOnly, name)
+                    .at(name),
+            );
             return;
         };
         match ie.encoded_ie(&value, visited.scope) {
@@ -3183,7 +3204,7 @@ macro_rules! fields_ie {
         }
     };
     (@member [$($key:literal),*] $from:ident, $ie:ident, $name:ident, $written:ident $(, exact)?) => {
-        return Err($crate::common::readable::none_of($name, &[$($key),*], "member").into())
+        return Err($crate::common::readable::unknown($name, &[$($key),*], "member"))
     };
     (@member [$($key:literal),*] $from:ident, $ie:ident, $name:ident, $written:ident, flags) => {
         // An IE without octets is built from the value.
@@ -3246,7 +3267,7 @@ macro_rules! built_ie {
                 if let Some(name) = (written.keys())
                     .find(|name| !NAMES.iter().any(|known| same_name(known, name)))
                 {
-                    return Err($crate::common::readable::none_of(name, NAMES, "member").into());
+                    return Err($crate::common::readable::unknown(name, NAMES, "member"));
                 }
                 let mut members = oxirush_utils::tree::Map::new();
                 $(
@@ -3263,7 +3284,7 @@ macro_rules! built_ie {
                             .or_else(<$ty as $crate::common::readable::Readable>::missing)
                             .ok_or_else(|| {
                                 let name = $crate::common::names::name!(stringify!($key));
-                                format!("missing `{name}`")
+                                $crate::common::refusal::Refusal::missing($crate::TreeErrorKind::MissingMember, name)
                             })?,
                     };
                     let name = $crate::common::names::name!(stringify!($key));

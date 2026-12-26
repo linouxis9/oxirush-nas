@@ -72,7 +72,18 @@ pub(crate) fn known(
     names: &'static [&'static str],
     what: &str,
 ) -> Result<usize, Refusal> {
-    oxirush_utils::tree::named(names, name).ok_or_else(|| none_of(name, names, what).into())
+    oxirush_utils::tree::named(names, name).ok_or_else(|| unknown(name, names, what))
+}
+
+/// Keep the category and member separate from the human-readable list.
+#[cold]
+pub(crate) fn unknown(name: &str, names: &[&str], what: &str) -> Refusal {
+    let kind = match what {
+        "IE" => crate::TreeErrorKind::UnknownIe,
+        "member" => crate::TreeErrorKind::UnknownMember,
+        _ => crate::TreeErrorKind::UnknownName,
+    };
+    Refusal::from(none_of(name, names, what)).named(kind, name)
 }
 
 std::thread_local! {
@@ -454,7 +465,7 @@ pub(crate) fn members_into<'v>(
             for (member, value) in members {
                 let at = known(member, fields, "member")?;
                 if read[at].is_some() {
-                    return Err(format!("duplicate member `{}`", fields[at]).into());
+                    return Err(Refusal::duplicate(fields[at]));
                 }
                 read[at] = Some(value);
             }
@@ -481,7 +492,9 @@ pub(crate) fn members_into<'v>(
 pub(crate) fn member<T: Readable>(value: Option<&Value>, field: &str) -> Result<T, Refusal> {
     match value {
         Some(value) => T::read(value).map_err(|error| error.at(field)),
-        None => T::missing().ok_or_else(|| format!("missing `{field}`").into()),
+        None => {
+            T::missing().ok_or_else(|| Refusal::missing(crate::TreeErrorKind::MissingMember, field))
+        }
     }
 }
 
@@ -1107,7 +1120,7 @@ macro_rules! readable {
             Some(value) => $crate::common::forms::$form::read(value)
                 .map_err(|error| error.at($crate::common::names::name!(stringify!($member))))?,
             None => $crate::common::forms::$form::missing()
-                .ok_or_else(|| format!("missing `{}`", $crate::common::names::name!(stringify!($member))))?,
+                .ok_or_else(|| $crate::common::refusal::Refusal::missing($crate::TreeErrorKind::MissingMember, $crate::common::names::name!(stringify!($member))))?,
         }
     };
     // The value of a struct of one value, or of a variant.
@@ -1344,12 +1357,12 @@ mod tests {
     fn a_name_or_a_member_that_does_not_exist_is_an_error() {
         let error = from_value::<GmmCauseValue>(&tree!("congestio")).unwrap_err();
         assert_eq!(
-            error.why(),
+            error.reason(),
             "unknown name \"congestio\", expected one of 50, such as `congestion`"
         );
         let error = from_value::<SNssaiContents>(&tree!({"sst": 1, "sdd": "010203"})).unwrap_err();
         assert_eq!(
-            error.why(),
+            error.reason(),
             "unknown member \"sdd\", expected one of `sst`, `sd`, `mapped-sst`, `mapped-sd`"
         );
         for plmn in ["20893", "208-9", "2a8-93", ""] {
@@ -1372,7 +1385,7 @@ mod tests {
             (tree!({"a": 1}), "an object"),
         ] {
             assert_eq!(
-                invalid_type(&value, "a number").why(),
+                invalid_type(&value, "a number").reason(),
                 format!("expected a number, found {found}")
             );
         }

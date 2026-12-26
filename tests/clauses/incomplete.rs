@@ -341,7 +341,7 @@ fn an_eps_detach_request_is_the_one_of_its_direction() {
 #[test]
 fn a_message_that_does_not_end_where_it_lacks_an_ie_is_not_written() {
     let refused = |tree: Value| match nas_5gs::Message::write_incomplete(tree) {
-        Err(Error::EncodingError(error)) => error,
+        Err(Error::Tree(error)) => error.to_string(),
         other => panic!("{other:?}"),
     };
     // AUTHENTICATION REQUEST without its ngKSI, with its ABBA
@@ -391,7 +391,7 @@ fn a_message_that_does_not_end_where_it_lacks_an_ie_is_not_written() {
         "message-type": "attach-request",
         "eps-attach-type": "eps-attach"
     })) {
-        Err(Error::EncodingError(error)) => error,
+        Err(Error::Tree(error)) => error.to_string(),
         other => panic!("{other:?}"),
     };
     assert!(

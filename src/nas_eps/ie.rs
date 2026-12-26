@@ -3464,7 +3464,12 @@ impl crate::common::readable::Readable for TftPacketFilter {
             Some(written) if written.is_number() => <u8 as Readable>::read(written),
             Some(written) => <TftPacketFilterDirection as Readable>::read(written)
                 .map(TftPacketFilterDirection::into),
-            None => return Err("missing `direction`".into()),
+            None => {
+                return Err(crate::common::refusal::Refusal::missing(
+                    crate::TreeErrorKind::MissingMember,
+                    "direction",
+                ));
+            }
         }
         .map_err(|error| error.at("direction"))?;
         let contents = match (read[3], read[4]) {

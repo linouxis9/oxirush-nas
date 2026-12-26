@@ -355,6 +355,8 @@ pub use oxirush_utils::tree;
 
 #[cfg(feature = "tree")]
 pub use common::message_tree::{IeRow, Incomplete};
+#[cfg(feature = "tree")]
+pub use common::refusal::{Refusal as TreeError, TreeErrorKind};
 
 #[cfg(test)]
 mod tests {

@@ -307,7 +307,7 @@ mod tree {
                     (self.rows.iter()).find(|row| readable::same_name(row.member, name))
                 else {
                     let names: Vec<&str> = self.rows.iter().map(|row| row.member).collect();
-                    return Err(readable::none_of(name, &names, "member").into());
+                    return Err(readable::unknown(name, &names, "member"));
                 };
                 let number = row.read(written).map_err(|error| error.at(row.member))?;
                 if built || row.get(octets) != number {

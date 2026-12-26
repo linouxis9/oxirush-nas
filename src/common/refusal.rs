@@ -22,25 +22,124 @@ use crate::common::{Error, ValueError};
 use crate::prelude::*;
 use oxirush_utils::tree::{self, ErrorKind, Reading, Value, escape};
 
-/// Why a value of a tree cannot be read or written, and its place.
-///
-/// The place is a path that starts at the value that was read: `/1/sst` is the
-/// member `sst` of the second entry of a list.
-#[derive(Debug, PartialEq)]
-pub(crate) struct Refusal(Box<Refused>);
+/// Why a NAS tree was refused.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum TreeErrorKind {
+    /// A required header field is missing.
+    MissingHeader,
+    /// A mandatory information element is missing.
+    MissingIe,
+    /// A member of an IE value is missing.
+    MissingMember,
+    /// The message has no IE with this name.
+    UnknownIe,
+    /// The value has no member with this name.
+    UnknownMember,
+    /// A named value or variant has no such name.
+    UnknownName,
+    /// The same member was supplied twice.
+    DuplicateMember,
+    /// This IE must be written as octets.
+    OctetsOnly,
+    /// The value cannot be read or encoded.
+    Value,
+    /// A path operation failed.
+    Path(ErrorKind),
+}
 
-#[derive(Debug, PartialEq)]
+/// An error reading or editing a NAS message tree.
+///
+/// Match [`Self::kind`] to handle a specific error. Use [`Self::path`] and
+/// [`Self::member`] to identify the field without parsing the error text.
+///
+/// ```
+/// use oxirush_nas::{Error, TreeErrorKind, nas_5gs::Message, tree};
+///
+/// let tree = tree!({"message-type": "5gmm-status"});
+/// let Error::Tree(error) = Message::from_tree(tree).unwrap_err() else {
+///     unreachable!()
+/// };
+/// assert_eq!(error.kind(), TreeErrorKind::MissingIe);
+/// assert_eq!(error.path(), "/nas");
+/// assert_eq!(error.member(), Some("5gmm-cause"));
+/// ```
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Refusal(Box<Refused>);
+
+#[derive(Clone, Debug, PartialEq, Eq)]
 struct Refused {
     why: String,
     place: String,
+    kind: TreeErrorKind,
+    member: Option<String>,
 }
+
+impl core::fmt::Display for Refusal {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.write_str(self.reason())?;
+        if !self.path().is_empty() {
+            write!(f, " at {}", self.path())?;
+        }
+        Ok(())
+    }
+}
+
+impl core::error::Error for Refusal {}
 
 /// The place of the tree of a message.
 const ROOT: &str = "/nas";
 
 impl Refusal {
     fn new(why: String, place: String) -> Self {
-        Self(Box::new(Refused { why, place }))
+        Self(Box::new(Refused {
+            why,
+            place,
+            kind: TreeErrorKind::Value,
+            member: None,
+        }))
+    }
+
+    /// Returns the reason as a category.
+    pub fn kind(&self) -> TreeErrorKind {
+        self.0.kind
+    }
+
+    /// Returns the path of the value. For a missing or unknown member, this
+    /// is the path of the containing object.
+    pub fn path(&self) -> &str {
+        &self.0.place
+    }
+
+    /// Returns the member or name that caused the error, when known.
+    ///
+    /// An error in a sensitive field can omit the supplied name.
+    pub fn member(&self) -> Option<&str> {
+        self.0.member.as_deref()
+    }
+
+    /// Returns the diagnostic without its path.
+    pub fn reason(&self) -> &str {
+        &self.0.why
+    }
+
+    #[cold]
+    pub(crate) fn named(mut self, kind: TreeErrorKind, name: &str) -> Self {
+        self.0.kind = kind;
+        if !crate::common::readable::hides() {
+            self.0.member = Some(name.to_owned());
+        }
+        self
+    }
+
+    #[cold]
+    pub(crate) fn missing(kind: TreeErrorKind, name: &str) -> Self {
+        Self::from(format!("missing `{name}`")).named(kind, name)
+    }
+
+    #[cold]
+    pub(crate) fn duplicate(name: &str) -> Self {
+        Self::from(format!("duplicate member `{name}`")).named(TreeErrorKind::DuplicateMember, name)
     }
 
     /// The refusal of a value whose member or entry `step` is what was refused.
@@ -70,11 +169,6 @@ impl Refusal {
         }
     }
 
-    /// The reason without the place.
-    pub(crate) fn why(&self) -> &str {
-        &self.0.why
-    }
-
     /// The reason, and the place in the tree of a message.
     pub(crate) fn text(&self) -> String {
         format!("{} at {ROOT}{}", self.0.why, self.0.place)
@@ -83,8 +177,9 @@ impl Refusal {
     /// The refusal of a tree that is both `one` and `other`, for a tree that is
     /// one of two messages. The place is that of `other`.
     pub(crate) fn either(one: &str, first: &Self, other: &str, second: &Self) -> Self {
-        let why = format!("{one}: {}; {other}: {}", first.text(), second.why());
-        Self::new(why, second.0.place.clone())
+        let mut result = second.clone();
+        result.0.why = format!("{one}: {}; {other}: {}", first.text(), second.reason());
+        result
     }
 
     /// Records the refusal in `reading`, which reads `value`.
@@ -200,7 +295,9 @@ impl From<ValueError> for Refusal {
 
 impl From<tree::Error> for Refusal {
     fn from(error: tree::Error) -> Self {
-        Self::new(error.reason().to_owned(), error.at().to_owned())
+        let mut detail = Self::new(error.reason().to_owned(), error.at().to_owned());
+        detail.0.kind = TreeErrorKind::Path(error.kind());
+        detail
     }
 }
 
@@ -208,23 +305,23 @@ impl From<tree::Error> for Refusal {
 /// the place from the tree of that message, if it has one.
 impl From<Error> for Refusal {
     fn from(error: Error) -> Self {
-        let why = match error {
-            Error::EncodingError(why) => why,
-            other => other.to_string(),
-        };
-        match why
-            .rsplit_once(" at ")
-            .and_then(|(why, place)| Some((why, place.strip_prefix(ROOT)?)))
-        {
-            Some((why, place)) => Self::new(why.to_owned(), place.to_owned()),
-            None => why.into(),
+        match error {
+            Error::Tree(mut detail) => {
+                if detail.0.place.starts_with(ROOT) {
+                    detail.0.place.drain(..ROOT.len());
+                }
+                detail
+            }
+            Error::EncodingError(why) => why.into(),
+            other => other.to_string().into(),
         }
     }
 }
 
 impl From<Refusal> for Error {
-    fn from(refusal: Refusal) -> Self {
-        Self::EncodingError(refusal.text())
+    fn from(mut refusal: Refusal) -> Self {
+        refusal.0.place.insert_str(0, ROOT);
+        Self::Tree(refusal)
     }
 }
 

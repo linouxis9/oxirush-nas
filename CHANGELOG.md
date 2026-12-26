@@ -52,6 +52,9 @@ A decoded message now borrows the received octets, so decoding copies less. See
 
 ### Changed
 
+- Tree operations return `Error::Tree` with the error kind, member, path and reason.
+  Match `TreeErrorKind` instead of parsing text from `Error::EncodingError`.
+
 - **Breaking:** messages, and IEs that hold octets, have a lifetime: `Message<'a>`,
   `RegistrationRequest<'a>`, `Dnn<'a>`. Use the `Owned` alias in your own structs.
 - **Breaking:** `X::new(&slice)` and `Octets::from(&slice)` borrow the slice. They copied it

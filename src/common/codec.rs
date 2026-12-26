@@ -56,6 +56,11 @@ pub enum Error {
     /// The message or the tree cannot be encoded. The text says why.
     EncodingError(String),
 
+    /// A NAS tree or a path operation failed. The error gives the kind,
+    /// path and reason.
+    #[cfg(feature = "tree")]
+    Tree(crate::TreeError),
+
     /// The octets are not what was expected. The text says why.
     DecodingError(String),
 
@@ -159,6 +164,8 @@ impl fmt::Debug for Error {
             Self::BufferTooShort => f.write_str("BufferTooShort"),
             Self::UnknownMessageType(kind) => tuple("UnknownMessageType", kind),
             Self::EncodingError(why) => tuple("EncodingError", why),
+            #[cfg(feature = "tree")]
+            Self::Tree(error) => tuple("Tree", error),
             Self::DecodingError(why) => tuple("DecodingError", why),
             Self::MessageTooShort => f.write_str("MessageTooShort"),
             Self::UnknownProtocolDiscriminator(octet) => {
@@ -211,6 +218,8 @@ impl fmt::Display for Error {
             Self::BufferTooShort => f.write_str("the octets end inside the value"),
             Self::UnknownMessageType(kind) => write!(f, "unknown message type {kind:#04x}"),
             Self::EncodingError(why) => write!(f, "cannot encode: {why}"),
+            #[cfg(feature = "tree")]
+            Self::Tree(error) => write!(f, "cannot encode: {error}"),
             Self::DecodingError(why) => write!(f, "cannot decode: {why}"),
             Self::MessageTooShort => f.write_str("the octets end inside the header of the message"),
             Self::UnknownProtocolDiscriminator(octet) => {
@@ -269,6 +278,8 @@ impl core::error::Error for Error {
     fn source(&self) -> Option<&(dyn core::error::Error + 'static)> {
         match self {
             Self::AuthenticMessageRefused { error, .. } => Some(&**error),
+            #[cfg(feature = "tree")]
+            Self::Tree(error) => Some(error),
             _ => None,
         }
     }
@@ -319,7 +330,7 @@ impl From<crate::common::ValueError> for Error {
 #[cfg(feature = "tree")]
 impl From<oxirush_utils::tree::Error> for Error {
     fn from(error: oxirush_utils::tree::Error) -> Self {
-        Self::EncodingError(error.to_string())
+        Self::Tree(error.into())
     }
 }
 

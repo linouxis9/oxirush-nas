@@ -285,7 +285,9 @@ impl Message<'_> {
                 .keys()
                 .any(|name| same_name(name, "ksi-and-sequence-number"))
             {
-                return Err(Refusal::from("expected a tree with a `message-type`").into());
+                return Err(Refusal::from("expected a tree with a `message-type`")
+                    .named(crate::TreeErrorKind::MissingHeader, "message-type")
+                    .into());
             }
             let members = members
                 .into_iter()
@@ -357,7 +359,10 @@ impl Message<'_> {
         }
         let (members, named) =
             message_tree::typed_members::<Self>(tree, message_tree::Scope::NONE)?;
-        let named = named.ok_or_else(|| Refusal::from("expected a tree with a `message-type`"))?;
+        let named = named.ok_or_else(|| {
+            Refusal::from("expected a tree with a `message-type`")
+                .named(crate::TreeErrorKind::MissingHeader, "message-type")
+        })?;
         let incomplete = |family: &str, kind: &str| {
             message_tree::incomplete::<Self>(
                 &[family],
@@ -493,12 +498,12 @@ impl EmmTransport<'_> {
             match octets {
                 Some(octets) if same_name(name, "ciphered-message") => {
                     if ciphered.replace(octets?).is_some() {
-                        return Err("duplicate member `ciphered-message`".into());
+                        return Err(Refusal::duplicate("ciphered-message"));
                     }
                 }
                 Some(octets) if same_name(name, Self::DATA_CONTAINER) => {
                     if data.replace(octets?).is_some() {
-                        return Err("duplicate member `data-container`".into());
+                        return Err(Refusal::duplicate("data-container"));
                     }
                 }
                 _ => {
@@ -568,7 +573,11 @@ impl ServiceRequest {
         let mut left: Vec<_> = SERVICE_REQUEST.to_vec();
         for (name, written) in members {
             let Some(at) = left.iter().position(|field| same_name(field, &name)) else {
-                return Err(crate::common::readable::none_of(&name, &SERVICE_REQUEST, "IE").into());
+                return Err(crate::common::readable::unknown(
+                    &name,
+                    &SERVICE_REQUEST,
+                    "IE",
+                ));
             };
             let Some(written) = written else {
                 continue;
@@ -577,7 +586,7 @@ impl ServiceRequest {
             (request.write(field, &written)).map_err(|error| error.at(field))?;
         }
         match left.first().filter(|_| alone) {
-            Some(field) => Err(format!("missing `{field}`").into()),
+            Some(field) => Err(Refusal::missing(crate::TreeErrorKind::MissingHeader, field)),
             None => Ok(request),
         }
     }
@@ -618,7 +627,7 @@ impl ServiceRequest {
                     let at = PARTS.iter().position(|(known, _)| same_name(known, part));
                     let at = at.ok_or_else(|| {
                         let known = PARTS.map(|(known, _)| known);
-                        crate::common::readable::none_of(part, &known, "member")
+                        crate::common::readable::unknown(part, &known, "member")
                     })?;
                     let (name, max) = PARTS[at];
                     let number = from_value(written).map_err(|error: Refusal| error.at(name))?;
@@ -697,7 +706,9 @@ fn no_message(kind: &str) -> Refusal {
             crate::common::readable::none_of(kind, &kinds, "message")
         }
     };
-    Refusal::from(why).at("message-type")
+    Refusal::from(why)
+        .named(crate::TreeErrorKind::UnknownName, kind)
+        .at("message-type")
 }
 
 impl Message<'_> {
@@ -942,8 +953,10 @@ impl Message<'_> {
             }
             Self::EmmTransport(_) => {
                 let mut rest = tree;
-                let header = message_tree::take_member(&mut rest, "security-header")?
-                    .ok_or_else(|| Refusal::from("missing `security-header`"))?;
+                let header =
+                    message_tree::take_member(&mut rest, "security-header")?.ok_or_else(|| {
+                        Refusal::missing(crate::TreeErrorKind::MissingHeader, "security-header")
+                    })?;
                 let header = message_tree::security_header(&header, &[])?;
                 EmmTransport::of_tree(header, None, &rest).map(Self::EmmTransport)
             }

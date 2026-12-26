@@ -175,7 +175,12 @@ pub(crate) mod tai {
         let read = members(value, "TrackingAreaIdentity", &["plmn", "tac"])?;
         let plmn = match read[0] {
             Some(plmn) => super::plmn::read(plmn).map_err(|error| error.at("plmn"))?,
-            None => return Err("missing `plmn`".into()),
+            None => {
+                return Err(Refusal::missing(
+                    crate::TreeErrorKind::MissingMember,
+                    "plmn",
+                ));
+            }
         };
         let tac: u32 = member(read[1], "tac")?;
         T::of(plmn, tac).map_err(|error| Refusal::of(error, value))
