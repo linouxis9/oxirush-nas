@@ -146,7 +146,7 @@ impl Message for nas_eps::OwnedMessage {
     /// octets are a request of either.
     fn decode_as(&self, octets: &[u8]) -> Result<Self, Error> {
         use nas_eps::EmmMessage::{DetachRequestUeOriginating, DetachRequestUeTerminated};
-        let direction = match self {
+        let direction = match self.innermost() {
             Self::Emm(_, DetachRequestUeOriginating(_)) => Direction::Uplink,
             Self::Emm(_, DetachRequestUeTerminated(_)) => Direction::Downlink,
             _ => return Self::decode_owned(octets),
@@ -364,19 +364,18 @@ pub fn changed<M: Message>(received: &M, number: u16) {
     let Some(name) = names.get(usize::from(number) % names.len().max(1)) else {
         return;
     };
-    let mut message = received.clone();
-    for value in [None, M::pool().value(name, number).cloned()] {
-        // A mandatory IE cannot be taken out, and a value can be one of another message type
-        if message.set_ie(name, value).is_err() {
-            continue;
+    // Restoring a tree must retain the reason for ignoring each raw IE.
+    // The following edit may remove the named IE that made it a repetition.
+    let restored = M::from_tree(received.to_tree()).ok();
+    for mut message in std::iter::once(received.clone()).chain(restored) {
+        for value in [None, M::pool().value(name, number).cloned()] {
+            if message.set_ie(name, value).is_err() {
+                continue;
+            }
+            let octets = message.encode().unwrap();
+            let read = message.decode_as(&octets).unwrap();
+            assert!(read.to_tree() == message.to_tree(), "edited IE {name}");
         }
-        let octets = message.encode().unwrap();
-        let read = message.decode_as(&octets).unwrap();
-        assert_eq!(
-            read.to_tree(),
-            message.to_tree(),
-            "{name}: {received:?}, then {message:?}"
-        );
     }
 }
 
@@ -406,7 +405,7 @@ pub fn written<M: Message>(message: &M) {
         }
     };
     let sound = !faulty(message);
-    match M::decode(&octets) {
+    match message.decode_as(&octets) {
         Ok(read) => {
             assert_eq!(read.encode().as_ref(), Ok(&octets), "{read:?}");
             if sound {
