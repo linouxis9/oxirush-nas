@@ -14,10 +14,9 @@ exclude = ["/.cargo", "/.github", "/.gitignore", "/benches", "/fuzz", "/RELEASIN
 
 [features]
 default = ["std"]
-# The standard library. Without it the crate is `no_std` and needs an
-# allocator: the codec, `validate()`, the builders, `Display` and the JSON
-# forms are the same. With it, oxirush-security chooses the vector code of
-# SNOW 3G and ZUC from what the processor has.
+# Without std, the codec, builders and validation need an allocator.
+# The tree feature enables std. With security, std also lets oxirush-security
+# detect CPU support for the vector implementations of SNOW 3G and ZUC.
 std = ["oxirush-security?/std"]
 # NAS security contexts: `protect` and `unprotect`. It is `no_std` too.
 security = ["dep:oxirush-security"]

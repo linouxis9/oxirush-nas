@@ -1883,7 +1883,7 @@ impl<'a> Message<'a> {
     /// ciphering algorithm (NEA0).
     ///
     /// It does not verify the MAC. Use a
-    /// [`SecurityContext`](crate::nas_5gs::SecurityContext) if you have the
+    /// `SecurityContext` (feature `security`) if you have the
     /// keys.
     ///
     /// # Errors

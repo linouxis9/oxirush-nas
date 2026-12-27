@@ -26,6 +26,10 @@
 //! NAS is the protocol between a phone (UE) and the core network. The
 //! messages are those of 3GPP TS 24.501 (5G) and TS 24.301 (4G), Release 19.
 //!
+//! The wire examples use `hex` 0.4. The first example needs no optional NAS
+//! features. With `tree`, `Display` shows names for fields that it otherwise
+//! prints as octets.
+//!
 //! ```rust
 //! use oxirush_nas::Validate;
 //! use oxirush_nas::identity::MobileIdentityType5gs;
@@ -36,12 +40,12 @@
 //!     let bytes = hex::decode("7e004179000d0102f8390000000000000010022e08a020000000000000")?;
 //!     let msg = Message::decode(&bytes)?;
 //!     # #[cfg(feature = "tree")]
-//!     assert_eq!(
-//!         msg.to_string(),
-//!         "5GMM RegistrationRequest (5gs-registration-type: {registration-type: \
-//!          initial-registration, follow-on-request: true}, ngksi: no key, 5gs-mobile-identity: \
-//!          suci-0-208-93-0000-0-0-0000000120, ue-security-capability: EA0 EA2 / IA2)"
-//!     );
+//!     # assert_eq!(
+//!     #     msg.to_string(),
+//!     #     "5GMM RegistrationRequest (5gs-registration-type: {registration-type: \
+//!     #      initial-registration, follow-on-request: true}, ngksi: no key, 5gs-mobile-identity: \
+//!     #      suci-0-208-93-0000-0-0-0000000120, ue-security-capability: EA0 EA2 / IA2)"
+//!     # );
 //!
 //!     // Read its IEs through typed accessors
 //!     let Message::Gmm(_, GmmMessage::RegistrationRequest(reg)) = &msg else {
@@ -88,8 +92,8 @@
 //! | [`nas_5gs`] | The 5GMM and 5GSM messages of 5G: registration, authentication, PDU sessions | none |
 //! | [`nas_eps`] | The EMM and ESM messages of 4G: attach, authentication, PDN connections and bearers | none |
 //! | [`identity`] | PLMN, IMSI, SUCI, GUTI and the other identities | none |
-//! | [`paths`] | Messages as JSON trees, and paths to their values | `tree` |
-//! | [`tree`](mod@tree) | The type of a JSON tree, and the macro [`tree!`](macro@tree) | `tree` |
+//! | `paths` | Messages as JSON trees, and paths to their values | `tree` |
+//! | `tree` | The type of a JSON tree and the `tree!` macro | `tree` |
 //!
 //! The two modules have the same shape. The names follow the system:
 //! `Message::new_5gmm` in 5G is `Message::new_emm` in 4G. A 5G message starts with
@@ -124,13 +128,13 @@
 //!     "7e0042010177000bf202f839caff8011223344540a0102f839000001000002150701010401010203"
 //! );
 //! # #[cfg(feature = "tree")]
-//! assert_eq!(
-//!     accept.to_string(),
-//!     "5GMM RegistrationAccept (5gs-registration-result: {result: 3gpp-access, sms-allowed: \
-//!      false, nssaa-performed: false, emergency-registered: false, disaster-roaming: false}, \
-//!      5g-guti: 5g-guti-20893caff8011223344, tai-list: [208-93-000001, 208-93-000002], \
-//!      allowed-nssai: [1, 1/010203])"
-//! );
+//! # assert_eq!(
+//! #     accept.to_string(),
+//! #     "5GMM RegistrationAccept (5gs-registration-result: {result: 3gpp-access, sms-allowed: \
+//! #      false, nssaa-performed: false, emergency-registered: false, disaster-roaming: false}, \
+//! #      5g-guti: 5g-guti-20893caff8011223344, tai-list: [208-93-000001, 208-93-000002], \
+//! #      allowed-nssai: [1, 1/010203])"
+//! # );
 //!
 //! // The other end reads them
 //! let Message::Gmm(_, GmmMessage::RegistrationAccept(read)) =
@@ -156,10 +160,13 @@
 //!
 //! # Security
 //!
-//! With the feature `security`, a [`nas_5gs::SecurityContext`] or
-//! [`nas_eps::SecurityContext`] holds the keys, the algorithms and the NAS COUNTs
-//! of one UE. Functions of a context take the integrity algorithm first, then
-//! the ciphering algorithm.
+//! With `security`, a `SecurityContext` holds the keys, algorithms and NAS COUNTs
+//! of one UE. Its methods take the integrity algorithm first, then the
+//! ciphering algorithm.
+#![cfg_attr(
+    feature = "security",
+    doc = "Use [`nas_5gs::SecurityContext`] for 5G and [`nas_eps::SecurityContext`] for EPS."
+)]
 //!
 //! ```rust
 //! # #[cfg(feature = "security")] {
@@ -211,7 +218,10 @@
 //! # }
 //! ```
 //!
-//! See [`paths`] for the rules of the tree and for edits by path.
+#![cfg_attr(
+    feature = "tree",
+    doc = "See [`tree`](mod@tree) and [`tree!`](macro@tree) for JSON values and [`paths`] for edits."
+)]
 //!
 //! # Errors
 //!
@@ -261,7 +271,10 @@
 //! - Persist security state securely. Restore the same algorithms and next COUNTs
 //!   for each access and direction. A context restored with null integrity needs
 //!   fresh authentication before selecting a non-null integrity algorithm.
-//! - Some IE types have only octets in a tree ([list][ie types without a value]).
+#![cfg_attr(
+    feature = "tree",
+    doc = "- Some IE types have [only octets](crate::paths#ie-types-without-a-value) in a tree."
+)]
 //!
 //! # Specification versions
 //!
@@ -275,23 +288,23 @@
 //!
 //! # Features
 //!
-//! - `std` (default): the standard library. Without it, the crate needs an
-//!   allocator.
-//! - `security`: `SecurityContext`. It needs oxirush-security.
-//! - `tree`: JSON trees, paths and serde. It needs `std`.
-//! - `idna`: checks of internationalized names in a SUCI. It adds about forty
-//!   dependencies.
+//! For `no_std`, disable the default `std` feature with `default-features = false`
+//! and provide an allocator. Both `security` and `idna` work in this configuration.
+//!
+//! - `security` adds `SecurityContext` and depends on oxirush-security.
+//! - `tree` adds JSON trees, paths and serde. It enables `std` even if you
+//!   disabled the default features.
+//! - `idna` checks internationalized names in a SUCI.
+//!
+//! Use the re-exported [`identity`] and `tree` modules to share
+//! types with the codec. If you also depend directly on oxirush-utils, use
+//! the same Git source and revision.
 //!
 //! # Related crates
 //!
 //! - [oxirush-ngap](https://docs.rs/oxirush-ngap) carries 5G NAS between a gNB and an AMF.
 //! - [oxirush-s1ap](https://docs.rs/oxirush-s1ap) carries 4G NAS between an eNB and an MME.
 //! - [oxirush-security](https://docs.rs/oxirush-security) provides authentication and key derivation.
-//!
-//! [`nas_5gs::SecurityContext`]: crate::nas_5gs::SecurityContext
-//! [`nas_eps::SecurityContext`]: crate::nas_eps::SecurityContext
-//! [`paths`]: crate::paths
-//! [ie types without a value]: crate::paths#ie-types-without-a-value
 // What the features `security` and `tree` have is a link where the build
 // has them: the links are checked in the build of every feature, which
 // docs.rs makes.

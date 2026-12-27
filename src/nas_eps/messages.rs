@@ -2556,7 +2556,7 @@ impl<'a> Message<'a> {
     /// ciphering algorithm (EEA0).
     ///
     /// It does not verify the MAC. Use a
-    /// [`SecurityContext`](crate::nas_eps::SecurityContext) if you have the
+    /// `SecurityContext` (feature `security`) if you have the
     /// keys.
     ///
     /// # Errors
@@ -2611,7 +2611,7 @@ impl<'a> Message<'a> {
     /// Creates a protected message from its MAC and its contents.
     ///
     /// The contents must already be ciphered if the header type says so. Use a
-    /// [`SecurityContext`](crate::nas_eps::SecurityContext) to compute the MAC
+    /// `SecurityContext` (feature `security`) to compute the MAC
     /// and to cipher the message.
     pub fn protect(
         message: Message<'a>,

@@ -4029,7 +4029,7 @@ impl EpsNasMessageContainer<'_> {
     /// any other message.
     ///
     /// Verify the MAC with a
-    /// [`nas_eps::SecurityContext`](crate::nas_eps::SecurityContext) if you
+    /// `nas_eps::SecurityContext` (feature `security`) if you
     /// have the EPS keys. A malformed container does not make the REGISTRATION
     /// REQUEST invalid (§7.5.2).
     pub fn decode_as_eps_message(&self) -> crate::common::Result<crate::nas_eps::Message<'_>> {
