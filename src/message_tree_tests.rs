@@ -2820,6 +2820,7 @@ fn each_unit_of_the_configuration_options_has_its_name() {
             (tree!("ms-support-of-local-address-in-tft"), "001100"),
             (tree!("p-cscf-reselection-support"), "001200"),
             (tree!("non-ip-link-mtu-request"), "001500"),
+            (tree!("ethernet-frame-payload-mtu-request"), "002000"),
             (
                 tree!({"container": {"identifier": 0xff00, "contents": "01"}}),
                 "ff000101",
@@ -2848,6 +2849,7 @@ fn each_unit_of_the_configuration_options_has_its_name() {
             (tree!({"ipv4-link-mtu": 1500}), "00100205dc"),
             (tree!("network-support-of-local-address-in-tft"), "001100"),
             (tree!({"non-ip-link-mtu": 1358}), "001502054e"),
+            (tree!({"ethernet-frame-payload-mtu": 1500}), "00200205dc"),
             // 000EH is a request of the UE, and the MSISDN from the network
             (
                 tree!({"container": {"identifier": 14, "contents": "9133"}}),
@@ -3188,7 +3190,7 @@ fn a_unit_of_the_other_direction_is_refused_with_the_unit_of_this_one() {
     let error = refused(tree!(["dns-server-ipv4-adress-request"]));
     assert!(
         error.contains(
-            "unknown name \"dns-server-ipv4-adress-request\", expected one of 28, such as \
+            "unknown name \"dns-server-ipv4-adress-request\", expected one of 30, such as \
              `dns-server-ipv4-address-request`, `dns-server-ipv6-address-request`"
         ),
         "{error}"
@@ -4848,5 +4850,42 @@ fn a_dash_appends_but_only_an_index_reads_the_new_entry() {
             paths::select(&tree, &append).unwrap_err().kind(),
             tree::ErrorKind::NotAList
         );
+    }
+}
+
+/// TS 24.008 Table 10.5.154. Identifier 0020H has no contents in a
+/// request and a two-octet MTU in the reply.
+#[test]
+fn ethernet_frame_payload_mtu_follows_the_direction_and_keeps_malformed_octets() {
+    let field = "protocol-configuration-options";
+    let request = eps("0209da270480002000");
+    let accept = eps("5201c101090908696e7465726e657405010a00000127068000200205dc");
+    let ask = tree!(["ethernet-frame-payload-mtu-request"]);
+    let answer = tree!([{"ethernet-frame-payload-mtu": 1500}]);
+    assert_eq!(request.to_tree()[field], ask);
+    assert_eq!(accept.to_tree()[field], answer);
+    assert!(eps_edited(&request, |tree| tree[field] = answer).is_err());
+    assert!(eps_edited(&accept, |tree| tree[field] = ask).is_err());
+    let changed = eps_edited(&accept, |tree| {
+        tree[field][0]["ethernet-frame-payload-mtu"] = tree!(9000);
+    })
+    .unwrap();
+    assert_eq!(
+        changed,
+        "5201c101090908696e7465726e657405010a0000012706800020022328"
+    );
+
+    for raw in ["80002000", "8000200105", "8000200305dc00"] {
+        let wire = format!(
+            "2e0101c211000901000631310101ff01060600640600327b{:04x}{raw}",
+            raw.len() / 2
+        );
+        let message = fgs(&wire);
+        let tree = message.to_tree();
+        assert_eq!(
+            tree["extended-protocol-configuration-options"],
+            tree!({"octets": raw})
+        );
+        assert_eq!(hex::encode(message.encode().unwrap()), wire);
     }
 }

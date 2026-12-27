@@ -703,6 +703,7 @@ pub(crate) enum ConfigurationUnit {
     MsSupportOfLocalAddressInTft,
     PCscfReselectionSupport,
     NonIpLinkMtuRequest,
+    EthernetFramePayloadMtuRequest,
     // What the network gives.
     PCscfIpv6Address(Ipv6Addr),
     DnsServerIpv6Address(Ipv6Addr),
@@ -712,6 +713,7 @@ pub(crate) enum ConfigurationUnit {
     Ipv4LinkMtu(u16),
     NetworkSupportOfLocalAddressInTft,
     NonIpLinkMtu(u16),
+    EthernetFramePayloadMtu(u16),
     // The PDU session of a PDN connection (TS 24.501 §6.1.4.1, TS 23.502
     // §4.11.1.5): of the UE, the identity of the session that it allocated
     // and a 5GSM cause; of the network, the parameters of the session that
@@ -737,7 +739,7 @@ pub(crate) enum ConfigurationUnit {
 }
 
 #[cfg(feature = "tree")]
-crate::common::readable::readable!(enum ConfigurationUnit { PCscfIpv6AddressRequest, ImCnSubsystemSignallingFlag, DnsServerIpv6AddressRequest, MsSupportOfNetworkRequestedBearerControl, IpAddressAllocationViaNasSignalling, Ipv4AddressAllocationViaDhcpv4, PCscfIpv4AddressRequest, DnsServerIpv4AddressRequest, MsisdnRequest, Ipv4LinkMtuRequest, MsSupportOfLocalAddressInTft, PCscfReselectionSupport, NonIpLinkMtuRequest, PCscfIpv6Address(Ipv6Addr), DnsServerIpv6Address(Ipv6Addr), SelectedBearerControlMode(BearerControlMode), PCscfIpv4Address(Ipv4Addr), DnsServerIpv4Address(Ipv4Addr), Ipv4LinkMtu(u16), NetworkSupportOfLocalAddressInTft, NonIpLinkMtu(u16), PduSessionId(u8), FgsmCause(GsmCauseValue), SNssai { sst, sd, mapped_sst, mapped_sd, plmn }, QosRules(Vec<QosRule>), SessionAmbr(SessionAmbrValue), QosFlowDescriptions(Vec<QosFlowDescription>), Container { identifier, contents } });
+crate::common::readable::readable!(enum ConfigurationUnit { PCscfIpv6AddressRequest, ImCnSubsystemSignallingFlag, DnsServerIpv6AddressRequest, MsSupportOfNetworkRequestedBearerControl, IpAddressAllocationViaNasSignalling, Ipv4AddressAllocationViaDhcpv4, PCscfIpv4AddressRequest, DnsServerIpv4AddressRequest, MsisdnRequest, Ipv4LinkMtuRequest, MsSupportOfLocalAddressInTft, PCscfReselectionSupport, NonIpLinkMtuRequest, EthernetFramePayloadMtuRequest, PCscfIpv6Address(Ipv6Addr), DnsServerIpv6Address(Ipv6Addr), SelectedBearerControlMode(BearerControlMode), PCscfIpv4Address(Ipv4Addr), DnsServerIpv4Address(Ipv4Addr), Ipv4LinkMtu(u16), NetworkSupportOfLocalAddressInTft, NonIpLinkMtu(u16), EthernetFramePayloadMtu(u16), PduSessionId(u8), FgsmCause(GsmCauseValue), SNssai { sst, sd, mapped_sst, mapped_sd, plmn }, QosRules(Vec<QosRule>), SessionAmbr(SessionAmbrValue), QosFlowDescriptions(Vec<QosFlowDescription>), Container { identifier, contents } });
 
 /// The selected bearer control mode (TS 24.008 Table 10.5.154).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -776,6 +778,7 @@ impl ConfigurationUnit {
             (Uplink, 0x0011, []) => Some(Self::MsSupportOfLocalAddressInTft),
             (Uplink, 0x0012, []) => Some(Self::PCscfReselectionSupport),
             (Uplink, 0x0015, []) => Some(Self::NonIpLinkMtuRequest),
+            (Uplink, 0x0020, []) => Some(Self::EthernetFramePayloadMtuRequest),
             (Downlink, 0x0001, _) => ipv6().map(Self::PCscfIpv6Address),
             (Downlink, 0x0003, _) => ipv6().map(Self::DnsServerIpv6Address),
             (Downlink, 0x0005, [1]) => {
@@ -789,6 +792,7 @@ impl ConfigurationUnit {
             (Downlink, 0x0010, _) => number().map(Self::Ipv4LinkMtu),
             (Downlink, 0x0011, []) => Some(Self::NetworkSupportOfLocalAddressInTft),
             (Downlink, 0x0015, _) => number().map(Self::NonIpLinkMtu),
+            (Downlink, 0x0020, _) => number().map(Self::EthernetFramePayloadMtu),
             // A unit of a PDU session has a name where it writes its contents
             // back: an edit of the options changes no other unit. A session
             // AMBR has it where each rate is in the largest unit that holds
@@ -857,6 +861,7 @@ impl ConfigurationUnit {
             Self::MsSupportOfLocalAddressInTft => (Some(Uplink), 0x0011, Vec::new()),
             Self::PCscfReselectionSupport => (Some(Uplink), 0x0012, Vec::new()),
             Self::NonIpLinkMtuRequest => (Some(Uplink), 0x0015, Vec::new()),
+            Self::EthernetFramePayloadMtuRequest => (Some(Uplink), 0x0020, Vec::new()),
             Self::PCscfIpv6Address(address) => (Some(Downlink), 0x0001, address.octets().to_vec()),
             Self::DnsServerIpv6Address(address) => {
                 (Some(Downlink), 0x0003, address.octets().to_vec())
@@ -875,6 +880,9 @@ impl ConfigurationUnit {
             Self::Ipv4LinkMtu(octets) => (Some(Downlink), 0x0010, octets.to_be_bytes().to_vec()),
             Self::NetworkSupportOfLocalAddressInTft => (Some(Downlink), 0x0011, Vec::new()),
             Self::NonIpLinkMtu(octets) => (Some(Downlink), 0x0015, octets.to_be_bytes().to_vec()),
+            Self::EthernetFramePayloadMtu(octets) => {
+                (Some(Downlink), 0x0020, octets.to_be_bytes().to_vec())
+            }
             Self::PduSessionId(identity) => (Some(Uplink), 0x001a, vec![*identity]),
             Self::FgsmCause(cause) => (Some(Uplink), 0x0022, vec![u8::from(*cause)]),
             Self::SNssai {
