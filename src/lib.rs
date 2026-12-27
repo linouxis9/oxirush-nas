@@ -26,6 +26,10 @@
 //! NAS is the protocol between a phone (UE) and the core network. The
 //! messages are those of 3GPP TS 24.501 (5G) and TS 24.301 (4G), Release 19.
 //!
+//! The wire examples use `hex` 0.4. The first example needs no optional NAS
+//! features. With `tree`, `Display` shows names for fields that it otherwise
+//! prints as octets.
+//!
 //! ```rust
 //! use oxirush_nas::Validate;
 //! use oxirush_nas::identity::MobileIdentityType5gs;
@@ -36,12 +40,12 @@
 //!     let bytes = hex::decode("7e004179000d0102f8390000000000000010022e08a020000000000000")?;
 //!     let msg = Message::decode(&bytes)?;
 //!     # #[cfg(feature = "tree")]
-//!     assert_eq!(
-//!         msg.to_string(),
-//!         "5GMM RegistrationRequest (5gs-registration-type: {registration-type: \
-//!          initial-registration, follow-on-request: true}, ngksi: no key, 5gs-mobile-identity: \
-//!          suci-0-208-93-0000-0-0-0000000120, ue-security-capability: EA0 EA2 / IA2)"
-//!     );
+//!     # assert_eq!(
+//!     #     msg.to_string(),
+//!     #     "5GMM RegistrationRequest (5gs-registration-type: {registration-type: \
+//!     #      initial-registration, follow-on-request: true}, ngksi: no key, 5gs-mobile-identity: \
+//!     #      suci-0-208-93-0000-0-0-0000000120, ue-security-capability: EA0 EA2 / IA2)"
+//!     # );
 //!
 //!     // Read its IEs through typed accessors
 //!     let Message::Gmm(_, GmmMessage::RegistrationRequest(reg)) = &msg else {
@@ -124,13 +128,13 @@
 //!     "7e0042010177000bf202f839caff8011223344540a0102f839000001000002150701010401010203"
 //! );
 //! # #[cfg(feature = "tree")]
-//! assert_eq!(
-//!     accept.to_string(),
-//!     "5GMM RegistrationAccept (5gs-registration-result: {result: 3gpp-access, sms-allowed: \
-//!      false, nssaa-performed: false, emergency-registered: false, disaster-roaming: false}, \
-//!      5g-guti: 5g-guti-20893caff8011223344, tai-list: [208-93-000001, 208-93-000002], \
-//!      allowed-nssai: [1, 1/010203])"
-//! );
+//! # assert_eq!(
+//! #     accept.to_string(),
+//! #     "5GMM RegistrationAccept (5gs-registration-result: {result: 3gpp-access, sms-allowed: \
+//! #      false, nssaa-performed: false, emergency-registered: false, disaster-roaming: false}, \
+//! #      5g-guti: 5g-guti-20893caff8011223344, tai-list: [208-93-000001, 208-93-000002], \
+//! #      allowed-nssai: [1, 1/010203])"
+//! # );
 //!
 //! // The other end reads them
 //! let Message::Gmm(_, GmmMessage::RegistrationAccept(read)) =
@@ -275,12 +279,17 @@
 //!
 //! # Features
 //!
-//! - `std` (default): the standard library. Without it, the crate needs an
-//!   allocator.
-//! - `security`: `SecurityContext`. It needs oxirush-security.
-//! - `tree`: JSON trees, paths and serde. It needs `std`.
-//! - `idna`: checks of internationalized names in a SUCI. It adds about forty
-//!   dependencies.
+//! For `no_std`, disable the default `std` feature with `default-features = false`
+//! and provide an allocator. Both `security` and `idna` work in this configuration.
+//!
+//! - `security` adds `SecurityContext` and depends on oxirush-security.
+//! - `tree` adds JSON trees, paths and serde. It enables `std` even if you
+//!   disabled the default features.
+//! - `idna` checks internationalized names in a SUCI.
+//!
+//! Use the re-exported [`identity`] and [`tree`](mod@tree) modules to share
+//! types with the codec. If you also depend directly on oxirush-utils, use
+//! the same Git source and revision.
 //!
 //! # Related crates
 //!

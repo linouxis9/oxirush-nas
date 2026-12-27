@@ -11,6 +11,9 @@ NAS is the protocol between a phone and the core network. The phone uses it to
 register, to authenticate and to open data sessions. 3GPP defines it in
 TS 24.501 (5G) and TS 24.301 (4G).
 
+The example uses `hex` 0.4 and the default NAS features.
+See [Installation](#installation).
+
 ```rust
 use oxirush_nas::nas_5gs::*;
 use oxirush_nas::Validate;
@@ -19,12 +22,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     // Decode a REGISTRATION REQUEST
     let bytes = hex::decode("7e004179000d0102f8390000000000000010022e08a020000000000000")?;
     let msg = Message::decode(&bytes)?;
-    assert_eq!(
-        msg.to_string(),
-        "5GMM RegistrationRequest (5gs-registration-type: {registration-type: \
-         initial-registration, follow-on-request: true}, ngksi: no key, 5gs-mobile-identity: \
-         suci-0-208-93-0000-0-0-0000000120, ue-security-capability: EA0 EA2 / IA2)"
-    );
 
     // Read its IEs through typed accessors
     let Message::Gmm(_, GmmMessage::RegistrationRequest(reg)) = &msg else {
@@ -85,24 +82,49 @@ Version 0.9 is in development. These two public Git revisions work together.
 ```toml
 [dependencies]
 oxirush-nas = { git = "https://github.com/linouxis9/oxirush-nas", rev = "b07b3e6f01d6b3f4fddf19a790f7e2b7399c4b53", features = ["security", "tree"] }
-# For the examples of this page
+# The registration example also uses oxirush-security directly.
 oxirush-security = { git = "https://github.com/linouxis9/oxirush-security", rev = "10b1b276af88b826e1a52ded2c43a43c624a9489" }
 hex = "0.4"
 ```
 
-The examples below use this checkout. New diagnostics such as `ignored_ies()`
-are absent from the pinned Git revision. Run `cargo test --all-features --doc`
-in this checkout to exercise every example.
+For a decoder alone, keep just the `oxirush-nas` dependency and omit its
+`features` list. Run `cargo test --all-features --doc` in the checkout
+containing this README to exercise every example. The Git revision above
+predates `ignored_ies()` and `TreeError`. For matching local documentation,
+run `cargo doc --all-features --no-deps --open`.
 
 | Feature | Adds | Needs |
 |---------|------|-------|
-| `std` (default) | Faster SNOW 3G and ZUC on processors that support it | The standard library |
+| `std` (default) | CPU feature detection for SNOW 3G and ZUC when `security` is enabled | The standard library |
 | `security` | `SecurityContext`, which protects and unprotects messages | `oxirush-security` |
 | `tree` | JSON trees, paths, and `Serialize` and `Deserialize` | `std` |
-| `idna` | Checks of internationalized names in a SUCI | About forty crates |
+| `idna` | Checks of internationalized names in a SUCI | `oxirush-utils/idna` |
 
-Use `default-features = false` for `no_std`. The minimum supported Rust version is
-1.88.
+For `no_std`, set `default-features = false` and provide an allocator.
+You can enable `security` and `idna` in that build. The `tree` feature enables
+`std` even with the defaults disabled. The minimum Rust version is 1.88.
+
+### Shared identities and trees
+
+Use the `identity` module that this crate re-exports. The following example
+needs only `oxirush-nas`.
+
+```rust
+use oxirush_nas::identity::{Guti5g, Plmn};
+use oxirush_nas::nas_5gs::MobileIdentity;
+
+fn main() -> Result<(), oxirush_nas::identity::Error> {
+    let plmn = Plmn::new("208", "93")?;
+    let guti = Guti5g::new(plmn, 1, 1, 2, 0x1122_3344)?;
+    assert_eq!(MobileIdentity::from_guti(guti).as_guti(), Some(guti));
+    Ok(())
+}
+```
+
+With `tree`, use `oxirush_nas::tree::Value` and `oxirush_nas::paths`.
+If you also depend directly on `oxirush-utils`, copy its `git` and `rev`
+from this crate's `Cargo.toml`. Omitting `rev` can create a second copy with
+distinct Rust types even at the same commit. Check with `cargo tree -d`.
 
 ## Which function to use
 
@@ -421,16 +443,40 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         ]
     );
 
-    // Use the IEI and the reason directly, without parsing error strings.
+    assert_eq!(msg.unknown_ies().len(), 2);
+    assert_eq!(bytes, msg.encode()?);
+    Ok(())
+}
+```
+
+### Inspect ignored IEs and tree errors in this checkout
+
+The following example uses the checkout containing this README and the
+`tree` feature. Read the ignored IE and its reason from `ignored_ies()`.
+For a rejected tree, `Error::Tree` gives the kind, path and member.
+
+```rust
+use oxirush_nas::{Error, IgnoredIeReason, TreeErrorKind, nas_5gs::Message, tree};
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let bytes = hex::decode("7e0044165f012a5f012a0400")?;
+    let msg = Message::decode(&bytes)?;
     let mut skipped = msg.ignored_ies();
     let (first, reason) = skipped.next().unwrap();
     assert_eq!(first.iei, 0x5f);
-    assert_eq!(reason, Some(oxirush_nas::IgnoredIeReason::Repeated));
+    assert_eq!(reason, Some(IgnoredIeReason::Repeated));
     let (other, reason) = skipped.next().unwrap();
     assert!(other.is_comprehension_required());
     assert_eq!(reason, None);
     assert!(skipped.next().is_none());
-    assert_eq!(bytes, msg.encode()?);
+
+    let bad = tree!({"message-type": "5gmm-status"});
+    let Error::Tree(error) = Message::from_tree(bad).unwrap_err() else {
+        return Err("expected a tree error".into());
+    };
+    assert_eq!(error.kind(), TreeErrorKind::MissingIe);
+    assert_eq!(error.path(), "/nas");
+    assert_eq!(error.member(), Some("5gmm-cause"));
     Ok(())
 }
 ```
@@ -490,7 +536,8 @@ specification. `with_tree()` returns the edited message. An IE that you did not
 change keeps its octets.
 
 Keep trees and raw bytes out of logs. They can contain keys or passwords.
-For a rejected edit, use `Error::Tree` to report the error kind and path.
+This checkout also provides [structured errors](#inspect-ignored-ies-and-tree-errors-in-this-checkout)
+for rejected edits.
 
 ```rust
 use oxirush_nas::nas_5gs::Message;
