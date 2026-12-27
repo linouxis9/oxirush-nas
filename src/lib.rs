@@ -92,8 +92,8 @@
 //! | [`nas_5gs`] | The 5GMM and 5GSM messages of 5G: registration, authentication, PDU sessions | none |
 //! | [`nas_eps`] | The EMM and ESM messages of 4G: attach, authentication, PDN connections and bearers | none |
 //! | [`identity`] | PLMN, IMSI, SUCI, GUTI and the other identities | none |
-//! | [`paths`] | Messages as JSON trees, and paths to their values | `tree` |
-//! | [`tree`](mod@tree) | The type of a JSON tree, and the macro [`tree!`](macro@tree) | `tree` |
+//! | `paths` | Messages as JSON trees, and paths to their values | `tree` |
+//! | `tree` | The type of a JSON tree and the `tree!` macro | `tree` |
 //!
 //! The two modules have the same shape. The names follow the system:
 //! `Message::new_5gmm` in 5G is `Message::new_emm` in 4G. A 5G message starts with
@@ -160,10 +160,13 @@
 //!
 //! # Security
 //!
-//! With the feature `security`, a [`nas_5gs::SecurityContext`] or
-//! [`nas_eps::SecurityContext`] holds the keys, the algorithms and the NAS COUNTs
-//! of one UE. Functions of a context take the integrity algorithm first, then
-//! the ciphering algorithm.
+//! With `security`, a `SecurityContext` holds the keys, algorithms and NAS COUNTs
+//! of one UE. Its methods take the integrity algorithm first, then the
+//! ciphering algorithm.
+#![cfg_attr(
+    feature = "security",
+    doc = "Use [`nas_5gs::SecurityContext`] for 5G and [`nas_eps::SecurityContext`] for EPS."
+)]
 //!
 //! ```rust
 //! # #[cfg(feature = "security")] {
@@ -215,7 +218,10 @@
 //! # }
 //! ```
 //!
-//! See [`paths`] for the rules of the tree and for edits by path.
+#![cfg_attr(
+    feature = "tree",
+    doc = "See [`tree`](mod@tree) and [`tree!`](macro@tree) for JSON values and [`paths`] for edits."
+)]
 //!
 //! # Errors
 //!
@@ -265,7 +271,10 @@
 //! - Persist security state securely. Restore the same algorithms and next COUNTs
 //!   for each access and direction. A context restored with null integrity needs
 //!   fresh authentication before selecting a non-null integrity algorithm.
-//! - Some IE types have only octets in a tree ([list][ie types without a value]).
+#![cfg_attr(
+    feature = "tree",
+    doc = "- Some IE types have [only octets](crate::paths#ie-types-without-a-value) in a tree."
+)]
 //!
 //! # Specification versions
 //!
@@ -287,7 +296,7 @@
 //!   disabled the default features.
 //! - `idna` checks internationalized names in a SUCI.
 //!
-//! Use the re-exported [`identity`] and [`tree`](mod@tree) modules to share
+//! Use the re-exported [`identity`] and `tree` modules to share
 //! types with the codec. If you also depend directly on oxirush-utils, use
 //! the same Git source and revision.
 //!
@@ -296,11 +305,6 @@
 //! - [oxirush-ngap](https://docs.rs/oxirush-ngap) carries 5G NAS between a gNB and an AMF.
 //! - [oxirush-s1ap](https://docs.rs/oxirush-s1ap) carries 4G NAS between an eNB and an MME.
 //! - [oxirush-security](https://docs.rs/oxirush-security) provides authentication and key derivation.
-//!
-//! [`nas_5gs::SecurityContext`]: crate::nas_5gs::SecurityContext
-//! [`nas_eps::SecurityContext`]: crate::nas_eps::SecurityContext
-//! [`paths`]: crate::paths
-//! [ie types without a value]: crate::paths#ie-types-without-a-value
 // What the features `security` and `tree` have is a link where the build
 // has them: the links are checked in the build of every feature, which
 // docs.rs makes.

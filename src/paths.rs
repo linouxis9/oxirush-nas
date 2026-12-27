@@ -278,7 +278,7 @@
 //! ## Edit a protected message
 //!
 //! A tree contains the MAC, but does not compute it. Edit the plain message and
-//! protect it with a [security context](crate::nas_5gs::SecurityContext), or
+//! protect it with a `SecurityContext` (feature `security`), or
 //! write the new MAC.
 //!
 //! ```rust
