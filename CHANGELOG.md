@@ -41,6 +41,8 @@ A decoded message now borrows the received octets, so decoding copies less. See
   MODE COMMAND.
 - `read_incomplete()` and `write_incomplete()` of a `Message`, with the feature `tree`: read
   and write a message that ends before a mandatory IE.
+- `paths::select`, `set`, `insert` and `remove` accept a borrowed `tree::Path`
+  as well as text.
 - `select_at()` of a `Message`: selects with a parsed `tree::Path`, and builds only the tree
   of the IE that the path names.
 - `set_ie()` of a `Message`: sets one IE from its tree. The other IEs keep their octets.

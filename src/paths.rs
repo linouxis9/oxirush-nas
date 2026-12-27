@@ -34,8 +34,8 @@
 //! - [`from_tree()`] builds a message from a tree.
 //! - [`with_tree()`] edits a message. An IE that you did not edit keeps its
 //!   octets.
-//! - [`select`], [`set`], [`insert`] and [`remove`] read and edit a tree by
-//!   path.
+//! - [`select`], [`set`], [`insert`] and [`remove`] accept text or a parsed
+//!   [`tree::Path`]. Parse a path once to use it on several messages.
 //!
 //! 4G has the same methods on [`nas_eps::Message`](crate::nas_eps::Message). A
 //! message implements `Serialize` and `Deserialize` with its tree.
@@ -588,33 +588,38 @@ impl Trees {
     ///
     /// An edit can refuse such a path for another reason first, so this selects
     /// the path in `tree` to find out.
-    fn joined<T>(&self, done: Result<T, Error>, tree: &Value, path: &str) -> Result<T, Error> {
-        let walked = |path: &str| {
+    fn joined<T>(
+        &self,
+        done: Result<T, Error>,
+        tree: &Value,
+        path: &tree::Path,
+    ) -> Result<T, Error> {
+        fn walked(tree: &Value, path: &(impl tree::AsPath + ?Sized)) -> Option<usize> {
             let again = Trees::default();
             let _ = tree::places_in(&again, tree, path);
             again.joined.get()
-        };
+        }
         let index = match self.joined.get() {
-            None if done.is_err() => walked(path),
+            None if done.is_err() => walked(tree, path),
             index => index,
         };
         let Some(mut index) = index else {
             return done;
         };
-        let mut parts = tree::segments(path)?;
+        let mut parts: Vec<_> = path.segments().iter().collect();
         let written = loop {
             parts.remove(index);
             let written: String = parts
                 .iter()
                 .map(|part| format!("/{}", tree::escape(part)))
                 .collect();
-            match walked(&written) {
+            match walked(tree, &written) {
                 Some(again) => index = again,
                 None => break written,
             }
         };
         let reason = format!("expected a path of the names of the tree (write `{written}`)");
-        Err(Error::new(ErrorKind::NoSuchMember, path, reason))
+        Err(Error::new(ErrorKind::NoSuchMember, path.as_str(), reason))
     }
 
     /// What `octets` after the IE at `at` selects, if the tree has no such
@@ -791,14 +796,19 @@ fn can_have(kind: &str, name: &str) -> bool {
 /// let octets = hex::decode("7e0042010177000bf202f8390100421122334415020101").unwrap();
 /// let tree = Message::decode(&octets).unwrap().to_tree();
 /// assert_eq!(paths::select(&tree, "/nas/5g-guti/guti/plmn")?, [&tree!("208-93")]);
-/// assert_eq!(paths::select(&tree, "/NAS/Allowed NSSAI/*/SST")?, [&tree!(1)]);
+/// let slices = tree::Path::new("/NAS/Allowed NSSAI/*/SST")?;
+/// assert_eq!(paths::select(&tree, &slices)?, [&tree!(1)]);
 ///
 /// // An IE that the message does not have selects nothing, and one that it cannot have is an error
 /// assert!(paths::select(&tree, "/nas/t3512-value")?.is_empty());
 /// assert!(paths::select(&tree, "/nas/t3512").is_err());
 /// # Ok::<(), tree::Error>(())
 /// ```
-pub fn select<'a>(tree: &'a Value, path: &str) -> Result<Vec<&'a Value>, Error> {
+pub fn select<'a>(
+    tree: &'a Value,
+    path: &(impl tree::AsPath + ?Sized),
+) -> Result<Vec<&'a Value>, Error> {
+    let path = &*path.as_path()?;
     let trees = Trees::default();
     trees.joined(tree::select_in(&trees, tree, path), tree, path)
 }
@@ -835,7 +845,12 @@ pub fn paths(tree: &Value) -> Vec<(String, Value)> {
 /// assert_eq!(edited.encode().unwrap(), [0x7e, 0x00, 0x64, 0x03]);
 /// # Ok::<(), tree::Error>(())
 /// ```
-pub fn set(tree: &mut Value, path: &str, value: Value) -> Result<(), Error> {
+pub fn set(
+    tree: &mut Value,
+    path: &(impl tree::AsPath + ?Sized),
+    value: Value,
+) -> Result<(), Error> {
+    let path = &*path.as_path()?;
     let trees = Trees::default();
     let done = tree::set_in(&trees, tree, path, value);
     trees.joined(done, tree, path)
@@ -847,7 +862,8 @@ pub fn set(tree: &mut Value, path: &str, value: Value) -> Result<(), Error> {
 ///
 /// Returns [`ErrorKind::NothingSelected`] if the path selects nothing.
 /// See [`tree::remove_in`] for the other errors. The tree is unchanged on error.
-pub fn remove(tree: &mut Value, path: &str) -> Result<(), Error> {
+pub fn remove(tree: &mut Value, path: &(impl tree::AsPath + ?Sized)) -> Result<(), Error> {
+    let path = &*path.as_path()?;
     let trees = Trees::default();
     let done = tree::remove_in(&trees, tree, path);
     trees.joined(done, tree, path)
@@ -861,7 +877,12 @@ pub fn remove(tree: &mut Value, path: &str) -> Result<(), Error> {
 /// # Errors
 ///
 /// The errors of [`tree::insert_in`]. The tree is then unchanged.
-pub fn insert(tree: &mut Value, path: &str, value: Value) -> Result<(), Error> {
+pub fn insert(
+    tree: &mut Value,
+    path: &(impl tree::AsPath + ?Sized),
+    value: Value,
+) -> Result<(), Error> {
+    let path = &*path.as_path()?;
     let trees = Trees::default();
     let done = tree::insert_in(&trees, tree, path, value);
     trees.joined(done, tree, path)
@@ -877,8 +898,8 @@ pub(crate) fn of_message(
 ) -> Result<Vec<Value>, Error> {
     let trees = Trees::of_message();
     let places = tree::places_in(&trees, tree, path);
-    let path = path.as_str();
     let places = trees.joined(places, tree, path)?;
+    let path = path.as_str();
     let mut selected = Vec::new();
     for place in places {
         match (place.value(), place.shape()) {

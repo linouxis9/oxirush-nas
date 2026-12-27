@@ -1764,6 +1764,37 @@ fn a_path_names_an_ie_however_it_is_written_and_what_is_not_there_is_nothing() {
     }
 }
 
+#[test]
+fn parsed_paths_read_and_edit_the_same_nas_tree_as_text() {
+    use crate::paths;
+    let original = fgs("7e0042010177000bf202f8390100421122334415020101").to_tree();
+    let mut edited = original.clone();
+    let entry = tree::Path::new("/nas/allowed-nssai/0").unwrap();
+    let text = String::from("/nas/allowed-nssai/0/sst");
+    let field = tree::Path::new(&text).unwrap();
+    paths::insert(&mut edited, &entry, tree!({"sst": 2})).unwrap();
+    assert_eq!(paths::select(&edited, &text).unwrap(), [&tree!(2)]);
+    paths::set(&mut edited, &field, tree!(3)).unwrap();
+    assert_eq!(paths::select(&edited, &field).unwrap(), [&tree!(3)]);
+    assert_eq!(
+        paths::select(&edited, text.as_str()),
+        paths::select(&edited, &field)
+    );
+    paths::remove(&mut edited, &entry).unwrap();
+    assert_eq!(edited, original);
+
+    let absent = tree::Path::new("/nas/t3512-value").unwrap();
+    assert!(paths::select(&edited, &absent).unwrap().is_empty());
+    let malformed = "/nas/allowed-nssai/~2";
+    let error = tree::Path::new(malformed).unwrap_err();
+    assert_eq!(paths::select(&edited, malformed).unwrap_err(), error);
+    assert_eq!(
+        paths::set(&mut edited, malformed, tree!(3)).unwrap_err(),
+        error
+    );
+    assert_eq!(edited, original);
+}
+
 /// A path has no `/value` after the name of an IE.
 ///
 /// Each function that takes a path refuses one, whether the message has the IE
@@ -1830,7 +1861,9 @@ fn a_path_is_the_names_of_the_tree() {
             Some(tree!(0)),
         ),
     ] {
+        let parsed = tree::Path::new(path).unwrap();
         let error = paths::select(tree, path).unwrap_err();
+        assert_eq!(paths::select(tree, &parsed).unwrap_err(), error);
         assert_eq!(error.kind(), tree::ErrorKind::NoSuchMember, "{path}");
         assert_eq!(error.to_string(), joined(written, path));
         let selected = paths::select(tree, written).unwrap();
@@ -1842,6 +1875,9 @@ fn a_path_is_the_names_of_the_tree() {
             paths::set(&mut edited, path, tree!(1)),
             paths::remove(&mut edited, path),
             paths::insert(&mut edited, path, tree!(1)),
+            paths::set(&mut edited, &parsed, tree!(1)),
+            paths::remove(&mut edited, &parsed),
+            paths::insert(&mut edited, &parsed, tree!(1)),
         ] {
             let refused = refused.map_err(|error| error.to_string());
             assert_eq!(refused, Err(joined(written, path)));
