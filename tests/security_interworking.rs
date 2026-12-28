@@ -1,7 +1,7 @@
 #![cfg(feature = "security")]
 //! Security roundtrips cover COUNT boundaries, all algorithms and EPS/5GS interworking.
-use oxirush_nas::NasCount;
 use oxirush_nas::identity::Algorithm;
+use oxirush_nas::{Direction, NasCount};
 use oxirush_nas::{nas_5gs as f, nas_eps as e};
 
 const MASTER: [u8; 32] = [0x11; 32];
@@ -33,6 +33,86 @@ fn ectx(nia: Algorithm, nea: Algorithm, count: u32) -> e::SecurityContext {
     e::SecurityContext::restore_from_kasme(&kasme, nia, nea, (next(count), next(count))).unwrap()
 }
 
+/// The message in `wire`, which `unprotect_in_place` reads as `unprotect`.
+fn fgs_opened(
+    receiver: impl Fn() -> f::SecurityContext,
+    wire: &[u8],
+    direction: Direction,
+) -> oxirush_nas::Result<f::OwnedMessage> {
+    let access = f::NasConnection::ThreeGpp;
+    let verified = receiver().unprotect(wire, direction, access);
+    let mut buffer = wire.to_vec();
+    match (
+        receiver().unprotect_in_place(&mut buffer, direction, access),
+        &verified,
+    ) {
+        (Ok(in_place), Ok(verified)) => {
+            assert_eq!(in_place.message, verified.message);
+            assert_eq!(in_place.sent, verified.sent);
+            assert_eq!(in_place.plain, verified.plain[..]);
+            assert_eq!(in_place.count, verified.count);
+            assert_eq!(in_place.security_header_type, verified.security_header_type);
+        }
+        (in_place, verified) => assert_eq!(in_place.err(), verified.as_ref().err().cloned()),
+    }
+    verified.map(|verified| verified.message)
+}
+
+/// [`fgs_opened`] for 4G.
+fn eps_opened(
+    receiver: impl Fn() -> e::SecurityContext,
+    wire: &[u8],
+    direction: Direction,
+) -> oxirush_nas::Result<e::OwnedMessage> {
+    let verified = receiver().unprotect(wire, direction);
+    let mut buffer = wire.to_vec();
+    match (
+        receiver().unprotect_in_place(&mut buffer, direction),
+        &verified,
+    ) {
+        (Ok(in_place), Ok(verified)) => {
+            assert_eq!(in_place.message, verified.message);
+            assert_eq!(in_place.plain, verified.plain[..]);
+            assert_eq!(in_place.count, verified.count);
+            assert_eq!(in_place.security_header_type, verified.security_header_type);
+        }
+        (in_place, verified) => assert_eq!(in_place.err(), verified.as_ref().err().cloned()),
+    }
+    verified.map(|verified| verified.message)
+}
+
+/// A message that is authentic but malformed, one with a wrong MAC, and one that is
+/// repeated.
+#[test]
+fn a_message_is_refused_alike_in_place() {
+    let sht = f::SecurityHeaderType::IntegrityProtectedAndCiphered;
+    let (up, access) = (Direction::Uplink, f::NasConnection::ThreeGpp);
+    let receiver = || fctx(Algorithm::Aes, Algorithm::Aes, 17);
+    let mut wire = (receiver().protect_opaque_payload(vec![0x7e, 0, 1], sht, up, access)).unwrap();
+    let error = fgs_opened(receiver, &wire, up).unwrap_err();
+    assert!(matches!(
+        error,
+        oxirush_nas::Error::AuthenticMessageRefused { .. }
+    ));
+    wire[3] ^= 1;
+    fgs_opened(receiver, &wire, up).unwrap_err();
+    wire[3] ^= 1;
+    fgs_opened(|| fctx(Algorithm::Aes, Algorithm::Aes, 18), &wire, up).unwrap_err();
+
+    let sht = e::SecurityHeaderType::IntegrityProtectedAndCiphered;
+    let receiver = || ectx(Algorithm::Aes, Algorithm::Aes, 17);
+    let mut wire = (receiver().protect_opaque_payload(vec![7, 1], sht, up)).unwrap();
+    let error = eps_opened(receiver, &wire, up).unwrap_err();
+    assert!(matches!(
+        error,
+        oxirush_nas::Error::AuthenticMessageRefused { .. }
+    ));
+    wire[2] ^= 1;
+    eps_opened(receiver, &wire, up).unwrap_err();
+    wire[2] ^= 1;
+    eps_opened(|| ectx(Algorithm::Aes, Algorithm::Aes, 18), &wire, up).unwrap_err();
+}
+
 #[test]
 fn complete_5gs_crypto_matrix_and_nested_eps_attach() {
     let original_eps = fixture(include_str!("fixtures/nas-eps.tsv"), "AttachRequest");
@@ -53,10 +133,7 @@ fn complete_5gs_crypto_matrix_and_nested_eps_attach() {
         ] {
             for count in [0, 255, 256, 65535, 0x00ff_ffff] {
                 for access in [f::NasConnection::ThreeGpp, f::NasConnection::Non3Gpp] {
-                    for direction in [
-                        oxirush_nas::Direction::Uplink,
-                        oxirush_nas::Direction::Downlink,
-                    ] {
+                    for direction in [Direction::Uplink, Direction::Downlink] {
                         let status = f::Message::new_5gmm(f::GmmStatus::new(f::GmmCause::new(3)));
                         let command = f::Message::new_5gmm(f::SecurityModeCommand::new(
                             f::SecurityAlgorithms::from_algorithms(nea, nia),
@@ -64,7 +141,7 @@ fn complete_5gs_crypto_matrix_and_nested_eps_attach() {
                             f::UeSecurityCapability::new(vec![0xf0, 0x70]),
                         ));
                         let complete = f::Message::new_5gmm(f::SecurityModeComplete::new());
-                        let new = if direction == oxirush_nas::Direction::Downlink {
+                        let new = if direction == Direction::Downlink {
                             (
                                 &command,
                                 f::SecurityHeaderType::IntegrityProtectedWithNewFiveGNasSecurityContext,
@@ -129,7 +206,7 @@ fn complete_5gs_crypto_matrix_and_nested_eps_attach() {
                 .protect(
                     &eps_attach,
                     e::SecurityHeaderType::IntegrityProtected,
-                    oxirush_nas::Direction::Uplink,
+                    Direction::Uplink,
                 )
                 .unwrap();
             let request = f::Message::new_5gmm(
@@ -151,30 +228,16 @@ fn complete_5gs_crypto_matrix_and_nested_eps_attach() {
                 f::SecurityHeaderType::IntegrityProtectedAndCiphered,
             ] {
                 let wire = fctx(nia, nea, 101)
-                    .protect(
-                        &request,
-                        sht,
-                        oxirush_nas::Direction::Uplink,
-                        f::NasConnection::ThreeGpp,
-                    )
+                    .protect(&request, sht, Direction::Uplink, f::NasConnection::ThreeGpp)
                     .unwrap();
                 let decoded = fctx(nia, nea, 101)
-                    .unprotect(
-                        &wire,
-                        oxirush_nas::Direction::Uplink,
-                        f::NasConnection::ThreeGpp,
-                    )
+                    .unprotect(&wire, Direction::Uplink, f::NasConnection::ThreeGpp)
                     .unwrap()
                     .message;
                 assert_eq!(decoded.encode().unwrap(), request.encode().unwrap());
                 assert_eq!(
                     fctx(nia, nea, 101)
-                        .protect(
-                            &decoded,
-                            sht,
-                            oxirush_nas::Direction::Uplink,
-                            f::NasConnection::ThreeGpp
-                        )
+                        .protect(&decoded, sht, Direction::Uplink, f::NasConnection::ThreeGpp)
                         .unwrap(),
                     wire
                 );
@@ -186,7 +249,7 @@ fn complete_5gs_crypto_matrix_and_nested_eps_attach() {
                 let nested = decoded_request.eps_nas_message_container.unwrap().value;
                 assert_eq!(nested, eps_wire);
                 let eps = ectx(eia, Algorithm::Null, 100)
-                    .unprotect(&nested, oxirush_nas::Direction::Uplink)
+                    .unprotect(&nested, Direction::Uplink)
                     .unwrap()
                     .message;
                 assert_eq!(eps.encode().unwrap(), plain_eps);
@@ -195,7 +258,7 @@ fn complete_5gs_crypto_matrix_and_nested_eps_attach() {
                         .protect(
                             &eps,
                             e::SecurityHeaderType::IntegrityProtected,
-                            oxirush_nas::Direction::Uplink
+                            Direction::Uplink
                         )
                         .unwrap(),
                     nested
@@ -225,7 +288,7 @@ fn eps_to_5gs_idle_interworking_uses_a_standardized_mapped_key() {
         .protect(
             &eps_tau,
             e::SecurityHeaderType::IntegrityProtected,
-            oxirush_nas::Direction::Uplink,
+            Direction::Uplink,
         )
         .unwrap();
     let request = f::Message::new_5gmm(
@@ -243,7 +306,7 @@ fn eps_to_5gs_idle_interworking_uses_a_standardized_mapped_key() {
     assert_eq!(f::Message::decode(&wire).unwrap().encode().unwrap(), wire);
     assert_eq!(
         ectx(Algorithm::Aes, Algorithm::Null, 100)
-            .unprotect(&eps_wire, oxirush_nas::Direction::Uplink)
+            .unprotect(&eps_wire, Direction::Uplink)
             .unwrap()
             .message
             .encode()
@@ -278,23 +341,23 @@ fn eps_to_5gs_idle_interworking_uses_a_standardized_mapped_key() {
                 f::UeSecurityCapability::new(vec![0xf0, 0x70]),
             )),
             f::SecurityHeaderType::IntegrityProtectedWithNewFiveGNasSecurityContext,
-            oxirush_nas::Direction::Downlink,
+            Direction::Downlink,
         ),
         (
             f::Message::new_5gmm(f::SecurityModeComplete::new()),
             f::SecurityHeaderType::IntegrityProtectedAndCipheredWithNewFiveGNasSecurityContext,
-            oxirush_nas::Direction::Uplink,
+            Direction::Uplink,
         ),
         (
             f::Message::new_5gmm(f::RegistrationAccept::new(f::RegistrationResult::new(
                 vec![1],
             ))),
             f::SecurityHeaderType::IntegrityProtectedAndCiphered,
-            oxirush_nas::Direction::Downlink,
+            Direction::Downlink,
         ),
     ];
     for (i, (message, sht, direction)) in messages.into_iter().enumerate() {
-        let (tx, rx) = if direction == oxirush_nas::Direction::Uplink {
+        let (tx, rx) = if direction == Direction::Uplink {
             (&mut ue, &mut amf)
         } else {
             (&mut amf, &mut ue)
@@ -342,10 +405,7 @@ fn complete_eps_crypto_matrix_with_short_and_partial_messages() {
             Algorithm::Zuc,
         ] {
             for count in [0, 255, 256, 65535, 0x00ff_ffff] {
-                for direction in [
-                    oxirush_nas::Direction::Uplink,
-                    oxirush_nas::Direction::Downlink,
-                ] {
+                for direction in [Direction::Uplink, Direction::Downlink] {
                     let status = e::Message::new_emm(e::EmmStatus::new(e::EmmCause::new(3)));
                     let command = e::Message::new_emm(e::SecurityModeCommand::new(
                         e::SecurityAlgorithms::new(((nea as u8) << 4) | nia as u8),
@@ -353,7 +413,7 @@ fn complete_eps_crypto_matrix_with_short_and_partial_messages() {
                         e::UeSecurityCapability::new(vec![0xf0, 0x70]),
                     ));
                     let complete = e::Message::new_emm(e::SecurityModeComplete::new());
-                    let new = if direction == oxirush_nas::Direction::Downlink {
+                    let new = if direction == Direction::Downlink {
                         (
                             &command,
                             e::SecurityHeaderType::IntegrityProtectedWithNewEpsSecurityContext,
@@ -369,7 +429,7 @@ fn complete_eps_crypto_matrix_with_short_and_partial_messages() {
                         ),
                         new,
                     ];
-                    if direction == oxirush_nas::Direction::Uplink {
+                    if direction == Direction::Uplink {
                         cases.push((
                             &cp,
                             e::SecurityHeaderType::IntegrityProtectedAndPartiallyCipheredNasMessage,
@@ -404,8 +464,8 @@ fn complete_eps_crypto_matrix_with_short_and_partial_messages() {
                         assert!(bad.unprotect(&tampered, direction).is_err());
                         assert_eq!(
                             (
-                                bad.nas_count(oxirush_nas::Direction::Uplink),
-                                bad.nas_count(oxirush_nas::Direction::Downlink),
+                                bad.nas_count(Direction::Uplink),
+                                bad.nas_count(Direction::Downlink),
                             ),
                             (next(count), next(count))
                         );
@@ -506,16 +566,16 @@ fn every_message_type_also_roundtrips_under_integrity_and_ciphering() {
     for (name, inner) in rows(include_str!("fixtures/nas-5gs.tsv")) {
         let kind = name.split('-').next().unwrap();
         let direction = if F_UP.contains(&kind) {
-            oxirush_nas::Direction::Uplink
+            Direction::Uplink
         } else {
-            oxirush_nas::Direction::Downlink
+            Direction::Downlink
         };
         let body = f::Message::decode(&inner).unwrap();
         // 5GSM security is supplied by its enclosing UL/DL NAS TRANSPORT.
         let nested_sm = matches!(body, f::Message::Gsm(..));
         let pdu = if nested_sm {
             let payload = f::PayloadContainer::new(inner.clone());
-            if direction == oxirush_nas::Direction::Uplink {
+            if direction == Direction::Uplink {
                 f::Message::new_5gmm(
                     f::UlNasTransport::new(f::PayloadContainerType::new(1), payload)
                         .with_pdu_session_id(f::PduSessionIdentity2::new(1)),
@@ -557,10 +617,8 @@ fn every_message_type_also_roundtrips_under_integrity_and_ciphering() {
             false => sender.protect(&pdu, sht, direction, f::NasConnection::ThreeGpp),
         }
         .unwrap_or_else(|err| panic!("{name}: {err}"));
-        let decoded = fctx(Algorithm::Aes, Algorithm::Aes, 17)
-            .unprotect(&wire, direction, f::NasConnection::ThreeGpp)
-            .unwrap()
-            .message;
+        let receiver = || fctx(Algorithm::Aes, Algorithm::Aes, 17);
+        let decoded = fgs_opened(receiver, &wire, direction).unwrap();
         assert_eq!(decoded.encode().unwrap(), pdu.encode().unwrap(), "{name}");
         if nested_sm {
             let payload = match &decoded {
@@ -589,9 +647,9 @@ fn every_message_type_also_roundtrips_under_integrity_and_ciphering() {
     for (name, inner) in rows(include_str!("fixtures/nas-eps.tsv")) {
         let kind = name.split('-').next().unwrap();
         let direction = if E_UP.contains(&kind) {
-            oxirush_nas::Direction::Uplink
+            Direction::Uplink
         } else {
-            oxirush_nas::Direction::Downlink
+            Direction::Downlink
         };
         let pdu = e::Message::decode_with(
             &inner,
@@ -617,10 +675,8 @@ fn every_message_type_also_roundtrips_under_integrity_and_ciphering() {
         let wire = ectx(Algorithm::Aes, Algorithm::Aes, 17)
             .protect(&pdu, sht, direction)
             .unwrap_or_else(|err| panic!("{name}: {err}"));
-        let decoded = ectx(Algorithm::Aes, Algorithm::Aes, 17)
-            .unprotect(&wire, direction)
-            .unwrap()
-            .message;
+        let receiver = || ectx(Algorithm::Aes, Algorithm::Aes, 17);
+        let decoded = eps_opened(receiver, &wire, direction).unwrap();
         assert_eq!(decoded.encode().unwrap(), inner, "{name}");
         assert_eq!(
             ectx(Algorithm::Aes, Algorithm::Aes, 17)
@@ -692,7 +748,7 @@ fn mapped(nia: Algorithm, nea: Algorithm) -> f::SecurityContext {
 }
 
 fn downlink(context: &f::SecurityContext) -> Option<NasCount> {
-    context.nas_count(oxirush_nas::Direction::Downlink, f::NasConnection::ThreeGpp)
+    context.nas_count(Direction::Downlink, f::NasConnection::ThreeGpp)
 }
 
 /// TS 24.501 §4.4.2.2 and §9.11.2.9, TS 33.501 §8.4.2 step 3 and §6.9.2.3.3: the
@@ -893,15 +949,13 @@ fn eps_emm_transport_and_emergency_null_contexts() {
             Algorithm::Aes,
             Algorithm::Zuc,
         ] {
-            for dir in [
-                oxirush_nas::Direction::Uplink,
-                oxirush_nas::Direction::Downlink,
-            ] {
+            for dir in [Direction::Uplink, Direction::Downlink] {
                 for payload in [None, Some(data.as_slice())] {
                     let wire = ectx(nia, nea, 17)
                         .protect_emm_transport(payload, dir)
                         .unwrap();
                     assert_eq!(e::Message::decode(&wire).unwrap().encode().unwrap(), wire);
+                    eps_opened(|| ectx(nia, nea, 17), &wire, dir).unwrap();
                     let e::Verified {
                         message: decoded,
                         security_header_type: sht,
@@ -933,16 +987,12 @@ fn eps_emm_transport_and_emergency_null_contexts() {
         .protect(
             &fm,
             f::SecurityHeaderType::IntegrityProtected,
-            oxirush_nas::Direction::Uplink,
+            Direction::Uplink,
             f::NasConnection::ThreeGpp,
         )
         .unwrap();
     let fd = fctx(Algorithm::Null, Algorithm::Null, 0)
-        .unprotect(
-            &fw,
-            oxirush_nas::Direction::Uplink,
-            f::NasConnection::ThreeGpp,
-        )
+        .unprotect(&fw, Direction::Uplink, f::NasConnection::ThreeGpp)
         .unwrap()
         .message;
     assert_eq!(fd.encode().unwrap(), fm.encode().unwrap());
@@ -951,11 +1001,11 @@ fn eps_emm_transport_and_emergency_null_contexts() {
         .protect(
             &em,
             e::SecurityHeaderType::IntegrityProtected,
-            oxirush_nas::Direction::Uplink,
+            Direction::Uplink,
         )
         .unwrap();
     let ed = ectx(Algorithm::Null, Algorithm::Null, 0)
-        .unprotect(&ew, oxirush_nas::Direction::Uplink)
+        .unprotect(&ew, Direction::Uplink)
         .unwrap()
         .message;
     assert_eq!(ed.encode().unwrap(), em.encode().unwrap());
@@ -973,7 +1023,7 @@ fn aes_protected_messages_match_fixed_wire_vectors() {
         .protect(
             &message,
             f::SecurityHeaderType::IntegrityProtectedAndCiphered,
-            oxirush_nas::Direction::Uplink,
+            Direction::Uplink,
             f::NasConnection::ThreeGpp,
         )
         .unwrap();
@@ -993,7 +1043,7 @@ fn aes_protected_messages_match_fixed_wire_vectors() {
         let message =
             e::Message::decode_owned(&fixture(include_str!("fixtures/nas-eps.tsv"), name)).unwrap();
         let wire = ectx(Algorithm::Aes, Algorithm::Aes, 17)
-            .protect(&message, sht, oxirush_nas::Direction::Uplink)
+            .protect(&message, sht, Direction::Uplink)
             .unwrap();
         assert_eq!(hex::encode(wire), expected, "{name}");
     }
@@ -1003,8 +1053,8 @@ fn aes_protected_messages_match_fixed_wire_vectors() {
 #[test]
 fn restored_nia0_needs_fresh_authentication_before_reselection() {
     use Algorithm::{Aes, Null};
+    use Direction::{Downlink, Uplink};
     use f::NasConnection::{Non3Gpp, ThreeGpp};
-    use oxirush_nas::Direction::{Downlink, Uplink};
     use oxirush_nas::Error;
 
     let kamf = f::KAmf::new(&MASTER);
@@ -1056,7 +1106,7 @@ fn restored_nia0_needs_fresh_authentication_before_reselection() {
 #[test]
 fn restored_eia0_needs_fresh_authentication_before_reselection() {
     use Algorithm::{Aes, Null};
-    use oxirush_nas::Direction::{Downlink, Uplink};
+    use Direction::{Downlink, Uplink};
     use oxirush_nas::Error;
 
     let kasme = e::KAsme::new(&MASTER);
