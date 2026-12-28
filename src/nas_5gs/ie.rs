@@ -7299,9 +7299,8 @@ pub struct MappedEpsBearerContext {
     pub eps_bearer_id: u8,
     /// The code of the operation. [`Self::operation`] gives its name.
     pub op_code: u8,
-    /// The E flag. In a modification, `true` means that the parameters are
-    /// added to those that the receiver has. `false` means that they replace
-    /// them.
+    /// The E flag. In a modification, `true` means that these parameters
+    /// replace the previous ones, and `false` that they extend them.
     pub e_flag: bool,
     /// The parameters.
     pub params: Vec<MappedEpsBearerParam>,
