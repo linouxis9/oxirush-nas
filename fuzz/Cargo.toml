@@ -20,7 +20,7 @@ features = ["tree", "security"]
 [dependencies.oxirush-security]
 version = "0.6"
 git = "https://github.com/linouxis9/oxirush-security"
-rev = "10b1b276af88b826e1a52ded2c43a43c624a9489"
+rev = "3d70333e7af9e1863994081f92b9c03e03a8f645"
 default-features = false
 features = ["alloc"]
 
