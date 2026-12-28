@@ -612,17 +612,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     // The octets of an IE, as the message has them
     assert_eq!(accept.select("/nas/5g-guti/octets")?, [tree!("f202f83901004211223344")]);
 
-    // A name that the message does not have is an error, and so is `value`
-    // after an IE, which the tree does not have
+    // A name that the message does not have is an error
     let error = |path| paths::select(&accept.to_tree(), path).map(|_| ()).unwrap_err().to_string();
     assert_eq!(
         error("/nas/t3512"),
         "a message `registration-accept` has no IE `t3512` at /nas/t3512"
-    );
-    assert_eq!(
-        error("/nas/5g-guti/value/guti/tmsi"),
-        "expected a path of the names of the tree (write `/nas/5g-guti/guti/tmsi`) \
-         at /nas/5g-guti/value/guti/tmsi"
     );
     Ok(())
 }

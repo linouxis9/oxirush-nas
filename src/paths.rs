@@ -526,7 +526,6 @@
 
 use crate::prelude::*;
 use alloc::rc::Rc;
-use core::cell::Cell;
 use oxirush_utils::tree::Value;
 use oxirush_utils::tree::{
     self, Absent, Edit, Error, ErrorKind, Family, Key, Next, Place, Root, Step,
@@ -534,8 +533,6 @@ use oxirush_utils::tree::{
 
 /// The name after an IE that selects its octets.
 const OCTETS: &str = "octets";
-/// A name after an IE that a path may have by mistake. No tree has it.
-const VALUE: &str = "value";
 
 /// What a path knows about a place in a tree.
 #[derive(Clone, Default)]
@@ -569,59 +566,9 @@ struct Trees {
     /// Whether the paths are those of a message, which has the octets of each
     /// IE.
     message: bool,
-    /// The position of a segment `value` after the name of an IE, if the walk
-    /// refused one.
-    joined: Cell<Option<usize>>,
 }
 
 impl Trees {
-    /// The rules for the paths of a message.
-    fn of_message() -> Self {
-        Self {
-            message: true,
-            ..Self::default()
-        }
-    }
-
-    /// Returns `done`. If the path has the segment `value` after the name of an
-    /// IE, returns an error with the path that is right.
-    ///
-    /// An edit can refuse such a path for another reason first, so this selects
-    /// the path in `tree` to find out.
-    fn joined<T>(
-        &self,
-        done: Result<T, Error>,
-        tree: &Value,
-        path: &tree::Path,
-    ) -> Result<T, Error> {
-        fn walked(tree: &Value, path: &(impl tree::AsPath + ?Sized)) -> Option<usize> {
-            let again = Trees::default();
-            let _ = tree::places_in(&again, tree, path);
-            again.joined.get()
-        }
-        let index = match self.joined.get() {
-            None if done.is_err() => walked(tree, path),
-            index => index,
-        };
-        let Some(mut index) = index else {
-            return done;
-        };
-        let mut parts: Vec<_> = path.segments().iter().collect();
-        let written = loop {
-            parts.remove(index);
-            let written: String = parts
-                .iter()
-                .map(|part| format!("/{}", tree::escape(part)))
-                .collect();
-            match walked(tree, &written) {
-                Some(again) => index = again,
-                None => break written,
-            }
-        };
-        let reason = format!("expected a path of the names of the tree (write `{written}`)");
-        Err(Error::new(ErrorKind::NoSuchMember, path.as_str(), reason))
-    }
-
     /// What `octets` after the IE at `at` selects, if the tree has no such
     /// member there.
     fn octets<'v>(
@@ -671,12 +618,6 @@ impl Family for Trees {
         // A member of the value that has the name is that member.
         let members = place.value().and_then(Value::as_object);
         let has = |name: &str| members.is_some_and(|members| tree::member(members, name).is_some());
-        // No IE of the two systems has a value with a member `value`.
-        if tree::same_name(segment, VALUE) && !has(VALUE) {
-            self.joined.set(next.index());
-            let reason = "expected a path of the names of the tree";
-            return Err(Error::new(ErrorKind::Refused, "", reason));
-        }
         if !tree::same_name(segment, OCTETS) || has(OCTETS) {
             return Ok(Step::Plain);
         }
@@ -808,9 +749,7 @@ pub fn select<'a>(
     tree: &'a Value,
     path: &(impl tree::AsPath + ?Sized),
 ) -> Result<Vec<&'a Value>, Error> {
-    let path = &*path.as_path()?;
-    let trees = Trees::default();
-    trees.joined(tree::select_in(&trees, tree, path), tree, path)
+    tree::select_in(&Trees::default(), tree, path)
 }
 
 /// Returns every value of the tree of a message, with its path.
@@ -848,12 +787,9 @@ pub fn paths(tree: &Value) -> Vec<(String, Value)> {
 pub fn set(
     tree: &mut Value,
     path: &(impl tree::AsPath + ?Sized),
-    value: Value,
+    value: impl Into<Value>,
 ) -> Result<(), Error> {
-    let path = &*path.as_path()?;
-    let trees = Trees::default();
-    let done = tree::set_in(&trees, tree, path, value);
-    trees.joined(done, tree, path)
+    tree::set_in(&Trees::default(), tree, path, value)
 }
 
 /// Removes the value at `path` from the tree of a message.
@@ -863,10 +799,7 @@ pub fn set(
 /// Returns [`ErrorKind::NothingSelected`] if the path selects nothing.
 /// See [`tree::remove_in`] for the other errors. The tree is unchanged on error.
 pub fn remove(tree: &mut Value, path: &(impl tree::AsPath + ?Sized)) -> Result<(), Error> {
-    let path = &*path.as_path()?;
-    let trees = Trees::default();
-    let done = tree::remove_in(&trees, tree, path);
-    trees.joined(done, tree, path)
+    tree::remove_in(&Trees::default(), tree, path)
 }
 
 /// Inserts `value` into a list of the tree of a message.
@@ -880,12 +813,9 @@ pub fn remove(tree: &mut Value, path: &(impl tree::AsPath + ?Sized)) -> Result<(
 pub fn insert(
     tree: &mut Value,
     path: &(impl tree::AsPath + ?Sized),
-    value: Value,
+    value: impl Into<Value>,
 ) -> Result<(), Error> {
-    let path = &*path.as_path()?;
-    let trees = Trees::default();
-    let done = tree::insert_in(&trees, tree, path, value);
-    trees.joined(done, tree, path)
+    tree::insert_in(&Trees::default(), tree, path, value)
 }
 
 /// The values at `path` in the tree of a message, also the octets of an IE that
@@ -896,9 +826,7 @@ pub(crate) fn of_message(
     path: &tree::Path,
     ie_octets: impl Fn(&str) -> Result<Option<Value>, Error>,
 ) -> Result<Vec<Value>, Error> {
-    let trees = Trees::of_message();
-    let places = tree::places_in(&trees, tree, path);
-    let places = trees.joined(places, tree, path)?;
+    let places = tree::places_in(&Trees { message: true }, tree, path)?;
     let path = path.as_str();
     let mut selected = Vec::new();
     for place in places {
