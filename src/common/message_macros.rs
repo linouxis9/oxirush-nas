@@ -584,10 +584,6 @@ pub(crate) trait MessageBody: crate::common::Encode + crate::common::Validate {
     fn ie_order(&self) -> &IeOrder;
     /// Findings on the optional IEs that a receiver ignores.
     fn ie_order_findings(&self) -> Vec<ValidationError>;
-    /// Whether `encode_into` takes the IEs to which the message table gives
-    /// no length. `validate()` has a finding for another one that it does
-    /// not take.
-    fn encodes(&self) -> bool;
     /// Visit the IEs that the message has, for its tree.
     #[cfg(feature = "tree")]
     fn ies(
@@ -983,15 +979,6 @@ macro_rules! nas_message {
             fn ie_order_findings(&self) -> Vec<crate::common::ValidationError> {
                 Self::ie_order_findings(self)
             }
-            fn encodes(&self) -> bool {
-                #[allow(unused_imports)]
-                use crate::common::Encodes;
-                true
-                    $( && (nas_message!(@in_table $({wire_len $mmin, $($mmax)+})?)
-                        || nas_message!(@encodes &self.$mfield $(, $mattr)?)) )*
-                    $( && (nas_message!(@in_table $({wire_len $omin, $($omax)+})?)
-                        || self.$ofield.as_ref().is_none_or(|ie| nas_message!(@encodes ie $(, $oattr)?))) )*
-            }
             #[cfg(feature = "tree")]
             #[allow(unused_variables, unused_mut, unused_assignments)]
             fn ies(&self, scope: crate::common::message_tree::Scope, visit: &mut crate::common::message_tree::Visit<'_>) {
@@ -1330,10 +1317,6 @@ macro_rules! nas_message {
     // Minimum whole-IE length a receiver enforces: that of `wire_len`, if any.
     (@min) => { 0 };
     (@min $min:expr) => { $min };
-
-    // Whether the table gives the IE a length.
-    (@in_table) => { false };
-    (@in_table {wire_len $min:expr, $max:expr}) => { true };
 
     // Whether the message encodes the IE. One that has a half octet has four
     // bits.

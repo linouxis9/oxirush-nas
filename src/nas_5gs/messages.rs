@@ -2069,26 +2069,6 @@ impl<'a> Message<'a> {
     }
 }
 
-impl Message<'_> {
-    /// Whether the message is a plain one that `encode` takes, where its
-    /// message struct has no finding. The octets of another message say it.
-    pub(crate) fn plain_encodes(&self) -> bool {
-        match self {
-            Message::Gmm(header, message) => {
-                header.message_type == message.message_type()
-                    && header.octets().is_ok()
-                    && message.body().encodes()
-            }
-            Message::Gsm(header, message) => {
-                header.message_type == message.message_type()
-                    && header.octets().is_ok()
-                    && message.body().encodes()
-            }
-            Message::SecurityProtected(..) | Message::Opaque(_) => false,
-        }
-    }
-}
-
 /// The header of a plain message, by which clause 7 chooses the answer.
 enum Head {
     Gmm(GmmMessageType),

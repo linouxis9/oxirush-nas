@@ -989,10 +989,7 @@ impl Validate for PdnConnectivityReject<'_> {
             errors.push(ValidationError {
                 severity: Severity::Error,
                 field: "re_attempt_indicator",
-                message:
-                    "not allowed with the ESM cause 26, nor with this ESM cause without a back-off \
-                          timer value"
-                        .into(),
+                message: "needs another ESM cause or a back-off timer value (6.5.1.4)".into(),
             });
         }
         if self.back_off_timer_value.is_some()
@@ -1324,7 +1321,6 @@ impl Validate for Message<'_> {
             }
         }
         if !matches!(self, Self::EmmTransport(_))
-            && !(errors.is_empty() && self.plain_encodes())
             && let Err(error) = self.encode()
         {
             errors.push(ValidationError {

@@ -556,7 +556,6 @@ impl Validate for Message<'_> {
             Message::Opaque(_) => Vec::new(),
         };
         if !matches!(self, Self::Opaque(_))
-            && !(errors.is_empty() && self.plain_encodes())
             && let Err(error) = self.encode()
         {
             errors.push(ValidationError {
