@@ -33,7 +33,7 @@ fn main() {
 
     // TA updating with KSI 0; a non-periodic update carries the UE network
     // capability, and every update carries the old GUTI type.
-    let update_type = EpsUpdateType::from_update_type(UpdateType::TaUpdating);
+    let update_type = EpsUpdateType::from_update_type(UpdateType::TaUpdating).unwrap();
     let key_set = KeySetIdentifier::new(0);
     let old_guti = EpsMobileIdentity::from_guti(guti);
     let capability = UeNetworkCapability::from_eea_eia(0xe0, 0xe0);

@@ -490,8 +490,10 @@ impl Default for RegistrationType {
 
 impl RegistrationType {
     /// Creates the IE from a registration type, without a follow-on request.
-    pub fn from_registration_type(reg_type: RegistrationTypeValue) -> Self {
-        Self::new(reg_type.value() & 0x07)
+    pub fn from_registration_type(
+        reg_type: RegistrationTypeValue,
+    ) -> core::result::Result<Self, ValueError> {
+        coded("registration-type", reg_type, 3).map(Self::new)
     }
 }
 
@@ -938,8 +940,8 @@ impl PayloadContainerType {
     }
 
     /// Creates the IE from the kind of the payload.
-    pub fn from_kind(kind: PayloadContainerKind) -> Self {
-        Self::new(u8::from(kind))
+    pub fn from_kind(kind: PayloadContainerKind) -> core::result::Result<Self, ValueError> {
+        coded("kind", kind, 4).map(Self::new)
     }
 
     /// The sender rule that [`Self::is_well_formed`] checks, as `validate()` says it.
@@ -992,8 +994,8 @@ crate::common::field_table::table_ie!(PduSessionType, octet, 1..=1, receives 1, 
 
 impl PduSessionType {
     /// Creates the IE from the type of a PDU session.
-    pub fn from_session_type(st: PduSessionTypeValue) -> Self {
-        Self::new(u8::from(st))
+    pub fn from_session_type(st: PduSessionTypeValue) -> core::result::Result<Self, ValueError> {
+        coded("session-type", st, 3).map(Self::new)
     }
 
     /// The sender rule that [`Self::is_well_formed`] checks, as `validate()` says it.
@@ -1028,8 +1030,8 @@ crate::common::field_table::table_ie!(AccessType, octet, 1..=1, receives 1, code
 
 impl AccessType {
     /// Creates the IE from an access type.
-    pub fn from_access_type(at: AccessTypeValue) -> Self {
-        Self::new(u8::from(at))
+    pub fn from_access_type(at: AccessTypeValue) -> core::result::Result<Self, ValueError> {
+        coded("access-type", at, 2).map(Self::new)
     }
 
     /// The sender rule that [`Self::is_well_formed`] checks, as `validate()` says it.
@@ -1441,8 +1443,8 @@ crate::common::field_table::table_ie!(RegistrationResult, octets, 1..=1, receive
 
 impl RegistrationResult<'_> {
     /// Creates the IE from a result, with no flag set.
-    pub fn from_result(result: RegistrationResultValue) -> Self {
-        Self::new([u8::from(result)])
+    pub fn from_result(result: RegistrationResultValue) -> core::result::Result<Self, ValueError> {
+        coded("result", result, 3).map(|octet| Self::new([octet]))
     }
 }
 
@@ -1491,8 +1493,8 @@ crate::common::field_table::table_ie!(ServiceType, octet, 1..=1, receives 1, cod
 
 impl ServiceType {
     /// Creates the IE from a service type.
-    pub fn from_service_type(value: ServiceTypeValue) -> Self {
-        Self::new(u8::from(value))
+    pub fn from_service_type(value: ServiceTypeValue) -> core::result::Result<Self, ValueError> {
+        coded("service-type", value, 4).map(Self::new)
     }
 }
 
@@ -2232,7 +2234,9 @@ impl NetworkFeatureSupport<'_> {
         mpsi: bool,
         mcsi: bool,
         emcn3: bool,
-    ) -> Self {
+    ) -> core::result::Result<Self, ValueError> {
+        let emc = coded("emc", emc, 2)?;
+        let emf = coded("emf", emf, 2)?;
         let mut b0: u8 = 0;
         if ims_vops_3gpp {
             b0 |= 0x01;
@@ -2240,8 +2244,7 @@ impl NetworkFeatureSupport<'_> {
         if ims_vops_n3gpp {
             b0 |= 0x02;
         }
-        b0 |= (u8::from(emc) & 0x03) << 2;
-        b0 |= (u8::from(emf) & 0x03) << 4;
+        b0 |= emc << 2 | emf << 4;
         if iwk_n26 {
             b0 |= 0x40;
         }
@@ -2255,11 +2258,10 @@ impl NetworkFeatureSupport<'_> {
         if mcsi {
             b1 |= 0x02;
         }
-        if b1 != 0 {
-            Self::new([b0, b1])
-        } else {
-            Self::new([b0])
-        }
+        Ok(match b1 {
+            0 => Self::new([b0]),
+            _ => Self::new([b0, b1]),
+        })
     }
 }
 
@@ -2409,8 +2411,10 @@ crate::common::field_table::table_ie!(ControlPlaneServiceType, octet, 1..=1, rec
 
 impl ControlPlaneServiceType {
     /// Creates the IE from a control plane service type.
-    pub fn from_service_type(service_type: ControlPlaneServiceTypeValue) -> Self {
-        Self::new(u8::from(service_type) & 0x07)
+    pub fn from_service_type(
+        service_type: ControlPlaneServiceTypeValue,
+    ) -> core::result::Result<Self, ValueError> {
+        coded("service-type", service_type, 3).map(Self::new)
     }
 }
 
@@ -2451,8 +2455,8 @@ crate::common::field_table::table_ie!(MaPduSessionInformation, octet, 1..=1, rec
 
 impl MaPduSessionInformation {
     /// Creates the IE from the MA PDU session information.
-    pub fn from_info(info: MaPduSessionInfoValue) -> Self {
-        Self::new(u8::from(info))
+    pub fn from_info(info: MaPduSessionInfoValue) -> core::result::Result<Self, ValueError> {
+        coded("info", info, 4).map(Self::new)
     }
 }
 
@@ -2530,8 +2534,8 @@ crate::common::field_table::table_ie!(NssaiInclusionMode, octet, 1..=1, receives
 
 impl NssaiInclusionMode {
     /// Creates the IE from an NSSAI inclusion mode.
-    pub fn from_mode(mode: NssaiInclusionModeValue) -> Self {
-        Self::new(u8::from(mode))
+    pub fn from_mode(mode: NssaiInclusionModeValue) -> core::result::Result<Self, ValueError> {
+        coded("mode", mode, 2).map(Self::new)
     }
 }
 
@@ -2592,8 +2596,8 @@ impl RequestType {
     }
 
     /// Creates the IE from the type of the request.
-    pub fn from_request_type(rt: RequestTypeValue) -> Self {
-        Self::new(u8::from(rt))
+    pub fn from_request_type(rt: RequestTypeValue) -> core::result::Result<Self, ValueError> {
+        coded("request-type", rt, 3).map(Self::new)
     }
 
     /// The sender rule that [`Self::is_well_formed`] checks, as `validate()` says it.
@@ -2630,8 +2634,8 @@ crate::common::field_table::table_ie!(SscMode, octet, 1..=1, receives 1, code);
 
 impl SscMode {
     /// Creates the IE from an SSC mode.
-    pub fn from_mode(mode: SscModeValue) -> Self {
-        Self::new(u8::from(mode))
+    pub fn from_mode(mode: SscModeValue) -> core::result::Result<Self, ValueError> {
+        coded("mode", mode, 3).map(Self::new)
     }
 
     /// The sender rule that [`Self::is_well_formed`] checks, as `validate()` says it.
@@ -3221,8 +3225,8 @@ crate::common::field_table::table_ie!(DrxParameters, octets, 1..=1, receives 1, 
 
 impl DrxParameters<'_> {
     /// Creates the IE from the length of the DRX cycle.
-    pub fn from_drx_value(drx: DrxValue) -> Self {
-        Self::new([u8::from(drx)])
+    pub fn from_drx_value(drx: DrxValue) -> core::result::Result<Self, ValueError> {
+        coded("drx-value", drx, 4).map(|octet| Self::new([octet]))
     }
 }
 
@@ -3274,12 +3278,11 @@ impl GsmCapability<'_> {
         ept_s1: bool,
         mh6_pdu: bool,
         rqos: bool,
-    ) -> Self {
-        let mut b: u8 = 0;
+    ) -> core::result::Result<Self, ValueError> {
+        let mut b = coded("atsss-st", atsss_st, 4)? << 3;
         if tpmic {
             b |= 0x80;
         }
-        b |= (u8::from(atsss_st) & 0x0f) << 3;
         if ept_s1 {
             b |= 0x04;
         }
@@ -3289,7 +3292,7 @@ impl GsmCapability<'_> {
         if rqos {
             b |= 0x01;
         }
-        Self::new([b])
+        Ok(Self::new([b]))
     }
 
     /// Creates the IE from its octets, 1 to 13.
@@ -9873,8 +9876,8 @@ crate::common::field_table::table_ie!(EthernetHeaderCompressionConfiguration, oc
 
 impl EthernetHeaderCompressionConfiguration<'_> {
     /// Creates the IE from the length of the CID.
-    pub fn from_cid_length(cid: EthHdrCompCidLen) -> Self {
-        Self::new([u8::from(cid)])
+    pub fn from_cid_length(cid: EthHdrCompCidLen) -> core::result::Result<Self, ValueError> {
+        coded("cid-length", cid, 2).map(|octet| Self::new([octet]))
     }
 }
 
@@ -10353,8 +10356,8 @@ crate::common::field_table::table_ie!(NbN1ModeDrxParameters, octets, 1..=1, rece
 
 impl NbN1ModeDrxParameters<'_> {
     /// Creates the IE from the length of the DRX cycle.
-    pub fn from_drx_value(drx: NbN1DrxValue) -> Self {
-        Self::new([u8::from(drx)])
+    pub fn from_drx_value(drx: NbN1DrxValue) -> core::result::Result<Self, ValueError> {
+        coded("drx-value", drx, 4).map(|octet| Self::new([octet]))
     }
 }
 
@@ -14949,10 +14952,12 @@ impl FeatureAuthorizationIndication<'_> {
     ///
     /// HPASE is `true` if service area restrictions also apply to a UE with
     /// high priority access.
-    pub fn from_flags(hpase: bool, mbsrai: FeatureAuthMbsraiValue) -> Self {
-        let mut ie = Self::new([0]);
-        ie.set_hpase(hpase).set_mbsrai_raw(u8::from(mbsrai));
-        ie
+    pub fn from_flags(
+        hpase: bool,
+        mbsrai: FeatureAuthMbsraiValue,
+    ) -> core::result::Result<Self, ValueError> {
+        let mbsrai = coded("mbsrai", mbsrai, 2)?;
+        Ok(Self::new([mbsrai | u8::from(hpase) << 2]))
     }
 }
 
@@ -16228,7 +16233,8 @@ mod tests {
         assert!(rt.follow_on_request());
 
         let standalone =
-            RegistrationType::from_registration_type(RegistrationTypeValue::EmergencyRegistration);
+            RegistrationType::from_registration_type(RegistrationTypeValue::EmergencyRegistration)
+                .unwrap();
         assert_eq!(standalone.value, 0x04);
         assert_eq!(
             standalone.registration_type(),
@@ -17028,7 +17034,8 @@ mod tests {
         );
         assert!(!ie.is_well_formed());
         let ie =
-            UeRequestType::from_request_type(UeRequestTypeValue::NasSignallingConnectionRelease);
+            UeRequestType::from_request_type(UeRequestTypeValue::NasSignallingConnectionRelease)
+                .unwrap();
         assert_eq!(ie.value.as_slice(), &[0x01]);
     }
 
@@ -17521,7 +17528,8 @@ mod tests {
             false,
             true,
             true,
-        );
+        )
+        .unwrap();
         assert!(nfs.ims_vops_3gpp());
         assert!(nfs.mcsi());
         assert!(nfs.emcn3());
@@ -18461,7 +18469,8 @@ mod tests {
         let ie = FeatureAuthorizationIndication::from_flags(
             true,
             FeatureAuthMbsraiValue::AuthorizedAsMbsr,
-        );
+        )
+        .unwrap();
         assert!(ie.hpase());
         assert_eq!(ie.value, [0x06], "the HPASE bit is the bit 3");
         assert_eq!(ie.mbsrai(), FeatureAuthMbsraiValue::AuthorizedAsMbsr);
@@ -19671,7 +19680,7 @@ mod tests {
     fn test_fgsm_capability_octet_3_bits_correct() {
         // TPMIC=0x80, RQoS=0x01 per TS 24.501 §9.11.4.1.
         let no_atsss = AtsssSteeringFunctionality::named(0).unwrap();
-        let cap = GsmCapability::from_flags(true, no_atsss, false, false, true);
+        let cap = GsmCapability::from_flags(true, no_atsss, false, false, true).unwrap();
         assert!(cap.tpmic());
         assert!(cap.rqos());
         assert!(!cap.ept_s1());
@@ -19723,7 +19732,9 @@ mod tests {
                 capability.set_atsss_st(value).unwrap();
                 assert_eq!(capability.value, [octet]);
                 assert_eq!(
-                    GsmCapability::from_flags(false, value, false, false, false).value,
+                    GsmCapability::from_flags(false, value, false, false, false)
+                        .unwrap()
+                        .value,
                     [octet]
                 );
                 assert!(GsmCapability::from_octets(vec![octet]).is_ok());
@@ -19752,7 +19763,8 @@ mod tests {
         use crate::nas_5gs::*;
         let standalone = ControlPlaneServiceType::from_service_type(
             ControlPlaneServiceTypeValue::EmergencyServices,
-        );
+        )
+        .unwrap();
         assert_eq!(standalone.value, 0x02);
 
         let mut service = ControlPlaneServiceType::default();
@@ -19793,9 +19805,9 @@ mod tests {
             KeySetIdentifier::default(),
         )
         .with_ciot_small_data_container(ciot)
-        .with_release_assistance_indication(ReleaseAssistanceIndication::from_ddx(
-            DownlinkDataExpected::NoFurtherData,
-        ));
+        .with_release_assistance_indication(
+            ReleaseAssistanceIndication::from_ddx(DownlinkDataExpected::NoFurtherData).unwrap(),
+        );
         assert!(!msg.ciot_small_data_container_is_exclusive());
     }
 
@@ -20171,7 +20183,7 @@ mod tests {
     fn release_19_remaining_scalar_ie_wire_values() {
         let plmn = Plmn::from_digits([2, 0, 8], &[9, 3]).unwrap();
 
-        let drx = DrxParameters::from_drx_value(DrxValue::Cycle128);
+        let drx = DrxParameters::from_drx_value(DrxValue::Cycle128).unwrap();
         assert_eq!(drx.value, [0x03]);
         assert_eq!(drx.drx_value().effective(), DrxValue::Cycle128);
 
@@ -20191,7 +20203,8 @@ mod tests {
         let update = ConfigurationUpdateIndication::from_flags(true, true);
         assert_eq!(update.value, 0x03);
         assert!(update.ack() && update.red());
-        let daylight = DaylightSavingTime::from_adjustment(DaylightSavingAdjustment::PlusOneHour);
+        let daylight =
+            DaylightSavingTime::from_adjustment(DaylightSavingAdjustment::PlusOneHour).unwrap();
         assert_eq!(daylight.value, [0x01]);
         assert_eq!(
             daylight.adjustment().effective(),
@@ -20201,7 +20214,8 @@ mod tests {
         let mico = MicoIndication::from_flags(true, true);
         assert_eq!(mico.value, 0x03);
         assert!(mico.raai() && mico.sprti());
-        let ma = MaPduSessionInformation::from_info(MaPduSessionInfoValue::NetworkUpgradeAllowed);
+        let ma = MaPduSessionInformation::from_info(MaPduSessionInfoValue::NetworkUpgradeAllowed)
+            .unwrap();
         assert_eq!(ma.value, 0x01);
         assert_eq!(
             ma.info().effective(),
@@ -20209,7 +20223,7 @@ mod tests {
         );
         let slicing = NetworkSlicingIndication::from_flags(true, true);
         assert_eq!(slicing.value, 0x03);
-        let mode = NssaiInclusionMode::from_mode(NssaiInclusionModeValue::D);
+        let mode = NssaiInclusionMode::from_mode(NssaiInclusionModeValue::D).unwrap();
         assert_eq!(mode.value, 0x03);
         assert_eq!(mode.mode(), NssaiInclusionModeValue::D);
 
@@ -20236,7 +20250,7 @@ mod tests {
         let n5gc = N5gcIndication::from_n5gc(true);
         assert_eq!(n5gc.value, 0x01);
         assert!(n5gc.n5gc());
-        let nb_drx = NbN1ModeDrxParameters::from_drx_value(NbN1DrxValue::T1024);
+        let nb_drx = NbN1ModeDrxParameters::from_drx_value(NbN1DrxValue::T1024).unwrap();
         assert_eq!(nb_drx.value, [0x07]);
         assert_eq!(nb_drx.drx_value().effective(), NbN1DrxValue::T1024);
         let config = AdditionalConfigurationIndication::from_scmr(true);
@@ -20244,7 +20258,8 @@ mod tests {
         assert!(config.scmr());
         let request = AdditionalRequestResult::from_paging_restriction_decision(
             PagingRestrictionDecision::PagingRestrictionIsAccepted,
-        );
+        )
+        .unwrap();
         assert_eq!(request.value, [0x01]);
         assert_eq!(
             request.paging_restriction_decision(),
@@ -20273,7 +20288,8 @@ mod tests {
         assert_eq!(congestion.value, [0x03]);
         assert!(congestion.abo() && congestion.catbo());
         let ethernet =
-            EthernetHeaderCompressionConfiguration::from_cid_length(EthHdrCompCidLen::FifteenBits);
+            EthernetHeaderCompressionConfiguration::from_cid_length(EthHdrCompCidLen::FifteenBits)
+                .unwrap();
         assert_eq!(ethernet.value, [0x02]);
         assert_eq!(
             ethernet.cid_length().effective(),

@@ -89,7 +89,8 @@ fn the_paging_restriction_ies_of_both_systems_have_one_interface() {
     // The paging restriction decision of the additional request result is
     // one type (TS 24.501 Table 9.11.3.81.1, TS 24.301 Table 9.9.3.67.1).
     let accepted = nas_5gs::PagingRestrictionDecision::PagingRestrictionIsAccepted;
-    let result = nas_5gs::AdditionalRequestResult::from_paging_restriction_decision(accepted);
+    let result =
+        nas_5gs::AdditionalRequestResult::from_paging_restriction_decision(accepted).unwrap();
     let eps_result = nas_eps::EpsAdditionalRequestResult::new(result.value.clone());
     assert_eq!(eps_result.paging_restriction_decision(), Some(accepted));
     assert_eq!(result.paging_restriction_decision(), Some(accepted));

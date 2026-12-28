@@ -425,7 +425,8 @@ fn nothing_keeps_the_low_bits_of_what_it_is_given() {
         "invalid spare-bits: expected 0 to 7, found 8"
     );
     let mut ucs2 = name;
-    ucs2.set_coding_scheme(NetworkNameCodingScheme::Ucs2);
+    ucs2.set_coding_scheme(NetworkNameCodingScheme::Ucs2)
+        .unwrap();
     let refused = "invalid spare-bits: expected 0 with the UCS2 coding scheme";
     assert_eq!(text(ucs2.set_spare_bits(3).map(|_| ())), refused);
 }
@@ -659,10 +660,9 @@ fn a_number_that_is_wider_than_its_field_is_refused() {
     );
 }
 
-/// An `Other` whose number has more bits than its field was cut, or changed the
-/// next field of the octet.
+/// An `Other` can hold a number that has more bits than its field.
 #[test]
-fn a_coded_value_that_is_wider_than_its_field_changes_no_other_field() {
+fn a_coded_value_that_is_wider_than_its_field_is_refused() {
     let refused = "invalid timer-unit: expected 0 to 7, found 9";
     let (unit, unit_3) = (GprsTimerUnit::Other(9), GprsTimer3Unit::Other(9));
     assert_eq!(refusal(GprsTimer::from_unit_value(unit, 1)), refused);
@@ -694,26 +694,52 @@ fn a_coded_value_that_is_wider_than_its_field_changes_no_other_field() {
         "invalid s1-drx-value: expected 0 to 15, found 22"
     );
 
-    // These constructors return no error: the other fields are as they were given
-    let support = NetworkFeatureSupport::from_features(
-        false,
-        false,
-        EmergencyServiceSupport::Other(0x14),
-        EmergencyFallbackSupport::Other(0x14),
-        false,
-        false,
-        false,
-        false,
+    let support = |emc: u8, emf: u8| {
+        let (emc, emf) = (
+            EmergencyServiceSupport::Other(emc),
+            EmergencyFallbackSupport::Other(emf),
+        );
+        NetworkFeatureSupport::from_features(false, false, emc, emf, false, false, false, false)
+    };
+    assert_eq!(
+        refusal(support(0x14, 0)),
+        "invalid emc: expected 0 to 3, found 20"
     );
-    assert_eq!(support.value[0], 0);
-    let capability = GsmCapability::from_flags(
-        false,
-        AtsssSteeringFunctionality::Other(0x10),
-        false,
-        false,
-        false,
+    assert_eq!(
+        refusal(support(0, 0x14)),
+        "invalid emf: expected 0 to 3, found 20"
     );
-    assert_eq!(capability.value, [0]);
-    let detach = nas_eps::UeDetachType::from_ue_detach_kind(nas_eps::UeDetachKind::Other(9), false);
-    assert_eq!(detach.value, 1);
+    let steering = AtsssSteeringFunctionality::Other(0x10);
+    assert_eq!(
+        refusal(GsmCapability::from_flags(
+            false, steering, false, false, false
+        )),
+        "invalid atsss-st: expected 0 to 15, found 16"
+    );
+    let registration = RegistrationTypeValue::Other(9);
+    assert_eq!(
+        refusal(RegistrationType::from_registration_type(registration)),
+        "invalid registration-type: expected 0 to 7, found 9"
+    );
+    // 9 would be the result 1 and the flag "SMS allowed"
+    assert_eq!(
+        refusal(RegistrationResult::from_result(
+            RegistrationResultValue::Other(9)
+        )),
+        "invalid result: expected 0 to 7, found 9"
+    );
+    assert_eq!(
+        refusal(DrxParameters::from_drx_value(DrxValue::Other(16))),
+        "invalid drx-value: expected 0 to 15, found 16"
+    );
+    let detach = nas_eps::UeDetachKind::Other(9);
+    assert_eq!(
+        refusal(nas_eps::UeDetachType::from_ue_detach_kind(detach, false)),
+        "invalid ue-detach-kind: expected 0 to 7, found 9"
+    );
+    let attach = nas_eps::AttachType::Other(9);
+    assert_eq!(
+        refusal(nas_eps::EpsAttachType::from_attach_type(attach)),
+        "invalid attach-type: expected 0 to 7, found 9"
+    );
 }

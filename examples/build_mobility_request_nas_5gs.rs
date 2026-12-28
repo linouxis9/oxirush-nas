@@ -33,7 +33,8 @@ fn main() {
     // Mobility registration updating with ngKSI 0
     let registration_type = RegistrationType::from_registration_type(
         RegistrationTypeValue::MobilityRegistrationUpdating,
-    );
+    )
+    .unwrap();
     let ngksi =
         KeySetIdentifier::from_key_set_identifier(KeySetIdentifierValue::Native(0)).unwrap();
 

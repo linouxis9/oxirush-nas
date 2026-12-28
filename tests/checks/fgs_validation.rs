@@ -341,7 +341,7 @@ fn a_transport_has_a_pdu_session_identity_that_is_assigned() {
     // §9.11.3.41 and TS 24.007 table 11.2.3.1b.1: 1 to 15
     for (identity, assigned) in [(0, false), (1, true), (15, true), (16, false), (255, false)] {
         let transport = UlNasTransport::new(
-            PayloadContainerType::from_kind(PayloadContainerKind::N1SmInformation),
+            PayloadContainerType::from_kind(PayloadContainerKind::N1SmInformation).unwrap(),
             PayloadContainer::new(vec![0x2e, 5, 1, 0xd4]),
         )
         .with_pdu_session_id(PduSessionIdentity2::from_pdu_session_id(identity))

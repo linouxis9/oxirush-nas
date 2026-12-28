@@ -462,7 +462,7 @@ nas_message! {
     /// // An ACCEPT on 3GPP access, with the 5G-GUTI that the AMF assigns
     /// let plmn = Plmn::new("208", "93").unwrap();
     /// let guti = Guti5g::new(plmn, 0xca, 0x3fe, 0, 0x1122_3344).unwrap();
-    /// let result = RegistrationResult::from_result(RegistrationResultValue::ThreeGppAccess);
+    /// let result = RegistrationResult::from_result(RegistrationResultValue::ThreeGppAccess).unwrap();
     /// let accept = RegistrationAccept::new(result)
     ///     .with_fg_guti(MobileIdentity::from_guti(guti));
     /// let octets = Message::new_5gmm(accept).encode().unwrap();
@@ -952,7 +952,7 @@ nas_message! {
     /// let rate = IntegrityProtectionMaximumDataRate::new(0xffff);
     /// let request = Message::new_5gsm(PduSessionEstablishmentRequest::new(rate), 5, 1);
     /// let transport = UlNasTransport::new(
-    ///     PayloadContainerType::from_kind(PayloadContainerKind::N1SmInformation),
+    ///     PayloadContainerType::from_kind(PayloadContainerKind::N1SmInformation).unwrap(),
     ///     PayloadContainer::from_n1_sm_message(&request).unwrap(),
     /// )
     /// .with_pdu_session_id(PduSessionIdentity2::from_pdu_session_id(5));

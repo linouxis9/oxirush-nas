@@ -254,7 +254,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     // REGISTRATION ACCEPT: a 5G-GUTI, two tracking areas and a slice, ciphered
     let plmn = Plmn::new("208", "93")?;
     let guti = Guti5g::new(plmn, 0xca, 0x3fe, 0, 0x1122_3344)?;
-    let result = RegistrationResult::from_result(RegistrationResultValue::ThreeGppAccess);
+    let result = RegistrationResult::from_result(RegistrationResultValue::ThreeGppAccess)?;
     let accept = RegistrationAccept::new(result)
         .with_fg_guti(MobileIdentity::from_guti(guti))
         .with_tai_list(TrackingAreaIdentityList::from_plmn_tacs(&plmn, &[1, 2])?)
@@ -348,11 +348,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     // UL NAS TRANSPORT has it in its payload container
     let transport = UlNasTransport::new(
-        PayloadContainerType::from_kind(PayloadContainerKind::N1SmInformation),
+        PayloadContainerType::from_kind(PayloadContainerKind::N1SmInformation)?,
         PayloadContainer::from_n1_sm_message(&request)?,
     )
     .with_pdu_session_id(PduSessionIdentity2::from_pdu_session_id(session_id))
-    .with_request_type(RequestType::from_request_type(RequestTypeValue::InitialRequest))
+    .with_request_type(RequestType::from_request_type(RequestTypeValue::InitialRequest)?)
     .with_dnn(Dnn::from_string("internet")?);
     let transport = Message::new_5gmm(transport);
     assert!(transport.validate().is_empty());

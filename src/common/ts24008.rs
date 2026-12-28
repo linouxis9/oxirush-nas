@@ -529,8 +529,10 @@ impl ImeisvRequest {
     }
 
     /// Creates the IE from a request value.
-    pub fn from_request(request: crate::common::ts24008::ImeisvRequestValue) -> Self {
-        Self::new(u8::from(request))
+    pub fn from_request(
+        request: crate::common::ts24008::ImeisvRequestValue,
+    ) -> core::result::Result<Self, crate::common::ValueError> {
+        crate::common::coded("request", request, 3).map(Self::new)
     }
 
     /// Creates the IE from a flag.
@@ -1094,12 +1096,16 @@ impl NetworkName<'_> {
     }
 
     /// Sets the coding scheme. UCS2 also clears the number of spare bits.
-    pub fn set_coding_scheme(&mut self, scheme: NetworkNameCodingScheme) -> &mut Self {
-        self.update_header(0x70, (u8::from(scheme)) << 4);
+    pub fn set_coding_scheme(
+        &mut self,
+        scheme: NetworkNameCodingScheme,
+    ) -> core::result::Result<&mut Self, crate::common::ValueError> {
+        let bits = crate::common::coded("coding-scheme", scheme, 3)? << 4;
+        self.update_header(0x70, bits);
         if scheme == NetworkNameCodingScheme::Ucs2 {
             self.update_header(0x07, 0);
         }
-        self
+        Ok(self)
     }
 
     /// Sets the "Add CI" flag.
@@ -1292,8 +1298,10 @@ crate::common::field_table::table_ie!(DaylightSavingTime, octets, 1..=1, receive
 
 impl DaylightSavingTime<'_> {
     /// Creates the IE from an adjustment with the spare bits clear.
-    pub fn from_adjustment(adjustment: DaylightSavingAdjustment) -> Self {
-        Self::new([u8::from(adjustment)])
+    pub fn from_adjustment(
+        adjustment: DaylightSavingAdjustment,
+    ) -> core::result::Result<Self, crate::common::ValueError> {
+        crate::common::coded("adjustment", adjustment, 2).map(|octet| Self::new([octet]))
     }
 
     /// The sender rule that [`Self::is_well_formed`] checks, as `validate()` says it.

@@ -456,12 +456,16 @@ mod tests {
             entries: vec![MultiplePayloadEntry {
                 payload_container_type: crate::nas_5gs::PayloadContainerType::from_kind(
                     crate::nas_5gs::PayloadContainerKind::N1SmInformation,
-                ),
+                )
+                .unwrap(),
                 optional_ies: vec![
                     MultiplePayloadOptionalIe::PduSessionId(PduSessionIdentity2::new(5)),
-                    MultiplePayloadOptionalIe::RequestType(RequestType::from_request_type(
-                        crate::nas_5gs::RequestTypeValue::InitialRequest,
-                    )),
+                    MultiplePayloadOptionalIe::RequestType(
+                        RequestType::from_request_type(
+                            crate::nas_5gs::RequestTypeValue::InitialRequest,
+                        )
+                        .unwrap(),
+                    ),
                 ],
                 contents: vec![0x2E, 0x01, 0x01, 0xC1],
             }],

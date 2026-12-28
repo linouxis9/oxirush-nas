@@ -116,7 +116,7 @@
 //! let slices = [SNssai::from_sst_sd(1, None), SNssai::from_sst_sd(1, Some([1, 2, 3]))];
 //!
 //! // REGISTRATION ACCEPT with them
-//! let result = RegistrationResult::from_result(RegistrationResultValue::ThreeGppAccess);
+//! let result = RegistrationResult::from_result(RegistrationResultValue::ThreeGppAccess).unwrap();
 //! let accept = RegistrationAccept::new(result)
 //!     .with_fg_guti(MobileIdentity::from_guti(guti))
 //!     .with_tai_list(TrackingAreaIdentityList::from_plmn_tacs(&plmn, &tacs).unwrap())

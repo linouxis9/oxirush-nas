@@ -2988,12 +2988,12 @@ macro_rules! named_ie {
             $ie: $name,
             |ie| {
                 let get: fn(&$ie) -> Option<$name> = $get;
-                let from: fn($name) -> _ = $from;
-                get(ie).filter(|name| from(*name).value == ie.value)
+                let from: fn($name) -> core::result::Result<_, $crate::common::ValueError> = $from;
+                get(ie).filter(|name| from(*name).is_ok_and(|named| named.value == ie.value))
             },
             |_, name| {
-                let from: fn($name) -> _ = $from;
-                Ok(from(name))
+                let from: fn($name) -> core::result::Result<_, $crate::common::ValueError> = $from;
+                from(name)
             }
         );
     };

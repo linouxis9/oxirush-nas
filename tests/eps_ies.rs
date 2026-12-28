@@ -219,7 +219,8 @@ fn the_voice_domain_preference_is_bits_2_to_1_and_the_usage_setting_bit_3() {
             assert_eq!(ie.voice_domain_preference(), preference);
             assert_eq!(ie.data_centric(), usage != 0);
             assert_eq!(
-                VoiceDomainPreferenceAndUeUsageSetting::from_fields(preference, usage != 0),
+                VoiceDomainPreferenceAndUeUsageSetting::from_fields(preference, usage != 0)
+                    .unwrap(),
                 ie
             );
         }
@@ -883,7 +884,7 @@ fn a_detach_type_is_one_of_table_9_9_3_7_1_in_each_direction() {
         NetworkDetachKind::from_value(0).effective(),
         NetworkDetachKind::ReattachNotRequired
     );
-    let switch_off = UeDetachType::from_ue_detach_kind(UeDetachKind::ImsiDetach, true);
+    let switch_off = UeDetachType::from_ue_detach_kind(UeDetachKind::ImsiDetach, true).unwrap();
     assert_eq!(switch_off.value, 0x0a);
     assert!(switch_off.switch_off());
 }

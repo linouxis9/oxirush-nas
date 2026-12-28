@@ -180,7 +180,7 @@ fn the_feature_authorization_indication_has_hpase_in_bit_3() {
     let not_exempt = FeatureAuthorization::new(vec![0x04]);
     assert!(not_exempt.hpase());
     assert!(!FeatureAuthorization::new(vec![0x03]).hpase());
-    let written = FeatureAuthorization::from_flags(true, Mbsrai::AuthorizedAsMbsr);
+    let written = FeatureAuthorization::from_flags(true, Mbsrai::AuthorizedAsMbsr).unwrap();
     assert_eq!(written.value, [0x06]);
 }
 

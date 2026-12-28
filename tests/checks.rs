@@ -71,7 +71,7 @@ fn sender_checks_apn_and_dnn_without_losing_received_labels() {
         );
 
         let payload = f::MultiplePayloadContainer::new(vec![f::MultiplePayloadEntry::new(
-            f::PayloadContainerType::from_kind(f::PayloadContainerKind::N1SmInformation),
+            f::PayloadContainerType::from_kind(f::PayloadContainerKind::N1SmInformation).unwrap(),
             vec![
                 f::MultiplePayloadOptionalIe::PduSessionId(f::PduSessionIdentity2::new(1)),
                 f::MultiplePayloadOptionalIe::RequestType(f::RequestType::new(1)),
@@ -80,7 +80,7 @@ fn sender_checks_apn_and_dnn_without_losing_received_labels() {
             vec![0x2e, 1, 1, 0xc1, 0xff, 0xff],
         )]);
         let transport = f::UlNasTransport::new(
-            f::PayloadContainerType::from_kind(f::PayloadContainerKind::MultiplePayloads),
+            f::PayloadContainerType::from_kind(f::PayloadContainerKind::MultiplePayloads).unwrap(),
             f::PayloadContainer::from_multiple_payload_container(&payload).unwrap(),
         );
         assert_eq!(

@@ -965,8 +965,10 @@ crate::common::field_table::table_ie!(ReleaseAssistanceIndication, octet, 1..=1,
 
 impl ReleaseAssistanceIndication {
     /// Creates the IE with the spare bits clear.
-    pub fn from_ddx(ddx: DownlinkDataExpected) -> Self {
-        Self::new(u8::from(ddx))
+    pub fn from_ddx(
+        ddx: DownlinkDataExpected,
+    ) -> core::result::Result<Self, crate::common::ValueError> {
+        crate::common::coded("ddx", ddx, 2).map(Self::new)
     }
 }
 
@@ -1323,8 +1325,10 @@ impl WusAssistanceInformation<'_> {
     }
 
     /// Creates the IE from a UE paging probability.
-    pub fn from_paging_probability(probability: UePagingProbability) -> Self {
-        Self::new([u8::from(probability)])
+    pub fn from_paging_probability(
+        probability: UePagingProbability,
+    ) -> core::result::Result<Self, crate::common::ValueError> {
+        crate::common::coded("paging-probability", probability, 5).map(|octet| Self::new([octet]))
     }
 
     /// The sender rule that [`Self::is_well_formed`] checks, as `validate()` says it.
@@ -1356,8 +1360,10 @@ crate::common::field_table::table_ie!(UeRequestType, octets, 1..=1, receives 1, 
 
 impl UeRequestType<'_> {
     /// Creates the IE with the spare bits clear.
-    pub fn from_request_type(request_type: UeRequestTypeValue) -> Self {
-        Self::new([u8::from(request_type)])
+    pub fn from_request_type(
+        request_type: UeRequestTypeValue,
+    ) -> core::result::Result<Self, crate::common::ValueError> {
+        crate::common::coded("request-type", request_type, 4).map(|octet| Self::new([octet]))
     }
 
     /// The sender rule that [`Self::is_well_formed`] checks, as `validate()` says it.
@@ -2151,8 +2157,9 @@ macro_rules! additional_request_result_ie {
             /// A result of a decision, with the spare bits zero.
             pub fn from_paging_restriction_decision(
                 decision: crate::common::ts24301::PagingRestrictionDecision,
-            ) -> Self {
-                Self::new([u8::from(decision)])
+            ) -> core::result::Result<Self, crate::common::ValueError> {
+                crate::common::coded("paging-restriction-decision", decision, 2)
+                    .map(|octet| Self::new([octet]))
             }
 
             /// The sender rule that [`Self::is_well_formed`] checks, as `validate()` says it.
@@ -2445,7 +2452,8 @@ mod tests {
         let wus = WusAssistanceInformation::new(vec![0x1f]);
         assert_eq!(wus.paging_probability(), Some(UePagingProbability::P100));
         assert!(!wus.is_well_formed());
-        let wus = WusAssistanceInformation::from_paging_probability(UePagingProbability::P45);
+        let wus =
+            WusAssistanceInformation::from_paging_probability(UePagingProbability::P45).unwrap();
         assert_eq!(
             (wus.value.as_slice(), UePagingProbability::P45.percent()),
             ([9].as_slice(), 45)
@@ -2456,7 +2464,8 @@ mod tests {
         );
 
         let request =
-            nas_eps::UeRequestType::from_request_type(UeRequestTypeValue::RejectionOfPaging);
+            nas_eps::UeRequestType::from_request_type(UeRequestTypeValue::RejectionOfPaging)
+                .unwrap();
         assert!(request.is_well_formed());
         assert_eq!(
             nas_5gs::UeRequestType::new(vec![0x31])

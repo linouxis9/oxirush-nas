@@ -654,7 +654,8 @@ mod shown_tests {
         use crate::nas_5gs as f;
         let kind = f::RegistrationType::from_registration_type(
             f::RegistrationTypeValue::InitialRegistration,
-        );
+        )
+        .unwrap();
         assert_eq!(
             Shown(&kind).to_string(),
             "{registration-type: initial-registration, follow-on-request: false}"

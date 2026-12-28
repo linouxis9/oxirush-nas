@@ -131,8 +131,10 @@ crate::common::field_table::table_ie!(UeRadioCapabilityIdDeletionIndication, oct
 
 impl UeRadioCapabilityIdDeletionIndication {
     /// Creates the IE from a deletion request with the spare bit clear.
-    pub fn from_deletion_request(request: RadioCapabilityIdDeletionRequest) -> Self {
-        Self::new(u8::from(request))
+    pub fn from_deletion_request(
+        request: RadioCapabilityIdDeletionRequest,
+    ) -> core::result::Result<Self, crate::common::ValueError> {
+        crate::common::coded("deletion-request", request, 3).map(Self::new)
     }
 
     /// Creates the IE from the code of a deletion request, 0 to 7.

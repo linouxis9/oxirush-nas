@@ -2397,9 +2397,9 @@ mod tests {
                 .iter()
                 .any(|e| e.field == "payload_container_type")
         );
-        let wrong_kind = registration.with_payload_container_type(PayloadContainerType::from_kind(
-            PayloadContainerKind::Sms,
-        ));
+        let wrong_kind = registration.with_payload_container_type(
+            PayloadContainerType::from_kind(PayloadContainerKind::Sms).unwrap(),
+        );
         assert!(
             wrong_kind.validate().iter().any(|e| {
                 e.field == "payload_container_type" && e.message.contains("UE policy")
@@ -2445,7 +2445,7 @@ mod tests {
                 .any(|e| e.field == "selected_pdu_session_type")
         );
         let mut accept = PduSessionEstablishmentAccept::new(
-            PduSessionType::from_session_type(PduSessionTypeValue::Ipv4),
+            PduSessionType::from_session_type(PduSessionTypeValue::Ipv4).unwrap(),
             SscMode::new(1),
             QosRules::new(vec![]),
             SessionAmbr::new(vec![0; 6]),
@@ -2503,11 +2503,11 @@ mod tests {
             PayloadContainerKind::CIoT,
         ] {
             let ul = UlNasTransport::new(
-                PayloadContainerType::from_kind(kind),
+                PayloadContainerType::from_kind(kind).unwrap(),
                 PayloadContainer::new(vec![0x01]),
             );
             let dl = DlNasTransport::new(
-                PayloadContainerType::from_kind(kind),
+                PayloadContainerType::from_kind(kind).unwrap(),
                 PayloadContainer::new(vec![0x01]),
             );
             assert!(ul.validate().iter().any(|e| e.field == "pdu_session_id"));
@@ -2519,7 +2519,7 @@ mod tests {
             PayloadContainerKind::SlppMessageContainer,
         ] {
             let message = UlNasTransport::new(
-                PayloadContainerType::from_kind(kind),
+                PayloadContainerType::from_kind(kind).unwrap(),
                 PayloadContainer::new(vec![0x01]),
             );
             assert!(
@@ -2536,7 +2536,7 @@ mod tests {
             PayloadContainerKind::SlppMessageContainer,
         ] {
             let message = DlNasTransport::new(
-                PayloadContainerType::from_kind(kind),
+                PayloadContainerType::from_kind(kind).unwrap(),
                 PayloadContainer::new(vec![0x01]),
             );
             assert!(
@@ -2551,7 +2551,7 @@ mod tests {
     #[test]
     fn request_and_access_type_sender_values_are_strict() {
         let request = UlNasTransport::new(
-            PayloadContainerType::from_kind(PayloadContainerKind::Sms),
+            PayloadContainerType::from_kind(PayloadContainerKind::Sms).unwrap(),
             PayloadContainer::new(vec![1]),
         )
         .with_request_type(RequestType::new(7));
@@ -2582,9 +2582,9 @@ mod tests {
             KeySetIdentifier::default(),
         )
         .with_ciot_small_data_container(ciot)
-        .with_release_assistance_indication(ReleaseAssistanceIndication::from_ddx(
-            DownlinkDataExpected::NoFurtherData,
-        ));
+        .with_release_assistance_indication(
+            ReleaseAssistanceIndication::from_ddx(DownlinkDataExpected::NoFurtherData).unwrap(),
+        );
 
         let errs = msg.validate();
         assert!(

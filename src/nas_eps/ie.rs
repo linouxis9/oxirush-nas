@@ -355,8 +355,12 @@ crate::common::field_table::table_ie!(VoiceDomainPreferenceAndUeUsageSetting, oc
 
 impl VoiceDomainPreferenceAndUeUsageSetting<'_> {
     /// Creates the IE from its fields.
-    pub fn from_fields(preference: VoiceDomainPreference, data_centric: bool) -> Self {
-        Self::new([u8::from(data_centric) << 2 | u8::from(preference) & 0x03])
+    pub fn from_fields(
+        preference: VoiceDomainPreference,
+        data_centric: bool,
+    ) -> core::result::Result<Self, ValueError> {
+        let preference = coded("voice-domain-preference", preference, 2)?;
+        Ok(Self::new([u8::from(data_centric) << 2 | preference]))
     }
 
     /// The sender rule that [`Self::is_well_formed`] checks, as `validate()` says it.
@@ -1287,9 +1291,7 @@ impl RemoteUeContextList<'_> {
 
     /// Creates the IE from at least one context. `is_well_formed()` must accept
     /// each of them.
-    pub fn from_contexts(
-        contexts: &[RemoteUeContext],
-    ) -> core::result::Result<Self, crate::common::ValueError> {
+    pub fn from_contexts(contexts: &[RemoteUeContext]) -> core::result::Result<Self, ValueError> {
         use crate::common::{ValueError, counted, sized};
         counted("remote-ue-contexts", contexts.len(), 1, 255)?;
         let mut value = vec![contexts.len() as u8];
@@ -1430,8 +1432,8 @@ crate::common::field_table::table_ie!(EpsAttachType, octet, 1..=1, receives 1, c
 
 impl EpsAttachType {
     /// Creates the IE from the type of an attach.
-    pub fn from_attach_type(value: AttachType) -> Self {
-        Self::new(u8::from(value))
+    pub fn from_attach_type(value: AttachType) -> core::result::Result<Self, ValueError> {
+        coded("attach-type", value, 3).map(Self::new)
     }
 }
 
@@ -1456,8 +1458,8 @@ crate::common::field_table::table_ie!(ServiceType, octet, 1..=1, receives 1, cod
 
 impl ServiceType {
     /// Creates the IE from a service type.
-    pub fn from_service_type(value: ServiceTypeValue) -> Self {
-        Self::new(u8::from(value))
+    pub fn from_service_type(value: ServiceTypeValue) -> core::result::Result<Self, ValueError> {
+        coded("service-type", value, 4).map(Self::new)
     }
 }
 
@@ -1481,8 +1483,12 @@ crate::common::field_table::table_ie!(ControlPlaneServiceType, octet, 1..=1, rec
 
 impl ControlPlaneServiceType {
     /// Creates the IE from a service type and the "active" flag.
-    pub fn from_service_type(value: ControlPlaneServiceTypeValue, active: bool) -> Self {
-        Self::new(u8::from(value) & 0x07 | ((active as u8) << 3))
+    pub fn from_service_type(
+        value: ControlPlaneServiceTypeValue,
+        active: bool,
+    ) -> core::result::Result<Self, ValueError> {
+        let service_type = coded("service-type", value, 3)?;
+        Ok(Self::new(service_type | u8::from(active) << 3))
     }
 }
 
@@ -1508,8 +1514,8 @@ crate::common::field_table::table_ie!(PdnType, octet, 1..=1, receives 1, code);
 
 impl PdnType {
     /// Creates the IE from the type of a PDN connection.
-    pub fn from_pdn_type(value: PdnTypeValue) -> Self {
-        Self::new(u8::from(value))
+    pub fn from_pdn_type(value: PdnTypeValue) -> core::result::Result<Self, ValueError> {
+        coded("pdn-type", value, 3).map(Self::new)
     }
 }
 
@@ -1534,8 +1540,8 @@ crate::common::field_table::table_ie!(EpsAttachResult, octet, 1..=1, receives 1,
 
 impl EpsAttachResult {
     /// Creates the IE from the result of an attach.
-    pub fn from_attach_result(value: AttachResult) -> Self {
-        Self::new(u8::from(value))
+    pub fn from_attach_result(value: AttachResult) -> core::result::Result<Self, ValueError> {
+        coded("attach-result", value, 3).map(Self::new)
     }
 }
 
@@ -1562,8 +1568,8 @@ crate::common::field_table::table_ie!(EpsUpdateType, octet, 1..=1, receives 1);
 
 impl EpsUpdateType {
     /// Creates the IE from the type of an update, without the "active" flag.
-    pub fn from_update_type(value: UpdateType) -> Self {
-        Self::new(u8::from(value))
+    pub fn from_update_type(value: UpdateType) -> core::result::Result<Self, ValueError> {
+        coded("update-type", value, 3).map(Self::new)
     }
 }
 
@@ -1588,8 +1594,8 @@ crate::common::field_table::table_ie!(EpsUpdateResult, octet, 1..=1, receives 1,
 
 impl EpsUpdateResult {
     /// Creates the IE from the result of an update.
-    pub fn from_update_result(value: UpdateResult) -> Self {
-        Self::new(u8::from(value))
+    pub fn from_update_result(value: UpdateResult) -> core::result::Result<Self, ValueError> {
+        coded("update-result", value, 3).map(Self::new)
     }
 }
 
@@ -1873,8 +1879,12 @@ crate::common::field_table::table_ie!(UeDetachType, octet, 1..=1, receives 1);
 
 impl UeDetachType {
     /// Creates the detach type of a DETACH REQUEST of a UE.
-    pub fn from_ue_detach_kind(value: UeDetachKind, switch_off: bool) -> Self {
-        Self::new(u8::from(value) & 0x07 | ((switch_off as u8) << 3))
+    pub fn from_ue_detach_kind(
+        value: UeDetachKind,
+        switch_off: bool,
+    ) -> core::result::Result<Self, ValueError> {
+        let kind = coded("ue-detach-kind", value, 3)?;
+        Ok(Self::new(kind | u8::from(switch_off) << 3))
     }
 }
 
@@ -1888,8 +1898,10 @@ crate::common::field_table::table_ie!(NetworkDetachType, octet, 1..=1, receives 
 
 impl NetworkDetachType {
     /// Creates the detach type of a DETACH REQUEST of the network.
-    pub fn from_network_detach_kind(value: NetworkDetachKind) -> Self {
-        Self::new(u8::from(value))
+    pub fn from_network_detach_kind(
+        value: NetworkDetachKind,
+    ) -> core::result::Result<Self, ValueError> {
+        coded("network-detach-kind", value, 3).map(Self::new)
     }
 }
 
@@ -2607,7 +2619,7 @@ impl EpsQos {
 
 impl EpsQualityOfService<'_> {
     /// Creates the IE from the codes of an EPS QoS.
-    pub fn from_qos(qos: EpsQos) -> core::result::Result<Self, crate::common::ValueError> {
+    pub fn from_qos(qos: EpsQos) -> core::result::Result<Self, ValueError> {
         Ok(Self::new(qos.to_bytes()?))
     }
 
@@ -4049,7 +4061,7 @@ impl TrafficFlowTemplate<'_> {
     }
 
     /// Creates the IE from a TFT.
-    pub fn from_tft(tft: &Tft) -> core::result::Result<Self, crate::common::ValueError> {
+    pub fn from_tft(tft: &Tft) -> core::result::Result<Self, ValueError> {
         let value = tft.to_bytes()?;
         crate::common::sized("traffic-flow-template", "octets", value.len(), 1, 255)?;
         Ok(Self::new(value))
@@ -4275,8 +4287,10 @@ impl RequestType {
     }
 
     /// Creates the IE from the type of the request.
-    pub fn from_request_type(request_type: RequestTypeValue) -> Self {
-        Self::new(u8::from(request_type))
+    pub fn from_request_type(
+        request_type: RequestTypeValue,
+    ) -> core::result::Result<Self, ValueError> {
+        coded("request-type", request_type, 3).map(Self::new)
     }
 }
 
@@ -4459,8 +4473,10 @@ crate::common::field_table::table_ie!(AdditionalUpdateResult, octet, 1..=1, rece
 
 impl AdditionalUpdateResult {
     /// Creates the IE with spare bits clear.
-    pub fn from_result(result: AdditionalUpdateResultValue) -> Self {
-        Self::new(u8::from(result))
+    pub fn from_result(
+        result: AdditionalUpdateResultValue,
+    ) -> core::result::Result<Self, ValueError> {
+        coded("result", result, 2).map(Self::new)
     }
 }
 
@@ -4500,8 +4516,10 @@ crate::common::field_table::table_ie!(RadioPriority, octet, 1..=1, receives 1, c
 
 impl RadioPriority {
     /// Creates the IE with spare bit clear.
-    pub fn from_priority_level(level: RadioPriorityLevel) -> Self {
-        Self::new(u8::from(level))
+    pub fn from_priority_level(
+        level: RadioPriorityLevel,
+    ) -> core::result::Result<Self, ValueError> {
+        coded("priority-level", level, 3).map(Self::new)
     }
 }
 
@@ -4769,8 +4787,8 @@ crate::common::field_table::table_ie!(NbS1DrxParameter, octets, 1..=1, receives 
 
 impl NbS1DrxParameter<'_> {
     /// Creates the IE from a DRX value with the spare bits clear.
-    pub fn from_drx_value(value: NbS1DrxValue) -> Self {
-        Self::new([u8::from(value)])
+    pub fn from_drx_value(value: NbS1DrxValue) -> core::result::Result<Self, ValueError> {
+        coded("drx-value", value, 4).map(|octet| Self::new([octet]))
     }
 
     /// The sender rule that [`Self::is_well_formed`] checks, as `validate()` says it.
@@ -5323,8 +5341,11 @@ impl AdditionalUpdateType {
         sms_only: bool,
         signalling_active: bool,
         ciot: PreferredCiotBehavior,
-    ) -> Self {
-        Self::new(u8::from(sms_only) | (u8::from(signalling_active) << 1) | ((u8::from(ciot)) << 2))
+    ) -> core::result::Result<Self, ValueError> {
+        let ciot = coded("ciot", ciot, 2)?;
+        Ok(Self::new(
+            u8::from(sms_only) | u8::from(signalling_active) << 1 | ciot << 2,
+        ))
     }
 }
 
@@ -5545,8 +5566,10 @@ crate::common::field_table::table_ie!(PagingIdentity, octet, 1..=1, receives 1, 
 
 impl PagingIdentity {
     /// Returns the IE of a paging identity, with the spare bits zero.
-    pub fn from_paging_identity(identity: PagingIdentityValue) -> Self {
-        Self::new(u8::from(identity))
+    pub fn from_paging_identity(
+        identity: PagingIdentityValue,
+    ) -> core::result::Result<Self, ValueError> {
+        coded("paging-identity", identity, 1).map(Self::new)
     }
 }
 
@@ -5571,8 +5594,8 @@ crate::common::field_table::table_ie!(SmsServicesStatus, octet, 1..=1, receives 
 
 impl SmsServicesStatus {
     /// Creates the IE from the status.
-    pub fn from_status(status: SmsServicesStatusValue) -> Self {
-        Self::new(u8::from(status))
+    pub fn from_status(status: SmsServicesStatusValue) -> core::result::Result<Self, ValueError> {
+        coded("status", status, 3).map(Self::new)
     }
 }
 
@@ -5701,7 +5724,7 @@ impl LlcServiceAccessPointIdentifier {
     pub fn from_sapi(sapi: u8) -> core::result::Result<Self, ValueError> {
         LlcSapi::named(sapi & 0x0f)
             .filter(|_| sapi <= 0x0f)
-            .map(Self::from_llc_sapi)
+            .map(|sapi| Self::new(sapi.into()))
             .ok_or(ValueError::value(
                 "llc-sapi",
                 sapi,
@@ -5710,8 +5733,8 @@ impl LlcServiceAccessPointIdentifier {
     }
 
     /// Creates the IE from a SAPI.
-    pub fn from_llc_sapi(sapi: LlcSapi) -> Self {
-        Self::new(u8::from(sapi))
+    pub fn from_llc_sapi(sapi: LlcSapi) -> core::result::Result<Self, ValueError> {
+        coded("llc-sapi", sapi, 4).map(Self::new)
     }
 }
 
@@ -6513,7 +6536,8 @@ mod tests {
                 .effective(),
             NetworkDetachKind::ReattachNotRequired
         );
-        let network = NetworkDetachType::from_network_detach_kind(NetworkDetachKind::ImsiDetach);
+        let network =
+            NetworkDetachType::from_network_detach_kind(NetworkDetachKind::ImsiDetach).unwrap();
         assert_eq!(network.value, 3);
     }
 
@@ -6635,7 +6659,11 @@ mod tests {
         assert_eq!(nb.drx_value().effective(), NbS1DrxValue::NotSpecified);
         assert_eq!(nb.drx_value_raw(), 7);
         assert!(!nb.is_well_formed());
-        assert!(NbS1DrxParameter::from_drx_value(NbS1DrxValue::T1024).is_well_formed());
+        assert!(
+            NbS1DrxParameter::from_drx_value(NbS1DrxValue::T1024)
+                .unwrap()
+                .is_well_formed()
+        );
         assert_eq!(
             ImsiOffset::from_imsi_offset(0x1234).imsi_offset(),
             Some(0x1234)
@@ -6666,7 +6694,8 @@ mod tests {
         let voice = VoiceDomainPreferenceAndUeUsageSetting::from_fields(
             VoiceDomainPreference::ImsPsVoicePreferred,
             true,
-        );
+        )
+        .unwrap();
         assert_eq!(voice.value, [0x07]);
         assert_eq!(
             voice.voice_domain_preference().effective(),
@@ -6907,7 +6936,8 @@ mod tests {
 
     #[test]
     fn release_assistance_and_ue_status_match_5gs_helpers() {
-        let release = ReleaseAssistanceIndication::from_ddx(DownlinkDataExpected::SingleDlThenNone);
+        let release =
+            ReleaseAssistanceIndication::from_ddx(DownlinkDataExpected::SingleDlThenNone).unwrap();
         assert_eq!(
             release.ddx().effective(),
             DownlinkDataExpected::SingleDlThenNone
@@ -6926,7 +6956,8 @@ mod tests {
 
     #[test]
     fn additional_result_tmsi_priority_and_musim_request_helpers() {
-        let result = AdditionalUpdateResult::from_result(AdditionalUpdateResultValue::SmsOnly);
+        let result =
+            AdditionalUpdateResult::from_result(AdditionalUpdateResultValue::SmsOnly).unwrap();
         assert_eq!(
             result.result().effective(),
             AdditionalUpdateResultValue::SmsOnly
@@ -6940,14 +6971,15 @@ mod tests {
         assert!(tmsi.has_valid_tmsi());
         assert_eq!(tmsi.value, 1);
 
-        let priority = RadioPriority::from_priority_level(RadioPriorityLevel::Two);
+        let priority = RadioPriority::from_priority_level(RadioPriorityLevel::Two).unwrap();
         assert_eq!(priority.priority_level(), RadioPriorityLevel::Two);
         assert_eq!(
             RadioPriority::new(0).priority_level().effective(),
             RadioPriorityLevel::Four
         );
 
-        let request = UeRequestType::from_request_type(UeRequestTypeValue::RejectionOfPaging);
+        let request =
+            UeRequestType::from_request_type(UeRequestTypeValue::RejectionOfPaging).unwrap();
         assert_eq!(
             request.request_type().effective(),
             UeRequestTypeValue::RejectionOfPaging
@@ -6965,7 +6997,8 @@ mod tests {
     #[test]
     fn update_type_and_authentication_rand_helpers() {
         let update =
-            AdditionalUpdateType::from_fields(true, true, PreferredCiotBehavior::ControlPlane);
+            AdditionalUpdateType::from_fields(true, true, PreferredCiotBehavior::ControlPlane)
+                .unwrap();
         assert_eq!(update.value, 0x07);
         assert!(update.sms_only());
         assert!(update.signalling_active());
@@ -7009,7 +7042,9 @@ mod tests {
         assert_eq!(status.status().effective().name(), None);
         assert_eq!(status.encode().unwrap(), [0xe5]);
         assert_eq!(
-            SmsServicesStatus::from_status(SmsServicesStatusValue::Congestion).value,
+            SmsServicesStatus::from_status(SmsServicesStatusValue::Congestion)
+                .unwrap()
+                .value,
             3
         );
 
@@ -7084,6 +7119,7 @@ mod tests {
         assert!(!ImeisvRequest::new(2).is_requested());
         assert_eq!(
             RequestType::from_request_type(RequestTypeValue::EmergencyHandover)
+                .unwrap()
                 .request_type()
                 .effective(),
             RequestTypeValue::EmergencyHandover
@@ -7219,14 +7255,17 @@ mod tests {
         );
         assert_eq!(ServiceTypeValue::from_value(7).effective().name(), None);
         assert_eq!(
-            ServiceType::from_service_type(ServiceTypeValue::PacketServicesViaS1).value,
+            ServiceType::from_service_type(ServiceTypeValue::PacketServicesViaS1)
+                .unwrap()
+                .value,
             8
         );
 
         let cp = ControlPlaneServiceType::from_service_type(
             ControlPlaneServiceTypeValue::MobileTerminatingRequest,
             true,
-        );
+        )
+        .unwrap();
         assert_eq!(cp.value, 9);
         assert_eq!(
             cp.service_type(),
@@ -7537,7 +7576,12 @@ mod tests {
             AttachType::EpsAttach
         );
         assert_eq!(PdnType::new(4).pdn_type().effective(), PdnTypeValue::Ipv6);
-        assert_eq!(PdnType::from_pdn_type(PdnTypeValue::Ethernet).value, 6);
+        assert_eq!(
+            PdnType::from_pdn_type(PdnTypeValue::Ethernet)
+                .unwrap()
+                .value,
+            6
+        );
     }
 
     #[test]
@@ -7616,7 +7660,11 @@ mod tests {
         assert!(
             KeySetIdentifier::from_key_set_identifier(KeySetIdentifierValue::Native(7)).is_err()
         );
-        assert!(UeDetachType::from_ue_detach_kind(UeDetachKind::EpsDetach, true).switch_off());
+        assert!(
+            UeDetachType::from_ue_detach_kind(UeDetachKind::EpsDetach, true)
+                .unwrap()
+                .switch_off()
+        );
     }
 
     #[test]

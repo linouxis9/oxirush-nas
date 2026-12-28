@@ -1247,7 +1247,7 @@ named_ie!(
     NotificationIndicator<'_>,
     NotificationIndicatorValue,
     |ie| ie.indicator(),
-    NotificationIndicator::from_indicator
+    |name| Ok(NotificationIndicator::from_indicator(name))
 );
 
 // The fields of an octet.

@@ -4098,7 +4098,7 @@ fn a_security_header_leaves_out_what_the_system_decides() {
 fn the_paging_identity_is_named_by_its_table() {
     // TS 24.301 Table 9.9.3.25A.1: bit 1 is 0 for IMSI and 1 for TMSI.
     let notification = e::Message::new_emm(e::CsServiceNotification::new(
-        e::PagingIdentity::from_paging_identity(e::PagingIdentityValue::Tmsi),
+        e::PagingIdentity::from_paging_identity(e::PagingIdentityValue::Tmsi).unwrap(),
     ));
     assert_eq!(notification.to_tree()["paging-identity"], tree!("tmsi"));
     let tree = tree!({"message-type": "cs-service-notification", "paging-identity": "imsi"});

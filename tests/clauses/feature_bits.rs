@@ -168,7 +168,8 @@ fn from_features_writes_octet_3_and_octet_4_when_it_has_an_indication() {
         true,
         false,
         false,
-    );
+    )
+    .unwrap();
     assert_eq!(support.value, [0x01 | 0x0c | 0x10 | 0x80]);
     assert!(support.access_identity_1_valid());
     assert!(!support.access_identity_2_valid());
@@ -181,7 +182,8 @@ fn from_features_writes_octet_3_and_octet_4_when_it_has_an_indication() {
         false,
         true,
         true,
-    );
+    )
+    .unwrap();
     assert_eq!(both.value, [0x42, 0x03]);
     assert!(both.access_identity_2_valid());
 }
@@ -307,7 +309,8 @@ fn the_steering_functionalities_of_the_5gsm_capability_are_in_their_bits() {
         false,
         true,
         false,
-    );
+    )
+    .unwrap();
     assert_eq!(flags.value, [0x80 | 0x01 << 3 | 0x02]);
     let flags = Capability::from_flags(
         false,
@@ -315,7 +318,8 @@ fn the_steering_functionalities_of_the_5gsm_capability_are_in_their_bits() {
         true,
         false,
         true,
-    );
+    )
+    .unwrap();
     assert_eq!(flags.value, [0x05]);
     // Contents of 1 to 13 octets, of defined functionalities and spare bits
     // that are zero
@@ -340,7 +344,7 @@ fn the_registration_result_has_its_value_and_four_indications() {
     // The value in the bits 3 to 1, SMS allowed in the bit 4, NSSAA performed
     // in the bit 5, emergency registered in the bit 6 and the disaster
     // roaming registration result in the bit 7
-    let result = RegistrationResult::from_result(RegistrationResultValue::Non3GppAccess);
+    let result = RegistrationResult::from_result(RegistrationResultValue::Non3GppAccess).unwrap();
     assert_eq!(result.value, [0x02]);
     let mut all = result.clone();
     all.set_sms_allowed(true);

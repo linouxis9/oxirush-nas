@@ -1312,7 +1312,9 @@ code_ie!(
         ProseRelayTransactionIdentityValue::Reserved => 0xff,
     })
 );
-named_ie!(Rsn<'_>, RsnValue, |ie| ie.rsn(), Rsn::from_rsn);
+named_ie!(Rsn<'_>, RsnValue, |ie| ie.rsn(), |name| Ok(Rsn::from_rsn(
+    name
+)));
 named_ie!(
     AdditionalRequestResult<'_>,
     PagingRestrictionDecision,

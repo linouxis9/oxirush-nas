@@ -1032,7 +1032,8 @@ fn an_authentic_message_of_the_other_direction_is_answered() {
 /// The typed constructor of a registration result.
 #[test]
 fn a_registration_result_is_built_from_its_value() {
-    let result = f::RegistrationResult::from_result(f::RegistrationResultValue::Non3GppAccess);
+    let result =
+        f::RegistrationResult::from_result(f::RegistrationResultValue::Non3GppAccess).unwrap();
     assert_eq!(result.value, [0x02]);
     assert_eq!(
         result.result().effective(),

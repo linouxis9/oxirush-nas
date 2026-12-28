@@ -682,7 +682,7 @@ impl SecurityContext {
     /// let mut ue = SecurityContext::from_fresh_kamf(&kamf, nia, nea).unwrap();
     ///
     /// // A REGISTRATION ACCEPT, integrity protected and ciphered
-    /// let result = RegistrationResult::from_result(RegistrationResultValue::ThreeGppAccess);
+    /// let result = RegistrationResult::from_result(RegistrationResultValue::ThreeGppAccess).unwrap();
     /// let accept = Message::new_5gmm(RegistrationAccept::new(result));
     /// let header = SecurityHeaderType::IntegrityProtectedAndCiphered;
     /// let access = NasConnection::ThreeGpp;
@@ -783,7 +783,7 @@ impl SecurityContext {
     /// let nssai = Nssai::from_snssais(&[SNssai::from_sst_sd(1, None)]).unwrap();
     /// let ngksi = KeySetIdentifier::from_key_set_identifier(KeySetIdentifierValue::Native(0));
     /// let request = RegistrationRequest::new(
-    ///     RegistrationType::from_registration_type(kind),
+    ///     RegistrationType::from_registration_type(kind).unwrap(),
     ///     ngksi.unwrap(),
     ///     MobileIdentity::from_guti(guti),
     /// )
