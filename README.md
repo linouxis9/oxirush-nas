@@ -79,9 +79,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 ```toml
 [dependencies]
-oxirush-nas = { version = "0.9", features = ["security", "tree"] }
-# For the registration example, which uses oxirush-security directly
-oxirush-security = "0.6"
+oxirush-nas = { git = "https://github.com/linouxis9/oxirush-nas", features = ["security", "tree"] }
+# For the registration example, which uses oxirush-security directly: the revision
+# that oxirush-nas takes, so that both have the same types
+oxirush-security = { git = "https://github.com/linouxis9/oxirush-security", rev = "10b1b276af88b826e1a52ded2c43a43c624a9489" }
 hex = "0.4"
 ```
 
