@@ -3416,7 +3416,7 @@ impl<'a> Message<'a> {
     /// | UE | NOTIFICATION | reserved PTI | ESM STATUS, cause #81 |
     /// | UE | the same | no PTI and no EPS bearer identity | ESM STATUS, cause #43 |
     /// | both | any other | reserved PTI | none |
-    /// | UE | any other but ESM DATA TRANSPORT | no EPS bearer identity | none |
+    /// | UE | any other but ESM DATA TRANSPORT and ESM DUMMY MESSAGE | no EPS bearer identity | none |
     ///
     /// `answer_to` returns [`Answer::NoError`] for the faults that depend on the state of your
     /// program. Check them yourself: a PTI that is not in use, then an EPS bearer

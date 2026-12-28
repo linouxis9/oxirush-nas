@@ -532,8 +532,7 @@ specification. `with_tree()` returns the edited message. An IE that you did not
 change keeps its octets.
 
 Keep trees and raw bytes out of logs. They can contain keys or passwords.
-This checkout also provides [structured errors](#inspect-ignored-ies-and-tree-errors-in-this-checkout)
-for rejected edits.
+The error of a rejected edit [names the place](#edit-a-message-by-path).
 
 ```rust
 use oxirush_nas::nas_5gs::Message;
