@@ -19,6 +19,7 @@
 //! type, with the rules of its clause in both protocols.
 
 use oxirush_nas::ValidationError;
+use oxirush_nas::identity::{EpsBearerId, PduSessionId};
 use oxirush_nas::nas_5gs;
 use oxirush_nas::nas_eps;
 
@@ -74,11 +75,12 @@ fn the_paging_restriction_ies_of_both_systems_have_one_interface() {
     // of the sessions or connections for which paging is not restricted.
     let sessions = nas_5gs::PagingRestrictionType::AllRestrictedExceptSpecifiedPduSessions;
     let connections = nas_eps::PagingRestrictionType::AllRestrictedExceptSpecifiedPdnConnections;
-    let five = nas_5gs::PagingRestriction::from_restriction(sessions, &[5, 15]).unwrap();
-    let eps = nas_eps::PagingRestriction::from_restriction(connections, &[5, 15]).unwrap();
+    let (psis, ebis) = ([5, 15].map(PduSessionId), [5, 15].map(EpsBearerId));
+    let five = nas_5gs::PagingRestriction::from_restriction(sessions, &psis).unwrap();
+    let eps = nas_eps::PagingRestriction::from_restriction(connections, &ebis).unwrap();
     assert_eq!(five.value, eps.value);
-    assert_eq!(five.unrestricted_psis(), Some(vec![5, 15]));
-    assert_eq!(eps.unrestricted_ebis(), Some(vec![5, 15]));
+    assert_eq!(five.unrestricted_psis(), Some(psis.to_vec()));
+    assert_eq!(eps.unrestricted_ebis(), Some(ebis.to_vec()));
     assert!(five.is_well_formed() && eps.is_well_formed());
     let reserved = nas_5gs::PagingRestriction::new(vec![0]);
     assert_eq!(
@@ -129,7 +131,7 @@ fn an_address_of_a_session_is_built_alike_in_both_systems() {
     assert_eq!(five.value, eps.value);
     assert_eq!(
         nas_eps::PdnAddress::from_ipv4([10, 0, 0, 1]).ipv4(),
-        Some([10, 0, 0, 1])
+        Some([10, 0, 0, 1].into())
     );
     let iid = [1, 2, 3, 4, 5, 6, 7, 8];
     assert_eq!(

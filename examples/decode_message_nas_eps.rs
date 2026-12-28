@@ -19,14 +19,14 @@
 //! validate it, and round-trip encode it back.
 use oxirush_nas::nas_eps::{EmmMessage, Message};
 
-fn main() {
+fn main() -> Result<(), Box<dyn std::error::Error>> {
     // Attach Request (EPS attach, IMSI 208930000000001, EEA0-2/EIA0-2) with
     // a PDN CONNECTIVITY REQUEST in its ESM container
     let hex_payload = "07410108298039000000001002e0e0000402 01d031".replace(' ', "");
-    let bytes = hex::decode(hex_payload).expect("invalid hex");
+    let bytes = hex::decode(hex_payload)?;
 
     // Decode
-    let msg = Message::decode(&bytes).expect("decode failed");
+    let msg = Message::decode(&bytes)?;
 
     // Wireshark-style display
     println!("=== Decoded NAS message ===");
@@ -61,7 +61,9 @@ fn main() {
     }
 
     // Round-trip encode
-    let re_encoded = msg.encode().expect("encode failed");
+    let re_encoded = msg.encode()?;
     assert_eq!(bytes, re_encoded, "round-trip mismatch!");
     println!("\nRound-trip: OK ({} bytes)", re_encoded.len());
+
+    Ok(())
 }

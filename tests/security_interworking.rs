@@ -761,7 +761,7 @@ fn downlink(context: &f::SecurityContext) -> Option<NasCount> {
 fn the_s1_mode_to_n1_mode_container_has_the_code_of_octets_7_on_at_count_2_32_minus_1() {
     use f::KeySetIdentifierValue::Mapped;
     let (nia, nea) = (Algorithm::Aes, Algorithm::Aes);
-    let ngksi = f::KeySetIdentifier::from_key_set_identifier(Mapped(2)).unwrap();
+    let ngksi = f::KeySetIdentifier::from(Mapped(2));
     let mut amf = mapped(nia, nea);
     let container = amf.s1_to_n1_container(3, ngksi).unwrap();
     // KNASint of 128-NIA2 is the HMAC-SHA-256 of KAMF' over 69 02 00 01 02 00 01
@@ -837,7 +837,7 @@ fn the_s1_mode_to_n1_mode_container_has_the_code_of_octets_7_on_at_count_2_32_mi
 fn an_s1_mode_to_n1_mode_container_that_is_refused_uses_no_count() {
     use f::KeySetIdentifierValue::Mapped;
     let (nia, nea) = (Algorithm::Aes, Algorithm::Aes);
-    let ngksi = f::KeySetIdentifier::from_key_set_identifier(Mapped(2)).unwrap();
+    let ngksi = f::KeySetIdentifier::from(Mapped(2));
     let container = mapped(nia, nea).s1_to_n1_container(3, ngksi).unwrap();
 
     // The UE verifies with the context of the algorithms that the container

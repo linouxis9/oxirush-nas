@@ -19,13 +19,13 @@
 //! validate it, and round-trip encode it back.
 use oxirush_nas::nas_5gs::{GmmMessage, Message};
 
-fn main() {
+fn main() -> Result<(), Box<dyn std::error::Error>> {
     // Registration Request (initial, SUCI, PLMN 208-93)
     let hex_payload = "7e004179000d0102f8390000000000000010022e08a020000000000000";
-    let bytes = hex::decode(hex_payload).expect("invalid hex");
+    let bytes = hex::decode(hex_payload)?;
 
     // Decode
-    let msg = Message::decode(&bytes).expect("decode failed");
+    let msg = Message::decode(&bytes)?;
 
     // Wireshark-style display
     println!("=== Decoded NAS message ===");
@@ -58,7 +58,9 @@ fn main() {
     }
 
     // Round-trip encode
-    let re_encoded = msg.encode().expect("encode failed");
+    let re_encoded = msg.encode()?;
     assert_eq!(bytes, re_encoded, "round-trip mismatch!");
     println!("\nRound-trip: OK ({} bytes)", re_encoded.len());
+
+    Ok(())
 }

@@ -252,20 +252,20 @@ fn no_text_of_a_message_shows_a_password() {
 fn no_text_of_a_decoded_value_shows_a_password() {
     let password = hex::decode(PASSWORD).unwrap();
     let pap = PcoEntry {
-        identifier: 0xc023,
+        identifier: PcoId::Pap,
         contents: password.clone(),
     };
     assert_eq!(
         format!("{pap:?}"),
-        "PcoEntry { identifier: 0xc023, contents: hidden (3 octets) }"
+        "PcoEntry { identifier: Pap, contents: hidden (3 octets) }"
     );
     let dns = PcoEntry {
-        identifier: 0x000d,
+        identifier: PcoId::DnsServerIpv4,
         contents: vec![192, 0, 2, 1],
     };
     assert_eq!(
         format!("{dns:?}"),
-        "PcoEntry { identifier: 0x000d, contents: c0000201 }"
+        "PcoEntry { identifier: DnsServerIpv4, contents: c0000201 }"
     );
     let payload = ServiceLevelAaParameter::Payload(password);
     assert_eq!(format!("{payload:?}"), "Payload(hidden (3 octets))");

@@ -31,6 +31,23 @@ A decoded message now borrows the received octets, so decoding copies less. See
 - EPS `Message::from_tree_with_direction` selects one form of DETACH REQUEST
   and reports only the errors in that direction.
 
+- `body::<T>()` and `body_mut::<T>()` of a `Message`: the message struct that you expect, to
+  read or to change. The error names the expected and the received message.
+- A method for each optional IE, with the name of its field: `accept.fg_guti()?`. The error
+  names the IE and the message: `missing 5g-guti in RegistrationAccept`.
+- The trait `MessageBody`, for a function that takes any message struct. It has the message
+  type and the name of the message.
+- `UlNasTransport::from_5gsm()` and `DlNasTransport::from_5gsm()`: put a 5GSM message into a
+  NAS TRANSPORT. The PDU session ID and the payload container type come from it.
+  `decode_5gsm()` reads it.
+- `check()` compares the PDU session ID of a NAS TRANSPORT with that of its 5GSM message, and
+  reports N1 SM information that is no 5GSM message.
+- `check_path()` and `enumerated_at()` of `nas_5gs` and `nas_eps`: check a path before there is
+  a message, and list the names that its value can have.
+- `with_<flag>()` for each flag of an IE: `MicoIndication::default().with_raai(true)`.
+- `PcoId`: the names of the protocol configuration options. `Pco::request()` writes those of a
+  UE. `dns_servers()`, `p_cscf_addresses()` and `ipv4_link_mtu()` read those of the network.
+- `with_eps_algorithms()` of a `UeSecurityCapability`.
 - `Message::encode_into()` encodes at the end of a buffer.
 - `Message::ignored_ies()` pairs each skipped IE with its reason in wire order.
 
@@ -69,12 +86,44 @@ A decoded message now borrows the received octets, so decoding copies less. See
   message, and needs no `use oxirush_nas::Validate`.
 - **Breaking:** `answer_to()` returns an `Answer`: `NoError`, `Ignore` or `Send(message)`. It
   returned `None` for the first two. Write `.into_message()` for the message alone.
-- **Breaking:** a constructor that takes a code of fewer than 8 bits returns a `Result`, such as
-  `RegistrationType::from_registration_type`, `ServiceType::from_service_type` and
-  `PduSessionType::from_session_type`. It returns a `ValueError` for a code that is too large.
-  It cut such a code, or wrote it into the next field.
+- **Breaking:** the methods `new()`, `with_<ie>()` and `set_<ie>()` of a message take the value
+  of an IE as it is: `RegistrationReject::new(GmmCauseValue::Congestion)`. An IE of one value
+  has `From` for it, in place of its constructor: write `GmmCause::from(cause)` for
+  `GmmCause::from_cause(cause)`. An identity such as a `Guti5g` converts in the same way.
+- **Breaking:** a number that does not fit into an IE of one value is not cut. `check()` reports
+  it.
+- **Breaking:** a PDU session identity is a `PduSessionId`, a procedure transaction identity a
+  `Pti` and an EPS bearer identity an `EpsBearerId`, of oxirush-utils. They were `u8`.
+- **Breaking:** the bit rates of an AMBR and of an EPS QoS are `Rates`, with the fields
+  `uplink` and `downlink`. They were two numbers, the downlink first or the uplink first.
+- **Breaking:** the security capabilities and `selected_algorithms()` name an algorithm by
+  `Algorithm`: `UeSecurityCapability::from_algorithms(&[Algorithm::Aes], &[Algorithm::Aes])`.
+  They used its number or a set of bits. `ciphering()` and `integrity()` return an `Error` for
+  a reserved algorithm.
+- **Breaking:** the constructors `from_flags()`, `from_features()` and `from_modes()` are gone.
+  Start with `default()` and set each flag by its name.
+- **Breaking:** `NetworkName::from_name()` takes the name alone. Add the country initials with
+  `with_add_ci(true)`.
+- **Breaking:** `create()`, `replace()`, `extend()` and `delete()` of a `QosFlowDescription` and
+  of a `MappedEpsBearerContext` replace `new()`. They write the operation code and the E bit.
+- **Breaking:** `EpsQos::new()` takes the QCI alone. Add the rates of a GBR
+  bearer with `with_maximum_bitrates()` and `with_guaranteed_bitrates()`.
+- **Breaking:** the readers of a whole value return a `Result` with the reason, such as
+  `pco()`, `parse()`, `qos()` and `try_parse_all()`. They returned an `Option`. `tft()`
+  replaces `parse_tft()`.
+- **Breaking:** a `PcoEntry` has a `PcoId` as its `identifier`, not a number. `Pco::new()` takes
+  the entries alone.
+- **Breaking:** the IPv4 and IPv6 addresses of a PDU or PDN address are `Ipv4Addr` and
+  `Ipv6Addr`. The constructors take the octets too.
+- **Breaking:** the EPS request type `Initial` is `InitialRequest`, as in 5GS. Its name in a
+  tree stays `initial`.
+- **Breaking:** `IeName` has the fields `message` and `field`. An error about a mandatory IE
+  names the message too.
 - **Breaking:** `Direction` is the type of oxirush-utils. A value needs no conversion for
-  oxirush-security.
+  oxirush-security. It replaces `PcoDirection` too.
+- **Breaking:** the constructors that return a `Result` have no `try_` in their names:
+  `from_sessions()` of the MBS containers, `from_lengths()` of a
+  `Truncated5gSTmsiConfiguration`, `from_qri_values()` of an `EcnMarkingForL4sIndication`.
 - **Breaking:** an EPS packet filter has the names of a 5GS one:
   `ProtocolIdentifierOrNextHeader` and `TypeOfServiceOrTrafficClass`. A flow label of a QoS
   rule is a `u32`.
@@ -181,6 +230,9 @@ A decoded message now borrows the received octets, so decoding copies less. See
 - `rules()` of the QoS rules returned rules that a UE refuses, such as a new rule without a
   precedence. It now returns the rules that `parse_rules()` accepts.
 - `check()` accepted a PDU session identity of 0 or above 15 in a NAS TRANSPORT.
+- `check()` reported a wrong value of an IE two or three times. It reports it once.
+- `check()` accepted spare bits in the DRX parameters, an NSSAI inclusion mode, an Ethernet
+  header compression configuration and a 5GS key set identifier.
 - `check()` accepted the forbidden TAIs of a REGISTRATION REJECT under the IEI 3B of an
   earlier version of the specification.
 - With a replay window, `unprotect()` could accept a message again. This needed a context that
@@ -209,10 +261,31 @@ A decoded message now borrows the received octets, so decoding copies less. See
 | `Octets::new()` | `Octets::EMPTY` |
 | `message.validate()` | `message.check()` |
 | `Message::answer_to(..)` | `Message::answer_to(..).into_message()` |
-| `RegistrationType::from_registration_type(..)` | `RegistrationType::from_registration_type(..)?` |
+| `GmmCause::from_cause(cause)`, `MobileIdentity::from_guti(guti)` | `GmmCause::from(cause)`, `MobileIdentity::from(guti)`, or `cause` and `guti` alone in `new()`, `with_<ie>()` and `set_<ie>()` |
+| `KeySetIdentifier::from_key_set_identifier(value)` | `KeySetIdentifier::from(value)` |
+| `let Message::Gmm(_, GmmMessage::RegistrationAccept(accept)) = &message else { .. }` | `let accept = message.body::<RegistrationAccept>()?;` |
+| `accept.fg_guti.as_ref().ok_or(..)?` | `accept.fg_guti()?` |
+| `Message::new_5gsm(request, 5, 1)` | `Message::new_5gsm(request, PduSessionId(5), Pti(1))` |
+| `PayloadContainer::from_n1_sm_message(&message)?`, then `UlNasTransport::new(..)` | `UlNasTransport::from_5gsm(&message)?` |
+| `transport.payload_container.decode_as_n1_sm_message()?` | `transport.decode_5gsm()?` |
+| `PduSessionIdentity2::from_pdu_session_id(5)` | `PduSessionIdentity2::from(PduSessionId(5))` |
+| `SessionAmbr::from_kbps(downlink, uplink)?` | `SessionAmbr::from_kbps(Rates { uplink, downlink })?` |
+| `SessionAmbrValue` and `ApnAmbrValue`, with `ul_kbps` and `dl_kbps` | `Rates`, with `uplink` and `downlink` |
+| `EpsQos::from_kbps(1, [mbr_ul, mbr_dl, gbr_ul, gbr_dl])?` | `EpsQos::new(1).with_maximum_bitrates(maximum)?.with_guaranteed_bitrates(guaranteed)?`, each a `Rates` |
+| `ExtendedEpsQos::from_kbps(mbr_ul, mbr_dl, gbr_ul, gbr_dl)?` | `ExtendedEpsQos::default()`, then the same two methods |
+| `IntegrityProtectionMaximumDataRate::from_rates(full, full)` | `IntegrityProtectionMaximumDataRate::default()` |
+| `UeSecurityCapability::from_capabilities(0xe0, 0x60)` | `UeSecurityCapability::from_algorithms(&[..], &[..])`, or `UeSecurityCapability::new([0xe0, 0x60])` |
+| `capability.supports_ea(2)` | `capability.supports_ea(Algorithm::Aes)` |
+| `MicoIndication::from_flags(true, false)` | `MicoIndication::default().with_raai(true)` |
+| `NetworkName::from_name("name", true)` | `NetworkName::from_name("name").with_add_ci(true)` |
+| `options.pco(PcoDirection::Uplink).ok_or(..)?` | `options.pco(Direction::Uplink)?` |
+| `RequestedMbsContainer::try_from_sessions(&sessions)?` | `RequestedMbsContainer::from_sessions(&sessions)?` |
+| `container.try_parameters()?` of a `ServiceLevelAaContainer` | `container.parameters()?` |
+| `pco.entry(0x000d)` | `pco.entry(PcoId::DnsServerIpv4)` |
+| `RequestTypeValue::Initial` of `nas_eps` | `RequestTypeValue::InitialRequest` |
 | `tree["tft"]["parameters"][0]["contents"]`, `"01"` | `tree["tft"]["parameters"][0]["packet-filter-identifiers"]`, `[1]` |
 | `context.unprotect_raw(&octets, ..)?.plain` | `context.unprotect_raw(&octets, ..)?.message` |
-| `DetachType::from_ue_detach_kind(..)`, `DetachType::from_network_detach_kind(..)` | `UeDetachType::from_ue_detach_kind(..)`, `NetworkDetachType::from_network_detach_kind(..)` |
+| `DetachType::from_ue_detach_kind(..)`, `DetachType::from_network_detach_kind(..)` | `UeDetachType::from(..)`, `NetworkDetachType::from(..)` |
 | `fn f<T: Decode>(octets: &[u8]) -> T` | `fn f<'a, T: Decode<'a>>(octets: &'a [u8]) -> T` |
 | `impl Decode for X { fn decode_from(buffer: &mut &[u8]) }` | `impl<'a> Decode<'a> for X { fn decode_from_with<'i, M: MakeOctets<'i, 'a>>(buffer: &mut &'i [u8]) }`. Create octets with `M::octets(slice)` |
 | `impl Encode for X` | Add `fn encoded_len(&self) -> usize` |

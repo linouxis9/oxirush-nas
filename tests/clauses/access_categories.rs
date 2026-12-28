@@ -56,7 +56,7 @@ fn definitions_have_each_criterion_of_its_type() {
     let (value, definitions) = two_definitions();
     assert_eq!(
         Definitions::new(value.clone()).try_definitions(),
-        Some(definitions.clone())
+        Ok(definitions.clone())
     );
     assert_eq!(
         Definitions::from_definitions(&definitions).unwrap().value,
@@ -68,10 +68,10 @@ fn definitions_have_each_criterion_of_its_type() {
 fn a_dnn_is_labels_and_an_s_nssai_an_sst_or_an_sst_and_an_sd() {
     // A DNN whose label says 5 octets of the 3 that it has
     let dnn = octets("0a 01 02 07 00 01 04 05696d73");
-    assert_eq!(Definitions::new(dnn).try_definitions(), None);
+    assert!(Definitions::new(dnn).try_definitions().is_err());
     // An SST and a mapped SST, which an S-NSSAI of the IE has but not one of a criterion
     let s_nssai = octets("08 01 02 05 02 01 02 0102");
-    assert_eq!(Definitions::new(s_nssai).try_definitions(), None);
+    assert!(Definitions::new(s_nssai).try_definitions().is_err());
     let definition = Definition::new(
         1,
         false,

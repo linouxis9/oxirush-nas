@@ -649,6 +649,25 @@ impl Readable for u8 {
     }
 }
 
+/// The identities that are a number of one octet: a tree has the number.
+macro_rules! readable_identity {
+    ($($name:ident)+) => {$(
+        impl Readable for oxirush_utils::identity::$name {
+            const TAKES: &'static Takes = u8::TAKES;
+
+            fn shown(&self, name: &'static str) -> Value {
+                self.0.shown(name)
+            }
+
+            fn read(value: &Value) -> Result<Self, Refusal> {
+                u8::read(value).map(Self)
+            }
+        }
+    )+};
+}
+
+readable_identity!(PduSessionId EpsBearerId Pti);
+
 impl Readable for usize {
     const TAKES: &'static Takes = &Takes::Number(usize::MAX as u64);
 

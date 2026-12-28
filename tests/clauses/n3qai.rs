@@ -105,13 +105,15 @@ fn an_entry_has_its_qfis_and_its_parameters() {
     assert_eq!(arp, Some(Value::Arp(0x41)));
     // QFIs to the end of the IE, without the number of parameters; and contents cut
     // short
-    assert_eq!(
-        n3qai(&[0x05, 0x01, 0x02, 0x03, 0x04, 0x05]).try_entries(),
-        None
+    assert!(
+        n3qai(&[0x05, 0x01, 0x02, 0x03, 0x04, 0x05])
+            .try_entries()
+            .is_err()
     );
-    assert_eq!(
-        n3qai(&[0x01, 0x01, 0x01, 0x01, 0x02, 0x00]).try_entries(),
-        None
+    assert!(
+        n3qai(&[0x01, 0x01, 0x01, 0x01, 0x02, 0x00])
+            .try_entries()
+            .is_err()
     );
 }
 
@@ -121,9 +123,9 @@ fn an_n3qai_has_six_octets_at_least_and_parameters_of_their_length() {
     // Six octets: one QFI and the 5QI; fewer is not an N3QAI, though it decodes
     assert_eq!(
         n3qai(&[0x01, 0x01, 0x01, 0x01, 0x01, 0x09]).map(|e| e.len()),
-        Some(1)
+        Ok(1)
     );
-    assert_eq!(n3qai(&[0x01, 0x01, 0x00]), None);
+    assert!(n3qai(&[0x01, 0x01, 0x00]).is_err());
     // A parameter of an undefined identifier and no contents, at the end
     let unsupported = n3qai(&[0x02, 0x01, 0x02, 0x01, 0x20, 0x00]).unwrap();
     let value = unsupported[0].parameters[0].value();
@@ -134,7 +136,7 @@ fn an_n3qai_has_six_octets_at_least_and_parameters_of_their_length() {
     assert_eq!(value, Some(expected));
     // A second parameter of its identifier alone, and an averaging window that ends
     // the IE
-    assert_eq!(n3qai(&[0x01, 0x01, 0x02, 0x08, 0x01, 0x05, 0x0e]), None);
+    assert!(n3qai(&[0x01, 0x01, 0x02, 0x08, 0x01, 0x05, 0x0e]).is_err());
     let window = n3qai(&[0x01, 0x01, 0x01, 0x06, 0x02, 0x07, 0xd0]).unwrap();
     assert_eq!(
         window[0].parameters[0].value(),

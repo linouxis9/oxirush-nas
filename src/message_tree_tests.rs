@@ -5,6 +5,7 @@ use crate::prelude::*;
 use crate::tree;
 use crate::tree::Value;
 use crate::{nas_5gs as f, nas_eps as e};
+use oxirush_utils::identity::{EpsBearerId, PduSessionId, Pti};
 
 /// The part of `value` that the JSON pointer `pointer` names.
 fn pointer<'v>(value: &'v Value, pointer: &str) -> Option<&'v Value> {
@@ -1307,7 +1308,7 @@ fn every_optional_ie_is_added_from_its_octets() {
     /// The optional IEs that `message` does not have.
     fn absent(message: &impl TreeMessage) -> Vec<&'static str> {
         let mut absent = Vec::new();
-        if let Some(body) = message.body() {
+        if let Some(body) = message.any_body() {
             body.absent(&mut |name, _| absent.push(name));
         }
         absent
@@ -3451,7 +3452,7 @@ fn an_ie_that_does_not_fit_is_refused_at_its_path() {
         f::PduSessionEstablishmentRequest::new(f::IntegrityProtectionMaximumDataRate::new(0xffff));
     request.pdu_session_type = Some(f::PduSessionType { value: 0x1f });
     assert_eq!(
-        f::Message::new_5gsm(request, 5, 1)
+        f::Message::new_5gsm(request, PduSessionId(5), Pti(1))
             .encode()
             .unwrap_err()
             .to_string(),
@@ -3968,14 +3969,14 @@ fn an_ie_that_both_systems_code_alike_has_one_tree() {
         f::SessionAmbr::new(vec![6, 0, 1, 6, 0, 1]),
     )
     .with_control_plane_only_indication(f::ControlPlaneOnlyIndication::control_plane_only());
-    let five = f::Message::new_5gsm(accept, 1, 1).to_tree();
+    let five = f::Message::new_5gsm(accept, PduSessionId(1), Pti(1)).to_tree();
     let request = e::ActivateDefaultEpsBearerContextRequest::new(
         e::EpsQualityOfService::new(vec![9]),
         e::AccessPointName::new(vec![8, b'i', b'n', b't', b'e', b'r', b'n', b'e', b't']),
         e::PdnAddress::new(vec![1, 10, 0, 0, 1]),
     )
     .with_control_plane_only_indication(e::ControlPlaneOnlyIndication::control_plane_only());
-    let eps = e::Message::new_esm(request, 5, 1).to_tree();
+    let eps = e::Message::new_esm(request, EpsBearerId(5), Pti(1)).to_tree();
     assert_eq!(five["control-plane-only-indication"], tree!({"cpoi": true}));
     assert_eq!(eps["control-plane-only-indication"], tree!({"cpoi": true}));
 }
@@ -4012,9 +4013,9 @@ fn a_security_header_leaves_out_what_the_system_decides() {
 #[test]
 fn the_paging_identity_is_named_by_its_table() {
     // TS 24.301 Table 9.9.3.25A.1: bit 1 is 0 for IMSI and 1 for TMSI.
-    let notification = e::Message::new_emm(e::CsServiceNotification::new(
-        e::PagingIdentity::from_paging_identity(e::PagingIdentityValue::Tmsi).unwrap(),
-    ));
+    let notification = e::Message::new_emm(e::CsServiceNotification::new(e::PagingIdentity::from(
+        e::PagingIdentityValue::Tmsi,
+    )));
     assert_eq!(notification.to_tree()["paging-identity"], tree!("tmsi"));
     let tree = tree!({"message-type": "cs-service-notification", "paging-identity": "imsi"});
     let written = e::Message::from_tree(tree).unwrap();

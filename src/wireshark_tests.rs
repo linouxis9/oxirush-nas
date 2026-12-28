@@ -143,7 +143,7 @@ pub(crate) fn read<M: crate::common::message_tree::TreeMessage>(
         ie.insert("octets", field.octets.hex());
         read.insert(field.printed, ie);
     });
-    if let Some(body) = message.body() {
+    if let Some(body) = message.any_body() {
         body.absent(&mut |name, _| drop(read.insert(name, Value::Null)));
         if !body.unknown_ies().is_empty() {
             let tree = crate::common::message_tree::tree(message, scope);

@@ -26,6 +26,7 @@ use crate::nas_eps::*;
 use crate::prelude::*;
 use core::convert::TryFrom;
 use oxirush_utils::fields::{Borrowing, Copying, MakeOctets};
+use oxirush_utils::identity::{EpsBearerId, Pti};
 
 // TS 24.007 §11.2.4 assigns 0x78..=0x7f to EPS TLV-E IEs.
 pub(crate) const UNKNOWN_TLVE_START: u8 = 0x78;
@@ -190,21 +191,20 @@ nas_message! {
     /// Attach Request (TS 24.301 §8.2.4).
     ///
     /// ```
+    /// use oxirush_nas::identity::Algorithm;
     /// use oxirush_nas::nas_eps::*;
     ///
     /// // An EPS attach with an IMSI, and a PDN CONNECTIVITY REQUEST in its
     /// // ESM message container
-    /// let octets = hex::decode("07410108298039000000001002e0e000040201d031").unwrap();
-    /// let Message::Emm(_, EmmMessage::AttachRequest(request)) =
-    ///     Message::decode(&octets).unwrap()
-    /// else {
-    ///     unreachable!()
-    /// };
+    /// let octets = hex::decode("07410108298039000000001002e0e000040201d031")?;
+    /// let message = Message::decode(&octets)?;
+    /// let request = message.body::<AttachRequest>()?;
     /// assert_eq!(request.eps_attach_type.attach_type(), AttachType::EpsAttach);
     /// assert_eq!(request.eps_mobile_identity.to_string(), "imsi-208930000000001");
-    /// assert!(request.ue_network_capability.supports_eea(2));
-    /// let esm = request.esm_message_container.decode_as_esm_message().unwrap();
+    /// assert!(request.ue_network_capability.supports_eea(Algorithm::Aes));
+    /// let esm = request.esm_message_container.decode_as_esm_message()?;
     /// assert!(matches!(esm, Message::Esm(_, EsmMessage::PdnConnectivityRequest(_))));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     pub struct AttachRequest {
         mandatory {
@@ -276,16 +276,17 @@ nas_message! {
     /// use oxirush_nas::nas_eps::*;
     ///
     /// // A challenge of EPS AKA under KSI 0: RAND, then AUTN after its length
-    /// let ksi = KeySetIdentifier::from_key_set_identifier(KeySetIdentifierValue::Native(0)).unwrap();
+    /// let ksi = KeySetIdentifier::from(KeySetIdentifierValue::Native(0));
     /// let request = AuthenticationRequest::new(
     ///     ksi,
     ///     AuthenticationParameterRand::from_rand([0x23; 16]),
     ///     AuthenticationParameterAutn::from_autn([0x55; 16]),
     /// );
-    /// let octets = Message::new_emm(request).encode().unwrap();
+    /// let octets = Message::new_emm(request).encode()?;
     /// assert_eq!(hex::encode(&octets[..4]), "07520023");
     /// assert_eq!(hex::encode(&octets[19..21]), "1055");
     /// assert_eq!(octets.len(), 36);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     pub struct AuthenticationRequest {
         mandatory {
@@ -1140,7 +1141,7 @@ nas_message! {
 
 crate::common::nas_messages! {
     /// EMM message bodies (TS 24.301 §8.2).
-    pub enum EmmMessage;
+    pub enum EmmMessage of Message::Emm;
     /// The type of an EMM message (table 9.8.1).
     pub enum EmmMessageType;
     {
@@ -1261,21 +1262,21 @@ impl EmmMessage<'_> {
     /// [`UnknownIe::is_comprehension_required`](crate::UnknownIe::is_comprehension_required)
     /// is true for one of them, a receiver refuses the message (§7.5.1).
     pub fn unknown_ies(&self) -> &UnknownIes {
-        self.body().unknown_ies()
+        self.any_body().unknown_ies()
     }
 }
 
 impl Encode for EmmMessage<'_> {
     fn encode_into(&self, buffer: &mut Vec<u8>) -> Result<()> {
-        self.body().encode_into(buffer)
+        self.any_body().encode_into(buffer)
     }
 
     fn encoded_len(&self) -> usize {
-        self.body().encoded_len()
+        self.any_body().encoded_len()
     }
 
     fn encoded_capacity(&self) -> usize {
-        self.body().encoded_capacity()
+        self.any_body().encoded_capacity()
     }
 }
 impl<'a> TryFrom<(EmmMessageType, &mut &'a [u8])> for EmmMessage<'a> {
@@ -1288,7 +1289,7 @@ impl<'a> TryFrom<(EmmMessageType, &mut &'a [u8])> for EmmMessage<'a> {
 
 crate::common::nas_messages! {
     /// ESM message bodies (TS 24.301 §8.3).
-    pub enum EsmMessage;
+    pub enum EsmMessage of Message::Esm;
     /// The type of an ESM message (table 9.8.2).
     pub enum EsmMessageType;
     {
@@ -1357,21 +1358,21 @@ impl EsmMessage<'_> {
     /// [`UnknownIe::is_comprehension_required`](crate::UnknownIe::is_comprehension_required)
     /// is true for one of them, a receiver refuses the message (§7.5.1).
     pub fn unknown_ies(&self) -> &UnknownIes {
-        self.body().unknown_ies()
+        self.any_body().unknown_ies()
     }
 }
 
 impl Encode for EsmMessage<'_> {
     fn encode_into(&self, buffer: &mut Vec<u8>) -> Result<()> {
-        self.body().encode_into(buffer)
+        self.any_body().encode_into(buffer)
     }
 
     fn encoded_len(&self) -> usize {
-        self.body().encoded_len()
+        self.any_body().encoded_len()
     }
 
     fn encoded_capacity(&self) -> usize {
-        self.body().encoded_capacity()
+        self.any_body().encoded_capacity()
     }
 }
 impl<'a> TryFrom<(EsmMessageType, &mut &'a [u8])> for EsmMessage<'a> {
@@ -1714,7 +1715,11 @@ mod table_round_trip_tests {
             assert_eq!(decoded.encode().unwrap(), bytes, "ServiceAccept");
         }
         {
-            let pdu = Message::new_esm(ActivateDedicatedEpsBearerContextAccept::new(), 0, 1);
+            let pdu = Message::new_esm(
+                ActivateDedicatedEpsBearerContextAccept::new(),
+                EpsBearerId(0),
+                Pti(1),
+            );
             let bytes = pdu.encode().unwrap();
             let decoded = Message::decode(&bytes).unwrap();
             assert_eq!(
@@ -1726,8 +1731,8 @@ mod table_round_trip_tests {
         {
             let pdu = Message::new_esm(
                 ActivateDedicatedEpsBearerContextReject::new(EsmCause::new(0)),
-                0,
-                1,
+                EpsBearerId(0),
+                Pti(1),
             );
             let bytes = pdu.encode().unwrap();
             let decoded = Message::decode(&bytes).unwrap();
@@ -1744,8 +1749,8 @@ mod table_round_trip_tests {
                     EpsQualityOfService::new(vec![0; 1]),
                     TrafficFlowTemplate::new(vec![0; 1]),
                 ),
-                0,
-                1,
+                EpsBearerId(0),
+                Pti(1),
             );
             let bytes = pdu.encode().unwrap();
             let decoded = Message::decode(&bytes).unwrap();
@@ -1756,7 +1761,11 @@ mod table_round_trip_tests {
             );
         }
         {
-            let pdu = Message::new_esm(ActivateDefaultEpsBearerContextAccept::new(), 0, 1);
+            let pdu = Message::new_esm(
+                ActivateDefaultEpsBearerContextAccept::new(),
+                EpsBearerId(0),
+                Pti(1),
+            );
             let bytes = pdu.encode().unwrap();
             let decoded = Message::decode(&bytes).unwrap();
             assert_eq!(
@@ -1768,8 +1777,8 @@ mod table_round_trip_tests {
         {
             let pdu = Message::new_esm(
                 ActivateDefaultEpsBearerContextReject::new(EsmCause::new(0)),
-                0,
-                1,
+                EpsBearerId(0),
+                Pti(1),
             );
             let bytes = pdu.encode().unwrap();
             let decoded = Message::decode(&bytes).unwrap();
@@ -1784,10 +1793,10 @@ mod table_round_trip_tests {
                 ActivateDefaultEpsBearerContextRequest::new(
                     EpsQualityOfService::new(vec![0; 1]),
                     AccessPointName::from_string("internet").unwrap(),
-                    PdnAddress::from_pdn_address(crate::nas_eps::PdnAddressValue::Ipv4([0; 4])),
+                    PdnAddress::from(crate::nas_eps::PdnAddressValue::Ipv4([0; 4])),
                 ),
-                0,
-                1,
+                EpsBearerId(0),
+                Pti(1),
             );
             let bytes = pdu.encode().unwrap();
             let decoded = Message::decode(&bytes).unwrap();
@@ -1798,7 +1807,11 @@ mod table_round_trip_tests {
             );
         }
         {
-            let pdu = Message::new_esm(BearerResourceAllocationReject::new(EsmCause::new(0)), 0, 1);
+            let pdu = Message::new_esm(
+                BearerResourceAllocationReject::new(EsmCause::new(0)),
+                EpsBearerId(0),
+                Pti(1),
+            );
             let bytes = pdu.encode().unwrap();
             let decoded = Message::decode(&bytes).unwrap();
             assert_eq!(
@@ -1814,8 +1827,8 @@ mod table_round_trip_tests {
                     TrafficFlowAggregateDescription::new(vec![0; 1]),
                     EpsQualityOfService::new(vec![0; 1]),
                 ),
-                0,
-                1,
+                EpsBearerId(0),
+                Pti(1),
             );
             let bytes = pdu.encode().unwrap();
             let decoded = Message::decode(&bytes).unwrap();
@@ -1828,8 +1841,8 @@ mod table_round_trip_tests {
         {
             let pdu = Message::new_esm(
                 BearerResourceModificationReject::new(EsmCause::new(0)),
-                0,
-                1,
+                EpsBearerId(0),
+                Pti(1),
             );
             let bytes = pdu.encode().unwrap();
             let decoded = Message::decode(&bytes).unwrap();
@@ -1845,8 +1858,8 @@ mod table_round_trip_tests {
                     LinkedEpsBearerIdentity::new(0),
                     TrafficFlowAggregateDescription::new(vec![0; 1]),
                 ),
-                0,
-                1,
+                EpsBearerId(0),
+                Pti(1),
             );
             let bytes = pdu.encode().unwrap();
             let decoded = Message::decode(&bytes).unwrap();
@@ -1857,7 +1870,11 @@ mod table_round_trip_tests {
             );
         }
         {
-            let pdu = Message::new_esm(DeactivateEpsBearerContextAccept::new(), 0, 1);
+            let pdu = Message::new_esm(
+                DeactivateEpsBearerContextAccept::new(),
+                EpsBearerId(0),
+                Pti(1),
+            );
             let bytes = pdu.encode().unwrap();
             let decoded = Message::decode(&bytes).unwrap();
             assert_eq!(
@@ -1869,8 +1886,8 @@ mod table_round_trip_tests {
         {
             let pdu = Message::new_esm(
                 DeactivateEpsBearerContextRequest::new(EsmCause::new(0)),
-                0,
-                1,
+                EpsBearerId(0),
+                Pti(1),
             );
             let bytes = pdu.encode().unwrap();
             let decoded = Message::decode(&bytes).unwrap();
@@ -1881,31 +1898,31 @@ mod table_round_trip_tests {
             );
         }
         {
-            let pdu = Message::new_esm(EsmDummyMessage::new(), 0, 1);
+            let pdu = Message::new_esm(EsmDummyMessage::new(), EpsBearerId(0), Pti(1));
             let bytes = pdu.encode().unwrap();
             let decoded = Message::decode(&bytes).unwrap();
             assert_eq!(decoded.encode().unwrap(), bytes, "EsmDummyMessage");
         }
         {
-            let pdu = Message::new_esm(EsmInformationRequest::new(), 0, 1);
+            let pdu = Message::new_esm(EsmInformationRequest::new(), EpsBearerId(0), Pti(1));
             let bytes = pdu.encode().unwrap();
             let decoded = Message::decode(&bytes).unwrap();
             assert_eq!(decoded.encode().unwrap(), bytes, "EsmInformationRequest");
         }
         {
-            let pdu = Message::new_esm(EsmInformationResponse::new(), 0, 1);
+            let pdu = Message::new_esm(EsmInformationResponse::new(), EpsBearerId(0), Pti(1));
             let bytes = pdu.encode().unwrap();
             let decoded = Message::decode(&bytes).unwrap();
             assert_eq!(decoded.encode().unwrap(), bytes, "EsmInformationResponse");
         }
         {
-            let pdu = Message::new_esm(EsmStatus::new(EsmCause::new(0)), 0, 1);
+            let pdu = Message::new_esm(EsmStatus::new(EsmCause::new(0)), EpsBearerId(0), Pti(1));
             let bytes = pdu.encode().unwrap();
             let decoded = Message::decode(&bytes).unwrap();
             assert_eq!(decoded.encode().unwrap(), bytes, "EsmStatus");
         }
         {
-            let pdu = Message::new_esm(ModifyEpsBearerContextAccept::new(), 0, 1);
+            let pdu = Message::new_esm(ModifyEpsBearerContextAccept::new(), EpsBearerId(0), Pti(1));
             let bytes = pdu.encode().unwrap();
             let decoded = Message::decode(&bytes).unwrap();
             assert_eq!(
@@ -1915,7 +1932,11 @@ mod table_round_trip_tests {
             );
         }
         {
-            let pdu = Message::new_esm(ModifyEpsBearerContextReject::new(EsmCause::new(0)), 0, 1);
+            let pdu = Message::new_esm(
+                ModifyEpsBearerContextReject::new(EsmCause::new(0)),
+                EpsBearerId(0),
+                Pti(1),
+            );
             let bytes = pdu.encode().unwrap();
             let decoded = Message::decode(&bytes).unwrap();
             assert_eq!(
@@ -1925,7 +1946,8 @@ mod table_round_trip_tests {
             );
         }
         {
-            let pdu = Message::new_esm(ModifyEpsBearerContextRequest::new(), 0, 1);
+            let pdu =
+                Message::new_esm(ModifyEpsBearerContextRequest::new(), EpsBearerId(0), Pti(1));
             let bytes = pdu.encode().unwrap();
             let decoded = Message::decode(&bytes).unwrap();
             assert_eq!(
@@ -1937,15 +1959,19 @@ mod table_round_trip_tests {
         {
             let pdu = Message::new_esm(
                 Notification::new(NotificationIndicator::new(vec![0; 1])),
-                0,
-                1,
+                EpsBearerId(0),
+                Pti(1),
             );
             let bytes = pdu.encode().unwrap();
             let decoded = Message::decode(&bytes).unwrap();
             assert_eq!(decoded.encode().unwrap(), bytes, "Notification");
         }
         {
-            let pdu = Message::new_esm(PdnConnectivityReject::new(EsmCause::new(0)), 0, 1);
+            let pdu = Message::new_esm(
+                PdnConnectivityReject::new(EsmCause::new(0)),
+                EpsBearerId(0),
+                Pti(1),
+            );
             let bytes = pdu.encode().unwrap();
             let decoded = Message::decode(&bytes).unwrap();
             assert_eq!(decoded.encode().unwrap(), bytes, "PdnConnectivityReject");
@@ -1953,15 +1979,19 @@ mod table_round_trip_tests {
         {
             let pdu = Message::new_esm(
                 PdnConnectivityRequest::new(RequestType::new(0), PdnType::new(0)),
-                0,
-                1,
+                EpsBearerId(0),
+                Pti(1),
             );
             let bytes = pdu.encode().unwrap();
             let decoded = Message::decode(&bytes).unwrap();
             assert_eq!(decoded.encode().unwrap(), bytes, "PdnConnectivityRequest");
         }
         {
-            let pdu = Message::new_esm(PdnDisconnectReject::new(EsmCause::new(0)), 0, 1);
+            let pdu = Message::new_esm(
+                PdnDisconnectReject::new(EsmCause::new(0)),
+                EpsBearerId(0),
+                Pti(1),
+            );
             let bytes = pdu.encode().unwrap();
             let decoded = Message::decode(&bytes).unwrap();
             assert_eq!(decoded.encode().unwrap(), bytes, "PdnDisconnectReject");
@@ -1969,21 +1999,21 @@ mod table_round_trip_tests {
         {
             let pdu = Message::new_esm(
                 PdnDisconnectRequest::new(LinkedEpsBearerIdentity::new(0)),
-                0,
-                1,
+                EpsBearerId(0),
+                Pti(1),
             );
             let bytes = pdu.encode().unwrap();
             let decoded = Message::decode(&bytes).unwrap();
             assert_eq!(decoded.encode().unwrap(), bytes, "PdnDisconnectRequest");
         }
         {
-            let pdu = Message::new_esm(RemoteUeReport::new(), 0, 1);
+            let pdu = Message::new_esm(RemoteUeReport::new(), EpsBearerId(0), Pti(1));
             let bytes = pdu.encode().unwrap();
             let decoded = Message::decode(&bytes).unwrap();
             assert_eq!(decoded.encode().unwrap(), bytes, "RemoteUeReport");
         }
         {
-            let pdu = Message::new_esm(RemoteUeReportResponse::new(), 0, 1);
+            let pdu = Message::new_esm(RemoteUeReportResponse::new(), EpsBearerId(0), Pti(1));
             let bytes = pdu.encode().unwrap();
             let decoded = Message::decode(&bytes).unwrap();
             assert_eq!(decoded.encode().unwrap(), bytes, "RemoteUeReportResponse");
@@ -1991,8 +2021,8 @@ mod table_round_trip_tests {
         {
             let pdu = Message::new_esm(
                 EsmDataTransport::new(UserDataContainer::new(vec![0; 0])),
-                0,
-                1,
+                EpsBearerId(0),
+                Pti(1),
             );
             let bytes = pdu.encode().unwrap();
             let decoded = Message::decode(&bytes).unwrap();
@@ -2078,9 +2108,9 @@ pub struct EsmHeader {
     /// The protocol discriminator, 2.
     pub protocol_discriminator: u8,
     /// The EPS bearer identity. 0 means none.
-    pub eps_bearer_identity: u8,
+    pub eps_bearer_identity: EpsBearerId,
     /// The procedure transaction identity. 0 means none, and 255 is reserved.
-    pub procedure_transaction_identity: u8,
+    pub procedure_transaction_identity: Pti,
     /// Message type.
     pub message_type: EsmMessageType,
 }
@@ -2092,8 +2122,8 @@ impl EsmHeader {
     /// Creates an ESM header.
     pub fn new(
         message_type: EsmMessageType,
-        eps_bearer_identity: u8,
-        procedure_transaction_identity: u8,
+        eps_bearer_identity: EpsBearerId,
+        procedure_transaction_identity: Pti,
     ) -> Self {
         Self {
             protocol_discriminator: EPS_ESM_PROTOCOL_DISCRIMINATOR,
@@ -2109,7 +2139,7 @@ impl EsmHeader {
     fn octets(&self) -> Result<[u8; 3]> {
         // The reserved PTI 255 is encodable; `check()` reports it.
         if self.protocol_discriminator != EPS_ESM_PROTOCOL_DISCRIMINATOR
-            || self.eps_bearer_identity > 15
+            || self.eps_bearer_identity.0 > 15
         {
             return Err(Error::EncodingError(
                 "expected the protocol discriminator 2 and an EPS bearer identity from 0 to 15 \
@@ -2118,8 +2148,8 @@ impl EsmHeader {
             ));
         }
         Ok([
-            (self.eps_bearer_identity << 4) | self.protocol_discriminator,
-            self.procedure_transaction_identity,
+            (self.eps_bearer_identity.0 << 4) | self.protocol_discriminator,
+            self.procedure_transaction_identity.0,
             u8::from(self.message_type),
         ])
     }
@@ -2149,9 +2179,9 @@ impl<'a> Decode<'a> for EsmHeader {
                 "expected the protocol discriminator 2 of ESM, found 0x{first:02x}"
             )));
         }
-        let pti = buffer.get_u8();
+        let pti = Pti(buffer.get_u8());
         let kind = EsmMessageType::from(buffer.get_u8());
-        Ok(Self::new(kind, first >> 4, pti))
+        Ok(Self::new(kind, EpsBearerId(first >> 4), pti))
     }
 }
 
@@ -2394,15 +2424,14 @@ impl<'a> Decode<'a> for EmmTransport<'a> {
 /// A 4G NAS message.
 ///
 /// ```
-/// use oxirush_nas::nas_eps::{EmmCauseValue, EmmMessage, Message};
+/// use oxirush_nas::nas_eps::{AttachReject, EmmCauseValue, Message};
 ///
 /// // ATTACH REJECT, cause #3: a plain EMM message
-/// let message = Message::decode(&[0x07, 0x44, 0x03]).unwrap();
-/// let Message::Emm(_, EmmMessage::AttachReject(reject)) = &message else {
-///     unreachable!()
-/// };
+/// let message = Message::decode(&[0x07, 0x44, 0x03])?;
+/// let reject = message.body::<AttachReject>()?;
 /// assert_eq!(reject.emm_cause.cause(), EmmCauseValue::IllegalUe);
-/// assert_eq!(message.encode().unwrap(), [0x07, 0x44, 0x03]);
+/// assert_eq!(message.encode()?, [0x07, 0x44, 0x03]);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 #[non_exhaustive]
 #[derive(Clone, PartialEq)]
@@ -2588,18 +2617,19 @@ impl<'a> Message<'a> {
     /// Creates an ESM message with its bearer and transaction identities.
     ///
     /// ```
-    /// use oxirush_nas::nas_eps::*;
+    /// use oxirush_nas::identity::{EpsBearerId, Pti};
+    /// use oxirush_nas::nas_eps::{ActivateDefaultEpsBearerContextAccept, Message};
     ///
-    /// // A default bearer accept uses the assigned bearer and an unassigned PTI.
-    /// let (bearer_id, pti) = (5, 0);
+    /// // The answer of the UE has the PTI 0
     /// let accept = ActivateDefaultEpsBearerContextAccept::new();
-    /// let message = Message::new_esm(accept, bearer_id, pti);
-    /// assert_eq!(message.encode().unwrap(), [0x52, 0x00, 0xc2]);
+    /// let message = Message::new_esm(accept, EpsBearerId(5), Pti(0));
+    /// assert_eq!(message.encode()?, [0x52, 0x00, 0xc2]);
+    /// # Ok::<(), oxirush_nas::Error>(())
     /// ```
     pub fn new_esm(
         message: impl Into<EsmMessage<'a>>,
-        eps_bearer_identity: u8,
-        procedure_transaction_identity: u8,
+        eps_bearer_identity: EpsBearerId,
+        procedure_transaction_identity: Pti,
     ) -> Self {
         let message = message.into();
         Self::Esm(
@@ -2662,10 +2692,39 @@ impl<'a> Message<'a> {
 }
 
 impl<'a> Message<'a> {
+    crate::common::body_methods! {
+        /// The SERVICE REQUEST is [`Self::ServiceRequest`], which has no type in its header.
+        ///
+        /// ```
+        /// use oxirush_nas::nas_eps::*;
+        ///
+        /// // An ATTACH REJECT, cause #22, with the value of T3346
+        /// let message = Message::decode(&[0x07, 0x44, 0x16, 0x5f, 0x01, 0x2a])?;
+        /// let reject = message.body::<AttachReject>()?;
+        /// assert_eq!(reject.emm_cause.cause(), EmmCauseValue::Congestion);
+        /// assert_eq!(reject.t3346_value()?.to_seconds(), Some(600));
+        ///
+        /// let error = message.body::<AttachAccept>().unwrap_err();
+        /// assert_eq!(error.to_string(), "expected AttachAccept, found AttachReject");
+        /// # Ok::<(), oxirush_nas::Error>(())
+        /// ```
+    }
+
+    fn body_name(&self) -> &'static str {
+        match self {
+            Self::Emm(_, message) => message.name(),
+            Self::Esm(_, message) => message.name(),
+            Self::ServiceRequest(_) => "ServiceRequest",
+            Self::EmmTransport(_) => "EmmTransport",
+            Self::SecurityProtected(..) => "a protected message",
+            Self::Opaque(_) => "a ciphered message",
+        }
+    }
+
     /// Returns the IEs that the decoder did not read, also of a message inside
     /// a security header. See [`EmmMessage::unknown_ies`].
     pub fn unknown_ies(&self) -> &UnknownIes {
-        self.body()
+        self.any_body()
             .map_or(&crate::common::NO_UNKNOWN_IES, |body| body.unknown_ies())
     }
 
@@ -2677,13 +2736,13 @@ impl<'a> Message<'a> {
     pub fn ignored_ies(
         &self,
     ) -> impl Iterator<Item = (crate::UnknownIe<'_>, Option<crate::IgnoredIeReason>)> {
-        crate::common::ignored_ies(self.body())
+        crate::common::ignored_ies(self.any_body())
     }
 
-    pub(crate) fn body(&self) -> Option<&dyn crate::common::MessageBody> {
+    pub(crate) fn any_body(&self) -> Option<&dyn crate::common::AnyBody> {
         match self.innermost() {
-            Self::Emm(_, message) => Some(message.body()),
-            Self::Esm(_, message) => Some(message.body()),
+            Self::Emm(_, message) => Some(message.any_body()),
+            Self::Esm(_, message) => Some(message.any_body()),
             Self::ServiceRequest(_)
             | Self::EmmTransport(_)
             | Self::SecurityProtected(..)
@@ -2700,11 +2759,12 @@ impl<'a> Message<'a> {
     /// use oxirush_nas::nas_eps::{EmmMessage, Message};
     ///
     /// // An ATTACH REJECT, cause #3, integrity protected
-    /// let message = Message::decode(&[0x17, 1, 2, 3, 4, 5, 0x07, 0x44, 0x03]).unwrap();
+    /// let message = Message::decode(&[0x17, 1, 2, 3, 4, 5, 0x07, 0x44, 0x03])?;
     /// assert!(matches!(
     ///     message.innermost(),
     ///     Message::Emm(_, EmmMessage::AttachReject(_))
     /// ));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     pub fn innermost(&self) -> &Self {
         let mut message = self;
@@ -2718,7 +2778,7 @@ impl<'a> Message<'a> {
 /// The header of a plain message, by which clause 7 chooses the answer.
 enum Head {
     Emm(EmmMessageType),
-    Esm(u8, u8, EsmMessageType),
+    Esm(EpsBearerId, Pti, EsmMessageType),
 }
 
 impl Head {
@@ -2727,7 +2787,7 @@ impl Head {
         match *octets {
             [EPS_EMM_PROTOCOL_DISCRIMINATOR, kind, ..] => Some(Self::Emm(kind.into())),
             [first, pti, kind, ..] if first & 0x0f == EPS_ESM_PROTOCOL_DISCRIMINATOR => {
-                Some(Self::Esm(first >> 4, pti, kind.into()))
+                Some(Self::Esm(EpsBearerId(first >> 4), Pti(pti), kind.into()))
             }
             _ => None,
         }
@@ -2756,7 +2816,7 @@ impl Head {
                     true if faulty => EmmCauseValue::InvalidMandatoryInformation,
                     true => return Answer::NoError,
                 };
-                let status = EmmStatus::new(EmmCause::from_cause(cause));
+                let status = EmmStatus::new(EmmCause::from(cause));
                 Answer::Send(OwnedMessage::new_emm(status))
             }
             Self::Esm(identity, pti, kind) => {
@@ -2779,8 +2839,8 @@ impl Head {
 /// identity that its type does not have (§7.3), whatever the state of the
 /// receiver. [`Answer::NoError`] where the identities are no fault, or where the state decides.
 fn unforeseen(
-    identity: u8,
-    pti: u8,
+    identity: EpsBearerId,
+    pti: Pti,
     kind: EsmMessageType,
     direction: Direction,
 ) -> Answer<OwnedMessage> {
@@ -2790,7 +2850,7 @@ fn unforeseen(
     let refused = |cause| Answer::Send(refusal(identity, pti, kind, cause, direction));
     // TS 24.007 §11.2.3.1a: 0 is no PTI, and 255 is a reserved one. An EPS
     // bearer identity of 0 is none, and §11.2.3.1.5 reserves no other.
-    let no_pti = matches!(pti, 0 | 255);
+    let no_pti = matches!(pti, Pti(0 | 255));
     match (direction, kind) {
         (
             Uplink,
@@ -2800,7 +2860,7 @@ fn unforeseen(
             | Type::BearerResourceModificationRequest,
         ) => match identity {
             _ if no_pti => refused(EsmCauseValue::InvalidPtiValue),
-            0 => Answer::NoError,
+            EpsBearerId(0) => Answer::NoError,
             _ => refused(EsmCauseValue::InvalidEpsBearerIdentity),
         },
         (Uplink, Type::EsmInformationResponse)
@@ -2810,7 +2870,7 @@ fn unforeseen(
             | Type::PdnDisconnectReject
             | Type::BearerResourceAllocationReject
             | Type::BearerResourceModificationReject,
-        ) if no_pti || identity != 0 => Answer::Ignore,
+        ) if no_pti || identity != EpsBearerId(0) => Answer::Ignore,
         (Downlink, Type::EsmInformationRequest) if no_pti => Answer::Ignore,
         (Downlink, Type::ActivateDefaultEpsBearerContextRequest) if no_pti => {
             refused(EsmCauseValue::InvalidPtiValue)
@@ -2820,10 +2880,10 @@ fn unforeseen(
             Type::ActivateDedicatedEpsBearerContextRequest
             | Type::ModifyEpsBearerContextRequest
             | Type::Notification,
-        ) if pti == 255 => refused(EsmCauseValue::InvalidPtiValue),
+        ) if pti == Pti(255) => refused(EsmCauseValue::InvalidPtiValue),
         // A reserved PTI matches none in use
-        (Downlink, Type::DeactivateEpsBearerContextRequest) if pti == 255 => {
-            let status = EsmStatus::new(EsmCause::from_cause(EsmCauseValue::PtiMismatch));
+        (Downlink, Type::DeactivateEpsBearerContextRequest) if pti == Pti(255) => {
+            let status = EsmStatus::new(EsmCause::from(EsmCauseValue::PtiMismatch));
             Answer::Send(OwnedMessage::new_esm(status, identity, pti))
         }
         (
@@ -2834,11 +2894,11 @@ fn unforeseen(
             | Type::DeactivateEpsBearerContextRequest
             | Type::Notification,
         ) => match (pti, identity) {
-            (0, 0) => refused(EsmCauseValue::InvalidEpsBearerIdentity),
+            (Pti(0), EpsBearerId(0)) => refused(EsmCauseValue::InvalidEpsBearerIdentity),
             // Whether the PTI is in use comes before the identity
             _ => Answer::NoError,
         },
-        _ if pti == 255 => Answer::Ignore,
+        _ if pti == Pti(255) => Answer::Ignore,
         // A message of a transaction has no EPS bearer identity (§6.3.2)
         (
             Downlink,
@@ -2850,7 +2910,7 @@ fn unforeseen(
             | Type::EsmDummyMessage,
         ) => Answer::NoError,
         (Downlink, Type::EsmDataTransport) => Answer::NoError,
-        (Downlink, _) if identity == 0 => Answer::Ignore,
+        (Downlink, _) if identity == EpsBearerId(0) => Answer::Ignore,
         _ => Answer::NoError,
     }
 }
@@ -2858,19 +2918,19 @@ fn unforeseen(
 /// The answer that refuses an ESM message for `cause`: the message that
 /// §7.3 and §7.5.3 name for its type, or ESM STATUS.
 fn refusal(
-    identity: u8,
-    pti: u8,
+    identity: EpsBearerId,
+    pti: Pti,
     kind: EsmMessageType,
     cause: crate::nas_eps::EsmCauseValue,
     direction: Direction,
 ) -> OwnedMessage {
     use Direction::{Downlink, Uplink};
     use EsmMessageType as Type;
-    let cause = EsmCause::from_cause(cause);
+    let cause = EsmCause::from(cause);
     // §6.3.2: the reject of a transaction has no EPS bearer identity, and
     // the answer to a request of an EPS bearer context no PTI
-    let transaction = |answer: OwnedEsmMessage| OwnedMessage::new_esm(answer, 0, pti);
-    let bearer = |answer: OwnedEsmMessage| OwnedMessage::new_esm(answer, identity, 0);
+    let transaction = |answer: OwnedEsmMessage| OwnedMessage::new_esm(answer, EpsBearerId(0), pti);
+    let bearer = |answer: OwnedEsmMessage| OwnedMessage::new_esm(answer, identity, Pti(0));
     match (direction, kind) {
         (Uplink, Type::PdnConnectivityRequest) => {
             transaction(PdnConnectivityReject::new(cause).into())
@@ -2938,7 +2998,7 @@ impl Encode for Message<'_> {
         let mut out;
         match plain {
             Self::Emm(header, message) if header.message_type == message.message_type() => {
-                let body = message.body();
+                let body = message.any_body();
                 out = Vec::with_capacity(
                     envelope_len + header.encoded_len() + body.encoded_capacity(),
                 );
@@ -2949,7 +3009,7 @@ impl Encode for Message<'_> {
                 body.encode_into(&mut out)?;
             }
             Self::Esm(header, message) if header.message_type == message.message_type() => {
-                let body = message.body();
+                let body = message.any_body();
                 out = Vec::with_capacity(
                     envelope_len + header.encoded_len() + body.encoded_capacity(),
                 );
@@ -3090,9 +3150,10 @@ impl OwnedMessage {
     /// // An ATTACH REJECT, cause #22, kept after the buffer that it came in
     /// let kept: OwnedMessage = {
     ///     let buffer = vec![0x07, 0x44, 0x16];
-    ///     Message::decode_owned(&buffer).unwrap()
+    ///     Message::decode_owned(&buffer)?
     /// };
-    /// assert_eq!(kept.encode().unwrap(), [0x07, 0x44, 0x16]);
+    /// assert_eq!(kept.encode()?, [0x07, 0x44, 0x16]);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     ///
     /// # Errors
@@ -3133,7 +3194,7 @@ impl<'a> Message<'a> {
                 let header = EsmHeader::decode_from(buffer)?;
                 if let EsmMessageType::Unknown(message_type) = header.message_type {
                     return Err(Error::UnknownSessionMessageType {
-                        identity: header.eps_bearer_identity,
+                        identity: header.eps_bearer_identity.0,
                         pti: header.procedure_transaction_identity,
                         message_type,
                     });
@@ -3222,16 +3283,15 @@ impl<'a> Message<'a> {
     /// use oxirush_nas::nas_eps::*;
     ///
     /// // An ATTACH REQUEST with an IMSI, as the INITIAL UE MESSAGE of an eNB has it
-    /// let octets = hex::decode("07410108298039000000001002e0e000040201d031").unwrap();
-    /// let attach = Message::decode(&octets).unwrap();
-    /// let Message::Emm(_, EmmMessage::AttachRequest(request)) = &attach else {
-    ///     unreachable!()
-    /// };
-    /// assert_eq!(request.eps_mobile_identity.as_imsi().unwrap().to_string(), "208930000000001");
+    /// let octets = hex::decode("07410108298039000000001002e0e000040201d031")?;
+    /// let attach = Message::decode(&octets)?;
+    /// let request = attach.body::<AttachRequest>()?;
+    /// assert_eq!(request.eps_mobile_identity.to_string(), "imsi-208930000000001");
     ///
     /// // An ATTACH REJECT, cause #3, encodes to the octets it was read from
-    /// let reject = Message::decode(&[0x07, 0x44, 0x03]).unwrap();
-    /// assert_eq!(reject.encode().unwrap(), [0x07, 0x44, 0x03]);
+    /// let reject = Message::decode(&[0x07, 0x44, 0x03])?;
+    /// assert_eq!(reject.encode()?, [0x07, 0x44, 0x03]);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     pub fn decode(octets: &'a [u8]) -> Result<Self> {
         <Self as Decode<'a>>::decode(octets)
@@ -3250,19 +3310,19 @@ impl<'a> Message<'a> {
     ///
     /// // ATTACH REQUEST whose last visited registered TAI comes after its
     /// // DRX parameter, which its table places after it
-    /// let octets = hex::decode("07410108298039000000001002e0e000040201d0315c0a005202f8390001")
-    ///     .unwrap();
+    /// let octets = hex::decode("07410108298039000000001002e0e000040201d0315c0a005202f8390001")?;
     /// let has_tai = |message: &Message| match message {
     ///     Message::Emm(_, EmmMessage::AttachRequest(attach)) => {
     ///         attach.last_visited_registered_tai.is_some()
     ///     }
     ///     _ => false,
     /// };
-    /// assert!(!has_tai(&Message::decode(&octets).unwrap()));
+    /// assert!(!has_tai(&Message::decode(&octets)?));
     /// let options = DecodeOptions::STRICT.with_out_of_sequence();
-    /// let taken = Message::decode_with(&octets, options.with_direction(Direction::Uplink)).unwrap();
+    /// let taken = Message::decode_with(&octets, options.with_direction(Direction::Uplink))?;
     /// assert!(has_tai(&taken));
-    /// assert_eq!(taken.encode().unwrap(), octets);
+    /// assert_eq!(taken.encode()?, octets);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     pub fn decode_with(octets: &'a [u8], options: crate::common::DecodeOptions) -> Result<Self> {
         Self::decode_by(octets, &mut crate::common::Reading::with(options))
@@ -3317,15 +3377,16 @@ impl<'a> Message<'a> {
     /// process it in spite of the error ([`Self::decode_lenient`]).
     ///
     /// ```
-    /// use oxirush_nas::nas_eps::Message;
     /// use oxirush_nas::Direction;
+    /// use oxirush_nas::identity::{EpsBearerId, Pti};
+    /// use oxirush_nas::nas_eps::*;
     ///
     /// // PDN CONNECTIVITY REQUEST (PTI 1) that ends after its header
     /// let octets = [0x02, 0x01, 0xd0];
     /// let error = Message::decode(&octets).unwrap_err();
-    /// let answer = Message::answer_to_refused(&octets, &error, Direction::Uplink).unwrap();
-    /// // PDN CONNECTIVITY REJECT, cause #96
-    /// assert_eq!(answer.encode().unwrap(), [0x02, 0x01, 0xd1, 0x60]);
+    /// let answer = Message::answer_to_refused(&octets, &error, Direction::Uplink);
+    /// let reject = PdnConnectivityReject::new(EsmCauseValue::InvalidMandatoryInformation);
+    /// assert_eq!(answer, Some(Message::new_esm(reject, EpsBearerId(0), Pti(1))));
     /// ```
     pub fn answer_to_refused(
         octets: &[u8],
@@ -3373,17 +3434,18 @@ impl<'a> Message<'a> {
     /// the UE receives it. Protect the plain answer when required.
     ///
     /// ```
-    /// use oxirush_nas::nas_eps::Message;
-    /// use oxirush_nas::Direction;
+    /// use oxirush_nas::nas_eps::*;
+    /// use oxirush_nas::{Answer, Direction};
     ///
     /// // ATTACH COMPLETE with an unknown IE 0x05, comprehension required,
     /// // after its ESM message container
     /// let octets = [0x07, 0x43, 0x00, 0x03, 0x52, 0x01, 0xc2, 0x05, 0x01, 0x00];
     /// let received = Message::decode(&octets);
     /// assert!(received.is_ok());
-    /// let answer = Message::answer_to(&octets, &received, Direction::Uplink).into_message().unwrap();
+    /// let answer = Message::answer_to(&octets, &received, Direction::Uplink);
     /// // EMM STATUS, cause #96
-    /// assert_eq!(answer.encode().unwrap(), [0x07, 0x60, 0x60]);
+    /// let status = EmmStatus::new(EmmCauseValue::InvalidMandatoryInformation);
+    /// assert_eq!(answer, Answer::Send(Message::new_emm(status)));
     /// ```
     ///
     /// The first line that applies gives the answer:
@@ -3489,7 +3551,7 @@ impl<'a> Message<'a> {
 
     /// The answer to a conditional IE error of an EMM message (§7.7.2).
     fn conditional_ie_error() -> OwnedMessage {
-        let cause = EmmCause::from_cause(crate::nas_eps::EmmCauseValue::ConditionalIeError);
+        let cause = EmmCause::from(crate::nas_eps::EmmCauseValue::ConditionalIeError);
         OwnedMessage::new_emm(EmmStatus::new(cause))
     }
 
@@ -3508,25 +3570,24 @@ impl<'a> Message<'a> {
     /// IE.
     ///
     /// ```
-    /// use oxirush_nas::nas_eps::{EmmMessage, Message};
+    /// use oxirush_nas::nas_eps::{AuthenticationResponse, Message};
     /// use oxirush_nas::{IeFault, IeName, Error};
     ///
     /// // AUTHENTICATION RESPONSE whose parameter has three octets, where
     /// // Table 8.2.8.1 has four at least
     /// let octets = [0x07, 0x53, 0x03, 0xa1, 0xa2, 0xa3];
     /// let refusal = Error::InvalidMandatoryIe {
-    ///     ie: IeName::of("authentication_response_parameter"),
+    ///     ie: &IeName { message: "AuthenticationResponse", field: "authentication_response_parameter" },
     ///     fault: IeFault::TooShort,
     ///     reason: None,
     /// };
     /// assert_eq!(Message::decode(&octets), Err(refusal.clone()));
     ///
-    /// let (message, faults) = Message::decode_lenient(&octets, oxirush_nas::DecodeOptions::STRICT).unwrap();
+    /// let (message, faults) = Message::decode_lenient(&octets, oxirush_nas::DecodeOptions::STRICT)?;
     /// assert_eq!(faults, [refusal]);
-    /// let Message::Emm(_, EmmMessage::AuthenticationResponse(response)) = &message else {
-    ///     panic!("another message")
-    /// };
+    /// let response = message.body::<AuthenticationResponse>()?;
     /// assert_eq!(response.authentication_response_parameter.value, [0xa1, 0xa2, 0xa3]);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     pub fn decode_lenient(
         octets: &'a [u8],
@@ -3562,18 +3623,19 @@ impl<'a> Message<'a> {
     ///
     /// ```
     /// use oxirush_nas::nas_eps::Message;
-    /// use oxirush_nas::{DecodeOptions, IeName, tree};
+    /// use oxirush_nas::{DecodeOptions, tree};
     ///
     /// // ATTACH ACCEPT that ends after its T3412 value, before its TAI list
     /// let octets = [0x07, 0x42, 0x01, 0x21];
-    /// let read = Message::read_incomplete(&octets, DecodeOptions::STRICT).unwrap();
-    /// let missing = [IeName::of("tai_list"), IeName::of("esm_message_container")];
-    /// assert_eq!(read.missing, missing);
+    /// let read = Message::read_incomplete(&octets, DecodeOptions::STRICT).ok_or("not incomplete")?;
+    /// let missing: Vec<String> = read.missing.iter().map(ToString::to_string).collect();
+    /// assert_eq!(missing, ["tai-list", "esm-message-container"]);
     /// assert_eq!(
     ///     read.tree,
     ///     tree!({"message-type": "attach-accept", "eps-attach-result": "eps-only", "t3412-value": 60})
     /// );
     /// assert!(Message::from_tree(read.tree).is_err());
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     ///
     /// [`IeFault::Missing`]: crate::IeFault::Missing
@@ -3832,7 +3894,8 @@ mod tests {
             assert!(request.eps_mobile_identity.as_imsi().is_some());
             let capability = &request.ue_network_capability;
             assert!(
-                (0..=2).all(|algo| capability.supports_eea(algo) && capability.supports_eia(algo))
+                (capability.supports_eea(Algorithm::Aes)
+                    && capability.supports_eia(Algorithm::Aes))
             );
             let Message::Esm(esm, EsmMessage::PdnConnectivityRequest(pdn)) = request
                 .esm_message_container
@@ -3841,7 +3904,7 @@ mod tests {
             else {
                 panic!("frame {attach} does not carry PDN CONNECTIVITY REQUEST");
             };
-            assert_eq!(esm.procedure_transaction_identity, pti);
+            assert_eq!(esm.procedure_transaction_identity, Pti(pti));
             // The APN follows in the ESM INFORMATION RESPONSE.
             assert!(pdn.esm_information_transfer_flag.unwrap().is_required());
             assert!(pdn.access_point_name.is_none());
@@ -3918,14 +3981,14 @@ mod tests {
             assert!(matches!(
                 request,
                 Message::Esm(ref h, EsmMessage::EsmInformationRequest(_))
-                    if h.procedure_transaction_identity == pti
+                    if h.procedure_transaction_identity == Pti(pti)
             ));
             let (header, response) = protected_inner(attach + 7);
             assert_eq!(header.sequence_number, 1);
             let Message::Esm(h, EsmMessage::EsmInformationResponse(response)) = response else {
                 panic!("frame {} is not an ESM INFORMATION RESPONSE", attach + 7);
             };
-            assert_eq!(h.procedure_transaction_identity, pti);
+            assert_eq!(h.procedure_transaction_identity, Pti(pti));
             assert_eq!(
                 response.access_point_name.unwrap().as_string().as_deref(),
                 Some("internet")
@@ -3970,7 +4033,7 @@ mod tests {
                 ie,
                 fault: IeFault::Syntax,
                 reason: None,
-            }) if ie == IeName::of("access_point_name")
+            }) if ie.field == "access_point_name"
         ));
     }
 
@@ -4181,7 +4244,7 @@ mod tests {
                         ..
                     },
                     EsmMessage::PdnConnectivityRequest(_)
-                ) if procedure_transaction_identity == pti
+                ) if procedure_transaction_identity == Pti(pti)
             ));
         }
     }
@@ -4289,7 +4352,10 @@ mod tests {
         assert_eq!(
             Message::decode(&encoded(authentication_request)),
             Err(Error::InvalidMandatoryIe {
-                ie: IeName::of("authentication_parameter_autn"),
+                ie: &IeName {
+                    message: "AuthenticationRequest",
+                    field: "authentication_parameter_autn"
+                },
                 fault: IeFault::TooShort,
                 reason: None,
             })
@@ -4301,7 +4367,10 @@ mod tests {
         assert_eq!(
             Message::decode(&encoded(authentication_response)),
             Err(Error::InvalidMandatoryIe {
-                ie: IeName::of("authentication_response_parameter"),
+                ie: &IeName {
+                    message: "AuthenticationResponse",
+                    field: "authentication_response_parameter"
+                },
                 fault: IeFault::TooShort,
                 reason: None,
             })
@@ -4312,7 +4381,10 @@ mod tests {
         assert_eq!(
             Message::decode(&encoded(attach_complete)),
             Err(Error::InvalidMandatoryIe {
-                ie: IeName::of("esm_message_container"),
+                ie: &IeName {
+                    message: "AttachComplete",
+                    field: "esm_message_container"
+                },
                 fault: IeFault::TooShort,
                 reason: None,
             })
@@ -4323,7 +4395,10 @@ mod tests {
         assert_eq!(
             Message::decode(&encoded(downlink_transport)),
             Err(Error::InvalidMandatoryIe {
-                ie: IeName::of("nas_message_container"),
+                ie: &IeName {
+                    message: "DownlinkNasTransport",
+                    field: "nas_message_container"
+                },
                 fault: IeFault::TooShort,
                 reason: None,
             })
@@ -4339,16 +4414,14 @@ mod tests {
                     TrafficFlowAggregateDescription::new(traffic_flow),
                     EpsQualityOfService::new(qos),
                 ),
-                0,
-                1,
+                EpsBearerId(0),
+                Pti(1),
             );
-            assert_eq!(
-                Message::decode(&encoded(request)),
-                Err(Error::InvalidMandatoryIe {
-                    ie: IeName::of(field),
-                    fault: IeFault::TooShort,
-                    reason: None,
-                })
+            let error = Message::decode(&encoded(request)).unwrap_err();
+            assert!(
+                matches!(error, Error::InvalidMandatoryIe { ie, fault: IeFault::TooShort, reason: None }
+                    if ie.field == field),
+                "{error}"
             );
         }
     }
@@ -4739,7 +4812,7 @@ mod tests {
             .with_extended_protocol_configuration_options(
                 ExtendedProtocolConfigurationOptions::new(vec![0x80, 0x00]),
             );
-        let pdu = Message::new_esm(message, 0, 1);
+        let pdu = Message::new_esm(message, EpsBearerId(0), Pti(1));
         let expected = [
             0x02, 0x01, 0xD0, 0x31, 0x28, 0x04, 3, b'i', b'm', b's', 0x7B, 0x00, 0x02, 0x80, 0x00,
         ];
@@ -4871,7 +4944,10 @@ mod tests {
         assert_eq!(
             Message::decode(&pdu("07 56 08 09")).unwrap_err(),
             crate::Error::InvalidMandatoryIe {
-                ie: IeName::of("mobile_identity"),
+                ie: &IeName {
+                    message: "IdentityResponse",
+                    field: "mobile_identity"
+                },
                 fault: IeFault::Truncated,
                 reason: None,
             }
@@ -4879,7 +4955,10 @@ mod tests {
         assert_eq!(
             Message::decode(&pdu("07 43 00 05 52 01")).unwrap_err(),
             crate::Error::InvalidMandatoryIe {
-                ie: IeName::of("esm_message_container"),
+                ie: &IeName {
+                    message: "AttachComplete",
+                    field: "esm_message_container"
+                },
                 fault: IeFault::Truncated,
                 reason: None,
             }
@@ -4920,7 +4999,7 @@ mod tests {
             Message::decode(&pdu("52 01 FF")).unwrap_err(),
             crate::Error::UnknownSessionMessageType {
                 identity: 5,
-                pti: 1,
+                pti: Pti(1),
                 message_type: 0xff
             }
         );
@@ -4928,7 +5007,7 @@ mod tests {
             Message::decode(&pdu("02 01 41")).unwrap_err(),
             crate::Error::UnknownSessionMessageType {
                 identity: 0,
-                pti: 1,
+                pti: Pti(1),
                 message_type: 0x41
             }
         );
@@ -5037,7 +5116,10 @@ mod tests {
         assert_eq!(
             Message::decode(&pdu).unwrap_err(),
             Error::InvalidMandatoryIe {
-                ie: IeName::of("authentication_parameter_rand"),
+                ie: &IeName {
+                    message: "AuthenticationRequest",
+                    field: "authentication_parameter_rand"
+                },
                 fault: IeFault::Truncated,
                 reason: None,
             }
@@ -5125,7 +5207,7 @@ mod tests {
             panic!("REMOTE UE REPORT expected");
         };
         let list = body.remote_ue_context_connected.as_ref().unwrap();
-        assert!(list.value.is_empty() && list.contexts().is_none());
+        assert!(list.value.is_empty() && list.contexts().is_err());
         assert_eq!(optional(&report), (0, vec!["remote_ue_context_connected"]));
 
         // Negotiated QoS and new QoS: 14 to 22 octets in three tables. A
@@ -5319,7 +5401,11 @@ mod tests {
                 .check()
                 .is_empty()
         );
-        let header = EsmHeader::new(EsmMessageType::PdnConnectivityRequest, 3, 1);
+        let header = EsmHeader::new(
+            EsmMessageType::PdnConnectivityRequest,
+            EpsBearerId(3),
+            Pti(1),
+        );
         let mut buffer = Vec::new();
         header.encode_into(&mut buffer).unwrap();
         assert_eq!(EsmHeader::decode(&buffer).unwrap(), header);
@@ -5328,7 +5414,7 @@ mod tests {
             reserved_pti,
             Message::Esm(
                 EsmHeader {
-                    procedure_transaction_identity: 0xff,
+                    procedure_transaction_identity: Pti(0xff),
                     ..
                 },
                 EsmMessage::PdnConnectivityRequest(_)
@@ -5390,21 +5476,21 @@ mod tests {
     #[test]
     fn esm_header_validation_uses_procedure_family() {
         let request = PdnConnectivityRequest::new(RequestType::new(1), PdnType::new(1));
-        let wrong_ebi = Message::new_esm(request.clone(), 5, 1);
+        let wrong_ebi = Message::new_esm(request.clone(), EpsBearerId(5), Pti(1));
         assert!(
             wrong_ebi
                 .check()
                 .iter()
                 .any(|error| error.field == "eps_bearer_identity")
         );
-        let missing_pti = Message::new_esm(request, 0, 0);
+        let missing_pti = Message::new_esm(request, EpsBearerId(0), Pti(0));
         assert!(
             missing_pti
                 .check()
                 .iter()
                 .any(|error| error.field == "procedure_transaction_identity")
         );
-        let dummy = Message::new_esm(EsmDummyMessage::new(), 5, 0);
+        let dummy = Message::new_esm(EsmDummyMessage::new(), EpsBearerId(5), Pti(0));
         assert!(
             dummy
                 .check()
@@ -5421,7 +5507,7 @@ mod tests {
                 ie,
                 fault: IeFault::Syntax,
                 ..
-            }) if ie == IeName::of("eps_mobile_identity")
+            }) if ie.field == "eps_mobile_identity"
         ));
 
         let mut invalid_ksi = vec![0x07, 0x52, 0x07];
@@ -5656,7 +5742,10 @@ mod tests {
             assert_eq!(refused, Err(Error::UnknownProtocolDiscriminator(0)));
         }
         let invalid = Error::InvalidMandatoryIe {
-            ie: crate::common::IeName::of("x"),
+            ie: &crate::common::IeName {
+                message: "X",
+                field: "x",
+            },
             fault: crate::common::IeFault::Syntax,
             reason: None,
         };

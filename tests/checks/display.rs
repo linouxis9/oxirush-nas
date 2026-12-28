@@ -2,6 +2,8 @@
 //! does not shows its type and its octets, and a message each of its IEs by
 //! its name, as its type shows it or as its tree.
 
+#[cfg(feature = "tree")]
+use oxirush_nas::identity::{PduSessionId, Pti};
 use oxirush_nas::nas_5gs as f;
 use oxirush_nas::nas_eps as e;
 
@@ -138,8 +140,8 @@ fn a_5gs_message_shows_its_payload_its_rules_and_its_flags() {
                 f::QosRules::new(rules),
                 f::SessionAmbr::new(vec![0x06, 0x00, 0x01, 0x06, 0x00, 0x01]),
             ),
-            5,
-            1,
+            PduSessionId(5),
+            Pti(1),
         )
         .to_string()
     };
@@ -155,7 +157,7 @@ fn a_5gs_message_shows_its_payload_its_rules_and_its_flags() {
         );
         request.always_on_pdu_session_requested =
             Some(f::AlwaysOnPduSessionRequested::new(requested));
-        f::Message::new_5gsm(request, 5, 1).to_string()
+        f::Message::new_5gsm(request, PduSessionId(5), Pti(1)).to_string()
     };
     assert_eq!(
         request(1),

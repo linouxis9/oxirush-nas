@@ -20,26 +20,20 @@
 //! Shows how to construct a GUTI, build the request with the UE security
 //! capability, check it with `check()`, encode it, and verify the round
 //! trip. The EPS counterpart is a Tracking Area Update Request.
-use oxirush_nas::identity::{Guti5g, Plmn};
+use oxirush_nas::identity::{Algorithm, Guti5g, Plmn};
 use oxirush_nas::nas_5gs::*;
 
-fn main() {
+fn main() -> Result<(), Box<dyn std::error::Error>> {
     // Build a 5G-GUTI
-    let plmn = Plmn::new("208", "93").unwrap(); // 2-digit MNC (93)
-    let guti = Guti5g::new(plmn, 0x02, 0x0040, 0x00, 0xCAFEBABE).unwrap();
+    let plmn = Plmn::new("208", "93")?; // 2-digit MNC (93)
+    let guti = Guti5g::new(plmn, 0x02, 0x0040, 0x00, 0xCAFEBABE)?;
 
-    // Mobility registration updating with ngKSI 0
-    let registration_type = RegistrationType::from_registration_type(
-        RegistrationTypeValue::MobilityRegistrationUpdating,
-    )
-    .unwrap();
-    let ngksi =
-        KeySetIdentifier::from_key_set_identifier(KeySetIdentifierValue::Native(0)).unwrap();
-
-    // Build the NAS message: 5G-EA0-2 and 5G-IA0-2
-    let identity = MobileIdentity::from_guti(guti);
-    let capability = UeSecurityCapability::from_capabilities(0xe0, 0xe0);
-    let request = RegistrationRequest::new(registration_type, ngksi, identity)
+    // Mobility registration updating with ngKSI 0, 5G-EA0 to 2 and 5G-IA0 to 2
+    let registration_type = RegistrationTypeValue::MobilityRegistrationUpdating;
+    let ngksi = KeySetIdentifierValue::Native(0);
+    let algorithms = [Algorithm::Null, Algorithm::Snow3g, Algorithm::Aes];
+    let capability = UeSecurityCapability::from_algorithms(&algorithms, &algorithms);
+    let request = RegistrationRequest::new(registration_type, ngksi, guti)
         .with_ue_security_capability(capability);
     let msg = Message::new_5gmm(request);
 
@@ -47,7 +41,7 @@ fn main() {
     assert!(msg.check().is_empty(), "{:?}", msg.check());
 
     // Encode to wire format
-    let wire_bytes = msg.encode().expect("encode failed");
+    let wire_bytes = msg.encode()?;
     println!(
         "RegistrationRequest ({} bytes): {}",
         wire_bytes.len(),
@@ -58,8 +52,10 @@ fn main() {
     println!("\n{msg}");
 
     // Verify round-trip
-    let decoded = Message::decode(&wire_bytes).expect("decode failed");
-    let re_encoded = decoded.encode().expect("re-encode failed");
+    let decoded = Message::decode(&wire_bytes)?;
+    let re_encoded = decoded.encode()?;
     assert_eq!(wire_bytes, re_encoded, "round-trip mismatch!");
     println!("Round-trip: OK");
+
+    Ok(())
 }

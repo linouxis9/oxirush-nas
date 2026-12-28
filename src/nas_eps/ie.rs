@@ -29,9 +29,14 @@
 
 pub(crate) use crate::common::Plmn;
 use crate::common::field_table::field_row;
-use crate::common::{Octets, coded, counted, sized, within};
+use crate::common::{
+    Octets, algorithm_octet, coded, counted, has_algorithm, identity_bit, identity_bits, sized,
+    within,
+};
 use crate::nas_eps::*;
 use crate::prelude::*;
+use core::net::Ipv4Addr;
+use oxirush_utils::identity::{Algorithm, EpsBearerId, Rates};
 
 // BEGIN TS24301 IE
 // TS 24.301 V19.8.0 chapter 8/9 table definitions.
@@ -93,10 +98,6 @@ oxirush_utils::bits! {
 crate::common::field_table::table_ie!(EmmCause, octet, 1..=1, receives 1, code);
 
 impl EmmCause {
-    /// Creates the IE from a cause.
-    pub fn from_cause(cause: EmmCauseValue) -> Self {
-        Self::new(u8::from(cause))
-    }
     /// Returns the cause that a receiver reads: an unknown code is read as the
     /// table says.
     pub fn cause_received(&self) -> EmmCauseValue {
@@ -111,6 +112,8 @@ impl EmmCause {
         }
     }
 }
+
+crate::common::from_value!(EmmCauseValue => EmmCause);
 
 oxirush_utils::named_values! {
     /// The causes of the ESM messages (TS 24.301 Table 9.9.4.4.1).
@@ -188,10 +191,6 @@ oxirush_utils::bits! {
 crate::common::field_table::table_ie!(EsmCause, octet, 1..=1, receives 1, code);
 
 impl EsmCause {
-    /// Creates the IE from a cause.
-    pub fn from_cause(cause: EsmCauseValue) -> Self {
-        Self::new(u8::from(cause))
-    }
     /// Returns the cause that a UE reads: see
     /// [`EsmCauseValue::from_u8_for_ue`].
     pub fn cause_for_ue(&self) -> EsmCauseValue {
@@ -211,6 +210,8 @@ impl EsmCause {
         }
     }
 }
+
+crate::common::from_value!(EsmCauseValue => EsmCause);
 
 // END TS24301 IE
 
@@ -259,7 +260,7 @@ crate::common::ts24301::paging_restriction_ie!(
     },
     unrestricted_ebis,
     "unrestricted-ebis",
-    "eps-bearer-identity"
+    EpsBearerId "eps-bearer-identity"
 );
 
 pub use crate::common::ts24301::PagingRestrictionDecision;
@@ -578,8 +579,21 @@ fn nbifom_parameter_is_well_formed(
 }
 
 impl NbifomContainer<'_> {
-    /// Returns the parameters, or `None` if one is cut short.
-    pub fn parameters(&self) -> Option<Vec<NbifomParameter>> {
+    /// Returns the parameters.
+    ///
+    /// # Errors
+    ///
+    /// The octets of the IE are malformed.
+    pub fn parameters(&self) -> crate::common::Result<Vec<NbifomParameter>> {
+        crate::common::whole(
+            self.parsed(),
+            "NBIFOM container",
+            "complete parameters",
+            &self.value,
+        )
+    }
+
+    pub(crate) fn parsed(&self) -> Option<Vec<NbifomParameter>> {
         let mut parameters = Vec::new();
         let mut remaining = self.value.as_slice();
         while let Some((&identifier, rest)) = remaining.split_first() {
@@ -597,7 +611,7 @@ impl NbifomContainer<'_> {
     /// Returns the contents of the first unit with `identifier`. Units are
     /// unordered and unsupported identifiers are ignored (TS 24.161 §6.1.1).
     pub fn parameter(&self, identifier: NbifomParameterId) -> Option<Vec<u8>> {
-        self.parameters()?
+        self.parsed()?
             .into_iter()
             .find(|parameter| parameter.identifier == u8::from(identifier))
             .map(|parameter| parameter.contents)
@@ -632,7 +646,7 @@ impl NbifomContainer<'_> {
     /// Returns whether a sender may send this value: checks a particular NBIFOM
     /// message direction.
     pub fn is_well_formed_for(&self, direction: NbifomDirection) -> bool {
-        self.parameters().is_some_and(|parameters| {
+        self.parsed().is_some_and(|parameters| {
             !parameters.is_empty()
                 && parameters
                     .iter()
@@ -643,7 +657,7 @@ impl NbifomContainer<'_> {
     /// Returns whether a sender may send this value in one of the two
     /// directions. The check of a message uses [`Self::is_well_formed_for`].
     pub fn is_well_formed(&self) -> bool {
-        self.parameters().is_some_and(|parameters| {
+        self.parsed().is_some_and(|parameters| {
             !parameters.is_empty()
                 && parameters.iter().all(|parameter| {
                     nbifom_parameter_is_well_formed(parameter, NbifomDirection::UeToNetwork)
@@ -1281,8 +1295,21 @@ impl RemoteUeContextList<'_> {
         Some(contexts)
     }
 
-    /// Returns the remote UE contexts, or `None` if one is malformed.
-    pub fn contexts(&self) -> Option<Vec<RemoteUeContext>> {
+    /// Returns the remote UE contexts.
+    ///
+    /// # Errors
+    ///
+    /// The octets of the IE are malformed.
+    pub fn contexts(&self) -> crate::common::Result<Vec<RemoteUeContext>> {
+        crate::common::whole(
+            self.parsed(),
+            "remote UE context list",
+            "complete contexts",
+            &self.value,
+        )
+    }
+
+    pub(crate) fn parsed(&self) -> Option<Vec<RemoteUeContext>> {
         self.context_octets()?
             .into_iter()
             .map(RemoteUeContext::from_bytes)
@@ -1317,7 +1344,7 @@ impl RemoteUeContextList<'_> {
     /// Returns whether a sender may send this value: at least one context, and
     /// nothing after the last (§9.9.4.20).
     pub fn is_well_formed(&self) -> bool {
-        let (Some(octets), Some(contexts)) = (self.context_octets(), self.contexts()) else {
+        let (Some(octets), Some(contexts)) = (self.context_octets(), self.parsed()) else {
             return false;
         };
         let used: usize = octets.iter().map(|context| 1 + context.len()).sum();
@@ -1367,8 +1394,19 @@ impl PkmfAddress<'_> {
         }
     }
 
+    /// The sender rule that [`Self::is_well_formed`] checks, as `check()` says it.
+    pub(crate) const SENDER_RULE: &'static str = "spare bits clear and exactly one address";
+    /// Returns whether a sender may send this value: spare bits clear and
+    /// exactly one address.
+    pub fn is_well_formed(&self) -> bool {
+        self.address()
+            .is_some_and(|address| Self::from(address).value == self.value)
+    }
+}
+
+impl From<core::net::IpAddr> for PkmfAddress<'_> {
     /// Creates the IE from the address of a PKMF.
-    pub fn from_address(address: core::net::IpAddr) -> Self {
+    fn from(address: core::net::IpAddr) -> Self {
         let mut value = Vec::new();
         match address {
             core::net::IpAddr::V4(ipv4) => {
@@ -1381,15 +1419,6 @@ impl PkmfAddress<'_> {
             }
         }
         Self::new(value)
-    }
-
-    /// The sender rule that [`Self::is_well_formed`] checks, as `check()` says it.
-    pub(crate) const SENDER_RULE: &'static str = "spare bits clear and exactly one address";
-    /// Returns whether a sender may send this value: spare bits clear and
-    /// exactly one address.
-    pub fn is_well_formed(&self) -> bool {
-        self.address()
-            .is_some_and(|address| Self::from_address(address).value == self.value)
     }
 }
 
@@ -1430,12 +1459,7 @@ oxirush_utils::bits! {
 }
 crate::common::field_table::table_ie!(EpsAttachType, octet, 1..=1, receives 1, code);
 
-impl EpsAttachType {
-    /// Creates the IE from the type of an attach.
-    pub fn from_attach_type(value: AttachType) -> core::result::Result<Self, ValueError> {
-        coded("attach-type", value, 3).map(Self::new)
-    }
-}
+crate::common::from_value!(AttachType => EpsAttachType, 3);
 
 oxirush_utils::named_values! {
     /// The type of an EXTENDED SERVICE REQUEST (TS 24.301 Table 9.9.3.27.1).
@@ -1456,12 +1480,7 @@ oxirush_utils::bits! {
 }
 crate::common::field_table::table_ie!(ServiceType, octet, 1..=1, receives 1, code);
 
-impl ServiceType {
-    /// Creates the IE from a service type.
-    pub fn from_service_type(value: ServiceTypeValue) -> core::result::Result<Self, ValueError> {
-        coded("service-type", value, 4).map(Self::new)
-    }
-}
+crate::common::from_value!(ServiceTypeValue => ServiceType, 4);
 
 oxirush_utils::named_values! {
     /// The type of a CONTROL PLANE SERVICE REQUEST (Table 9.9.3.47.1).
@@ -1481,16 +1500,7 @@ oxirush_utils::bits! {
 }
 crate::common::field_table::table_ie!(ControlPlaneServiceType, octet, 1..=1, receives 1);
 
-impl ControlPlaneServiceType {
-    /// Creates the IE from a service type and the "active" flag.
-    pub fn from_service_type(
-        value: ControlPlaneServiceTypeValue,
-        active: bool,
-    ) -> core::result::Result<Self, ValueError> {
-        let service_type = coded("service-type", value, 3)?;
-        Ok(Self::new(service_type | u8::from(active) << 3))
-    }
-}
+crate::common::from_value!(ControlPlaneServiceTypeValue => ControlPlaneServiceType, 3);
 
 oxirush_utils::named_values! {
     /// The type of a PDN connection (TS 24.301 Table 9.9.4.10.1).
@@ -1512,12 +1522,7 @@ oxirush_utils::bits! {
 }
 crate::common::field_table::table_ie!(PdnType, octet, 1..=1, receives 1, code);
 
-impl PdnType {
-    /// Creates the IE from the type of a PDN connection.
-    pub fn from_pdn_type(value: PdnTypeValue) -> core::result::Result<Self, ValueError> {
-        coded("pdn-type", value, 3).map(Self::new)
-    }
-}
+crate::common::from_value!(PdnTypeValue => PdnType, 3);
 
 // ── Attach and tracking area update values ─────────────────────────────────
 
@@ -1538,12 +1543,7 @@ oxirush_utils::bits! {
 }
 crate::common::field_table::table_ie!(EpsAttachResult, octet, 1..=1, receives 1, code);
 
-impl EpsAttachResult {
-    /// Creates the IE from the result of an attach.
-    pub fn from_attach_result(value: AttachResult) -> core::result::Result<Self, ValueError> {
-        coded("attach-result", value, 3).map(Self::new)
-    }
-}
+crate::common::from_value!(AttachResult => EpsAttachResult, 3);
 
 oxirush_utils::named_values! {
     /// The type of a tracking area update (TS 24.301 Table 9.9.3.14.1).
@@ -1566,12 +1566,7 @@ oxirush_utils::bits! {
 }
 crate::common::field_table::table_ie!(EpsUpdateType, octet, 1..=1, receives 1);
 
-impl EpsUpdateType {
-    /// Creates the IE from the type of an update, without the "active" flag.
-    pub fn from_update_type(value: UpdateType) -> core::result::Result<Self, ValueError> {
-        coded("update-type", value, 3).map(Self::new)
-    }
-}
+crate::common::from_value!(UpdateType => EpsUpdateType, 3);
 
 oxirush_utils::named_values! {
     /// The result of a tracking area update (TS 24.301 Table 9.9.3.13.1).
@@ -1592,12 +1587,7 @@ oxirush_utils::bits! {
 }
 crate::common::field_table::table_ie!(EpsUpdateResult, octet, 1..=1, receives 1, code);
 
-impl EpsUpdateResult {
-    /// Creates the IE from the result of an update.
-    pub fn from_update_result(value: UpdateResult) -> core::result::Result<Self, ValueError> {
-        coded("update-result", value, 3).map(Self::new)
-    }
-}
+crate::common::from_value!(UpdateResult => EpsUpdateResult, 3);
 
 // ── Identity and security context ──────────────────────────────────────────
 
@@ -1714,6 +1704,13 @@ impl MobileIdentity<'_> {
     }
 }
 
+impl From<GutiEps> for EpsMobileIdentity<'_> {
+    /// Creates the identity from a GUTI.
+    fn from(guti: GutiEps) -> Self {
+        Self::new(guti.to_nas_octets())
+    }
+}
+
 impl EpsMobileIdentity<'_> {
     /// Creates the identity from an IMSI.
     pub fn from_imsi(imsi: &str) -> core::result::Result<Self, ValueError> {
@@ -1737,11 +1734,6 @@ impl EpsMobileIdentity<'_> {
         Ok(Self::new(
             Imei::with_spare_digit(tac_snr)?.to_nas_octets::<MobileIdentityTypeEps>(),
         ))
-    }
-
-    /// Creates the identity from a GUTI.
-    pub fn from_guti(guti: GutiEps) -> Self {
-        Self::new(guti.to_nas_octets())
     }
 
     /// Returns the IMSI.
@@ -1837,7 +1829,7 @@ pub use crate::common::ts24301::KeySetIdentifierValue;
 /// Key set identifier value that means no key is available (§9.9.3.21).
 pub use crate::common::ts24301::NAS_KSI_NO_KEY_AVAILABLE;
 
-crate::common::ts24301::key_set_identifier_ie!(KeySetIdentifier, builders);
+crate::common::ts24301::key_set_identifier_ie!(KeySetIdentifier);
 
 impl Default for KeySetIdentifier {
     /// No key is available, and the security context is native.
@@ -1877,16 +1869,7 @@ oxirush_utils::bits! {
 }
 crate::common::field_table::table_ie!(UeDetachType, octet, 1..=1, receives 1);
 
-impl UeDetachType {
-    /// Creates the detach type of a DETACH REQUEST of a UE.
-    pub fn from_ue_detach_kind(
-        value: UeDetachKind,
-        switch_off: bool,
-    ) -> core::result::Result<Self, ValueError> {
-        let kind = coded("ue-detach-kind", value, 3)?;
-        Ok(Self::new(kind | u8::from(switch_off) << 3))
-    }
-}
+crate::common::from_value!(UeDetachKind => UeDetachType, 3);
 
 oxirush_utils::bits! {
     over [crate::common::field_table::Row, field_row]
@@ -1896,14 +1879,7 @@ oxirush_utils::bits! {
 }
 crate::common::field_table::table_ie!(NetworkDetachType, octet, 1..=1, receives 1);
 
-impl NetworkDetachType {
-    /// Creates the detach type of a DETACH REQUEST of the network.
-    pub fn from_network_detach_kind(
-        value: NetworkDetachKind,
-    ) -> core::result::Result<Self, ValueError> {
-        coded("network-detach-kind", value, 3).map(Self::new)
-    }
-}
+crate::common::from_value!(NetworkDetachKind => NetworkDetachType, 3);
 
 // The tracking area identity (TS 24.301 §9.9.3.32) is that of oxirush-utils: a
 // PLMN and a TAC of 16 bits.
@@ -1914,12 +1890,14 @@ fn tai_of(value: &[u8]) -> Option<TaiEps> {
     TaiEps::from_nas_octets(<[u8; 5]>::try_from(value).ok()?).ok()
 }
 
-impl TrackingAreaIdentity<'_> {
+impl From<TaiEps> for TrackingAreaIdentity<'_> {
     /// Creates the IE from a TAI.
-    pub fn from_tai(tai: TaiEps) -> Self {
+    fn from(tai: TaiEps) -> Self {
         Self::new(tai.to_nas_octets())
     }
+}
 
+impl TrackingAreaIdentity<'_> {
     /// Returns the TAI, or `None` if the value is not a TAI.
     pub fn tai(&self) -> Option<TaiEps> {
         tai_of(&self.value)
@@ -2012,28 +1990,30 @@ impl PdnAddressValue {
     }
 }
 
-impl PdnAddress<'_> {
+impl From<PdnAddressValue> for PdnAddress<'_> {
     /// Creates the IE from an address.
-    pub fn from_pdn_address(address: PdnAddressValue) -> Self {
+    fn from(address: PdnAddressValue) -> Self {
         Self::new(address.to_bytes())
     }
+}
 
+impl PdnAddress<'_> {
     /// Creates an IPv4 PDN address.
-    pub fn from_ipv4(ipv4: [u8; 4]) -> Self {
-        Self::from_pdn_address(PdnAddressValue::Ipv4(ipv4))
+    pub fn from_ipv4(address: impl Into<Ipv4Addr>) -> Self {
+        Self::from(PdnAddressValue::Ipv4(address.into().octets()))
     }
 
     /// Creates an IPv6 PDN address from an interface identifier.
     pub fn from_ipv6_iid(iid: [u8; 8]) -> Self {
-        Self::from_pdn_address(PdnAddressValue::Ipv6InterfaceId(iid))
+        Self::from(PdnAddressValue::Ipv6InterfaceId(iid))
     }
 
     /// Creates an IPv4v6 PDN address from an interface identifier and an IPv4
     /// address.
-    pub fn from_ipv4v6(iid: [u8; 8], ipv4: [u8; 4]) -> Self {
-        Self::from_pdn_address(PdnAddressValue::Ipv4v6 {
+    pub fn from_ipv4v6(iid: [u8; 8], ipv4: impl Into<Ipv4Addr>) -> Self {
+        Self::from(PdnAddressValue::Ipv4v6 {
             ipv6_interface_id: iid,
-            ipv4,
+            ipv4: ipv4.into().octets(),
         })
     }
 
@@ -2049,9 +2029,9 @@ impl PdnAddress<'_> {
     }
 
     /// Returns the IPv4 address of an IPv4 or IPv4v6 PDN address.
-    pub fn ipv4(&self) -> Option<[u8; 4]> {
+    pub fn ipv4(&self) -> Option<Ipv4Addr> {
         match self.pdn_address()? {
-            PdnAddressValue::Ipv4(ipv4) | PdnAddressValue::Ipv4v6 { ipv4, .. } => Some(ipv4),
+            PdnAddressValue::Ipv4(ipv4) | PdnAddressValue::Ipv4v6 { ipv4, .. } => Some(ipv4.into()),
             _ => None,
         }
     }
@@ -2071,7 +2051,7 @@ impl PdnAddress<'_> {
     /// Returns whether the IPv4 address is 0.0.0.0, meaning it is obtained by
     /// DHCPv4.
     pub fn uses_dhcpv4(&self) -> bool {
-        self.ipv4() == Some([0; 4])
+        self.ipv4() == Some(Ipv4Addr::UNSPECIFIED)
     }
 
     /// The sender rule that [`Self::is_well_formed`] checks, as `check()` says it.
@@ -2120,20 +2100,6 @@ impl ApnAmbr {
         }
     }
 }
-
-/// An APN-AMBR in kbps.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub struct ApnAmbrValue {
-    /// The rate of the downlink in kbps.
-    pub dl_kbps: u64,
-    /// The rate of the uplink in kbps.
-    pub ul_kbps: u64,
-}
-
-#[cfg(feature = "tree")]
-crate::common::readable::readable!(struct ApnAmbrValue { dl_kbps, ul_kbps });
-#[cfg(feature = "tree")]
-crate::common::readable::serde_by_readable!(ApnAmbrValue);
 
 fn apn_ambr_kbps(base: u8, extended: Option<u8>, extended2: Option<u8>) -> Option<u64> {
     use crate::common::ts24301::{eps_bit_rate_kbps, eps_extended_bit_rate_kbps};
@@ -2232,12 +2198,12 @@ impl ApnAmbr {
     }
 
     /// Returns the shortest exact encoding of rates up to 65280 Mbps.
-    pub fn from_kbps(dl_kbps: u64, ul_kbps: u64) -> core::result::Result<Self, ValueError> {
+    pub fn from_kbps(rates: Rates) -> core::result::Result<Self, ValueError> {
         let exact = "a rate that the IE codes exactly, up to 65280 Mbps";
         let octets =
             |member, kbps| apn_ambr_octets(kbps).ok_or(ValueError::value(member, kbps, exact));
-        let (dl, dl_extended, dl_extended2) = octets("dl-kbps", dl_kbps)?;
-        let (ul, ul_extended, ul_extended2) = octets("ul-kbps", ul_kbps)?;
+        let (dl, dl_extended, dl_extended2) = octets("dl-kbps", rates.downlink)?;
+        let (ul, ul_extended, ul_extended2) = octets("ul-kbps", rates.uplink)?;
         let extended2 = dl_extended2 != 0 || ul_extended2 != 0;
         let extended = extended2 || dl_extended != 0 || ul_extended != 0;
         Ok(Self {
@@ -2256,32 +2222,69 @@ impl ApnAggregateMaximumBitRate<'_> {
     }
 
     /// Returns the codes of the rates.
-    pub fn ambr(&self) -> Option<ApnAmbr> {
+    ///
+    /// # Errors
+    ///
+    /// The octets of the IE are malformed.
+    pub fn ambr(&self) -> crate::common::Result<ApnAmbr> {
+        crate::common::whole(
+            self.parsed_ambr(),
+            "APN-AMBR",
+            "a rate for each direction",
+            &self.value,
+        )
+    }
+
+    pub(crate) fn parsed_ambr(&self) -> Option<ApnAmbr> {
         ApnAmbr::from_bytes(&self.value)
     }
 
-    /// Returns the downlink and uplink rates in kbps.
-    pub fn parse(&self) -> Option<ApnAmbrValue> {
-        let ambr = self.ambr()?;
-        Some(ApnAmbrValue {
-            dl_kbps: ambr.downlink_kbps()?,
-            ul_kbps: ambr.uplink_kbps()?,
+    /// Returns the rates.
+    ///
+    /// # Errors
+    ///
+    /// The octets of the IE are malformed.
+    pub fn parse(&self) -> crate::common::Result<Rates> {
+        crate::common::whole(
+            self.parsed(),
+            "APN-AMBR",
+            "a rate for each direction",
+            &self.value,
+        )
+    }
+
+    pub(crate) fn parsed(&self) -> Option<Rates> {
+        let ambr = self.parsed_ambr()?;
+        Some(Rates {
+            uplink: ambr.uplink_kbps()?,
+            downlink: ambr.downlink_kbps()?,
         })
     }
 
     /// Returns the downlink rate in kbps.
     pub fn downlink_kbps(&self) -> Option<u64> {
-        self.ambr()?.downlink_kbps()
+        self.parsed_ambr()?.downlink_kbps()
     }
 
     /// Returns the uplink rate in kbps.
     pub fn uplink_kbps(&self) -> Option<u64> {
-        self.ambr()?.uplink_kbps()
+        self.parsed_ambr()?.uplink_kbps()
     }
 
     /// Returns the shortest exact encoding of rates up to 65280 Mbps.
-    pub fn from_kbps(dl_kbps: u64, ul_kbps: u64) -> core::result::Result<Self, ValueError> {
-        Self::from_ambr(ApnAmbr::from_kbps(dl_kbps, ul_kbps)?)
+    ///
+    /// ```
+    /// use oxirush_nas::identity::Rates;
+    /// use oxirush_nas::nas_eps::ApnAggregateMaximumBitRate;
+    ///
+    /// // 100 Mbps up, 200 Mbps down
+    /// let rates = Rates { uplink: 100_000, downlink: 200_000 };
+    /// let ambr = ApnAggregateMaximumBitRate::from_kbps(rates)?;
+    /// assert_eq!(ambr.parse(), Ok(rates));
+    /// # Ok::<(), oxirush_nas::Error>(())
+    /// ```
+    pub fn from_kbps(rates: Rates) -> core::result::Result<Self, ValueError> {
+        Self::from_ambr(ApnAmbr::from_kbps(rates)?)
     }
 
     /// Returns the rates together with those of the extended APN-AMBR IE. An
@@ -2289,18 +2292,18 @@ impl ApnAggregateMaximumBitRate<'_> {
     pub fn effective_kbps(
         &self,
         extended: Option<&ExtendedApnAggregateMaximumBitRate>,
-    ) -> Option<ApnAmbrValue> {
+    ) -> crate::common::Result<Rates> {
         let mut value = self.parse()?;
-        if let Some(extended) = extended.and_then(ExtendedApnAggregateMaximumBitRate::ambr) {
+        if let Some(extended) = extended.and_then(ExtendedApnAggregateMaximumBitRate::parsed_ambr) {
             let limit = 65_280_000;
             if let Some(dl) = extended.downlink_kbps().filter(|&kbps| kbps > limit) {
-                value.dl_kbps = dl;
+                value.downlink = dl;
             }
             if let Some(ul) = extended.uplink_kbps().filter(|&kbps| kbps > limit) {
-                value.ul_kbps = ul;
+                value.uplink = ul;
             }
         }
-        Some(value)
+        Ok(value)
     }
 
     /// The sender rule that [`Self::is_well_formed`] checks, as `check()` says it.
@@ -2379,15 +2382,15 @@ impl ExtendedApnAmbr {
 
     /// Returns the smallest exact encoding using units 4 Mbps (3) to 256 Pbps
     /// (0x15).
-    pub fn from_kbps(dl_kbps: u64, ul_kbps: u64) -> core::result::Result<Self, ValueError> {
+    pub fn from_kbps(rates: Rates) -> core::result::Result<Self, ValueError> {
         use crate::common::ts24301::{eps_extended_unit_value, extended_apn_ambr_unit_kbps};
         let exact = "up to 65535 times a unit from 4 Mbps to 256 Pbps";
         let coded = |member, kbps| {
             eps_extended_unit_value(kbps, 3..=0x15, extended_apn_ambr_unit_kbps)
                 .ok_or(ValueError::value(member, kbps, exact))
         };
-        let (dl_unit, dl_value) = coded("dl-kbps", dl_kbps)?;
-        let (ul_unit, ul_value) = coded("ul-kbps", ul_kbps)?;
+        let (dl_unit, dl_value) = coded("dl-kbps", rates.downlink)?;
+        let (ul_unit, ul_value) = coded("ul-kbps", rates.uplink)?;
         Ok(Self {
             dl_unit,
             dl_value,
@@ -2397,32 +2400,45 @@ impl ExtendedApnAmbr {
     }
 }
 
+impl From<ExtendedApnAmbr> for ExtendedApnAggregateMaximumBitRate<'_> {
+    /// Creates the IE from units and numbers of units.
+    fn from(ambr: ExtendedApnAmbr) -> Self {
+        Self::new(ambr.to_bytes())
+    }
+}
+
 impl ExtendedApnAggregateMaximumBitRate<'_> {
     /// Returns the units and the numbers of units.
-    pub fn ambr(&self) -> Option<ExtendedApnAmbr> {
-        ExtendedApnAmbr::from_bytes(&self.value)
+    ///
+    /// # Errors
+    ///
+    /// The octets of the IE are malformed.
+    pub fn ambr(&self) -> crate::common::Result<ExtendedApnAmbr> {
+        crate::common::whole(
+            self.parsed_ambr(),
+            "extended APN-AMBR",
+            "at least 6 octets",
+            &self.value,
+        )
     }
 
-    /// Creates the IE from units and numbers of units.
-    pub fn from_ambr(ambr: ExtendedApnAmbr) -> Self {
-        Self::new(ambr.to_bytes())
+    pub(crate) fn parsed_ambr(&self) -> Option<ExtendedApnAmbr> {
+        ExtendedApnAmbr::from_bytes(&self.value)
     }
 
     /// Returns the downlink rate in kbps.
     pub fn downlink_kbps(&self) -> Option<u64> {
-        self.ambr()?.downlink_kbps()
+        self.parsed_ambr()?.downlink_kbps()
     }
 
     /// Returns the uplink rate in kbps.
     pub fn uplink_kbps(&self) -> Option<u64> {
-        self.ambr()?.uplink_kbps()
+        self.parsed_ambr()?.uplink_kbps()
     }
 
     /// Returns the smallest exact encoding of both rates.
-    pub fn from_kbps(dl_kbps: u64, ul_kbps: u64) -> core::result::Result<Self, ValueError> {
-        Ok(Self::from_ambr(ExtendedApnAmbr::from_kbps(
-            dl_kbps, ul_kbps,
-        )?))
+    pub fn from_kbps(rates: Rates) -> core::result::Result<Self, ValueError> {
+        Ok(Self::from(ExtendedApnAmbr::from_kbps(rates)?))
     }
 
     /// The sender rule that [`Self::is_well_formed`] checks, as `check()` says it.
@@ -2430,7 +2446,7 @@ impl ExtendedApnAggregateMaximumBitRate<'_> {
     /// Returns whether a sender may send this value: six octets using defined
     /// units (3 or above).
     pub fn is_well_formed(&self) -> bool {
-        matches!(self.ambr(), Some(ambr) if self.value.len() == 6 && ambr.dl_unit >= 3 && ambr.ul_unit >= 3)
+        matches!(self.parsed_ambr(), Some(ambr) if self.value.len() == 6 && ambr.dl_unit >= 3 && ambr.ul_unit >= 3)
     }
 }
 
@@ -2475,23 +2491,36 @@ crate::common::readable::readable!(struct EpsQos { qci, bit_rates, extension, ex
 crate::common::readable::serde_by_readable!(EpsQos);
 
 impl EpsQos {
-    /// Creates the value from its members.
-    pub fn new(
-        qci: u8,
-        bit_rates: Option<[u8; 4]>,
-        extension: Option<[u8; 4]>,
-        extension2: Option<[u8; 4]>,
-    ) -> Self {
+    /// Creates the QoS of a bearer from its QCI, without rates.
+    ///
+    /// For a GBR bearer, add the bit rates. A rate that you do not set is 0 kbps.
+    ///
+    /// ```
+    /// use oxirush_nas::identity::Rates;
+    /// use oxirush_nas::nas_eps::{EpsQos, EpsQualityOfService};
+    ///
+    /// // A default bearer
+    /// let internet = EpsQualityOfService::from_qos(EpsQos::new(9))?;
+    /// assert_eq!(*internet.value, [9]);
+    ///
+    /// // A bearer for voice, with a guaranteed bit rate
+    /// let maximum = Rates { uplink: 128, downlink: 128 };
+    /// let guaranteed = Rates { uplink: 64, downlink: 64 };
+    /// let voice = EpsQos::new(1)
+    ///     .with_maximum_bitrates(maximum)?
+    ///     .with_guaranteed_bitrates(guaranteed)?;
+    /// assert_eq!(*EpsQualityOfService::from_qos(voice)?.value, [1, 0x48, 0x48, 0x40, 0x40]);
+    /// # Ok::<(), oxirush_nas::ValueError>(())
+    /// ```
+    pub fn new(qci: u8) -> Self {
         Self {
             qci,
-            bit_rates,
-            extension,
-            extension2,
+            bit_rates: None,
+            extension: None,
+            extension2: None,
         }
     }
-}
 
-impl EpsQos {
     /// Returns whether a network may send this QCI: a standard or an
     /// operator-specific one (§9.9.4.3).
     pub fn qci_is_network_valid(&self) -> bool {
@@ -2588,32 +2617,55 @@ impl EpsQos {
         self.bit_rate(3)
     }
 
-    /// Creates the shortest encoding of a QCI and four rates up to 10 Gbps: the
-    /// MBR uplink and downlink, then the GBR uplink and downlink.
-    pub fn from_kbps(qci: u8, rates: [u64; 4]) -> core::result::Result<Self, ValueError> {
+    /// Sets the maximum bit rates of a GBR bearer.
+    ///
+    /// # Errors
+    ///
+    /// The IE cannot code a rate exactly. The highest is 10 Gbps.
+    pub fn with_maximum_bitrates(self, rates: Rates) -> core::result::Result<Self, ValueError> {
+        self.with_rates([0, 1], ["mbr-ul-kbps", "mbr-dl-kbps"], rates)
+    }
+
+    /// Sets the guaranteed bit rates of a GBR bearer.
+    ///
+    /// # Errors
+    ///
+    /// The IE cannot code a rate exactly. The highest is 10 Gbps.
+    pub fn with_guaranteed_bitrates(self, rates: Rates) -> core::result::Result<Self, ValueError> {
+        self.with_rates([2, 3], ["gbr-ul-kbps", "gbr-dl-kbps"], rates)
+    }
+
+    /// Sets the rates at `places`, in as few octets as all the rates need.
+    fn with_rates(
+        mut self,
+        places: [usize; 2],
+        members: [&'static str; 2],
+        rates: Rates,
+    ) -> core::result::Result<Self, ValueError> {
         use crate::common::ts24301::{eps_bit_rate_octets, eps_qos_extended2_bit_rate_octet};
-        let mut base = [0; 4];
-        let mut extended = [0; 4];
-        let mut extended2 = [0; 4];
-        let members = ["mbr-ul-kbps", "mbr-dl-kbps", "gbr-ul-kbps", "gbr-dl-kbps"];
-        for (index, &kbps) in rates.iter().enumerate() {
-            if let Some((low, high)) = eps_bit_rate_octets(kbps) {
-                (base[index], extended[index]) = (low, high);
-            } else {
-                let exact = "a rate that the IE codes exactly, up to 10 Gbps";
-                extended2[index] = eps_qos_extended2_bit_rate_octet(kbps)
-                    .ok_or(ValueError::value(members[index], kbps, exact))?;
-                (base[index], extended[index]) = (0xfe, 0xfa);
-            }
+        // A rate that is not set yet is 0 kbps
+        let mut base = self.bit_rates.unwrap_or([0xff; 4]);
+        let mut extended = self.extension.unwrap_or_default();
+        let mut extended2 = self.extension2.unwrap_or_default();
+        for ((at, member), kbps) in places
+            .into_iter()
+            .zip(members)
+            .zip([rates.uplink, rates.downlink])
+        {
+            (base[at], extended[at], extended2[at]) = match eps_bit_rate_octets(kbps) {
+                Some((low, high)) => (low, high, 0),
+                None => {
+                    let exact = "a rate that the IE codes exactly, up to 10 Gbps";
+                    let second = eps_qos_extended2_bit_rate_octet(kbps)
+                        .ok_or(ValueError::value(member, kbps, exact))?;
+                    (0xfe, 0xfa, second)
+                }
+            };
         }
-        let has_extended2 = extended2.iter().any(|&octet| octet != 0);
-        let has_extended = has_extended2 || extended.iter().any(|&octet| octet != 0);
-        Ok(Self {
-            qci,
-            bit_rates: Some(base),
-            extension: has_extended.then_some(extended),
-            extension2: has_extended2.then_some(extended2),
-        })
+        self.bit_rates = Some(base);
+        self.extension = (extended != [0; 4]).then_some(extended);
+        self.extension2 = (extended2 != [0; 4]).then_some(extended2);
+        Ok(self)
     }
 }
 
@@ -2624,7 +2676,15 @@ impl EpsQualityOfService<'_> {
     }
 
     /// Returns the codes of the EPS QoS.
-    pub fn qos(&self) -> Option<EpsQos> {
+    ///
+    /// # Errors
+    ///
+    /// The octets of the IE are malformed.
+    pub fn qos(&self) -> crate::common::Result<EpsQos> {
+        crate::common::whole(self.parsed(), "EPS QoS", "at least 1 octet", &self.value)
+    }
+
+    pub(crate) fn parsed(&self) -> Option<EpsQos> {
         EpsQos::from_bytes(&self.value)
     }
 
@@ -2650,7 +2710,7 @@ impl EpsQualityOfService<'_> {
     /// Returns whether both maximum bit rates are zero. A receiver treats this
     /// as an error of syntax (§9.9.4.3).
     pub fn has_zero_maximum_bit_rates(&self) -> bool {
-        self.qos().is_some_and(|qos| {
+        self.parsed().is_some_and(|qos| {
             qos.mbr_ul() == Some(EpsBitRate::Kbps(0)) && qos.mbr_dl() == Some(EpsBitRate::Kbps(0))
         })
     }
@@ -2934,52 +2994,92 @@ impl ExtendedEpsQos {
         Self::rate(self.gbr_unit, self.gbr_dl)
     }
 
-    /// Creates the IE from rates in kbps. A rate of 10 Gbps or less becomes
-    /// zero, because the EPS QoS IE has it. The two rates of a pair share a
-    /// unit.
-    pub fn from_kbps(
-        mbr_ul: u64,
-        mbr_dl: u64,
-        gbr_ul: u64,
-        gbr_dl: u64,
+    /// Sets the maximum bit rates.
+    ///
+    /// A rate of 10 Gbps or less becomes zero, because the EPS QoS IE has it.
+    ///
+    /// # Errors
+    ///
+    /// No unit of the IE codes both rates exactly.
+    pub fn with_maximum_bitrates(mut self, rates: Rates) -> core::result::Result<Self, ValueError> {
+        (self.mbr_unit, self.mbr_ul, self.mbr_dl) = Self::units("mbr-ul-kbps", rates)?;
+        Ok(self)
+    }
+
+    /// Sets the guaranteed bit rates.
+    ///
+    /// A rate of 10 Gbps or less becomes zero, because the EPS QoS IE has it.
+    ///
+    /// # Errors
+    ///
+    /// No unit of the IE codes both rates exactly.
+    pub fn with_guaranteed_bitrates(
+        mut self,
+        rates: Rates,
     ) -> core::result::Result<Self, ValueError> {
+        (self.gbr_unit, self.gbr_ul, self.gbr_dl) = Self::units("gbr-ul-kbps", rates)?;
+        Ok(self)
+    }
+
+    /// The smallest unit that codes both rates, and the rates in it.
+    fn units(
+        member: &'static str,
+        rates: Rates,
+    ) -> core::result::Result<(u8, u16, u16), ValueError> {
         use crate::common::ts24301::extended_qos_unit_kbps;
-        let pair = |uplink: u64, downlink: u64| -> Option<(u8, u16, u16)> {
-            let keep = |kbps: u64| if kbps > 10_000_000 { kbps } else { 0 };
-            let (uplink, downlink) = (keep(uplink), keep(downlink));
-            (1..=0x15u8).find_map(|unit| {
+        let keep = |kbps: u64| if kbps > 10_000_000 { kbps } else { 0 };
+        let (uplink, downlink) = (keep(rates.uplink), keep(rates.downlink));
+        let shared = "with the downlink rate, up to 65535 times one unit of the IE";
+        (1..=0x15u8)
+            .find_map(|unit| {
                 let step = extended_qos_unit_kbps(unit);
                 let fits =
                     |kbps: u64| kbps.is_multiple_of(step) && kbps / step <= u64::from(u16::MAX);
                 (fits(uplink) && fits(downlink))
                     .then(|| (unit, (uplink / step) as u16, (downlink / step) as u16))
             })
-        };
-        let shared = "with the downlink rate, up to 65535 times one unit of the IE";
-        let (mbr_unit, mbr_ul, mbr_dl) =
-            pair(mbr_ul, mbr_dl).ok_or(ValueError::value("mbr-ul-kbps", mbr_ul, shared))?;
-        let (gbr_unit, gbr_ul, gbr_dl) =
-            pair(gbr_ul, gbr_dl).ok_or(ValueError::value("gbr-ul-kbps", gbr_ul, shared))?;
-        Ok(Self {
-            mbr_unit,
-            mbr_ul,
-            mbr_dl,
-            gbr_unit,
-            gbr_ul,
-            gbr_dl,
-        })
+            .ok_or(ValueError::value(member, rates.uplink, shared))
+    }
+}
+
+impl Default for ExtendedEpsQos {
+    /// Creates a QoS that has no rate above 10 Gbps.
+    fn default() -> Self {
+        Self {
+            mbr_unit: 1,
+            mbr_ul: 0,
+            mbr_dl: 0,
+            gbr_unit: 1,
+            gbr_ul: 0,
+            gbr_dl: 0,
+        }
+    }
+}
+
+impl From<ExtendedEpsQos> for ExtendedQualityOfService<'_> {
+    /// Creates the IE from units and numbers of units.
+    fn from(qos: ExtendedEpsQos) -> Self {
+        Self::new(qos.to_bytes())
     }
 }
 
 impl ExtendedQualityOfService<'_> {
     /// Returns the units and the numbers of units.
-    pub fn qos(&self) -> Option<ExtendedEpsQos> {
-        ExtendedEpsQos::from_bytes(&self.value)
+    ///
+    /// # Errors
+    ///
+    /// The octets of the IE are malformed.
+    pub fn qos(&self) -> crate::common::Result<ExtendedEpsQos> {
+        crate::common::whole(
+            self.parsed(),
+            "extended EPS QoS",
+            "at least 10 octets",
+            &self.value,
+        )
     }
 
-    /// Creates the IE from units and numbers of units.
-    pub fn from_qos(qos: ExtendedEpsQos) -> Self {
-        Self::new(qos.to_bytes())
+    pub(crate) fn parsed(&self) -> Option<ExtendedEpsQos> {
+        ExtendedEpsQos::from_bytes(&self.value)
     }
 
     /// The sender rule that [`Self::is_well_formed`] checks, as `check()` says it.
@@ -2987,7 +3087,7 @@ impl ExtendedQualityOfService<'_> {
     /// Returns whether a sender may send this value: ten octets using defined
     /// units (1 or above).
     pub fn is_well_formed(&self) -> bool {
-        matches!(self.qos(), Some(qos) if self.value.len() == 10 && qos.mbr_unit >= 1 && qos.gbr_unit >= 1)
+        matches!(self.parsed(), Some(qos) if self.value.len() == 10 && qos.mbr_unit >= 1 && qos.gbr_unit >= 1)
     }
 }
 
@@ -3039,6 +3139,28 @@ pub enum TftError {
     /// Flow Identifier between them (TS 24.008 Table 10.5.162, ESM cause
     /// #41).
     SemanticTftOperation,
+}
+
+impl core::fmt::Display for TftError {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.write_str(match self {
+            Self::SyntacticalTftOperation => {
+                "invalid TFT: expected an operation and the packet filters that it takes"
+            }
+            Self::SyntacticalPacketFilter => "invalid TFT: expected complete packet filters",
+            Self::SemanticTftOperation => {
+                "invalid TFT: expected a flow identifier between two authorization tokens"
+            }
+        })
+    }
+}
+
+impl core::error::Error for TftError {}
+
+impl From<TftError> for crate::common::Error {
+    fn from(error: TftError) -> Self {
+        Self::DecodingError(error.to_string())
+    }
 }
 
 impl TftError {
@@ -4047,13 +4169,8 @@ impl Tft {
 }
 
 impl TrafficFlowTemplate<'_> {
-    /// Returns the TFT, or `None` if it has an error.
-    pub fn tft(&self) -> Option<Tft> {
-        Tft::from_bytes(&self.value)
-    }
-
     /// Returns the TFT, or the kind of its error.
-    pub fn parse_tft(&self) -> core::result::Result<Tft, TftError> {
+    pub fn tft(&self) -> core::result::Result<Tft, TftError> {
         Tft::parse(&self.value)
     }
 
@@ -4077,14 +4194,9 @@ impl TrafficFlowTemplate<'_> {
 }
 
 impl TrafficFlowAggregateDescription<'_> {
-    /// Returns the TFT as a receiver reads it, or `None` if it has an error.
-    /// New filters can all have the identifier 0.
-    pub fn tft(&self) -> Option<Tft> {
-        self.parse_tft().ok()
-    }
-
-    /// Returns the TFT, or the kind of its error.
-    pub fn parse_tft(&self) -> core::result::Result<Tft, TftError> {
+    /// Returns the TFT as a receiver reads it, or the kind of its error. New
+    /// filters can all have the identifier 0.
+    pub fn tft(&self) -> core::result::Result<Tft, TftError> {
         Tft::parse_mode(&self.value, true)
     }
 
@@ -4107,7 +4219,7 @@ impl TrafficFlowAggregateDescription<'_> {
     /// Returns whether a sender may send this value. New filters have the
     /// identifier 0 (§9.9.4.15).
     pub fn is_well_formed(&self) -> bool {
-        self.tft()
+        (self.tft().ok())
             .and_then(|tft| tft.to_bytes_mode(true).ok())
             .is_some_and(|value| value == self.value)
     }
@@ -4235,20 +4347,13 @@ impl IdentityType2 {
     pub fn identity_type_raw(&self) -> u8 {
         self.value & 7
     }
+}
 
-    /// Creates a request for an IMSI, an IMEI, an IMEISV or a TMSI.
-    pub fn from_identity_type(
-        identity_type: IdentityType,
-    ) -> core::result::Result<Self, ValueError> {
-        match identity_type {
-            IdentityType::Imsi | IdentityType::Imei | IdentityType::Imeisv | IdentityType::Tmsi => {
-                Ok(Self::new(identity_type as u8))
-            }
-            other => {
-                let expected = "an IMSI (1), an IMEI (2), an IMEISV (3) or a TMSI (4)";
-                Err(ValueError::value("identity-type", other as u8, expected))
-            }
-        }
+impl From<IdentityType> for IdentityType2 {
+    /// Creates a request for an identity. A network asks for the IMSI, the
+    /// IMEI, the IMEISV or the TMSI; `check()` reports another type.
+    fn from(identity_type: IdentityType) -> Self {
+        Self::new(identity_type as u8)
     }
 }
 
@@ -4257,7 +4362,7 @@ pub use crate::common::ts24008::ImeisvRequestValue;
 oxirush_utils::named_values! {
     /// Why the UE asks for a PDN connection (TS 24.008 §10.5.6.17).
     pub enum RequestTypeValue "TS 24.008 §10.5.6.17" bits 3 {
-        1 Initial "initial" tree "initial",
+        1 InitialRequest "initial request" tree "initial",
         2 Handover "handover" tree "handover",
         3 Rlos "RLOS" tree "rlos",
         4 Emergency "emergency" tree "emergency",
@@ -4282,14 +4387,9 @@ impl RequestType {
             RequestTypeValue::Emergency | RequestTypeValue::EmergencyHandover
         )
     }
-
-    /// Creates the IE from the type of the request.
-    pub fn from_request_type(
-        request_type: RequestTypeValue,
-    ) -> core::result::Result<Self, ValueError> {
-        coded("request-type", request_type, 3).map(Self::new)
-    }
 }
+
+crate::common::from_value!(RequestTypeValue => RequestType, 3);
 
 oxirush_utils::bits! {
     over [crate::common::field_table::Row, field_row]
@@ -4388,12 +4488,6 @@ oxirush_utils::bits! {
 crate::common::field_table::table_ie!(ReAttemptIndicator, octets, 1..=1, receives 0, trailing);
 
 impl ReAttemptIndicator<'_> {
-    /// Creates the IE from the two flags of the table, both of which say what
-    /// is not allowed.
-    pub fn from_flags(eplmnc_not_allowed: bool, ratc_not_allowed: bool) -> Self {
-        Self::new([(u8::from(eplmnc_not_allowed) << 1) | u8::from(ratc_not_allowed)])
-    }
-
     /// The sender rule that [`Self::is_well_formed`] checks, as `check()` says it.
     pub(crate) const SENDER_RULE: &'static str = "one octet with the spare bits clear";
     /// Returns whether a sender may send this value: one octet with the spare
@@ -4403,7 +4497,12 @@ impl ReAttemptIndicator<'_> {
     }
 }
 
-pub use crate::common::ts24008::{Pco, PcoDirection, PcoEntry};
+crate::common::no_flag!(
+    /// The IE with no flag set. Each flag says what is not allowed.
+    ReAttemptIndicator<'_>
+);
+
+pub use crate::common::ts24008::{Pco, PcoEntry, PcoId};
 
 pub use crate::common::ts24301::DownlinkDataExpected;
 pub use crate::common::ts24301::{IpHdrCompAdditionalSetupType, IpHdrCompProfiles};
@@ -4413,31 +4512,23 @@ impl HeaderCompressionConfigurationStatus<'_> {
     /// Returns whether the bearer uses its header compression configuration
     /// (§9.9.4.27), or `None` for an identity outside 1 to 15 or a missing
     /// octet.
-    pub fn is_configuration_used(&self, ebi: u8) -> Option<bool> {
-        if !(1..=15).contains(&ebi) {
-            return None;
-        }
-        let octet = self.value.get(usize::from(ebi / 8))?;
-        Some(octet >> (ebi % 8) & 1 == 0)
+    pub fn is_configuration_used(&self, ebi: EpsBearerId) -> Option<bool> {
+        identity_bit(&self.value, ebi.0).map(|not_used| !not_used)
     }
 
     /// Returns the identities of the bearers that do not use their
     /// configuration.
-    pub fn not_used_ebis(&self) -> Vec<u8> {
+    pub fn not_used_ebis(&self) -> Vec<EpsBearerId> {
         (1..=15)
+            .map(EpsBearerId)
             .filter(|&ebi| self.is_configuration_used(ebi) == Some(false))
             .collect()
     }
 
     /// Creates the IE from the EBIs whose configuration is not used, each 1 to
     /// 15.
-    pub fn from_not_used_ebis(ebis: &[u8]) -> core::result::Result<Self, ValueError> {
-        let mut value = [0u8; 2];
-        for (entry, &ebi) in ebis.iter().enumerate() {
-            within("eps-bearer-identity", ebi, 1, 15).map_err(|error| error.at(entry))?;
-            value[usize::from(ebi / 8)] |= 1 << (ebi % 8);
-        }
-        Ok(Self::new(value))
+    pub fn from_not_used_ebis(ebis: &[EpsBearerId]) -> core::result::Result<Self, ValueError> {
+        identity_bits("eps-bearer-identity", ebis.iter().map(|ebi| ebi.0)).map(Self::new)
     }
 
     /// The sender rule that [`Self::is_well_formed`] checks, as `check()` says it.
@@ -4468,14 +4559,7 @@ oxirush_utils::bits! {
 }
 crate::common::field_table::table_ie!(AdditionalUpdateResult, octet, 1..=1, receives 1, code);
 
-impl AdditionalUpdateResult {
-    /// Creates the IE with spare bits clear.
-    pub fn from_result(
-        result: AdditionalUpdateResultValue,
-    ) -> core::result::Result<Self, ValueError> {
-        coded("result", result, 2).map(Self::new)
-    }
-}
+crate::common::from_value!(AdditionalUpdateResultValue => AdditionalUpdateResult, 2);
 
 oxirush_utils::bits! {
     over [crate::common::field_table::Row, field_row]
@@ -4511,14 +4595,7 @@ oxirush_utils::bits! {
 }
 crate::common::field_table::table_ie!(RadioPriority, octet, 1..=1, receives 1, code);
 
-impl RadioPriority {
-    /// Creates the IE with spare bit clear.
-    pub fn from_priority_level(
-        level: RadioPriorityLevel,
-    ) -> core::result::Result<Self, ValueError> {
-        coded("priority-level", level, 3).map(Self::new)
-    }
-}
+crate::common::from_value!(RadioPriorityLevel => RadioPriority, 3);
 
 oxirush_utils::named_values! {
     /// The type of a calling party number.
@@ -4783,11 +4860,6 @@ oxirush_utils::bits! {
 crate::common::field_table::table_ie!(NbS1DrxParameter, octets, 1..=1, receives 1, name);
 
 impl NbS1DrxParameter<'_> {
-    /// Creates the IE from a DRX value with the spare bits clear.
-    pub fn from_drx_value(value: NbS1DrxValue) -> core::result::Result<Self, ValueError> {
-        coded("drx-value", value, 4).map(|octet| Self::new([octet]))
-    }
-
     /// The sender rule that [`Self::is_well_formed`] checks, as `check()` says it.
     pub(crate) const SENDER_RULE: &'static str = "one octet with a defined value";
     /// Returns whether a sender may send this value: one octet with a defined
@@ -4796,6 +4868,8 @@ impl NbS1DrxParameter<'_> {
         matches!(self.value.as_slice(), [octet] if *octet <= 6)
     }
 }
+
+crate::common::from_value!(NbS1DrxValue => NbS1DrxParameter<'_>, 4);
 
 /// IMSI offset (TS 24.301 §9.9.3.64).
 impl ImsiOffset<'_> {
@@ -4841,12 +4915,9 @@ impl NotificationIndicator<'_> {
         self.indicator_raw()
             .is_some_and(|value| (0x02..=0x7f).contains(&value))
     }
-
-    /// Creates the IE from an indicator.
-    pub fn from_indicator(indicator: NotificationIndicatorValue) -> Self {
-        Self::new([u8::from(indicator)])
-    }
 }
+
+crate::common::from_value!(NotificationIndicatorValue => NotificationIndicator<'_>);
 
 /// A packet flow identifier (PFI) (TS 24.008 Table 10.5.161).
 #[non_exhaustive]
@@ -5028,9 +5099,11 @@ impl LocationAreaIdentification<'_> {
             lac: u16::from_be_bytes([value[3], value[4]]),
         })
     }
+}
 
+impl From<Lai> for LocationAreaIdentification<'_> {
     /// Creates the IE from a LAI.
-    pub fn from_lai(lai: Lai) -> Self {
+    fn from(lai: Lai) -> Self {
         let mut value = lai.plmn.to_nas_octets().to_vec();
         value.extend_from_slice(&lai.lac.to_be_bytes());
         Self::new(value)
@@ -5109,53 +5182,35 @@ impl UeAdditionalSecurityCapability<'_> {
         Some(u16::from_be_bytes(self.value.get(2..4)?.try_into().ok()?))
     }
 
-    /// Returns whether 5G-EA`algo` (0 to 15) is supported.
-    pub fn supports_ea(&self, algo: u8) -> bool {
-        algo <= 15
-            && self
-                .ea_bits()
-                .is_some_and(|bits| bits & (0x8000 >> algo) != 0)
+    /// Returns whether the UE has the 5GS ciphering algorithm `algorithm`.
+    pub fn supports_ea(&self, algorithm: Algorithm) -> bool {
+        (self.value.first()).is_some_and(|&octet| has_algorithm(octet, algorithm))
     }
 
-    /// Returns whether 5G-IA`algo` (0 to 15) is supported.
-    pub fn supports_ia(&self, algo: u8) -> bool {
-        algo <= 15
-            && self
-                .ia_bits()
-                .is_some_and(|bits| bits & (0x8000 >> algo) != 0)
+    /// Returns whether the UE has the 5GS integrity algorithm `algorithm`.
+    pub fn supports_ia(&self, algorithm: Algorithm) -> bool {
+        (self.value.get(2)).is_some_and(|&octet| has_algorithm(octet, algorithm))
     }
 
-    /// Creates the IE from the bitmaps of the ciphering and of the integrity
-    /// algorithms.
-    pub fn from_capabilities(ea_bits: u16, ia_bits: u16) -> Self {
-        let mut value = ea_bits.to_be_bytes().to_vec();
-        value.extend_from_slice(&ia_bits.to_be_bytes());
-        Self::new(value)
+    /// Creates the IE from the 5GS algorithms that the UE has.
+    pub fn from_algorithms(ciphering: &[Algorithm], integrity: &[Algorithm]) -> Self {
+        Self::new([algorithm_octet(ciphering), 0, algorithm_octet(integrity), 0])
     }
 
-    /// Sets 5G-EA`algo` (0 to 15), extending the value to four octets.
-    pub fn set_ea(
-        &mut self,
-        algo: u8,
-        supported: bool,
-    ) -> core::result::Result<&mut Self, ValueError> {
-        within("5g-ea", algo, 0, 15)?;
-        self.set_bit(usize::from(algo), supported);
-        Ok(self)
+    /// Sets whether the UE has the 5GS ciphering algorithm `algorithm`.
+    pub fn set_ea(&mut self, algorithm: Algorithm, supported: bool) -> &mut Self {
+        self.set_bit(u8::from(algorithm).into(), supported);
+        self
     }
 
-    /// Sets 5G-IA`algo` (0 to 15), extending the value to four octets.
-    pub fn set_ia(
-        &mut self,
-        algo: u8,
-        supported: bool,
-    ) -> core::result::Result<&mut Self, ValueError> {
-        within("5g-ia", algo, 0, 15)?;
-        self.set_bit(16 + usize::from(algo), supported);
-        Ok(self)
+    /// Sets whether the UE has the 5GS integrity algorithm `algorithm`.
+    pub fn set_ia(&mut self, algorithm: Algorithm, supported: bool) -> &mut Self {
+        self.set_bit(16 + usize::from(u8::from(algorithm)), supported);
+        self
     }
 
-    fn set_bit(&mut self, index: usize, supported: bool) {
+    /// Sets the bit `index` of the value, 0 in bit 8 of the first octet.
+    pub(crate) fn set_bit(&mut self, index: usize, supported: bool) {
         if self.value.len() < 4 {
             self.value.resize(4, 0);
         }
@@ -5332,19 +5387,10 @@ oxirush_utils::bits! {
 }
 crate::common::field_table::table_ie!(AdditionalUpdateType, octet, 1..=1, receives 1);
 
-impl AdditionalUpdateType {
-    /// Creates the IE from its three fields.
-    pub fn from_fields(
-        sms_only: bool,
-        signalling_active: bool,
-        ciot: PreferredCiotBehavior,
-    ) -> core::result::Result<Self, ValueError> {
-        let ciot = coded("ciot", ciot, 2)?;
-        Ok(Self::new(
-            u8::from(sms_only) | u8::from(signalling_active) << 1 | ciot << 2,
-        ))
-    }
-}
+crate::common::no_flag!(
+    /// The IE with each field zero. `with_sms_only(true)` sets a flag.
+    AdditionalUpdateType
+);
 
 crate::common::ts24301::control_plane_only_indication_ie!(ControlPlaneOnlyIndication);
 
@@ -5412,38 +5458,24 @@ oxirush_utils::bits! {
 }
 crate::common::field_table::table_ie!(WlanOffloadAcceptability, octet, 1..=1, receives 1);
 
-impl WlanOffloadAcceptability {
-    /// Creates the IE from the two access-mode flags with spare bits clear.
-    pub fn from_acceptability(s1: bool, iu: bool) -> Self {
-        Self::new(u8::from(s1) | (u8::from(iu) << 1))
+crate::common::no_flag!(
+    /// The IE with no flag set: no offload is acceptable.
+    WlanOffloadAcceptability
+);
+
+impl LinkedEpsBearerIdentity {
+    /// Returns the identity of the bearer (§9.9.4.6), or `None` for the reserved
+    /// value 0.
+    pub fn ebi(&self) -> Option<EpsBearerId> {
+        Some(EpsBearerId(self.value & 0x0f)).filter(|&ebi| ebi != EpsBearerId(0))
     }
 }
 
-impl LinkedEpsBearerIdentity {
-    /// Returns the linked EPS bearer identity as a number (§9.9.4.6).
-    pub fn bearer_identity(&self) -> u8 {
-        self.value & 0x0f
-    }
-
-    /// Returns the EPS bearer identity 1 to 15, or `None` for the reserved
-    /// value 0.
-    pub fn ebi(&self) -> Option<u8> {
-        Some(self.bearer_identity()).filter(|&ebi| ebi != 0)
-    }
-
-    /// Creates a linked bearer identity from 1 through 15.
-    pub fn from_bearer_identity(identity: u8) -> core::result::Result<Self, ValueError> {
-        within("linked-eps-bearer-identity", identity, 1, 15)?;
-        Ok(Self::new(identity))
-    }
-
-    /// Sets the EPS bearer identity, 1 to 15.
-    pub fn set_bearer_identity(
-        &mut self,
-        identity: u8,
-    ) -> core::result::Result<&mut Self, ValueError> {
-        *self = Self::from_bearer_identity(identity)?;
-        Ok(self)
+impl From<EpsBearerId> for LinkedEpsBearerIdentity {
+    /// Creates the IE from the identity of a bearer. `check()` reports an
+    /// identity outside 1 to 15.
+    fn from(ebi: EpsBearerId) -> Self {
+        Self::new(ebi.0)
     }
 }
 
@@ -5458,17 +5490,10 @@ oxirush_utils::bits! {
 }
 crate::common::field_table::table_ie!(ExtendedEmmCause, octet, 1..=1, receives 1);
 
-impl ExtendedEmmCause {
-    /// Creates the IE from its four flags.
-    pub fn from_flags(eutran: bool, eps_optimization: bool, nb_iot: bool, satellite: bool) -> Self {
-        Self::new(
-            u8::from(eutran)
-                | (u8::from(eps_optimization) << 1)
-                | (u8::from(nb_iot) << 2)
-                | (u8::from(satellite) << 3),
-        )
-    }
-}
+crate::common::no_flag!(
+    /// The IE with no flag set.
+    ExtendedEmmCause
+);
 
 oxirush_utils::named_values! {
     /// What a generic message container carries (§9.9.3.42).
@@ -5493,12 +5518,9 @@ impl GenericMessageContainerType {
     pub fn is_reserved(&self) -> bool {
         self.value == 0 || self.value >= 128
     }
-
-    /// Creates the IE from the type of the container.
-    pub fn from_container_type(kind: GenericMessageContainerTypeValue) -> Self {
-        Self::new(u8::from(kind))
-    }
 }
+
+crate::common::from_value!(GenericMessageContainerTypeValue => GenericMessageContainerType);
 
 impl LcsIndicator {
     /// Returns whether the message originated from a mobile-terminated location
@@ -5561,14 +5583,7 @@ oxirush_utils::bits! {
 }
 crate::common::field_table::table_ie!(PagingIdentity, octet, 1..=1, receives 1, name);
 
-impl PagingIdentity {
-    /// Returns the IE of a paging identity, with the spare bits zero.
-    pub fn from_paging_identity(
-        identity: PagingIdentityValue,
-    ) -> core::result::Result<Self, ValueError> {
-        coded("paging-identity", identity, 1).map(Self::new)
-    }
-}
+crate::common::from_value!(PagingIdentityValue => PagingIdentity, 1);
 
 oxirush_utils::named_values! {
     /// The status of the SMS services (§9.9.3.4B).
@@ -5589,12 +5604,7 @@ oxirush_utils::bits! {
 }
 crate::common::field_table::table_ie!(SmsServicesStatus, octet, 1..=1, receives 1, code);
 
-impl SmsServicesStatus {
-    /// Creates the IE from the status.
-    pub fn from_status(status: SmsServicesStatusValue) -> core::result::Result<Self, ValueError> {
-        coded("status", status, 3).map(Self::new)
-    }
-}
+crate::common::from_value!(SmsServicesStatusValue => SmsServicesStatus, 3);
 
 oxirush_utils::bits! {
     over [crate::common::field_table::Row, field_row]
@@ -5728,12 +5738,9 @@ impl LlcServiceAccessPointIdentifier {
                 "an assigned SAPI, or 0 for none",
             ))
     }
-
-    /// Creates the IE from a SAPI.
-    pub fn from_llc_sapi(sapi: LlcSapi) -> core::result::Result<Self, ValueError> {
-        coded("llc-sapi", sapi, 4).map(Self::new)
-    }
 }
+
+crate::common::from_value!(LlcSapi => LlcServiceAccessPointIdentifier, 4);
 
 impl SsCode {
     /// Returns the supplementary service code (TS 24.301 §9.9.3.39).
@@ -5757,7 +5764,7 @@ impl SsCode {
 /// is only its length. An identity is whole, as the service based interfaces
 /// write it.
 mod shown {
-    use crate::common::display;
+    use crate::common::{display, has_algorithm};
     use crate::nas_eps::*;
     use crate::prelude::*;
     use core::fmt;
@@ -5800,8 +5807,8 @@ mod shown {
     /// The EPS algorithms of a UE network capability: `EEA0 EEA2 / EIA2`.
     impl fmt::Display for UeNetworkCapability<'_> {
         fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-            let eea = |number| self.supports_eea(number);
-            let eia = |number| self.supports_eia(number);
+            let eea = |number| has_algorithm(self.eea_byte(), number);
+            let eia = |number| number < 7 && has_algorithm(self.eia_byte(), number);
             display::algorithms(f, ("EEA", "EIA"), eea, eia)
         }
     }
@@ -5809,8 +5816,8 @@ mod shown {
     /// The EPS algorithms of a UE security capability: `EEA0 EEA2 / EIA2`.
     impl fmt::Display for UeSecurityCapability<'_> {
         fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-            let eea = |number| self.supports_eea(number);
-            let eia = |number| self.supports_eia(number);
+            let eea = |number| has_algorithm(self.eea_byte(), number);
+            let eia = |number| number < 7 && has_algorithm(self.eia_byte(), number);
             display::algorithms(f, ("EEA", "EIA"), eea, eia)
         }
     }
@@ -5925,14 +5932,14 @@ mod shown {
     impl fmt::Display for PdnAddress<'_> {
         fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
             match self.pdn_address() {
-                Some(PdnAddressValue::Ipv4(ipv4)) => display::address(f, Some(ipv4), None),
+                Some(PdnAddressValue::Ipv4(ipv4)) => display::address(f, Some(ipv4.into()), None),
                 Some(PdnAddressValue::Ipv6InterfaceId(identifier)) => {
                     display::address(f, None, Some(identifier))
                 }
                 Some(PdnAddressValue::Ipv4v6 {
                     ipv6_interface_id,
                     ipv4,
-                }) => display::address(f, Some(ipv4), Some(ipv6_interface_id)),
+                }) => display::address(f, Some(ipv4.into()), Some(ipv6_interface_id)),
                 Some(PdnAddressValue::NonIp) => f.write_str("non-IP"),
                 Some(PdnAddressValue::Ethernet) => f.write_str("Ethernet"),
                 None => display::Octets(&self.value).fmt(f),
@@ -5950,7 +5957,7 @@ mod shown {
     /// An EPS QoS by its QCI: `QCI 9`.
     impl fmt::Display for EpsQualityOfService<'_> {
         fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-            match self.qos() {
+            match self.parsed() {
                 Some(qos) => write!(f, "QCI {}", qos.qci),
                 None => display::Octets(&self.value).fmt(f),
             }
@@ -5962,8 +5969,8 @@ mod shown {
     impl fmt::Display for TrafficFlowTemplate<'_> {
         fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
             match self.tft() {
-                Some(tft) => tft_shown(f, &tft),
-                None => display::Octets(&self.value).fmt(f),
+                Ok(tft) => tft_shown(f, &tft),
+                Err(_) => display::Octets(&self.value).fmt(f),
             }
         }
     }
@@ -5972,8 +5979,8 @@ mod shown {
     impl fmt::Display for TrafficFlowAggregateDescription<'_> {
         fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
             match self.tft() {
-                Some(tft) => tft_shown(f, &tft),
-                None => display::Octets(&self.value).fmt(f),
+                Ok(tft) => tft_shown(f, &tft),
+                Err(_) => display::Octets(&self.value).fmt(f),
             }
         }
     }
@@ -5991,7 +5998,7 @@ mod shown {
         fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
             match self.ebi() {
                 Some(ebi) => ebi.fmt(f),
-                None => write!(f, "{:#04x}", self.bearer_identity()),
+                None => f.write_str("0x00"),
             }
         }
     }
@@ -6033,12 +6040,13 @@ mod shown {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::Direction;
     use oxirush_utils::identity::Algorithm;
 
     #[test]
     fn remaining_scalar_eps_ie_wire_values() {
         let tai = TaiEps::new(Plmn::from_digits([2, 0, 8], &[9, 3]).unwrap(), 0x1234);
-        let last_tai = TrackingAreaIdentity::from_tai(tai);
+        let last_tai = TrackingAreaIdentity::from(tai);
         assert_eq!(last_tai.value, [0x02, 0xf8, 0x39, 0x12, 0x34]);
         assert_eq!(last_tai.tai(), Some(tai));
 
@@ -6165,52 +6173,82 @@ mod tests {
         let ambr = |value: Vec<u8>| ApnAggregateMaximumBitRate::new(value).parse().unwrap();
         assert_eq!(
             ambr(vec![0x3f, 0x40]),
-            ApnAmbrValue {
-                dl_kbps: 63,
-                ul_kbps: 64
+            Rates {
+                uplink: 64,
+                downlink: 63
             }
         );
         assert_eq!(
             ambr(vec![0x7f, 0xfe]),
-            ApnAmbrValue {
-                dl_kbps: 568,
-                ul_kbps: 8_640
+            Rates {
+                uplink: 8_640,
+                downlink: 568
             }
         );
-        assert_eq!(ambr(vec![0xff, 0xfe, 0x00, 0x4a]).ul_kbps, 16_000);
-        assert_eq!(ambr(vec![0xfe, 0xfe, 0xfa, 0xff]).ul_kbps, 256_000);
+        assert_eq!(ambr(vec![0xff, 0xfe, 0x00, 0x4a]).uplink, 16_000);
+        assert_eq!(ambr(vec![0xfe, 0xfe, 0xfa, 0xff]).uplink, 256_000);
         // Extended-2: 1 * 256 Mbps + 8640 kbps is the 264.64 Mbps lower bound;
         // 11111111 is read as 00000000.
-        assert_eq!(ambr(vec![0xfe, 0xfe, 0, 0, 0x01, 0xff]).dl_kbps, 264_640);
-        assert_eq!(ambr(vec![0xfe, 0xfe, 0, 0, 0x01, 0xff]).ul_kbps, 8_640);
+        assert_eq!(ambr(vec![0xfe, 0xfe, 0, 0, 0x01, 0xff]).downlink, 264_640);
+        assert_eq!(ambr(vec![0xfe, 0xfe, 0, 0, 0x01, 0xff]).uplink, 8_640);
         // Receivers ignore octets after the three pairs.
-        assert_eq!(ambr(vec![0x01, 0x01, 0, 0, 0, 0, 9]).dl_kbps, 1);
-        assert!(
-            ApnAggregateMaximumBitRate::new(vec![0, 1])
-                .parse()
-                .is_none()
-        );
-        let built = ApnAggregateMaximumBitRate::from_kbps(300_000, 8_640).unwrap();
+        assert_eq!(ambr(vec![0x01, 0x01, 0, 0, 0, 0, 9]).downlink, 1);
+        assert!(ApnAggregateMaximumBitRate::new(vec![0, 1]).parse().is_err());
+        let built = ApnAggregateMaximumBitRate::from_kbps(Rates {
+            uplink: 8_640,
+            downlink: 300_000,
+        })
+        .unwrap();
         assert_eq!(built.value, [0xfe, 0xfe, 0x66, 0x00, 0x01, 0x00]);
         assert_eq!(
             built.parse(),
-            Some(ApnAmbrValue {
-                dl_kbps: 300_000,
-                ul_kbps: 8_640
+            Ok(Rates {
+                uplink: 8_640,
+                downlink: 300_000
             })
         );
-        assert!(ApnAggregateMaximumBitRate::from_kbps(65_280_001, 0).is_err());
+        assert!(
+            ApnAggregateMaximumBitRate::from_kbps(Rates {
+                uplink: 0,
+                downlink: 65_280_001
+            })
+            .is_err()
+        );
 
         // Table 9.9.4.3.1: a 10 Gbps rate needs octets 12-15.
-        let qos = EpsQos::from_kbps(1, [10_000_000, 1_024, 0, 520_000]).unwrap();
+        let qos = EpsQos::new(1)
+            .with_maximum_bitrates(Rates {
+                uplink: 10_000_000,
+                downlink: 1_024,
+            })
+            .unwrap()
+            .with_guaranteed_bitrates(Rates {
+                uplink: 0,
+                downlink: 520_000,
+            })
+            .unwrap();
         assert_eq!(qos.to_bytes().unwrap().len(), 13);
         assert_eq!(qos.mbr_ul(), Some(EpsBitRate::Kbps(10_000_000)));
         assert_eq!(qos.mbr_dl(), Some(EpsBitRate::Kbps(1_024)));
-        assert!(EpsQos::from_kbps(1, [1_000, 0, 0, 0]).is_err());
+        assert!(
+            EpsQos::new(1)
+                .with_maximum_bitrates(Rates {
+                    uplink: 1_000,
+                    downlink: 0
+                })
+                .is_err()
+        );
         assert_eq!(qos.gbr_ul(), Some(EpsBitRate::Kbps(0)));
         assert_eq!(qos.gbr_dl(), Some(EpsBitRate::Kbps(520_000)));
         assert!(qos.is_gbr());
-        assert!(EpsQos::from_kbps(1, [10_100_000, 0, 0, 0]).is_err());
+        assert!(
+            EpsQos::new(1)
+                .with_maximum_bitrates(Rates {
+                    uplink: 10_100_000,
+                    downlink: 0
+                })
+                .is_err()
+        );
         let subscribed = EpsQos::from_bytes(&[5, 0, 0, 0, 0]).unwrap();
         assert_eq!(subscribed.mbr_ul(), Some(EpsBitRate::SubscribedOrReserved));
         // The UE maps undefined extended-2 codes onto 10 Gbps.
@@ -6225,8 +6263,13 @@ mod tests {
     fn apn_ambr_and_eps_qos_follow_the_sender_rules() {
         // Above 8640 kbps octet 3 is 11111110, so an
         // extended-2 rate adds 8640 kbps or an octet 5 rate (§9.9.4.2).
-        let built =
-            |dl, ul| ApnAggregateMaximumBitRate::from_kbps(dl, ul).map(|ie| ie.value.to_vec());
+        let built = |dl, ul| {
+            ApnAggregateMaximumBitRate::from_kbps(Rates {
+                uplink: ul,
+                downlink: dl,
+            })
+            .map(|ie| ie.value.to_vec())
+        };
         assert_eq!(
             built(512_000, 65_024_000),
             Ok(vec![0xfe, 0xfe, 0xfa, 0xfa, 0x01, 0xfd])
@@ -6260,9 +6303,9 @@ mod tests {
         // An extended octet overrides a reserved base octet.
         assert_eq!(
             ApnAggregateMaximumBitRate::new(vec![0x00, 0x01, 0x10, 0x00]).parse(),
-            Some(ApnAmbrValue {
-                dl_kbps: 10_200,
-                ul_kbps: 1
+            Ok(Rates {
+                uplink: 1,
+                downlink: 10_200
             })
         );
         assert!(!ApnAggregateMaximumBitRate::new(vec![0x00, 0x01, 0x10, 0x00]).is_well_formed());
@@ -6302,18 +6345,32 @@ mod tests {
 
     #[test]
     fn extended_rates_ignore_values_the_base_ies_carry() {
-        let extended = ExtendedEpsQos::from_kbps(20_000_000, 5_000_000, 0, 0).unwrap();
+        let extended = ExtendedEpsQos::default()
+            .with_maximum_bitrates(Rates {
+                uplink: 20_000_000,
+                downlink: 5_000_000,
+            })
+            .unwrap()
+            .with_guaranteed_bitrates(Rates {
+                uplink: 0,
+                downlink: 0,
+            })
+            .unwrap();
         assert_eq!(
             (extended.mbr_unit, extended.mbr_ul, extended.mbr_dl),
             (2, 20_000, 0)
         );
         assert_eq!(extended.mbr_ul_kbps(), Some(20_000_000));
         assert_eq!(extended.mbr_dl_kbps(), None);
-        let ie = ExtendedQualityOfService::from_qos(extended);
+        let ie = ExtendedQualityOfService::from(extended);
         assert!(ie.is_well_formed());
-        assert_eq!(ie.qos(), Some(extended));
+        assert_eq!(ie.qos(), Ok(extended));
 
-        let ambr = ExtendedApnAggregateMaximumBitRate::from_kbps(100_000_000, 4_000).unwrap();
+        let ambr = ExtendedApnAggregateMaximumBitRate::from_kbps(Rates {
+            uplink: 4_000,
+            downlink: 100_000_000,
+        })
+        .unwrap();
         assert_eq!(ambr.value, [3, 0x61, 0xa8, 3, 0x00, 0x01]);
         assert_eq!(ambr.downlink_kbps(), Some(100_000_000));
         // The unused units 0-2 are read as 4 Mbps.
@@ -6322,13 +6379,17 @@ mod tests {
             Some(4_000)
         );
         assert!(!ExtendedApnAggregateMaximumBitRate::new(vec![0, 0, 1, 3, 0, 1]).is_well_formed());
-        let base = ApnAggregateMaximumBitRate::from_kbps(8_640, 8_640).unwrap();
+        let base = ApnAggregateMaximumBitRate::from_kbps(Rates {
+            uplink: 8_640,
+            downlink: 8_640,
+        })
+        .unwrap();
         let effective = base.effective_kbps(Some(&ambr)).unwrap();
         assert_eq!(
             effective,
-            ApnAmbrValue {
-                dl_kbps: 100_000_000,
-                ul_kbps: 8_640
+            Rates {
+                uplink: 8_640,
+                downlink: 100_000_000
             }
         );
     }
@@ -6343,7 +6404,7 @@ mod tests {
             Some(PdnAddressValue::Ipv4([10, 0, 0, 1]))
         );
         assert!(!received.is_well_formed());
-        let dual = PdnAddress::from_pdn_address(PdnAddressValue::Ipv4v6 {
+        let dual = PdnAddress::from(PdnAddressValue::Ipv4v6 {
             ipv6_interface_id: [1; 8],
             ipv4: [0; 4],
         });
@@ -6382,10 +6443,9 @@ mod tests {
         assert_eq!(RequestType::new(0x0d).request_type_raw(), 5);
         assert_eq!(RequestType::new(5).request_type().name(), None);
 
-        let mut lbi = LinkedEpsBearerIdentity::new(0);
-        assert_eq!(lbi.ebi(), None);
-        assert!(lbi.set_bearer_identity(16).is_err());
-        assert_eq!(lbi.set_bearer_identity(5).unwrap().ebi(), Some(5));
+        assert_eq!(LinkedEpsBearerIdentity::new(0).ebi(), None);
+        let bearer = EpsBearerId(5);
+        assert_eq!(LinkedEpsBearerIdentity::from(bearer).ebi(), Some(bearer));
 
         assert_eq!(
             LlcServiceAccessPointIdentifier::new(0x93).llc_sapi(),
@@ -6532,8 +6592,7 @@ mod tests {
                 .effective(),
             NetworkDetachKind::ReattachNotRequired
         );
-        let network =
-            NetworkDetachType::from_network_detach_kind(NetworkDetachKind::ImsiDetach).unwrap();
+        let network = NetworkDetachType::from(NetworkDetachKind::ImsiDetach);
         assert_eq!(network.value, 3);
     }
 
@@ -6574,7 +6633,7 @@ mod tests {
         let mut imsi = guti.to_nas_octets().to_vec();
         imsi[0] = 0xf1;
         assert_eq!(EpsMobileIdentity::new(imsi).as_guti(), None);
-        assert!(EpsMobileIdentity::from_guti(guti).is_well_formed());
+        assert!(EpsMobileIdentity::from(guti).is_well_formed());
         assert_eq!(identity.identity_type_raw(), Some(6));
     }
 
@@ -6584,7 +6643,7 @@ mod tests {
             plmn: Plmn::from_digits([2, 0, 8], &[9, 3]).unwrap(),
             lac: 0x1234,
         };
-        let ie = LocationAreaIdentification::from_lai(lai);
+        let ie = LocationAreaIdentification::from(lai);
         assert_eq!(ie.value, [0x02, 0xf8, 0x39, 0x12, 0x34]);
         assert_eq!(ie.lai(), Some(lai));
 
@@ -6655,11 +6714,7 @@ mod tests {
         assert_eq!(nb.drx_value().effective(), NbS1DrxValue::NotSpecified);
         assert_eq!(nb.drx_value_raw(), 7);
         assert!(!nb.is_well_formed());
-        assert!(
-            NbS1DrxParameter::from_drx_value(NbS1DrxValue::T1024)
-                .unwrap()
-                .is_well_formed()
-        );
+        assert!(NbS1DrxParameter::from(NbS1DrxValue::T1024).is_well_formed());
         assert_eq!(
             ImsiOffset::from_imsi_offset(0x1234).imsi_offset(),
             Some(0x1234)
@@ -6668,15 +6723,21 @@ mod tests {
 
         let restriction = PagingRestriction::from_restriction(
             PagingRestrictionType::AllRestrictedExceptSpecifiedPdnConnections,
-            &[5, 9],
+            &[EpsBearerId(5), EpsBearerId(9)],
         )
         .unwrap();
         assert_eq!(restriction.value, [3, 0x20, 0x02]);
-        assert_eq!(restriction.unrestricted_ebis(), Some(vec![5, 9]));
+        assert_eq!(
+            restriction.unrestricted_ebis(),
+            Some(vec![EpsBearerId(5), EpsBearerId(9)])
+        );
         assert!(restriction.is_well_formed());
         assert!(
-            PagingRestriction::from_restriction(PagingRestrictionType::AllRestricted, &[5])
-                .is_err()
+            PagingRestriction::from_restriction(
+                PagingRestrictionType::AllRestricted,
+                &[EpsBearerId(5)]
+            )
+            .is_err()
         );
         assert_eq!(
             EpsAdditionalRequestResult::new(vec![0xfe]).paging_restriction_decision(),
@@ -6877,11 +6938,15 @@ mod tests {
 
     #[test]
     fn additional_security_capability_nonces_and_hashes() {
-        let mut additional = UeAdditionalSecurityCapability::from_capabilities(0xe000, 0x6000);
-        assert!(additional.supports_ea(2) && !additional.supports_ea(3));
-        assert!(additional.supports_ia(1) && !additional.supports_ia(0));
-        additional.set_ea(15, true).unwrap();
-        assert_eq!(additional.value, [0xe0, 0x01, 0x60, 0x00]);
+        use Algorithm::{Aes, Null, Snow3g, Zuc};
+        let mut additional =
+            UeAdditionalSecurityCapability::from_algorithms(&[Null, Snow3g, Aes], &[Snow3g, Aes]);
+        assert!(additional.supports_ea(Algorithm::Aes) && !additional.supports_ea(Algorithm::Zuc));
+        assert!(
+            additional.supports_ia(Algorithm::Snow3g) && !additional.supports_ia(Algorithm::Null)
+        );
+        additional.set_ea(Zuc, true).set_ia(Aes, false);
+        assert_eq!(additional.value, [0xf0, 0x00, 0x40, 0x00]);
         assert!(additional.is_well_formed());
 
         assert_eq!(Nonce::from_nonce(0x0102_0304).value, [1, 2, 3, 4]);
@@ -6932,8 +6997,7 @@ mod tests {
 
     #[test]
     fn release_assistance_and_ue_status_match_5gs_helpers() {
-        let release =
-            ReleaseAssistanceIndication::from_ddx(DownlinkDataExpected::SingleDlThenNone).unwrap();
+        let release = ReleaseAssistanceIndication::from(DownlinkDataExpected::SingleDlThenNone);
         assert_eq!(
             release.ddx().effective(),
             DownlinkDataExpected::SingleDlThenNone
@@ -6944,7 +7008,7 @@ mod tests {
             None
         );
 
-        let status = UeStatus::from_status(true, false);
+        let status = UeStatus::default().with_n1_mode_reg(true);
         assert!(status.n1_mode_reg());
         assert!(!status.s1_mode_reg());
         assert_eq!(status.value, [0x02]);
@@ -6952,8 +7016,7 @@ mod tests {
 
     #[test]
     fn additional_result_tmsi_priority_and_musim_request_helpers() {
-        let result =
-            AdditionalUpdateResult::from_result(AdditionalUpdateResultValue::SmsOnly).unwrap();
+        let result = AdditionalUpdateResult::from(AdditionalUpdateResultValue::SmsOnly);
         assert_eq!(
             result.result().effective(),
             AdditionalUpdateResultValue::SmsOnly
@@ -6967,15 +7030,14 @@ mod tests {
         assert!(tmsi.has_valid_tmsi());
         assert_eq!(tmsi.value, 1);
 
-        let priority = RadioPriority::from_priority_level(RadioPriorityLevel::Two).unwrap();
+        let priority = RadioPriority::from(RadioPriorityLevel::Two);
         assert_eq!(priority.priority_level(), RadioPriorityLevel::Two);
         assert_eq!(
             RadioPriority::new(0).priority_level().effective(),
             RadioPriorityLevel::Four
         );
 
-        let request =
-            UeRequestType::from_request_type(UeRequestTypeValue::RejectionOfPaging).unwrap();
+        let request = UeRequestType::from(UeRequestTypeValue::RejectionOfPaging);
         assert_eq!(
             request.request_type().effective(),
             UeRequestTypeValue::RejectionOfPaging
@@ -6992,9 +7054,10 @@ mod tests {
 
     #[test]
     fn update_type_and_authentication_rand_helpers() {
-        let update =
-            AdditionalUpdateType::from_fields(true, true, PreferredCiotBehavior::ControlPlane)
-                .unwrap();
+        let mut update = AdditionalUpdateType::default()
+            .with_sms_only(true)
+            .with_signalling_active(true);
+        (update.set_preferred_ciot_behavior(PreferredCiotBehavior::ControlPlane)).unwrap();
         assert_eq!(update.value, 0x07);
         assert!(update.sms_only());
         assert!(update.signalling_active());
@@ -7026,7 +7089,9 @@ mod tests {
     fn scalar_ie_accessors_preserve_reserved_wire_values() {
         use crate::common::{Decode, Encode};
 
-        let cause = ExtendedEmmCause::from_flags(true, false, true, false);
+        let cause = ExtendedEmmCause::default()
+            .with_eutran_not_allowed(true)
+            .with_nb_iot_not_allowed(true);
         assert_eq!(cause.value, 0x05);
         assert!(cause.eutran_not_allowed());
         assert!(!cause.eps_optimization_not_supported());
@@ -7038,9 +7103,7 @@ mod tests {
         assert_eq!(status.status().effective().name(), None);
         assert_eq!(status.encode().unwrap(), [0xe5]);
         assert_eq!(
-            SmsServicesStatus::from_status(SmsServicesStatusValue::Congestion)
-                .unwrap()
-                .value,
+            SmsServicesStatus::from(SmsServicesStatusValue::Congestion).value,
             3
         );
 
@@ -7052,8 +7115,7 @@ mod tests {
             None
         );
         assert_eq!(
-            GenericMessageContainerType::from_container_type(GenericMessageContainerTypeValue::Lpp)
-                .value,
+            GenericMessageContainerType::from(GenericMessageContainerTypeValue::Lpp).value,
             1
         );
         assert_eq!(
@@ -7069,15 +7131,11 @@ mod tests {
         assert_eq!(RadioCapabilityIdDeletionRequest::named(7), None);
         // A non-current native identifier is checked by its message.
         assert_eq!(
-            KeySetIdentifier::from_key_set_identifier(KeySetIdentifierValue::Mapped(1))
-                .unwrap()
-                .value,
+            KeySetIdentifier::from(KeySetIdentifierValue::Mapped(1)).value,
             0x09
         );
         assert_eq!(
-            KeySetIdentifier::from_key_set_identifier(KeySetIdentifierValue::NoKey)
-                .unwrap()
-                .value,
+            KeySetIdentifier::from(KeySetIdentifierValue::NoKey).value,
             7
         );
         assert_eq!(
@@ -7098,14 +7156,14 @@ mod tests {
     #[test]
     fn requested_identity_security_and_feature_bits() {
         assert_eq!(
-            IdentityType2::from_identity_type(IdentityType::Imeisv)
-                .unwrap()
-                .identity_type(),
+            IdentityType2::from(IdentityType::Imeisv).identity_type(),
             IdentityType::Imeisv
         );
         // No identity and a TMGI are not asked for
-        assert!(IdentityType2::from_identity_type(IdentityType::NoIdentity).is_err());
-        assert!(IdentityType2::from_identity_type(IdentityType::Tmgi).is_err());
+        for unasked in [IdentityType::NoIdentity, IdentityType::Tmgi] {
+            let request = IdentityRequest::new(unasked);
+            assert_eq!(request.check().len(), 1);
+        }
         assert_eq!(IdentityType2::new(0xf7).identity_type_raw(), 7);
         // TS 24.008 Table 10.5.142: other values are interpreted as IMSI.
         assert_eq!(IdentityType2::new(7).identity_type(), IdentityType::Imsi);
@@ -7114,8 +7172,7 @@ mod tests {
         assert!(ImeisvRequest::from_requested(true).is_requested());
         assert!(!ImeisvRequest::new(2).is_requested());
         assert_eq!(
-            RequestType::from_request_type(RequestTypeValue::EmergencyHandover)
-                .unwrap()
+            RequestType::from(RequestTypeValue::EmergencyHandover)
                 .request_type()
                 .effective(),
             RequestTypeValue::EmergencyHandover
@@ -7143,10 +7200,11 @@ mod tests {
         assert_eq!(built.value.len(), 3);
 
         let mut replayed = UeSecurityCapability::new(vec![0, 0]);
-        replayed.set_eea(Algorithm::Aes as u8, true).unwrap();
-        replayed.set_eia(Algorithm::Snow3g as u8, true).unwrap();
-        assert!(replayed.supports_eea(Algorithm::Aes as u8));
-        assert!(replayed.supports_eia(Algorithm::Snow3g as u8));
+        replayed
+            .set_eea(Algorithm::Aes, true)
+            .set_eia(Algorithm::Snow3g, true);
+        assert!(replayed.supports_eea(Algorithm::Aes));
+        assert!(replayed.supports_eia(Algorithm::Snow3g));
     }
 
     #[test]
@@ -7158,7 +7216,7 @@ mod tests {
         assert_eq!(drx.value.len(), 1);
         assert_eq!((drx.paging_time_window(), drx.edrx_value()), (10, 3));
 
-        let retry = ReAttemptIndicator::from_flags(true, false);
+        let retry = ReAttemptIndicator::default().with_eplmnc_not_allowed(true);
         assert_eq!(retry.value, [0x02]);
         assert!(retry.eplmnc_not_allowed());
         assert!(!retry.ratc_not_allowed());
@@ -7209,12 +7267,12 @@ mod tests {
         let codecs = SupportedCodecList::new(vec![0, 1, 0xff, 4, 2, 0x12, 0x34]);
         assert_eq!(
             codecs.codec_bitmaps(),
-            Some(vec![(0, vec![0xff]), (4, vec![0x12, 0x34])])
+            Ok(vec![(0, vec![0xff]), (4, vec![0x12, 0x34])])
         );
         assert!(
             SupportedCodecList::new(vec![0, 2, 0xff])
                 .codec_bitmaps()
-                .is_none()
+                .is_err()
         );
         assert!(DrxParameter::new(vec![98, 0x90]).is_well_formed());
         assert!(!DrxParameter::new(vec![99, 0x90]).is_well_formed());
@@ -7251,17 +7309,13 @@ mod tests {
         );
         assert_eq!(ServiceTypeValue::from_value(7).effective().name(), None);
         assert_eq!(
-            ServiceType::from_service_type(ServiceTypeValue::PacketServicesViaS1)
-                .unwrap()
-                .value,
+            ServiceType::from(ServiceTypeValue::PacketServicesViaS1).value,
             8
         );
 
-        let cp = ControlPlaneServiceType::from_service_type(
-            ControlPlaneServiceTypeValue::MobileTerminatingRequest,
-            true,
-        )
-        .unwrap();
+        let cp =
+            ControlPlaneServiceType::from(ControlPlaneServiceTypeValue::MobileTerminatingRequest)
+                .with_active(true);
         assert_eq!(cp.value, 9);
         assert_eq!(
             cp.service_type(),
@@ -7357,17 +7411,17 @@ mod tests {
         assert_eq!(context.address, RemoteUeAddress::NoIpInfo);
         assert!(contexts.is_well_formed());
         let empty_identity = RemoteUeContextList::new(vec![1, 3, 1, 0, 0]);
-        assert!(empty_identity.contexts().is_none());
+        assert!(empty_identity.contexts().is_err());
         assert!(!empty_identity.is_well_formed());
         // §9.9.4.20 sets the minimum IE length to 5 octets: one context.
-        assert_eq!(RemoteUeContextList::new(vec![0]).contexts(), Some(vec![]));
+        assert_eq!(RemoteUeContextList::new(vec![0]).contexts(), Ok(vec![]));
         assert!(!RemoteUeContextList::new(vec![0]).is_well_formed());
         assert!(RemoteUeContextList::from_contexts(&[]).is_err());
         let reserved_identity = RemoteUeContextList::new(vec![1, 4, 1, 1, 0, 0]);
-        assert!(reserved_identity.contexts().is_some());
+        assert!(reserved_identity.contexts().is_ok());
         assert!(!reserved_identity.is_well_formed());
         let reserved_address = RemoteUeContextList::new(vec![1, 2, 0, 3]);
-        assert!(reserved_address.contexts().is_some());
+        assert!(reserved_address.contexts().is_ok());
         assert!(!reserved_address.is_well_formed());
         let mut short_encrypted_imsi = vec![0x01];
         short_encrypted_imsi.extend([0; 15]);
@@ -7377,7 +7431,7 @@ mod tests {
             }
             .is_well_formed()
         );
-        assert!(RemoteUeContextList::new(vec![1, 0]).contexts().is_none());
+        assert!(RemoteUeContextList::new(vec![1, 0]).contexts().is_err());
 
         // IMSI 208930000000001 and an IPv4 address with a UDP port range.
         let context = RemoteUeContext {
@@ -7418,7 +7472,7 @@ mod tests {
         );
 
         let address = core::net::IpAddr::V4(core::net::Ipv4Addr::new(192, 0, 2, 1));
-        let ie = PkmfAddress::from_address(address);
+        let ie = PkmfAddress::from(address);
         assert_eq!(ie.address(), Some(address));
     }
 
@@ -7457,7 +7511,7 @@ mod tests {
             0x789a_bcde,
         );
         assert_eq!(hex::encode(guti.to_nas_octets()), "f602f839123456789abcde");
-        assert_eq!(EpsMobileIdentity::from_guti(guti).as_guti(), Some(guti));
+        assert_eq!(EpsMobileIdentity::from(guti).as_guti(), Some(guti));
     }
 
     #[test]
@@ -7509,7 +7563,7 @@ mod tests {
             ipv6_interface_id: [1; 8],
             ipv4: [192, 0, 2, 1],
         };
-        assert_eq!(PdnAddress::from_pdn_address(pdn).pdn_address(), Some(pdn));
+        assert_eq!(PdnAddress::from(pdn).pdn_address(), Some(pdn));
         assert!(PdnAddressValue::from_bytes(&[3, 0, 0, 0, 0]).is_none());
         let ambr = ApnAmbr {
             downlink: 1,
@@ -7519,7 +7573,7 @@ mod tests {
         };
         assert_eq!(
             ApnAggregateMaximumBitRate::from_ambr(ambr).unwrap().ambr(),
-            Some(ambr)
+            Ok(ambr)
         );
         assert!(ApnAmbr::from_bytes_strict(&[1, 2, 3]).is_none());
         assert_eq!(ApnAmbr::from_bytes(&[1, 2, 3]).unwrap().extension, None);
@@ -7529,40 +7583,50 @@ mod tests {
             extension: None,
             extension2: None,
         };
-        assert_eq!(EpsQualityOfService::from_qos(qos).unwrap().qos(), Some(qos));
+        assert_eq!(EpsQualityOfService::from_qos(qos).unwrap().qos(), Ok(qos));
         assert!(qos.qci_is_network_valid());
         assert!(!EpsQos { qci: 11, ..qos }.qci_is_network_valid());
         assert!(EpsQos { qci: 65, ..qos }.qci_is_network_valid());
         assert!(EpsQos::from_bytes_strict(&[9, 1, 2]).is_none());
         assert_eq!(EpsQos::from_bytes(&[9, 1, 2]).unwrap().bit_rates, None);
-        let mut status = EpsBearerContextStatus::from_bearers(&[1, 5, 15]).unwrap();
+        let mut status = EpsBearerContextStatus::from_bearers(&[
+            EpsBearerId(1),
+            EpsBearerId(5),
+            EpsBearerId(15),
+        ])
+        .unwrap();
         assert_eq!(status.value, [0x22, 0x80]);
-        assert_eq!(status.active_bearers(), [1, 5, 15]);
-        status.set_active(1, false).unwrap();
-        assert!(status.is_well_formed() && !status.is_active(1));
-        assert!(EpsBearerContextStatus::from_bearers(&[0]).is_err());
+        assert_eq!(status.active_bearers(), [1, 5, 15].map(EpsBearerId));
+        status.set_active(EpsBearerId(1), false).unwrap();
+        assert!(status.is_well_formed() && !status.is_active(EpsBearerId(1)));
+        assert!(EpsBearerContextStatus::from_bearers(&[EpsBearerId(0)]).is_err());
         // TS 24.007 §11.1.4 and §11.4.2: the spare EBI(0) bit and extra
         // octets are ignored on receipt.
         let received = EpsBearerContextStatus::new(vec![0x21, 0x00, 0xff]);
-        assert_eq!(received.active_bearers(), [5]);
+        assert_eq!(received.active_bearers(), [EpsBearerId(5)]);
         assert!(!received.is_well_formed());
         let mut short = EpsBearerContextStatus::new(vec![]);
-        short.set_active(9, true).unwrap();
+        short.set_active(EpsBearerId(9), true).unwrap();
         assert_eq!(
             (short.value.len(), short.value.as_slice()),
             (2, [0x00, 0x02].as_slice())
         );
-        let hc = HeaderCompressionConfigurationStatus::from_not_used_ebis(&[6, 8]).unwrap();
+        let hc = HeaderCompressionConfigurationStatus::from_not_used_ebis(&[
+            EpsBearerId(6),
+            EpsBearerId(8),
+        ])
+        .unwrap();
         assert_eq!(hc.value, [0x40, 0x01]);
-        assert_eq!(hc.is_configuration_used(5), Some(true));
-        assert_eq!(hc.not_used_ebis(), [6, 8]);
-        assert_eq!(hc.is_configuration_used(0), None);
+        assert_eq!(hc.is_configuration_used(EpsBearerId(5)), Some(true));
+        assert_eq!(hc.not_used_ebis(), [6, 8].map(EpsBearerId));
+        assert_eq!(hc.is_configuration_used(EpsBearerId(0)), None);
         let mut capability = UeNetworkCapability::new(vec![0, 0]);
-        capability.set_eea(Algorithm::Aes as u8, true).unwrap();
-        capability.set_eia(Algorithm::Aes as u8, true).unwrap();
+        capability
+            .set_eea(Algorithm::Aes, true)
+            .set_eia(Algorithm::Aes, true);
         assert_eq!(capability.value, [0x20, 0x20]);
-        assert!(capability.supports_eea(Algorithm::Aes as u8));
-        assert!(!capability.supports_eia(Algorithm::Snow3g as u8));
+        assert!(capability.supports_eea(Algorithm::Aes));
+        assert!(!capability.supports_eia(Algorithm::Snow3g));
     }
 
     #[test]
@@ -7572,12 +7636,7 @@ mod tests {
             AttachType::EpsAttach
         );
         assert_eq!(PdnType::new(4).pdn_type().effective(), PdnTypeValue::Ipv6);
-        assert_eq!(
-            PdnType::from_pdn_type(PdnTypeValue::Ethernet)
-                .unwrap()
-                .value,
-            6
-        );
+        assert_eq!(PdnType::from(PdnTypeValue::Ethernet).value, 6);
     }
 
     #[test]
@@ -7653,12 +7712,13 @@ mod tests {
             KeySetIdentifier::new(0x0A).key_set_identifier(),
             KeySetIdentifierValue::Mapped(2)
         );
-        assert!(
-            KeySetIdentifier::from_key_set_identifier(KeySetIdentifierValue::Native(7)).is_err()
+        assert_eq!(
+            KeySetIdentifier::from(KeySetIdentifierValue::Native(7)).value,
+            0x17
         );
         assert!(
-            UeDetachType::from_ue_detach_kind(UeDetachKind::EpsDetach, true)
-                .unwrap()
+            UeDetachType::from(UeDetachKind::EpsDetach)
+                .with_switch_off(true)
                 .switch_off()
         );
     }
@@ -7669,41 +7729,41 @@ mod tests {
             configuration_protocol: 0,
             entries: vec![
                 PcoEntry {
-                    identifier: 0x0023,
+                    identifier: PcoId::LongQosRules,
                     contents: vec![0xaa, 0xbb],
                 },
                 PcoEntry {
-                    identifier: 0x0041,
+                    identifier: PcoId::Other(0x0041),
                     contents: vec![0xcc],
                 },
             ],
         };
-        let downlink = pco.to_bytes(PcoDirection::Downlink).unwrap();
+        let downlink = pco.to_bytes(Direction::Downlink).unwrap();
         assert_eq!(
             downlink,
             [0x80, 0, 0x23, 0, 2, 0xaa, 0xbb, 0, 0x41, 0, 1, 0xcc]
         );
         assert_eq!(
-            Pco::from_bytes(&downlink, PcoDirection::Downlink),
+            Pco::from_bytes(&downlink, Direction::Downlink),
             Some(pco.clone())
         );
         assert_eq!(
-            ExtendedProtocolConfigurationOptions::from_pco(&pco, PcoDirection::Downlink)
+            ExtendedProtocolConfigurationOptions::from_pco(&pco, Direction::Downlink)
                 .unwrap()
-                .pco(PcoDirection::Downlink),
-            Some(pco)
+                .pco(Direction::Downlink),
+            Ok(pco)
         );
-        assert!(Pco::from_bytes(&downlink, PcoDirection::Uplink).is_none());
+        assert!(Pco::from_bytes(&downlink, Direction::Uplink).is_none());
         assert!(
             ProtocolConfigurationOptions::from_pco(
                 &Pco {
                     configuration_protocol: 0,
                     entries: vec![PcoEntry {
-                        identifier: 0x0041,
+                        identifier: PcoId::Other(0x0041),
                         contents: vec![0; 250]
                     }]
                 },
-                PcoDirection::Uplink
+                Direction::Uplink
             )
             .is_err()
         );
@@ -7711,10 +7771,10 @@ mod tests {
 
     #[test]
     fn received_pco_selector_fallback_cannot_be_built_for_sending() {
-        let pco = Pco::from_bytes(&[0x81], PcoDirection::Uplink).unwrap();
+        let pco = Pco::from_bytes(&[0x81], Direction::Uplink).unwrap();
         assert_eq!(pco.configuration_protocol, 1);
-        assert!(pco.to_bytes(PcoDirection::Uplink).is_err());
-        assert!(ProtocolConfigurationOptions::from_pco(&pco, PcoDirection::Uplink).is_err());
+        assert!(pco.to_bytes(Direction::Uplink).is_err());
+        assert!(ProtocolConfigurationOptions::from_pco(&pco, Direction::Uplink).is_err());
     }
 
     #[test]
@@ -7726,27 +7786,27 @@ mod tests {
             0x00, 0x0d, 0x00, // valid DNS IPv4 request
             0x00, 0x14, 0x01, 0x02, // invalid NBIFOM mode
         ];
-        let parsed = Pco::from_bytes(&uplink, PcoDirection::Uplink).unwrap();
+        let parsed = Pco::from_bytes(&uplink, Direction::Uplink).unwrap();
         assert_eq!(parsed.entries.len(), 2);
-        assert_eq!(parsed.entries[0].identifier, 0x000c);
-        assert_eq!(parsed.entries[1].identifier, 0x000d);
+        assert_eq!(parsed.entries[0].identifier, PcoId::PCscfIpv4);
+        assert_eq!(parsed.entries[1].identifier, PcoId::DnsServerIpv4);
 
         let downlink = [
             0x80, 0x00, 0x10, 0x01, 0x05, // invalid IPv4 Link MTU
             0x00, 0x0c, 0x04, 192, 0, 2, 1, // valid P-CSCF IPv4 address
         ];
-        let parsed = Pco::from_bytes(&downlink, PcoDirection::Downlink).unwrap();
+        let parsed = Pco::from_bytes(&downlink, Direction::Downlink).unwrap();
         assert_eq!(parsed.entries.len(), 1);
-        assert_eq!(parsed.entries[0].identifier, 0x000c);
+        assert_eq!(parsed.entries[0].identifier, PcoId::PCscfIpv4);
 
         let invalid_sender = Pco {
             configuration_protocol: 0,
             entries: vec![PcoEntry {
-                identifier: 0x0010,
+                identifier: PcoId::Ipv4LinkMtu,
                 contents: vec![0x05],
             }],
         };
-        assert!(invalid_sender.to_bytes(PcoDirection::Downlink).is_err());
+        assert!(invalid_sender.to_bytes(Direction::Downlink).is_err());
     }
 
     #[test]
@@ -7895,10 +7955,10 @@ mod tests {
         // A received traffic flow aggregate may use assigned identifiers;
         // only the UE sender rule requires identifier 0 for new filters.
         let aggregate = TrafficFlowAggregateDescription::new(vec![0x21, 0x25, 1, 2, 0x30, 17]);
-        assert!(aggregate.tft().is_some() && !aggregate.is_well_formed());
+        assert!(aggregate.tft().is_ok() && !aggregate.is_well_formed());
         assert!(TrafficFlowAggregateDescription::ignore().is_well_formed());
         // The network's TFT never uses "Ignore this IE".
-        assert!(TrafficFlowTemplate::new(vec![0x00]).tft().is_some());
+        assert!(TrafficFlowTemplate::new(vec![0x00]).tft().is_ok());
         assert!(!TrafficFlowTemplate::new(vec![0x00]).is_well_formed());
 
         let filter = TftPacketFilter::from_components(
@@ -7957,10 +8017,7 @@ mod tests {
         let wire = tft.to_bytes().unwrap();
         assert_eq!(wire, [0x31, 0x32, 10, 2, 0x30, 0x11, 2, 4, 0, 0, 0, 1]);
         assert_eq!(Tft::from_bytes(&wire), Some(tft.clone()));
-        assert_eq!(
-            TrafficFlowTemplate::from_tft(&tft).unwrap().tft(),
-            Some(tft)
-        );
+        assert_eq!(TrafficFlowTemplate::from_tft(&tft).unwrap().tft(), Ok(tft));
         // "No TFT operation" without parameters is a sender error only.
         assert!(Tft::from_bytes(&[0xc0]).is_some());
         assert!(Tft::from_bytes_strict(&[0xc0]).is_none());

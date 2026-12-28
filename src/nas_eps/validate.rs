@@ -21,11 +21,14 @@
 //! ```rust
 //! use oxirush_nas::nas_eps::Message;
 //!
-//! let message = Message::decode(&[0x07, 0x60, 0x03]).unwrap();
+//! let message = Message::decode(&[0x07, 0x60, 0x03])?;
 //! assert!(message.check().is_empty());
+//! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 
-use crate::common::{ReceiverSyntaxCheck, invalid_ie, with_optional_ie_checks};
+use crate::common::{
+    Direction, ReceiverSyntaxCheck, has_finding, invalid_ie, with_optional_ie_checks,
+};
 pub(crate) use crate::common::{Severity, Validate, ValidationError};
 use crate::nas_eps::SecurityHeaderType;
 use crate::nas_eps::*;
@@ -77,7 +80,7 @@ impl ReceiverSyntaxCheck for QualityOfService<'_> {
 
 impl ReceiverSyntaxCheck for EpsQualityOfService<'_> {
     fn receiver_syntax_ok(&self) -> bool {
-        self.qos().is_some()
+        self.parsed().is_some()
     }
 }
 
@@ -127,7 +130,7 @@ crate::common::ie_rules! {
     AdditionalInformation<'_>;
     AdditionalInformationRequested: sender(0 | 1);
     AdditionalUpdateResult: sender(0..=2);
-    AdditionalUpdateType: sender(0..=0x0b);
+    AdditionalUpdateType: sender(0..=11);
     ApnAggregateMaximumBitRate<'_>: sender, display;
     CipheringKeyData<'_>: sender, display;
     CipheringKeySequenceNumber: sender(0..=7);
@@ -162,7 +165,7 @@ crate::common::ie_rules! {
     HeaderCompressionConfigurationStatus<'_>: sender;
     IdentityType2: sender(1..=4);
     ImsiOffset<'_>;
-    KeySetIdentifier: sender(0..=15), display;
+    KeySetIdentifier: sender, display;
     LcsClientIdentity<'_>;
     LcsIndicator;
     LinkedEpsBearerIdentity: sender(1..=15), display;
@@ -280,9 +283,9 @@ fn check_network_eps_qos(
     field: &'static str,
     ie: &EpsQualityOfService,
 ) {
-    let assigned = ie.qos().is_some_and(|qos| qos.qci_is_network_valid())
+    let assigned = ie.parsed().is_some_and(|qos| qos.qci_is_network_valid())
         && (ie.value.len() < 5 || ie.value[1..5].iter().all(|&rate| rate != 0));
-    if !assigned && !errors.iter().any(|error| error.field == field) {
+    if !assigned && !has_finding(errors, field) {
         let rule = "an assigned QCI and no reserved bit rate octet from the network (§9.9.4.3)";
         errors.push(invalid_ie(field, rule));
     }
@@ -535,6 +538,9 @@ impl Validate for SecurityModeCommand<'_> {
             "a key set identifier of 0 to 6",
         );
         let algorithms = &self.selected_nas_security_algorithms;
+        if !algorithms.is_well_formed() {
+            return errors;
+        }
         if algorithms.ciphering_raw() > 3 || algorithms.integrity_raw() > 3 {
             errors.push(ValidationError {
                 severity: Severity::Error,
@@ -745,17 +751,17 @@ macro_rules! check_esm_options {
             check_eps_ie_valid(
                 &mut $errors,
                 "protocol_configuration_options",
-                ie.is_well_formed(PcoDirection::$direction), "units of configuration options of \
-                                                              its direction",
-);
+                ie.is_well_formed(Direction::$direction),
+                "units of configuration options of its direction",
+            );
         }
         if let Some(ie) = &$message.extended_protocol_configuration_options {
             check_eps_ie_valid(
                 &mut $errors,
                 "extended_protocol_configuration_options",
-                ie.is_well_formed(PcoDirection::$direction), "units of configuration options of \
-                                                              its direction",
-);
+                ie.is_well_formed(Direction::$direction),
+                "units of configuration options of its direction",
+            );
         }
         $(
             if let Some(ie) = &$message.nbifom_container {
@@ -1078,7 +1084,7 @@ validate_from_table!(
 
 impl Validate for EmmMessage<'_> {
     fn check(&self) -> Vec<ValidationError> {
-        let body = self.body();
+        let body = self.any_body();
         with_optional_ie_checks(
             body.check(),
             body.unknown_ies(),
@@ -1090,7 +1096,7 @@ impl Validate for EmmMessage<'_> {
 
 impl Validate for EsmMessage<'_> {
     fn check(&self) -> Vec<ValidationError> {
-        let body = self.body();
+        let body = self.any_body();
         with_optional_ie_checks(
             body.check(),
             body.unknown_ies(),
@@ -1107,7 +1113,9 @@ fn check_esm_message_container(
     value: &[u8],
     severity: Severity,
 ) {
-    if !matches!(Message::decode(value), Ok(Message::Esm(..))) {
+    if !matches!(Message::decode(value), Ok(Message::Esm(..)))
+        && !has_finding(errors, "esm_message_container")
+    {
         errors.push(ValidationError {
             severity,
             field: "esm_message_container",
@@ -1137,7 +1145,8 @@ fn check_range(
     }
 }
 
-/// The finding of `field` where it is not `valid`: it breaks `rule`.
+/// Adds the finding of `field` if it is not `valid`: it breaks `rule`.
+#[inline]
 fn check_eps_ie_valid(
     errors: &mut Vec<ValidationError>,
     field: &'static str,
@@ -1145,6 +1154,14 @@ fn check_eps_ie_valid(
     rule: &str,
 ) {
     if !valid {
+        breaks(errors, field, rule);
+    }
+}
+
+/// Adds the finding of `field`, unless a rule of its type has one.
+#[cold]
+fn breaks(errors: &mut Vec<ValidationError>, field: &'static str, rule: &str) {
+    if !has_finding(errors, field) {
         errors.push(invalid_ie(field, rule));
     }
 }
@@ -1202,12 +1219,9 @@ impl Validate for EmmTransport<'_> {
 impl EmmTransport<'_> {
     /// Checks the message for a direction. In a message from the network, the
     /// DDX bits are spare (table 9.9.3.74.1).
-    pub fn check_with_direction(
-        &self,
-        direction: crate::common::Direction,
-    ) -> Vec<ValidationError> {
+    pub fn check_with_direction(&self, direction: Direction) -> Vec<ValidationError> {
         let mut errors = self.check();
-        if direction == crate::common::Direction::Downlink
+        if direction == Direction::Downlink
             && let Some(data) = &self.data_container
             && !valid_emm_data_container(data, true)
         {
@@ -1279,11 +1293,11 @@ impl Validate for Message<'_> {
             );
             let esm_data_transport = matches!(message, EsmMessage::EsmDataTransport(_));
             let unassigned_notification = matches!(message, EsmMessage::Notification(_))
-                && header.eps_bearer_identity == 0
-                && header.procedure_transaction_identity == 0;
-            if transaction && header.eps_bearer_identity != 0
+                && header.eps_bearer_identity.0 == 0
+                && header.procedure_transaction_identity.0 == 0;
+            if transaction && header.eps_bearer_identity.0 != 0
                 || (bearer_response || bearer_request || remote_report || esm_data_transport)
-                    && header.eps_bearer_identity == 0
+                    && header.eps_bearer_identity.0 == 0
                 || unassigned_notification
             {
                 errors.push(ValidationError {
@@ -1294,7 +1308,7 @@ impl Validate for Message<'_> {
                         .into(),
                 });
             }
-            let pti = header.procedure_transaction_identity;
+            let pti = header.procedure_transaction_identity.0;
             let invalid_pti = if pti == 255 {
                 true
             } else if transaction
@@ -1453,7 +1467,7 @@ mod tests {
             panic!("wrong mandatory-TFT message");
         };
         assert_eq!(
-            request.tft.parse_tft().map_err(TftError::esm_cause),
+            request.tft.tft().map_err(TftError::esm_cause),
             Err(EsmCauseValue::SyntacticalErrorInTheTftOperation)
         );
 
@@ -1467,7 +1481,7 @@ mod tests {
         else {
             panic!("wrong mandatory-TFT message");
         };
-        assert_eq!(request.tft.parse_tft(), Err(TftError::SemanticTftOperation));
+        assert_eq!(request.tft.tft(), Err(TftError::SemanticTftOperation));
 
         let mut optional_wire = vec![0x52, 0x01, 0xc9, 0x36, 0x19];
         optional_wire.extend_from_slice(&[
@@ -1480,7 +1494,7 @@ mod tests {
             panic!("wrong optional-TFT message");
         };
         assert_eq!(
-            request.tft.unwrap().parse_tft(),
+            request.tft.unwrap().tft(),
             Err(TftError::SemanticTftOperation)
         );
     }

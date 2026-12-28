@@ -46,10 +46,10 @@ fn a_truncated_5g_s_tmsi_configuration_has_two_lengths() {
         );
     }
     // Eight bits at least in both
-    let written = Truncated5gSTmsiConfiguration::try_from_lengths(2, 6).unwrap();
+    let written = Truncated5gSTmsiConfiguration::from_lengths(2, 6).unwrap();
     assert_eq!(written.value, [0x26]);
     assert!(written.is_well_formed());
-    assert!(Truncated5gSTmsiConfiguration::try_from_lengths(1, 6).is_err());
+    assert!(Truncated5gSTmsiConfiguration::from_lengths(1, 6).is_err());
     assert!(!Truncated5gSTmsiConfiguration::new(vec![0x11]).is_well_formed());
     assert!(!Truncated5gSTmsiConfiguration::new(vec![0x26, 0x00]).is_well_formed());
     let mut pointer = Truncated5gSTmsiConfiguration::new(vec![0xa1]);
@@ -180,7 +180,8 @@ fn the_feature_authorization_indication_has_hpase_in_bit_3() {
     let not_exempt = FeatureAuthorization::new(vec![0x04]);
     assert!(not_exempt.hpase());
     assert!(!FeatureAuthorization::new(vec![0x03]).hpase());
-    let written = FeatureAuthorization::from_flags(true, Mbsrai::AuthorizedAsMbsr).unwrap();
+    let mut written = FeatureAuthorization::default().with_hpase(true);
+    written.set_mbsrai(Mbsrai::AuthorizedAsMbsr).unwrap();
     assert_eq!(written.value, [0x06]);
 }
 

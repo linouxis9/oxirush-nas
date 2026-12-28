@@ -637,7 +637,6 @@ pub fn filter() -> Vec<String> {
 mod tests {
     use super::*;
     use oxirush_nas::Severity;
-    use oxirush_nas::nas_5gs::GmmMessage;
 
     #[test]
     fn selector_and_edit_inputs_have_the_expected_octets() {
@@ -675,13 +674,8 @@ mod tests {
         let transport = dl_nas_transport();
         let transport = decode_5gs(&transport);
         assert_eq!(errors(&transport), [""; 0]);
-        let nas_5gs::Message::SecurityProtected(_, inner) = &transport else {
-            panic!("{transport:?}");
-        };
-        let nas_5gs::Message::Gmm(_, GmmMessage::DlNasTransport(transport)) = inner.as_ref() else {
-            panic!("{inner:?}");
-        };
-        let session = (transport.payload_container.decode_as_n1_sm_message()).unwrap();
+        let transport = transport.innermost().body::<nas_5gs::DlNasTransport>().unwrap();
+        let session = transport.decode_5gsm().unwrap();
         assert_eq!(errors(&session), [""; 0]);
         // Every IE of the REGISTRATION ACCEPT has a value in a tree.
         let tree = accept.to_tree().to_string();

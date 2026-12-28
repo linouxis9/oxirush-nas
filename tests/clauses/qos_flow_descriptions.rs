@@ -4,6 +4,7 @@
 //! operation takes the E bit and the parameters that its row of the table says, and a
 //! MFBR of 0 kbps in both directions is a syntactical error.
 
+use oxirush_nas::identity::EpsBearerId;
 use oxirush_nas::nas_5gs::{
     QosFlowBitRate, QosFlowDescription, QosFlowDescriptions, QosFlowOpCode, QosFlowParameter,
 };
@@ -50,7 +51,8 @@ fn an_operation_has_the_e_bit_and_the_parameters_of_its_row() {
                     QosFlowParameter::AveragingWindow(2000),
                 ];
                 let parameters = parameters[..usize::from(count)].to_vec();
-                let description = QosFlowDescription::new(5, *code, e_flag, parameters);
+                let mut description = QosFlowDescription::create(5, parameters);
+                (description.op_code, description.e_flag) = (*code, e_flag);
                 if let Ok(parsed) = &parsed[0] {
                     assert_eq!(parsed, &description, "{case}");
                 }
@@ -102,7 +104,7 @@ fn each_parameter_is_read_from_its_identifier() {
         QosFlowParameter::MfbrUl(rate(0x06, 4)),
         QosFlowParameter::MfbrDl(rate(0x06, 5)),
         QosFlowParameter::AveragingWindow(2000),
-        QosFlowParameter::EpsBearerId(5),
+        QosFlowParameter::EpsBearerId(EpsBearerId(5)),
     ];
     assert_eq!(
         (description.qfi, description.op_code),
@@ -126,7 +128,7 @@ fn a_mfbr_of_zero_kbps_is_refused_in_both_directions_only() {
             QosFlowParameter::MfbrUl(rate(uplink)),
             QosFlowParameter::MfbrDl(rate(downlink)),
         ];
-        let description = QosFlowDescription::new(1, QosFlowOpCode::Create, true, parameters);
+        let description = QosFlowDescription::create(1, parameters);
         let refused = uplink == 0 && downlink == 0;
         let sent = QosFlowDescriptions::from_descriptions(&[description]);
         assert_eq!(sent.is_err(), refused, "{uplink} {downlink}");

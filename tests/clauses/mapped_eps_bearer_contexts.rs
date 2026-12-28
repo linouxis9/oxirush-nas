@@ -4,6 +4,7 @@
 //! to 1, then each parameter: its identifier, its length and its contents. Creation
 //! takes the E bit and parameters, deletion neither, modification parameters.
 
+use oxirush_nas::identity::EpsBearerId;
 use oxirush_nas::nas_5gs::{
     MappedEpsBearerContext as Context, MappedEpsBearerContexts as Contexts,
     MappedEpsBearerOpCode as Op, MappedEpsBearerParam as Param, MappedEpsBearerParamId as ParamId,
@@ -51,21 +52,26 @@ fn the_codes_of_a_context_are_those_of_its_table() {
 
 #[test]
 fn an_operation_has_the_e_bit_and_the_parameters_of_its_row() {
-    let context = |eps_bearer_id, operation, e_flag, params| {
-        Context::new(eps_bearer_id, operation, e_flag, params).is_ok()
-    };
-    assert!(context(5, Op::Create, true, vec![ambr()]));
-    assert!(!context(5, Op::Create, false, vec![ambr()]));
-    assert!(context(5, Op::Delete, false, vec![]));
-    assert!(!context(5, Op::Delete, false, vec![ambr()]));
-    assert!(context(5, Op::Modify, false, vec![ambr()]));
+    let bearer = EpsBearerId(5);
+    let written = [
+        (Context::create(bearer, vec![ambr()]), Op::Create, true, 1),
+        (Context::replace(bearer, vec![ambr()]), Op::Modify, true, 1),
+        (Context::extend(bearer, vec![ambr()]), Op::Modify, false, 1),
+        (Context::delete(bearer), Op::Delete, false, 0),
+    ];
+    for (context, operation, e_flag, params) in written {
+        assert_eq!(context.operation(), Some(operation));
+        assert_eq!((context.e_flag, context.params.len()), (e_flag, params));
+    }
     // An EPS bearer identity of 5 to 15, and parameters of their lengths
-    assert!(!context(4, Op::Create, true, vec![ambr()]));
+    let refused = |context| Contexts::from_contexts(&[context]).is_err();
+    assert!(!refused(Context::create(bearer, vec![ambr()])));
+    assert!(refused(Context::create(EpsBearerId(4), vec![ambr()])));
     let short = Param {
         param_id: 0x05,
         contents: vec![0; 5],
     };
-    assert!(!context(5, Op::Create, true, vec![short]));
+    assert!(refused(Context::create(bearer, vec![short])));
 }
 
 #[test]

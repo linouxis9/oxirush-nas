@@ -182,32 +182,43 @@ fn a_setter_writes_the_bits_of_its_field_and_leaves_the_others() {
 }
 
 #[test]
-fn a_constructor_of_flags_sets_the_bit_of_each() {
+fn each_flag_sets_its_bit() {
     // 5GMM capability, octet 3: SGC, 5G-IPHC-CP CIoT, N3 data, 5G-CP CIoT, RestrictEC,
     // LPP, HO attach and S1 mode, from bit 8 to bit 1
-    for (at, octet) in [0x80, 0x40, 0x20, 0x10, 0x08, 0x04, 0x02, 0x01]
-        .into_iter()
-        .enumerate()
-    {
-        let flags: Vec<bool> = (0..8).map(|flag| flag == at).collect();
-        let capability = GmmCapability::from_flags(
-            flags[0], flags[1], flags[2], flags[3], flags[4], flags[5], flags[6], flags[7],
-        );
-        assert_eq!(capability.value, [octet], "{at}");
+    let none = GmmCapability::default();
+    let one_each = [
+        none.clone().with_sgc(true),
+        none.clone().with_iphc_cp_ciot(true),
+        none.clone().with_n3_data(true),
+        none.clone().with_cp_ciot(true),
+        none.clone().with_restrict_ec(true),
+        none.clone().with_lpp(true),
+        none.clone().with_ho_attach(true),
+        none.with_s1_mode(true),
+    ];
+    for (capability, bit) in one_each.iter().zip([7, 6, 5, 4, 3, 2, 1, 0]) {
+        assert_eq!(capability.value, [1 << bit], "{bit}");
     }
-    let all = GmmCapability::from_flags(true, true, true, true, true, true, true, true);
-    assert_eq!(all.value, [0xff]);
     // Re-attempt indicator: EPLMNC in bit 2 and RATC in bit 1
-    assert_eq!(ReAttemptIndicator::from_flags(true, false).value, [0x02]);
-    assert_eq!(ReAttemptIndicator::from_flags(false, true).value, [0x01]);
-    assert_eq!(ReAttemptIndicator::from_flags(true, true).value, [0x03]);
+    assert_eq!(
+        ReAttemptIndicator::default()
+            .with_eplmnc_not_allowed(true)
+            .value,
+        [0x02]
+    );
+    assert_eq!(
+        ReAttemptIndicator::default()
+            .with_ratc_not_allowed(true)
+            .value,
+        [0x01]
+    );
     // Priority indicator: MPSI in bit 1 and MCSI in bit 2
-    assert_eq!(PriorityIndicator::from_flags(true, true).value, 0x03);
-    assert_eq!(PriorityIndicator::from_flags(false, true).value, 0x02);
+    assert_eq!(PriorityIndicator::default().with_mpsi(true).value, 0x01);
+    assert_eq!(PriorityIndicator::default().with_mcsi(true).value, 0x02);
     // Allowed SSC mode: SSC1 to SSC3 in bits 1 to 3
-    assert_eq!(AllowedSscMode::from_modes(true, true, true).value, 0x07);
-    assert_eq!(AllowedSscMode::from_modes(false, true, false).value, 0x02);
-    assert_eq!(AllowedSscMode::from_modes(false, false, true).value, 0x04);
+    assert_eq!(AllowedSscMode::default().with_ssc1(true).value, 0x01);
+    assert_eq!(AllowedSscMode::default().with_ssc2(true).value, 0x02);
+    assert_eq!(AllowedSscMode::default().with_ssc3(true).value, 0x04);
 }
 
 #[test]
@@ -250,22 +261,35 @@ fn a_t3512_value_is_a_unit_and_a_number_of_it() {
 fn a_ue_security_capability_supports_the_algorithm_of_each_bit() {
     // 5G-EA0 to 5G-EA7 in bits 8 to 1 of octet 3, 5G-IA in octet 4, EEA in octet 5
     // and EIA in octet 6 (TS 24.501 §9.11.3.54)
-    for algorithm in 0..8 {
-        let bit = 0x80 >> algorithm;
+    use oxirush_nas::identity::Algorithm::{Aes, Null, Snow3g, Zuc};
+    for (algorithm, bit) in [(Null, 0x80), (Snow3g, 0x40), (Aes, 0x20), (Zuc, 0x10)] {
         let only = UeSecurityCapability::new(vec![bit, bit, bit, bit]);
         let all_but = UeSecurityCapability::new(vec![!bit, !bit, !bit, !bit]);
         for (capability, supported) in [(only, true), (all_but, false)] {
-            assert_eq!(capability.supports_ea(algorithm), supported, "{algorithm}");
-            assert_eq!(capability.supports_ia(algorithm), supported, "{algorithm}");
-            assert_eq!(capability.supports_eea(algorithm), supported, "{algorithm}");
-            assert_eq!(capability.supports_eia(algorithm), supported, "{algorithm}");
+            assert_eq!(
+                capability.supports_ea(algorithm),
+                supported,
+                "{algorithm:?}"
+            );
+            assert_eq!(
+                capability.supports_ia(algorithm),
+                supported,
+                "{algorithm:?}"
+            );
+            assert_eq!(
+                capability.supports_eea(algorithm),
+                supported,
+                "{algorithm:?}"
+            );
+            assert_eq!(
+                capability.supports_eia(algorithm),
+                supported,
+                "{algorithm:?}"
+            );
         }
     }
-    // There is no algorithm 8, and the EPS octets are there or not
-    let all = UeSecurityCapability::new(vec![0xff; 4]);
-    assert!(!all.supports_ea(8) && !all.supports_ia(8));
-    assert!(!all.supports_eea(8) && !all.supports_eia(8));
-    assert!(all.has_eps_algorithms());
+    // The EPS octets are there or not
+    assert!(UeSecurityCapability::new(vec![0xff; 4]).has_eps_algorithms());
     assert!(!UeSecurityCapability::new(vec![0xff; 2]).has_eps_algorithms());
 }
 
@@ -278,7 +302,9 @@ fn the_rates_and_the_number_of_packet_filters_are_their_octets() {
         (MaxDataRate::FullRate, MaxDataRate::Null),
         (MaxDataRate::Kbps64, MaxDataRate::Null),
     ] {
-        let rate = IntegrityProtectionMaximumDataRate::from_rates(ul, dl);
+        let rate = IntegrityProtectionMaximumDataRate::default()
+            .with_ul(ul)
+            .with_dl(dl);
         assert_eq!(
             rate.value,
             u16::from(u8::from(ul)) << 8 | u16::from(u8::from(dl))

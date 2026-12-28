@@ -28,24 +28,19 @@ fn a_parameter_is_read_with_the_length_of_its_type() {
         ),
         (0x50, 0x01, Parameter::ServiceStatusIndication(true)),
     ] {
-        let parsed = container(&[iei, 0x01, octet]).try_parameters().unwrap();
+        let parsed = container(&[iei, 0x01, octet]).parameters().unwrap();
         assert_eq!(parsed, [parameter], "{iei}");
         assert!(
-            container(&[iei, 0x02, octet, 0x00])
-                .try_parameters()
-                .is_err(),
+            container(&[iei, 0x02, octet, 0x00]).parameters().is_err(),
             "{iei}"
         );
     }
     // The payload has a length of two octets, here of no octet at the end of the
     // container, and is refused when its length is cut short
     let empty = container(&[0x70, 0x00, 0x00]);
-    assert_eq!(
-        empty.try_parameters().unwrap(),
-        [Parameter::Payload(vec![])]
-    );
+    assert_eq!(empty.parameters().unwrap(), [Parameter::Payload(vec![])]);
     assert!(empty.validate_strict().is_ok());
-    assert!(container(&[0x70, 0x00]).try_parameters().is_err());
+    assert!(container(&[0x70, 0x00]).parameters().is_err());
     assert!(container(&[0x70, 0x00]).validate_strict().is_err());
 }
 
@@ -58,11 +53,7 @@ fn the_strict_check_takes_the_values_that_the_clauses_define() {
     // A server address of a defined type (§9.11.2.12), which a receiver reads
     // whatever its type
     assert!(strict(&[0x20, 0x05, 0x01, 10, 0, 0, 1]));
-    assert!(
-        container(&[0x20, 0x02, 0x05, 0x00])
-            .try_parameters()
-            .is_ok()
-    );
+    assert!(container(&[0x20, 0x02, 0x05, 0x00]).parameters().is_ok());
     assert!(!strict(&[0x20, 0x02, 0x05, 0x00]));
     // A response of results that are not reserved, SLAR in bits 2 and 1 and C2AR in
     // bits 4 and 3, with bits 8 to 5 spare (§9.11.2.14)

@@ -23,6 +23,7 @@ use crate::common::names::printed;
 use crate::prelude::*;
 use core::fmt;
 use oxirush_utils::fields::{Borrowing, MakeOctets};
+use oxirush_utils::identity::{PduSessionId, Pti};
 
 /// Why a message or an IE does not decode, encode or verify.
 ///
@@ -38,9 +39,10 @@ use oxirush_utils::fields::{Borrowing, MakeOctets};
 /// assert!(matches!(error, Error::MessageTooShort));
 ///
 /// // A REGISTRATION REQUEST whose 5G-GUTI is one octet short: cause #96
-/// let octets = hex::decode("7e004179000af202f839cafe001122332e02a020").unwrap();
+/// let octets = hex::decode("7e004179000af202f839cafe001122332e02a020")?;
 /// let error = Message::decode(&octets).unwrap_err();
 /// assert!(matches!(error, Error::InvalidMandatoryIe { .. }));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 #[non_exhaustive]
 #[derive(Clone, PartialEq, Eq)]
@@ -64,6 +66,14 @@ pub enum Error {
     /// The octets are not what was expected. The text says why.
     DecodingError(String),
 
+    /// The message does not have the optional IE that you asked for, as in
+    /// `reject.eap_message()?`.
+    Missing(crate::Missing),
+
+    /// The message is another one than the one that you asked for, as in
+    /// `message.body::<RegistrationReject>()?`.
+    WrongMessage(Box<crate::WrongMessage>),
+
     /// The message ends inside its header. A receiver ignores it (§7.2).
     MessageTooShort,
 
@@ -83,7 +93,7 @@ pub enum Error {
         /// The PDU session identity or the EPS bearer identity.
         identity: u8,
         /// The procedure transaction identity.
-        pti: u8,
+        pti: Pti,
         /// The message type.
         message_type: u8,
     },
@@ -95,9 +105,9 @@ pub enum Error {
     /// #43. It ignores any other message, and so does a UE.
     ReservedPduSessionIdentity {
         /// The PDU session identity.
-        identity: u8,
+        identity: PduSessionId,
         /// The procedure transaction identity.
-        pti: u8,
+        pti: Pti,
         /// The message type.
         message_type: u8,
     },
@@ -105,8 +115,8 @@ pub enum Error {
     /// A mandatory IE is missing or malformed. A receiver answers with cause
     /// #96 (§7.5).
     InvalidMandatoryIe {
-        /// The IE.
-        ie: IeName,
+        /// The IE and its message.
+        ie: &'static IeName,
         /// What is wrong with the IE.
         fault: IeFault,
         /// More about a value that is malformed, if there is more to say.
@@ -167,6 +177,8 @@ impl fmt::Debug for Error {
             #[cfg(feature = "tree")]
             Self::Tree(error) => tuple("Tree", error),
             Self::DecodingError(why) => tuple("DecodingError", why),
+            Self::Missing(missing) => tuple("Missing", missing),
+            Self::WrongMessage(wrong) => tuple("WrongMessage", wrong),
             Self::MessageTooShort => f.write_str("MessageTooShort"),
             Self::UnknownProtocolDiscriminator(octet) => {
                 tuple("UnknownProtocolDiscriminator", octet)
@@ -221,6 +233,8 @@ impl fmt::Display for Error {
             #[cfg(feature = "tree")]
             Self::Tree(error) => write!(f, "cannot encode: {error}"),
             Self::DecodingError(why) => write!(f, "cannot decode: {why}"),
+            Self::Missing(missing) => write!(f, "{missing}"),
+            Self::WrongMessage(wrong) => write!(f, "{wrong}"),
             Self::MessageTooShort => f.write_str("the octets end inside the header of the message"),
             Self::UnknownProtocolDiscriminator(octet) => {
                 f.write_str(&unknown_protocol_discriminator(*octet))
@@ -247,7 +261,7 @@ impl fmt::Display for Error {
                  {message_type:#04x})"
             ),
             Self::InvalidMandatoryIe { ie, fault, reason } => {
-                write!(f, "mandatory IE `{ie}` {fault}")?;
+                write!(f, "mandatory IE `{ie}` of {} {fault}", ie.message)?;
                 match reason {
                     Some(reason) => write!(f, ": {reason}"),
                     None => Ok(()),
@@ -293,20 +307,33 @@ impl core::error::Error for Error {
 /// use oxirush_nas::Error;
 ///
 /// fn reject(t3346: u64) -> Result<Vec<u8>, Error> {
-///     let mut reject = RegistrationReject::new(GmmCause::from_cause(GmmCauseValue::Congestion));
+///     let mut reject = RegistrationReject::new(GmmCause::from(GmmCauseValue::Congestion));
 ///     reject.set_t3346_value(GprsTimer2::from_seconds(t3346)?);
 ///     Message::new_5gmm(reject).encode()
 /// }
-/// assert_eq!(reject(600).unwrap(), [0x7e, 0x00, 0x44, 0x16, 0x5f, 0x01, 0x2a]);
+/// assert_eq!(reject(600)?, [0x7e, 0x00, 0x44, 0x16, 0x5f, 0x01, 0x2a]);
 /// assert_eq!(
 ///     reject(601).unwrap_err().to_string(),
 ///     "cannot encode: invalid seconds: expected a multiple of 2 s up to 62 s, of 1 min up to \
 ///      31 min, or of 6 min up to 186 min, found 601"
 /// );
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 impl From<crate::common::ValueError> for Error {
     fn from(error: crate::common::ValueError) -> Self {
         Self::EncodingError(error.to_string())
+    }
+}
+
+impl From<crate::Missing> for Error {
+    fn from(missing: crate::Missing) -> Self {
+        Self::Missing(missing)
+    }
+}
+
+impl From<crate::WrongMessage> for Error {
+    fn from(wrong: crate::WrongMessage) -> Self {
+        Self::WrongMessage(Box::new(wrong))
     }
 }
 
@@ -334,42 +361,27 @@ impl From<oxirush_utils::tree::Error> for Error {
     }
 }
 
-/// The name of an IE in an error.
+/// An IE of a message, in an error.
 ///
 /// It prints as the specification writes it, such as `5gs-mobile-identity`.
 ///
 /// ```
 /// use oxirush_nas::IeName;
 ///
-/// let ie = IeName::of("fgs_mobile_identity");
+/// let ie = IeName { message: "RegistrationRequest", field: "fgs_mobile_identity" };
 /// assert_eq!(ie.to_string(), "5gs-mobile-identity");
-/// assert_eq!(format!("{ie:?}"), "\"5gs-mobile-identity\"");
-/// assert_eq!(ie.field(), "fgs_mobile_identity");
 /// ```
-#[derive(Clone, Copy, PartialEq, Eq, Hash)]
-pub struct IeName(&'static str);
-
-impl IeName {
-    /// Creates the name of the IE in the field `field` of a message struct.
-    pub const fn of(field: &'static str) -> Self {
-        Self(field)
-    }
-
-    /// Returns the field of the message struct, such as `fgs_mobile_identity`.
-    pub const fn field(&self) -> &'static str {
-        self.0
-    }
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct IeName {
+    /// The name of the message struct, such as `RegistrationRequest`.
+    pub message: &'static str,
+    /// The field of the message struct, such as `fgs_mobile_identity`.
+    pub field: &'static str,
 }
 
 impl fmt::Display for IeName {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(&printed(self.0))
-    }
-}
-
-impl fmt::Debug for IeName {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{:?}", printed(self.0))
+        f.write_str(&printed(self.field))
     }
 }
 
@@ -435,10 +447,11 @@ pub type Result<T> = core::result::Result<T, Error>;
 /// use oxirush_nas::nas_5gs::Dnn;
 ///
 /// // A DNN without its IEI: its length indicator, then its labels
-/// let dnn = Dnn::from_string("internet").unwrap();
-/// let octets = dnn.encode().unwrap();
+/// let dnn = Dnn::from_string("internet")?;
+/// let octets = dnn.encode()?;
 /// assert_eq!(hex::encode(&octets), "0908696e7465726e6574");
-/// assert_eq!(Dnn::decode(&octets).unwrap(), dnn);
+/// assert_eq!(Dnn::decode(&octets)?, dnn);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 pub trait Encode {
     /// Appends the encoding to `out`.
@@ -473,12 +486,13 @@ pub trait Encode {
 /// use oxirush_nas::nas_5gs::Dnn;
 ///
 /// // A DNN at the front of more octets: decode_from leaves them, decode refuses them
-/// let octets = hex::decode("0908696e7465726e6574ff").unwrap();
+/// let octets = hex::decode("0908696e7465726e6574ff")?;
 /// let mut input = &octets[..];
-/// let dnn = Dnn::decode_from(&mut input).unwrap();
+/// let dnn = Dnn::decode_from(&mut input)?;
 /// assert_eq!(dnn.as_string().as_deref(), Some("internet"));
 /// assert_eq!(input, [0xff]);
 /// assert!(Dnn::decode(&octets).is_err());
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 pub trait Decode<'a>: Sized {
     /// Decodes a value from the start of `input`, and moves `input` past it.

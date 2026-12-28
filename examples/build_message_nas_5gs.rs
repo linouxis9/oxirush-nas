@@ -19,14 +19,13 @@
 
 use oxirush_nas::nas_5gs::*;
 
-fn main() {
+fn main() -> Result<(), Box<dyn std::error::Error>> {
     // Build a RegistrationReject with cause "Illegal UE"
-    let cause = GmmCause::from_cause(GmmCauseValue::IllegalUe);
-    let reject = RegistrationReject::new(cause);
+    let reject = RegistrationReject::new(GmmCauseValue::IllegalUe);
     let msg = Message::new_5gmm(reject);
 
     // Encode it to wire format
-    let wire_bytes = msg.encode().expect("encode failed");
+    let wire_bytes = msg.encode()?;
     println!(
         "RegistrationReject ({} bytes): {}",
         wire_bytes.len(),
@@ -34,6 +33,8 @@ fn main() {
     );
 
     // Verify we can decode it back
-    let decoded = Message::decode(&wire_bytes).expect("decode failed");
+    let decoded = Message::decode(&wire_bytes)?;
     println!("Decoded: {decoded}");
+
+    Ok(())
 }

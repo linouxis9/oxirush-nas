@@ -33,6 +33,7 @@ use crate::common::types::UnavailabilityConfiguration;
 use crate::common::types::UnavailabilityInformation;
 use crate::common::types::WusAssistanceInformation;
 use crate::prelude::*;
+use oxirush_utils::identity::EpsBearerId;
 
 oxirush_utils::named_values! {
     /// The preferred CIoT network behaviour (TS 24.301 §9.9.3.0B and §9.9.3.64,
@@ -95,6 +96,15 @@ impl KeySetIdentifierValue {
             Self::NoKey => 7,
         })
     }
+
+    /// The value of the IE. An identifier that is not 0 to 6 sets bit 5, so
+    /// that it is no other value and `check()` reports it.
+    pub(crate) fn octet(self) -> u8 {
+        self.as_u8().unwrap_or(match self {
+            Self::Native(id) | Self::Mapped(id) => id | 0x10,
+            Self::NoKey => 7,
+        })
+    }
 }
 
 /// Formats the identifier as `0` (native), `mapped 3` or `no key`.
@@ -110,18 +120,25 @@ impl core::fmt::Display for KeySetIdentifierValue {
 
 /// NAS key set identifier (TS 24.301 §9.9.3.21, TS 24.501 §9.11.3.32) in
 /// bits 4-1 of the value; setters preserve bits 8-5, which 5GS uses for the
-/// half octet that shares the octet. The `builders` form adds typed
-/// constructors.
+/// half octet that shares the octet.
 macro_rules! key_set_identifier_ie {
-    ($name:ident, builders) => {
-        crate::common::ts24301::key_set_identifier_ie!($name);
+    ($name:ident) => {
+        impl From<crate::common::ts24301::KeySetIdentifierValue> for $name {
+            /// Creates the IE from a key set identifier.
+            ///
+            /// `check()` reports an identifier that is not 0 to 6.
+            fn from(value: crate::common::ts24301::KeySetIdentifierValue) -> Self {
+                Self::new(value.octet())
+            }
+        }
 
         impl $name {
-            /// Creates the IE from a key set identifier.
-            pub fn from_key_set_identifier(
-                value: crate::common::ts24301::KeySetIdentifierValue,
-            ) -> core::result::Result<Self, crate::common::ValueError> {
-                Ok(Self::new(value.as_u8()?))
+            pub(crate) const SENDER_RULE: &'static str =
+                "a key set identifier from 0 to 6 and spare bits of zero";
+
+            /// Whether bits 8 to 5 are zero.
+            pub(crate) fn is_well_formed(&self) -> bool {
+                self.value <= 0x0f
             }
 
             /// Replaces the key set identifier and TSC.
@@ -132,10 +149,7 @@ macro_rules! key_set_identifier_ie {
                 self.value = (self.value & 0xf0) | value.as_u8()?;
                 Ok(())
             }
-        }
-    };
-    ($name:ident) => {
-        impl $name {
+
             /// Returns the key set identifier (bits 3-1).
             pub fn ksi(&self) -> u8 {
                 self.value & 0x07
@@ -219,22 +233,22 @@ crate::common::enums::values_readable!(IntegrityAlgorithm);
 macro_rules! nas_security_algorithms_ie {
     ($name:ident, $field:literal) => {
         impl $name {
-            /// Returns the ciphering algorithm, or its number if it is
-            /// reserved.
-            pub fn ciphering(
-                &self,
-            ) -> core::result::Result<oxirush_utils::identity::Algorithm, u8> {
-                oxirush_utils::identity::Algorithm::try_from(self.ciphering_raw())
-                    .map_err(|_| self.ciphering_raw())
+            /// Returns the ciphering algorithm.
+            ///
+            /// # Errors
+            ///
+            /// The code is reserved. [`Self::ciphering_raw`] returns it.
+            pub fn ciphering(&self) -> crate::common::Result<oxirush_utils::identity::Algorithm> {
+                crate::common::algorithm("ciphering", self.ciphering_raw())
             }
 
-            /// Returns the integrity algorithm, or its number if it is
-            /// reserved.
-            pub fn integrity(
-                &self,
-            ) -> core::result::Result<oxirush_utils::identity::Algorithm, u8> {
-                oxirush_utils::identity::Algorithm::try_from(self.integrity_raw())
-                    .map_err(|_| self.integrity_raw())
+            /// Returns the integrity algorithm.
+            ///
+            /// # Errors
+            ///
+            /// The code is reserved. [`Self::integrity_raw`] returns it.
+            pub fn integrity(&self) -> crate::common::Result<oxirush_utils::identity::Algorithm> {
+                crate::common::algorithm("integrity", self.integrity_raw())
             }
 
             /// Returns the code of the ciphering algorithm.
@@ -507,36 +521,6 @@ macro_rules! ue_security_capability_ie {
                 Ok(self)
             }
 
-            /// Creates the IE from the octets of the algorithms.
-            ///
-            /// `uea_uia` is the octets of UEA0 to UEA7 and of UIA1 to UIA7.
-            /// `gea` is the octet of GEA1 to GEA7. The value has the octets
-            /// that §9.9.3.36 requires. Bit 8 of the UIA and GEA octets must be
-            /// zero.
-            pub fn from_algorithms(
-                eea: u8,
-                eia: u8,
-                uea_uia: Option<(u8, u8)>,
-                gea: Option<u8>,
-            ) -> core::result::Result<Self, crate::common::ValueError> {
-                use crate::common::within;
-                let mut value = vec![eea, eia];
-                let gea = gea.map(|octet| within("gea", octet, 0, 0x7f)).transpose()?;
-                let gea = gea.filter(|&octet| octet != 0);
-                let uea_uia = uea_uia
-                    .map(|(uea, uia)| within("uia", uia, 0, 0x7f).map(|uia| (uea, uia)))
-                    .transpose()?
-                    .filter(|&(uea, uia)| uea != 0 || uia != 0);
-                if uea_uia.is_some() || gea.is_some() {
-                    let (uea, uia) = uea_uia.unwrap_or((0, 0));
-                    value.extend_from_slice(&[uea, uia]);
-                }
-                if let Some(gea) = gea {
-                    value.push(gea);
-                }
-                Ok(Self::new(value))
-            }
-
             /// Creates the replayed UE security capability of a SECURITY MODE
             /// COMMAND from the capability that the UE sent (TS 24.301
             /// §5.4.3.2, TS 24.501 §5.4.2.2).
@@ -592,9 +576,13 @@ macro_rules! ue_security_capability_ie {
 macro_rules! eps_algorithm_octets_ie {
     ($name:ident) => {
         impl $name<'_> {
-            /// Creates the two-octet form from the EEA and EIA octets.
-            pub fn from_eea_eia(eea: u8, eia: u8) -> Self {
-                Self::new([eea, eia])
+            /// Creates the IE from the EPS algorithms that the UE has.
+            pub fn from_algorithms(
+                ciphering: &[oxirush_utils::identity::Algorithm],
+                integrity: &[oxirush_utils::identity::Algorithm],
+            ) -> Self {
+                use crate::common::algorithm_octet;
+                Self::new([algorithm_octet(ciphering), algorithm_octet(integrity)])
             }
 
             /// Returns the EPS encryption algorithms octet (EEA0 to EEA7).
@@ -608,39 +596,34 @@ macro_rules! eps_algorithm_octets_ie {
                 self.value.get(1).copied().unwrap_or(0)
             }
 
-            /// Returns whether EEA`algo` (0 to 7) is supported.
-            pub fn supports_eea(&self, algo: u8) -> bool {
-                algo <= 7 && self.eea_byte() & (0x80 >> algo) != 0
+            /// Returns whether the UE has the EPS ciphering algorithm `algorithm`.
+            pub fn supports_eea(&self, algorithm: oxirush_utils::identity::Algorithm) -> bool {
+                crate::common::has_algorithm(self.eea_byte(), algorithm)
             }
 
-            /// Returns whether EIA`algo` (0 to 6) is supported. Bit 1 of the
-            /// octet is EPS-UPIP, so EIA7 is never reported.
-            pub fn supports_eia(&self, algo: u8) -> bool {
-                algo <= 6 && self.eia_byte() & (0x80 >> algo) != 0
+            /// Returns whether the UE has the EPS integrity algorithm `algorithm`.
+            pub fn supports_eia(&self, algorithm: oxirush_utils::identity::Algorithm) -> bool {
+                crate::common::has_algorithm(self.eia_byte(), algorithm)
             }
 
-            /// Sets EEA`algo` (0 to 7), extending the value to two octets.
+            /// Sets whether the UE has the EPS ciphering algorithm `algorithm`.
             pub fn set_eea(
                 &mut self,
-                algo: u8,
+                algorithm: oxirush_utils::identity::Algorithm,
                 supported: bool,
-            ) -> core::result::Result<&mut Self, crate::common::ValueError> {
-                crate::common::within("eea", algo, 0, 7)?;
-                self.set_algorithm_bit(0, algo, supported);
-                Ok(self)
+            ) -> &mut Self {
+                self.set_algorithm_bit(0, algorithm.into(), supported);
+                self
             }
 
-            /// Sets EIA`algo`, for 0 to 6. The value then has at least two
-            /// octets. Bit 1 of the octet is EPS-UPIP, which has its own
-            /// setter.
+            /// Sets whether the UE has the EPS integrity algorithm `algorithm`.
             pub fn set_eia(
                 &mut self,
-                algo: u8,
+                algorithm: oxirush_utils::identity::Algorithm,
                 supported: bool,
-            ) -> core::result::Result<&mut Self, crate::common::ValueError> {
-                crate::common::within("eia", algo, 0, 6)?;
-                self.set_algorithm_bit(1, algo, supported);
-                Ok(self)
+            ) -> &mut Self {
+                self.set_algorithm_bit(1, algorithm.into(), supported);
+                self
             }
 
             /// Sets UEA`algo`, for 0 to 7. The value then has at least four
@@ -667,7 +650,9 @@ macro_rules! eps_algorithm_octets_ie {
                 Ok(self)
             }
 
-            fn set_algorithm_bit(&mut self, octet: usize, algo: u8, supported: bool) {
+            /// Sets the bit of algorithm `algo`, 0 to 7, of the octet `octet` of the
+            /// value.
+            pub(crate) fn set_algorithm_bit(&mut self, octet: usize, algo: u8, supported: bool) {
                 // The EPS octets are two, and those of UMTS two after them.
                 let least = if octet < 2 { 2 } else { 4 };
                 if self.value.len() < least.max(octet + 1) {
@@ -853,36 +838,33 @@ impl<'a> AuthenticationResponseParameter<'a> {
 impl EpsBearerContextStatus<'_> {
     /// Returns whether the EPS bearer `ebi` is active. It returns `false` for
     /// an identity outside 1 to 15 and for a missing octet.
-    pub fn is_active(&self, ebi: u8) -> bool {
-        (1..=15).contains(&ebi)
-            && self
-                .value
-                .get(usize::from(ebi / 8))
-                .is_some_and(|octet| octet >> (ebi % 8) & 1 != 0)
+    pub fn is_active(&self, ebi: EpsBearerId) -> bool {
+        crate::common::identity_bit(&self.value, ebi.0) == Some(true)
     }
 
     /// Returns the identities of the active bearers, in ascending order.
-    pub fn active_bearers(&self) -> Vec<u8> {
-        (1..=15).filter(|&ebi| self.is_active(ebi)).collect()
+    pub fn active_bearers(&self) -> Vec<EpsBearerId> {
+        (1..=15)
+            .map(EpsBearerId)
+            .filter(|&ebi| self.is_active(ebi))
+            .collect()
     }
 
     /// Creates the IE from EBIs 1 to 15.
-    pub fn from_bearers(ebis: &[u8]) -> core::result::Result<Self, crate::common::ValueError> {
-        let mut status = Self::new([0, 0]);
-        for (entry, &ebi) in ebis.iter().enumerate() {
-            status
-                .set_active(ebi, true)
-                .map_err(|error| error.at(entry))?;
-        }
-        Ok(status)
+    pub fn from_bearers(
+        ebis: &[EpsBearerId],
+    ) -> core::result::Result<Self, crate::common::ValueError> {
+        let ebis = ebis.iter().map(|ebi| ebi.0);
+        crate::common::identity_bits("eps-bearer-identity", ebis).map(Self::new)
     }
 
     /// Marks EBI 1 to 15 active or inactive.
     pub fn set_active(
         &mut self,
-        ebi: u8,
+        ebi: EpsBearerId,
         active: bool,
     ) -> core::result::Result<&mut Self, crate::common::ValueError> {
+        let EpsBearerId(ebi) = ebi;
         crate::common::within("eps-bearer-identity", ebi, 1, 15)?;
         if self.value.len() < 2 {
             self.value.resize(2, 0);
@@ -963,14 +945,7 @@ oxirush_utils::bits! {
 }
 crate::common::field_table::table_ie!(ReleaseAssistanceIndication, octet, 1..=1, receives 1, code);
 
-impl ReleaseAssistanceIndication {
-    /// Creates the IE with the spare bits clear.
-    pub fn from_ddx(
-        ddx: DownlinkDataExpected,
-    ) -> core::result::Result<Self, crate::common::ValueError> {
-        crate::common::coded("ddx", ddx, 2).map(Self::new)
-    }
-}
+crate::common::from_value!(DownlinkDataExpected => ReleaseAssistanceIndication, 2);
 
 /// ROHC profiles of the header compression configuration (TS 24.301
 /// §9.9.4.22, TS 24.501 §9.11.4.24), octet 3 bits 1 to 7.
@@ -1179,8 +1154,21 @@ impl ExtendedEmergencyNumberList<'_> {
         self.value.first().map(|octet| octet & 0x01 != 0)
     }
 
-    /// Returns the emergency numbers, or `None` if an entry overruns the value.
-    pub fn numbers(&self) -> Option<Vec<ExtendedEmergencyNumber>> {
+    /// Returns the emergency numbers.
+    ///
+    /// # Errors
+    ///
+    /// The octets of the IE are malformed.
+    pub fn numbers(&self) -> crate::common::Result<Vec<ExtendedEmergencyNumber>> {
+        crate::common::whole(
+            self.parsed(),
+            "extended emergency number list",
+            "complete numbers",
+            &self.value,
+        )
+    }
+
+    pub(crate) fn parsed(&self) -> Option<Vec<ExtendedEmergencyNumber>> {
         let mut numbers = Vec::new();
         let mut remaining = self.value.get(1..)?;
         while let Some((&length, rest)) = remaining.split_first() {
@@ -1359,13 +1347,6 @@ oxirush_utils::bits! {
 crate::common::field_table::table_ie!(UeRequestType, octets, 1..=1, receives 1, name);
 
 impl UeRequestType<'_> {
-    /// Creates the IE with the spare bits clear.
-    pub fn from_request_type(
-        request_type: UeRequestTypeValue,
-    ) -> core::result::Result<Self, crate::common::ValueError> {
-        crate::common::coded("request-type", request_type, 4).map(|octet| Self::new([octet]))
-    }
-
     /// The sender rule that [`Self::is_well_formed`] checks, as `check()` says it.
     pub(crate) const SENDER_RULE: &'static str =
         "one octet with a defined value and spare bits clear";
@@ -1375,6 +1356,8 @@ impl UeRequestType<'_> {
         matches!(self.value.as_slice(), [1 | 2])
     }
 }
+
+crate::common::from_value!(UeRequestTypeValue => UeRequestType<'_>, 4);
 
 /// Read a three-octet time duration in seconds (TS 24.301 §9.9.3.68).
 pub(crate) fn read_time_duration(octets: &[u8]) -> Option<u32> {
@@ -2044,7 +2027,7 @@ pub(crate) use tai_list_ie;
 /// type is in bits 4 to 1 of the first octet. The bitmap has two octets for the
 /// identities 1 to 15, and bit 1 of its first octet is spare.
 macro_rules! paging_restriction_ie {
-    ($ie:ident, $kind:ident { $a:ident, $b:ident }, $ids:ident, $field:literal, $id:literal) => {
+    ($ie:ident, $kind:ident { $a:ident, $b:ident }, $ids:ident, $field:literal, $id:ident $id_name:literal) => {
         impl $kind {
             /// Returns whether a restriction of this type has the bitmap of the
             /// identities for which paging is not restricted.
@@ -2067,14 +2050,15 @@ macro_rules! paging_restriction_ie {
 
             /// Returns the identities, 1 to 15, for which paging is not
             /// restricted. Returns `None` if the type has no such list.
-            pub fn $ids(&self) -> Option<Vec<u8>> {
+            pub fn $ids(&self) -> Option<Vec<$id>> {
                 if !self.restriction_type()?.has_bitmap() {
                     return None;
                 }
                 let bitmap = self.value.get(1..3)?;
                 Some(
-                    (1..=15u8)
-                        .filter(|&id| bitmap[usize::from(id / 8)] >> (id % 8) & 1 != 0)
+                    (1..=15)
+                        .filter(|&id| crate::common::identity_bit(bitmap, id) == Some(true))
+                        .map($id)
                         .collect(),
                 )
             }
@@ -2084,16 +2068,13 @@ macro_rules! paging_restriction_ie {
             /// for a type without identities.
             pub fn from_restriction(
                 restriction_type: $kind,
-                $ids: &[u8],
+                $ids: &[$id],
             ) -> core::result::Result<Self, crate::common::ValueError> {
                 let kind = crate::common::coded("paging-restriction-type", restriction_type, 4)?;
                 let mut value = vec![kind];
                 if restriction_type.has_bitmap() {
-                    value.extend([0, 0]);
-                    for (entry, &id) in $ids.iter().enumerate() {
-                        crate::common::within($id, id, 1, 15).map_err(|error| error.at(entry))?;
-                        value[1 + usize::from(id / 8)] |= 1 << (id % 8);
-                    }
+                    let ids = $ids.iter().map(|id| id.0);
+                    value.extend(crate::common::identity_bits($id_name, ids)?);
                 } else if !$ids.is_empty() {
                     let rule = "no identities for a restriction type without a bitmap";
                     return Err(crate::common::ValueError::combination($field, rule));
@@ -2283,20 +2264,26 @@ mod tests {
     use crate::nas_5gs::{S1UeNetworkCapability, S1UeSecurityCapability};
     use crate::nas_eps::{UeNetworkCapability, UeSecurityCapability};
     use crate::prelude::*;
+    use oxirush_utils::identity::{Algorithm, EpsBearerId};
 
     #[test]
     fn ue_network_capability_flags_follow_v19_8_layout() {
         // Capture packet 33 of the EPS fixtures: EEA0-2, EIA0-2, UEA/UIA octets zero.
         let capture = UeNetworkCapability::new(vec![0xe0, 0xe0, 0x00, 0x00, 0x00]);
-        assert!((0..=2).all(|algo| capture.supports_eea(algo) && capture.supports_eia(algo)));
-        assert!(!capture.supports_eea(3) && !capture.eps_upip());
+        assert!(
+            [Algorithm::Null, Algorithm::Snow3g, Algorithm::Aes]
+                .iter()
+                .all(|&one| capture.supports_eea(one) && capture.supports_eia(one))
+        );
+        assert!(!capture.supports_eea(Algorithm::Zuc) && !capture.eps_upip());
         assert_eq!((capture.uea_byte(), capture.uia_byte()), (Some(0), Some(0)));
         assert!(capture.is_well_formed());
 
-        // EIA7 no longer exists: octet 2 bit 1 is EPS-UPIP.
+        // Octet 2 bit 1 is EPS-UPIP.
         let upip = UeNetworkCapability::new(vec![0x00, 0x01]);
         assert!(upip.eps_upip());
-        assert!(!upip.supports_eia(7));
+        #[cfg(feature = "std")]
+        assert_eq!(upip.to_string(), "none / none");
 
         // NonSATLSP (octet 12 bit 1) is valid; other octet 12-15 bits are spare.
         let mut value = vec![0; 10];
@@ -2321,9 +2308,7 @@ mod tests {
         let mut capability = UeNetworkCapability::new(Vec::new());
         capability.set_racs(true);
         capability.set_non_sat_lsp(true);
-        capability.set_eea(2, true).unwrap();
-        // Bit 1 of the octet is EPS-UPIP: there is no EIA7 to set
-        assert!(capability.set_eia(7, true).is_err());
+        capability.set_eea(Algorithm::Aes, true);
         assert_eq!(capability.value.len(), 10);
         assert_eq!(capability.value[0], 0x20);
         assert_eq!(capability.value[1], 0x00);
@@ -2337,14 +2322,16 @@ mod tests {
         // Capture packet 37: the MME replays two octets because the UE
         // indicated no UMTS or GPRS algorithms.
         let ue = UeNetworkCapability::new(vec![0xe0, 0xe0, 0x00, 0x00, 0x00]);
-        let replayed =
-            UeSecurityCapability::from_algorithms(0xe0, 0xe0, Some((0, 0)), None).unwrap();
+        use Algorithm::{Aes, Null, Snow3g};
+        let all = [Null, Snow3g, Aes];
+        let replayed = UeSecurityCapability::from_algorithms(&all, &all);
         assert_eq!(replayed.value, [0xe0, 0xe0]);
         assert!(replayed.is_well_formed());
         assert!(replayed.matches_ue_network_capability(&ue));
 
         // Gb support without Iu support: octets 5 and 6 are zero-filled.
-        let gb_only = UeSecurityCapability::from_algorithms(0x80, 0x80, None, Some(0x40)).unwrap();
+        let mut gb_only = UeSecurityCapability::from_algorithms(&[Null], &[Null]);
+        gb_only.set_gea(1, true).unwrap();
         assert_eq!(gb_only.value, [0x80, 0x80, 0, 0, 0x40]);
         assert!(gb_only.is_well_formed() && gb_only.supports_gea(1));
 
@@ -2373,9 +2360,9 @@ mod tests {
     #[test]
     fn five_gs_s1_capabilities_share_the_eps_grammar() {
         let capability = S1UeNetworkCapability::new(vec![0xf0, 0x71, 0x00, 0x00, 0x00, 0x04]);
-        assert!(capability.supports_eea(3) && capability.eps_upip() && !capability.supports_eia(7));
+        assert!(capability.supports_eea(Algorithm::Zuc) && capability.eps_upip());
         assert!(capability.cp_ciot() && !capability.s1u_data_supported());
-        let replayed = S1UeSecurityCapability::from_eea_eia(0xf0, 0x71);
+        let replayed = S1UeSecurityCapability::new([0xf0, 0x71]);
         assert!(replayed.matches_ue_network_capability(&capability));
     }
 
@@ -2399,9 +2386,11 @@ mod tests {
         );
 
         // §9.9.2.1: EBIs 1 to 4 are valid bitmap positions in 5GS too.
-        let status = nas_5gs::EpsBearerContextStatus::from_bearers(&[1, 15]).unwrap();
+        let status =
+            nas_5gs::EpsBearerContextStatus::from_bearers(&[EpsBearerId(1), EpsBearerId(15)])
+                .unwrap();
         assert_eq!(status.value, [0x02, 0x80]);
-        assert_eq!(status.active_bearers(), [1, 15]);
+        assert_eq!(status.active_bearers(), [EpsBearerId(1), EpsBearerId(15)]);
 
         let mut release = nas_eps::ReleaseAssistanceIndication::new(0x0f);
         assert_eq!((release.ddx().name(), release.ddx_raw()), (None, 3));
@@ -2463,9 +2452,7 @@ mod tests {
             None
         );
 
-        let request =
-            nas_eps::UeRequestType::from_request_type(UeRequestTypeValue::RejectionOfPaging)
-                .unwrap();
+        let request = nas_eps::UeRequestType::from(UeRequestTypeValue::RejectionOfPaging);
         assert!(request.is_well_formed());
         assert_eq!(
             nas_5gs::UeRequestType::new(vec![0x31])
@@ -2528,14 +2515,12 @@ mod tests {
         assert!(mapped.tsc());
         assert!(nas_eps::KeySetIdentifier::new(0x07).no_key_available());
         assert_eq!(
-            nas_5gs::KeySetIdentifier::from_key_set_identifier(KeySetIdentifierValue::Native(6))
-                .unwrap()
-                .value,
+            nas_5gs::KeySetIdentifier::from(KeySetIdentifierValue::Native(6)).value,
             6
         );
-        assert!(
-            nas_eps::KeySetIdentifier::from_key_set_identifier(KeySetIdentifierValue::Mapped(7))
-                .is_err()
+        assert_eq!(
+            nas_eps::KeySetIdentifier::from(KeySetIdentifierValue::Mapped(7)).value,
+            0x17
         );
         let mut octet = nas_5gs::KeySetIdentifier::new(0x10);
         octet

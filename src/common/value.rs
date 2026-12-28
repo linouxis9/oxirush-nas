@@ -18,6 +18,7 @@
 //! Why a typed value cannot be built from what its constructor was given.
 
 use core::fmt;
+use oxirush_utils::identity::Algorithm;
 
 /// Why a constructor or a setter refused a value.
 ///
@@ -269,6 +270,46 @@ pub(crate) fn coded(
     within(member, given.into(), 0, ((1u16 << bits) - 1) as u8)
 }
 
+/// `From` an enum for the IE whose value it is, so that a message takes the
+/// enum itself.
+///
+/// The IE has the value in the lowest `$bits` bits of its octet. An `Other`
+/// can hold a number that does not fit. The IE then has one more bit set, so
+/// that `check()` reports it: a half octet has more than 4 bits, and an octet
+/// has its spare bit 8.
+macro_rules! from_value {
+    ($value:ty => $name:ident $(, $bits:literal)?) => {
+        crate::common::from_value!(@from $value => $name, |octet| octet, 0x10 $(, $bits)?);
+    };
+    ($value:ty => $name:ident<'_> $(, $bits:literal)?) => {
+        crate::common::from_value!(@from $value => $name<'_>, |octet| [octet], 0x80 $(, $bits)?);
+    };
+    (@from $value:ty => $name:ty, $octets:expr, $mark:literal $(, $bits:literal)?) => {
+        impl From<$value> for $name {
+            /// Creates the IE from its value, with each other bit zero.
+            $(
+                #[doc = ""]
+                #[doc = concat!("`check()` reports a number of more than ", stringify!($bits), " bits.")]
+            )?
+            fn from(value: $value) -> Self {
+                let octet = u8::from(value);
+                $(let octet = crate::common::marked(octet, $bits, $mark);)?
+                Self::new($octets(octet))
+            }
+        }
+    };
+}
+
+/// `code`, with the bits of `mark` if it has more than `bits` bits.
+pub(crate) fn marked(code: u8, bits: u32, mark: u8) -> u8 {
+    match code >> bits {
+        0 => code,
+        _ => code | mark,
+    }
+}
+
+pub(crate) use from_value;
+
 /// `given` if it is `min` to `max`, as the member `member`: a number that
 /// is a `usize`, as that of the elements a list is said to have.
 pub(crate) fn within_usize(
@@ -305,6 +346,29 @@ pub(crate) fn counted(
         true => Ok(()),
         false => Err(ValueError::count(member, given, min, max)),
     }
+}
+
+/// The bit of a PDU session or of an EPS bearer in the two octets of a status:
+/// `None` for an identity outside 1 to 15, and for a missing octet.
+pub(crate) fn identity_bit(octets: &[u8], identity: u8) -> Option<bool> {
+    let octet = octets.get(usize::from(identity / 8))?;
+    (1..=15)
+        .contains(&identity)
+        .then_some(octet >> (identity % 8) & 1 != 0)
+}
+
+/// The two octets with the bits of `identities`, each a `member`. An error
+/// names the entry: 0, whose bit is spare, or an identity above 15.
+pub(crate) fn identity_bits(
+    member: &'static str,
+    identities: impl Iterator<Item = u8>,
+) -> Result<[u8; 2], ValueError> {
+    let mut octets = [0; 2];
+    for (entry, identity) in identities.enumerate() {
+        within(member, identity, 1, 15).map_err(|error| error.at(entry))?;
+        octets[usize::from(identity / 8)] |= 1 << (identity % 8);
+    }
+    Ok(octets)
 }
 
 /// The limits `min` to `max`, as an error says what it expected: "expected 3",
@@ -380,6 +444,49 @@ impl fmt::Display for ValueError {
 }
 
 impl core::error::Error for ValueError {}
+
+/// The error of a reader of the IE `what`, whose `octets` are not what it
+/// `expected`.
+#[cold]
+pub(crate) fn malformed(what: &str, expected: &str, octets: &[u8]) -> super::Error {
+    let found = octets.len();
+    super::Error::DecodingError(format!(
+        "invalid {what}: expected {expected}, found {found} octets"
+    ))
+}
+
+/// The value `parsed` from the `octets` of the IE `what`, or the error that
+/// they are not what it `expected`.
+pub(crate) fn whole<T>(
+    parsed: Option<T>,
+    what: &str,
+    expected: &str,
+    octets: &[u8],
+) -> super::Result<T> {
+    parsed.ok_or_else(|| malformed(what, expected, octets))
+}
+
+/// The algorithm of `code`, or the error that says of which use `what` it is
+/// none.
+pub(crate) fn algorithm(what: &str, code: u8) -> super::Result<Algorithm> {
+    Algorithm::try_from(code).map_err(|_| {
+        super::Error::DecodingError(format!(
+            "invalid {what} algorithm: expected 0 to 3, found {code}"
+        ))
+    })
+}
+
+/// The octet of a capability with the bits of `algorithms`: bit 8 is that of
+/// algorithm 0.
+pub(crate) fn algorithm_octet(algorithms: &[Algorithm]) -> u8 {
+    (algorithms.iter()).fold(0, |octet, &algorithm| octet | 0x80 >> u8::from(algorithm))
+}
+
+/// Whether the octet of a capability has the bit of the algorithm `number`, 0
+/// to 7.
+pub(crate) fn has_algorithm(octet: u8, number: impl Into<u8>) -> bool {
+    octet & 0x80 >> number.into() != 0
+}
 
 #[cfg(test)]
 mod tests {

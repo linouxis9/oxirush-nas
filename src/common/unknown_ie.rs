@@ -70,10 +70,11 @@ impl UnknownIe<'_> {
 /// use oxirush_nas::nas_5gs::Message;
 ///
 /// // REGISTRATION COMPLETE, then an IE that its table does not have
-/// let mut message = Message::decode(&[0x7e, 0x00, 0x43, 0x6a, 0x01, 0x05]).unwrap();
+/// let mut message = Message::decode(&[0x7e, 0x00, 0x43, 0x6a, 0x01, 0x05])?;
 /// let unknown: Vec<_> = message.unknown_ies().iter().collect();
 /// assert_eq!((unknown[0].iei, unknown[0].data), (0x6a, &[0x01, 0x05][..]));
 /// # let _ = &mut message;
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 #[derive(Clone, Default, PartialEq, Eq)]
 pub struct UnknownIes {

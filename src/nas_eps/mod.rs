@@ -24,11 +24,12 @@
 //! This example uses `hex` 0.4 and needs no optional NAS features.
 //!
 //! ```rust
+//! use oxirush_nas::identity::Algorithm;
 //! use oxirush_nas::nas_eps::*;
 //!
 //! // Decode an ATTACH REQUEST with an IMSI and a PDN CONNECTIVITY REQUEST
-//! let bytes = hex::decode("07410108298039000000001002e0e000040201d031").unwrap();
-//! let msg = Message::decode(&bytes).unwrap();
+//! let bytes = hex::decode("07410108298039000000001002e0e000040201d031")?;
+//! let msg = Message::decode(&bytes)?;
 //! # #[cfg(feature = "tree")]
 //! # assert_eq!(
 //! #     msg.to_string(),
@@ -40,28 +41,28 @@
 //! assert!(msg.check().is_empty());
 //!
 //! // Read its IEs, and the ESM message in its container
-//! if let Message::Emm(_, EmmMessage::AttachRequest(request)) = &msg {
-//!     let imsi = request.eps_mobile_identity.as_imsi().unwrap();
-//!     assert_eq!(imsi.as_str(), "208930000000001");
-//!     assert!(request.ue_network_capability.supports_eea(2));
+//! let request = msg.body::<AttachRequest>()?;
+//! assert_eq!(request.eps_mobile_identity.to_string(), "imsi-208930000000001");
+//! assert!(request.ue_network_capability.supports_eea(Algorithm::Aes));
 //!
-//!     let esm = request.esm_message_container.decode_as_esm_message().unwrap();
-//!     assert!(matches!(&esm, Message::Esm(_, EsmMessage::PdnConnectivityRequest(_))));
-//!     # #[cfg(feature = "tree")]
-//!     # assert_eq!(
-//!     #     esm.to_string(),
-//!     #     "ESM (EBI=0, PTI=1) PdnConnectivityRequest (request-type: initial, pdn-type: ipv4v6)"
-//!     # );
-//! }
+//! let esm = request.esm_message_container.decode_as_esm_message()?;
+//! # #[cfg(feature = "tree")]
+//! # assert_eq!(
+//! #     esm.to_string(),
+//! #     "ESM (EBI=0, PTI=1) PdnConnectivityRequest (request-type: initial, pdn-type: ipv4v6)"
+//! # );
+//! let request = esm.body::<PdnConnectivityRequest>()?;
+//! assert_eq!(request.pdn_type.pdn_type(), PdnTypeValue::Ipv4v6);
 //!
 //! // It encodes to the octets that were decoded
-//! assert_eq!(bytes, msg.encode().unwrap());
+//! assert_eq!(bytes, msg.encode()?);
 //!
 //! // Build an ATTACH REJECT, cause #3, and encode it
-//! let cause = EmmCause::from_cause(EmmCauseValue::IllegalUe);
+//! let cause = EmmCause::from(EmmCauseValue::IllegalUe);
 //! let reject = AttachReject::new(cause);
 //! let answer = Message::new_emm(reject);
-//! assert_eq!(answer.encode().unwrap(), [0x07, 0x44, 0x03]);
+//! assert_eq!(answer.encode()?, [0x07, 0x44, 0x03]);
+//! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 //!
 //! # Attach a UE
@@ -74,7 +75,7 @@
 //! ```rust
 //! # #[cfg(all(feature = "security", feature = "tree"))] {
 //! use oxirush_nas::Direction;
-//! use oxirush_nas::identity::{Algorithm, Plmn};
+//! use oxirush_nas::identity::{Algorithm, EpsBearerId, Plmn, Pti};
 //! use oxirush_nas::nas_eps::*;
 //! use oxirush_security::milenage::{Amf, K, Milenage, Opc, Sqn};
 //! use oxirush_security::nas_eps::derive_kasme;
@@ -94,15 +95,13 @@
 //!      EIA0 EIA1 EIA2, esm-message-container: ESM (EBI=0, PTI=1) PdnConnectivityRequest \
 //!      (request-type: initial, pdn-type: ipv4v6))"
 //! );
-//! let Message::Emm(_, EmmMessage::AttachRequest(request)) = &attach else {
-//!     unreachable!()
-//! };
+//! let request = attach.body::<AttachRequest>()?;
 //!
 //! // AUTHENTICATION REQUEST, then the RES of the USIM against XRES
 //! let rand = Rand::from_slice(&hex::decode("23553cbe9637a89d218ae64dae47bf35")?)?;
 //! let amf = Amf::new(&[0xb9, 0xb9]);
 //! let vector = subscriber.authentication_vector(&rand, &Sqn::try_from(32)?, &amf);
-//! let ksi = KeySetIdentifier::from_key_set_identifier(KeySetIdentifierValue::Native(0))?;
+//! let ksi = KeySetIdentifier::from(KeySetIdentifierValue::Native(0));
 //! let challenge = AuthenticationRequest::new(
 //!     ksi,
 //!     AuthenticationParameterRand::from_rand(*rand.as_octets()),
@@ -156,9 +155,8 @@
 //! );
 //!
 //! // The UE acknowledges bearer 5 without a PTI. It keeps its uplink COUNT.
-//! let (bearer_id, pti) = (5, 0);
 //! let bearer = ActivateDefaultEpsBearerContextAccept::new();
-//! let answer = Message::new_esm(bearer, bearer_id, pti);
+//! let answer = Message::new_esm(bearer, EpsBearerId(5), Pti(0));
 //! let container = EsmMessageContainer::from_esm_message(&answer)?;
 //! let complete = Message::new_emm(AttachComplete::new(container));
 //! let sent = ue_context.protect(&complete, header, Direction::Uplink)?;
@@ -183,6 +181,8 @@ pub(crate) mod validate;
 #[cfg(feature = "tree")]
 pub use crate::common::message_tree::Incomplete;
 pub use ie::*;
+#[cfg(feature = "tree")]
+pub use message_tree::{check_path, enumerated_at};
 pub use message_types::*;
 pub use messages::*;
 #[cfg(feature = "security")]

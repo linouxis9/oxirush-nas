@@ -267,18 +267,19 @@ fn validate_sht_message(
 /// // The MME and the UE have the same KASME and the same algorithms
 /// let kasme = KAsme::new(&[0x11; 32]);
 /// let (eia, eea) = (Algorithm::Aes, Algorithm::Snow3g);
-/// let mut mme = SecurityContext::from_fresh_kasme(&kasme, eia, eea).unwrap();
-/// let mut ue = SecurityContext::from_fresh_kasme(&kasme, eia, eea).unwrap();
+/// let mut mme = SecurityContext::from_fresh_kasme(&kasme, eia, eea)?;
+/// let mut ue = SecurityContext::from_fresh_kasme(&kasme, eia, eea)?;
 ///
 /// // The MME sends an ATTACH REJECT, cause #3
-/// let reject = Message::decode(&[0x07, 0x44, 0x03]).unwrap();
+/// let reject = Message::decode(&[0x07, 0x44, 0x03])?;
 /// let header = SecurityHeaderType::IntegrityProtectedAndCiphered;
-/// let octets = mme.protect(&reject, header, Direction::Downlink).unwrap();
+/// let octets = mme.protect(&reject, header, Direction::Downlink)?;
 ///
 /// // The UE receives it
-/// let received = ue.unprotect(&octets, Direction::Downlink).unwrap();
+/// let received = ue.unprotect(&octets, Direction::Downlink)?;
 /// assert_eq!(received.message, reject);
 /// assert_eq!(received.count, NasCount::ZERO);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 #[cfg_attr(test, derive(Clone))]
 pub struct SecurityContext {
@@ -426,9 +427,10 @@ impl SecurityContext {
     /// use oxirush_nas::{Direction, NasCount};
     ///
     /// let kasme = KAsme::new(&[0x11; 32]);
-    /// let mut ue = SecurityContext::from_fresh_kasme(&kasme, Algorithm::Aes, Algorithm::Aes).unwrap();
-    /// ue.set_nas_count(Direction::Uplink, Some(NasCount::new(7).unwrap()));
+    /// let mut ue = SecurityContext::from_fresh_kasme(&kasme, Algorithm::Aes, Algorithm::Aes)?;
+    /// ue.set_nas_count(Direction::Uplink, Some(NasCount::new(7)?));
     /// assert_eq!(ue.nas_count(Direction::Uplink), NasCount::new(7).ok());
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     pub fn set_nas_count(&mut self, direction: Direction, count: Option<NasCount>) {
         *self.core.count_mut(direction, ()) = NextCount::of(count);
@@ -457,18 +459,19 @@ impl SecurityContext {
     ///
     /// let (int, enc) = (KNasInt::new(&[0x11; 16]), KNasEnc::new(&[0x22; 16]));
     /// let (eia, eea) = (Algorithm::Aes, Algorithm::Snow3g);
-    /// let mut mme = SecurityContext::from_fresh_keys(&int, &enc, eia, eea).unwrap();
-    /// let mut ue = SecurityContext::from_fresh_keys(&int, &enc, eia, eea).unwrap();
-    /// ue.set_replay_window(32).unwrap();
+    /// let mut mme = SecurityContext::from_fresh_keys(&int, &enc, eia, eea)?;
+    /// let mut ue = SecurityContext::from_fresh_keys(&int, &enc, eia, eea)?;
+    /// ue.set_replay_window(32)?;
     ///
     /// // Two EMM STATUS, of COUNT 0 and 1, which come in the other order, each once
     /// let status = Message::new_emm(EmmStatus::new(EmmCause::new(3)));
     /// let header = SecurityHeaderType::IntegrityProtectedAndCiphered;
-    /// let first = mme.protect(&status, header, Direction::Downlink).unwrap();
-    /// let second = mme.protect(&status, header, Direction::Downlink).unwrap();
-    /// assert_eq!(ue.unprotect(&second, Direction::Downlink).unwrap().count.get(), 1);
-    /// assert_eq!(ue.unprotect(&first, Direction::Downlink).unwrap().count.get(), 0);
+    /// let first = mme.protect(&status, header, Direction::Downlink)?;
+    /// let second = mme.protect(&status, header, Direction::Downlink)?;
+    /// assert_eq!(ue.unprotect(&second, Direction::Downlink)?.count.get(), 1);
+    /// assert_eq!(ue.unprotect(&first, Direction::Downlink)?.count.get(), 0);
     /// assert!(ue.unprotect(&first, Direction::Downlink).is_err());
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     pub fn set_replay_window(&mut self, size: u8) -> Result<()> {
         self.core.set_window(size)
@@ -767,8 +770,8 @@ impl SecurityContext {
     ///
     /// let (int, enc) = (KNasInt::new(&[0x11; 16]), KNasEnc::new(&[0x22; 16]));
     /// let (eia, eea) = (Algorithm::Aes, Algorithm::Snow3g);
-    /// let mut mme = SecurityContext::from_fresh_keys(&int, &enc, eia, eea).unwrap();
-    /// let mut ue = SecurityContext::from_fresh_keys(&int, &enc, eia, eea).unwrap();
+    /// let mut mme = SecurityContext::from_fresh_keys(&int, &enc, eia, eea)?;
+    /// let mut ue = SecurityContext::from_fresh_keys(&int, &enc, eia, eea)?;
     ///
     /// // One buffer for the downlink messages of a UE
     /// let header = SecurityHeaderType::IntegrityProtectedAndCiphered;
@@ -776,9 +779,10 @@ impl SecurityContext {
     /// for cause in [3, 6] {
     ///     buffer.clear();
     ///     let status = Message::new_emm(EmmStatus::new(EmmCause::new(cause)));
-    ///     mme.protect_into(&status, header, Direction::Downlink, &mut buffer).unwrap();
-    ///     assert_eq!(ue.unprotect(&buffer, Direction::Downlink).unwrap().message, status);
+    ///     mme.protect_into(&status, header, Direction::Downlink, &mut buffer)?;
+    ///     assert_eq!(ue.unprotect(&buffer, Direction::Downlink)?.message, status);
     /// }
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     pub fn protect_into(
         &mut self,
@@ -944,15 +948,16 @@ impl SecurityContext {
     ///
     /// let kasme = KAsme::new(&[0x11; 32]);
     /// let (eia, eea) = (Algorithm::Aes, Algorithm::Snow3g);
-    /// let mut mme = SecurityContext::from_fresh_kasme(&kasme, eia, eea).unwrap();
-    /// let mut ue = SecurityContext::from_fresh_kasme(&kasme, eia, eea).unwrap();
-    /// let status = Message::decode(&[0x07, 0x60, 0x16]).unwrap();
+    /// let mut mme = SecurityContext::from_fresh_kasme(&kasme, eia, eea)?;
+    /// let mut ue = SecurityContext::from_fresh_kasme(&kasme, eia, eea)?;
+    /// let status = Message::decode(&[0x07, 0x60, 0x16])?;
     /// let header = SecurityHeaderType::IntegrityProtectedAndCiphered;
-    /// let mut buffer = ue.protect(&status, header, Direction::Uplink).unwrap();
+    /// let mut buffer = ue.protect(&status, header, Direction::Uplink)?;
     ///
-    /// let verified = mme.unprotect_in_place(&mut buffer, Direction::Uplink).unwrap();
+    /// let verified = mme.unprotect_in_place(&mut buffer, Direction::Uplink)?;
     /// assert_eq!(verified.message, status);
     /// assert_eq!(verified.plain, [0x07, 0x60, 0x16]);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     pub fn unprotect_in_place<'a>(
         &mut self,
@@ -1080,7 +1085,7 @@ impl SecurityContext {
 #[cfg(all(test, feature = "security"))]
 mod tests {
     use super::*;
-    use oxirush_utils::identity::Algorithm;
+    use oxirush_utils::identity::{Algorithm, EpsBearerId, Pti};
 
     /// A NAS COUNT of a message.
     fn count(count: u32) -> NasCount {
@@ -1787,8 +1792,8 @@ mod tests {
     fn eps_integrity_only_esm_message_round_trips() {
         let message = Message::new_esm(
             PdnConnectivityRequest::new(RequestType::new(1), PdnType::new(3)),
-            0,
-            1,
+            EpsBearerId(0),
+            Pti(1),
         );
         let mut sender = context();
         let mut receiver = context();

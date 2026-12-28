@@ -32,9 +32,11 @@
 //!   configuration options, the units of PAP, CHAP and EAP, for example;
 //! - other octets whole up to sixteen, then their count.
 
-use crate::common::ts24008::{GprsTimerValue, Pco, PcoDirection};
+use crate::common::Direction;
+use crate::common::ts24008::{GprsTimerValue, Pco};
 use crate::common::types::*;
 use core::fmt::{self, Display as _};
+use core::net::Ipv4Addr;
 
 /// The items of a message after its name: ` (ie: value, label=value, word)`, and
 /// nothing when it shows none.
@@ -223,7 +225,7 @@ pub(crate) fn rates(
 /// address, or `IPv4v6 ::0:0:0:1 10.45.0.2`.
 pub(crate) fn address(
     f: &mut fmt::Formatter<'_>,
-    ipv4: Option<[u8; 4]>,
+    ipv4: Option<Ipv4Addr>,
     interface_identifier: Option<[u8; 8]>,
 ) -> fmt::Result {
     let interface = |f: &mut fmt::Formatter<'_>, identifier: [u8; 8]| {
@@ -233,7 +235,7 @@ pub(crate) fn address(
             .try_for_each(|pair| write!(f, ":{:x}", u16::from_be_bytes([pair[0], pair[1]])))
     };
     match (ipv4, interface_identifier) {
-        (Some(ipv4), None) => write!(f, "IPv4 {}", core::net::Ipv4Addr::from(ipv4)),
+        (Some(ipv4), None) => write!(f, "IPv4 {ipv4}"),
         (None, Some(identifier)) => {
             f.write_str("IPv6 ")?;
             interface(f, identifier)
@@ -241,7 +243,7 @@ pub(crate) fn address(
         (Some(ipv4), Some(identifier)) => {
             f.write_str("IPv4v6 ")?;
             interface(f, identifier)?;
-            write!(f, " {}", core::net::Ipv4Addr::from(ipv4))
+            write!(f, " {ipv4}")
         }
         (None, None) => f.write_str("none"),
     }
@@ -373,14 +375,14 @@ fn options(f: &mut fmt::Formatter<'_>, value: &[u8]) -> fmt::Result {
     let units = |direction| Pco::units(value.get(1..)?, direction);
     // The width of some lengths depends on the direction, which the IE does not
     // have. A wrong one could print a password as another unit.
-    let units = match (units(PcoDirection::Uplink), units(PcoDirection::Downlink)) {
+    let units = match (units(Direction::Uplink), units(Direction::Downlink)) {
         (Some(uplink), Some(downlink)) if uplink == downlink => uplink,
         _ => return Hidden(value.len()).fmt(f),
     };
     f.write_str("[")?;
     for (index, unit) in units.iter().enumerate() {
         let comma = if index > 0 { ", " } else { "" };
-        write!(f, "{comma}{:#06x}", unit.identifier)?;
+        write!(f, "{comma}{:#06x}", u16::from(unit.identifier))?;
         if !unit.contents.is_empty() {
             write!(f, ": {}", unit.shown())?;
         }
@@ -575,7 +577,11 @@ mod tests {
         assert_eq!(List(&[1, 2, 3, 4]).to_string(), "[1, 2, 3, 4]");
         assert_eq!(List(&[1, 2, 3, 4, 5]).to_string(), "[1, 2, 3, 2 more]");
         assert_eq!(
-            shown(&|f| address(f, Some([10, 45, 0, 2]), Some([0, 0, 0, 0, 0, 0, 0, 1]))),
+            shown(&|f| address(
+                f,
+                Some(Ipv4Addr::from([10, 45, 0, 2])),
+                Some([0, 0, 0, 0, 0, 0, 0, 1])
+            )),
             "IPv4v6 ::0:0:0:1 10.45.0.2"
         );
         assert_eq!(
@@ -603,7 +609,7 @@ mod tests {
         for (octet, offset) in [(0x80, "+02:00"), (0x49, "-03:30"), (0x00, "+00:00")] {
             assert_eq!(TimeZone::new(octet).to_string(), offset);
         }
-        let name = NetworkName::from_name("Open5GS", false);
+        let name = NetworkName::from_name("Open5GS");
         assert_eq!(name.to_string(), "\"Open5GS\"");
         let status = EpsBearerContextStatus::new(vec![0x60, 0x00]);
         assert_eq!(status.to_string(), "[5, 6]");
@@ -671,10 +677,7 @@ mod shown_tests {
     #[test]
     fn an_ie_without_a_display_is_shown_by_its_tree() {
         use crate::nas_5gs as f;
-        let kind = f::RegistrationType::from_registration_type(
-            f::RegistrationTypeValue::InitialRegistration,
-        )
-        .unwrap();
+        let kind = f::RegistrationType::from(f::RegistrationTypeValue::InitialRegistration);
         assert_eq!(
             Shown(&kind).to_string(),
             "{registration-type: initial-registration, follow-on-request: false}"

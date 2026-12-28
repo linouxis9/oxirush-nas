@@ -158,32 +158,18 @@ fn the_codes_of_two_bits_are_in_their_bits() {
 }
 
 #[test]
-fn from_features_writes_octet_3_and_octet_4_when_it_has_an_indication() {
-    let support = Support::from_features(
-        true,
-        false,
-        EmergencyServiceSupport::NrAndEutra,
-        EmergencyFallbackSupport::NrOnly,
-        false,
-        true,
-        false,
-        false,
-    )
-    .unwrap();
+fn a_feature_of_octet_4_adds_the_octet() {
+    let mut support = Support::default().with_ims_vops_3gpp(true).with_mpsi(true);
+    (support.set_emc(EmergencyServiceSupport::NrAndEutra)).unwrap();
+    (support.set_emf(EmergencyFallbackSupport::NrOnly)).unwrap();
     assert_eq!(support.value, [0x01 | 0x0c | 0x10 | 0x80]);
     assert!(support.access_identity_1_valid());
     assert!(!support.access_identity_2_valid());
-    let both = Support::from_features(
-        false,
-        true,
-        EmergencyServiceSupport::NotSupported,
-        EmergencyFallbackSupport::NotSupported,
-        true,
-        false,
-        true,
-        true,
-    )
-    .unwrap();
+    let both = Support::default()
+        .with_ims_vops_n3gpp(true)
+        .with_iwk_n26(true)
+        .with_emcn3(true)
+        .with_mcsi(true);
     assert_eq!(both.value, [0x42, 0x03]);
     assert!(both.access_identity_2_valid());
 }
@@ -303,23 +289,10 @@ fn the_steering_functionalities_of_the_5gsm_capability_are_in_their_bits() {
     assert_eq!(capability.value, [0x87 | 0x02 << 3, 0xe7 | 0x02 << 3]);
     assert_eq!(capability.atsss_st_raw(), 2);
     assert_eq!(capability.atsss_ll_raw(), 2);
-    let flags = Capability::from_flags(
-        true,
-        AtsssSteeringFunctionality::LowLayerAnySteering,
-        false,
-        true,
-        false,
-    )
-    .unwrap();
+    let mut flags = Capability::default().with_tpmic(true).with_mh6_pdu(true);
+    (flags.set_atsss_st(AtsssSteeringFunctionality::LowLayerAnySteering)).unwrap();
     assert_eq!(flags.value, [0x80 | 0x01 << 3 | 0x02]);
-    let flags = Capability::from_flags(
-        false,
-        AtsssSteeringFunctionality::NotSupported,
-        true,
-        false,
-        true,
-    )
-    .unwrap();
+    let flags = Capability::default().with_ept_s1(true).with_rqos(true);
     assert_eq!(flags.value, [0x05]);
     // Contents of 1 to 13 octets, of defined functionalities and spare bits
     // that are zero
@@ -344,7 +317,7 @@ fn the_registration_result_has_its_value_and_four_indications() {
     // The value in the bits 3 to 1, SMS allowed in the bit 4, NSSAA performed
     // in the bit 5, emergency registered in the bit 6 and the disaster
     // roaming registration result in the bit 7
-    let result = RegistrationResult::from_result(RegistrationResultValue::Non3GppAccess).unwrap();
+    let result = RegistrationResult::from(RegistrationResultValue::Non3GppAccess);
     assert_eq!(result.value, [0x02]);
     let mut all = result.clone();
     all.set_sms_allowed(true);

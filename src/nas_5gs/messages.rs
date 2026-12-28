@@ -24,12 +24,13 @@ use crate::nas_5gs::*;
 use crate::prelude::*;
 use core::convert::TryFrom;
 use oxirush_utils::fields::{Borrowing, Copying, MakeOctets};
+use oxirush_utils::identity::{PduSessionId, Pti};
 
 // TS 24.007 §11.2.4 assigns 0x70..=0x7f to 5GS TLV-E IEs.
 pub(crate) const UNKNOWN_TLVE_START: u8 = 0x70;
 
 /// The PDU session identity of a message without a PDU session.
-pub const PDU_SESSION_IDENTITY_UNASSIGNED: u8 = 0;
+pub const PDU_SESSION_IDENTITY_UNASSIGNED: PduSessionId = PduSessionId(0);
 
 pub(crate) use crate::common::UnknownIes;
 use crate::common::{nas_message, nas_message_empty, nas_message_impl_default};
@@ -162,10 +163,10 @@ impl<'a> Decode<'a> for GmmHeader {
 pub struct GsmHeader {
     /// The extended protocol discriminator, 0x2E.
     pub extended_protocol_discriminator: u8,
-    /// PDU session identity.
-    pub pdu_session_identity: u8,
-    /// Procedure transaction identity.
-    pub procedure_transaction_identity: u8,
+    /// The PDU session identity.
+    pub pdu_session_identity: PduSessionId,
+    /// The procedure transaction identity.
+    pub procedure_transaction_identity: Pti,
     /// Message type.
     pub message_type: GsmMessageType,
 }
@@ -179,8 +180,8 @@ impl GsmHeader {
     /// Creates a 5GSM header.
     pub fn new(
         message_type: GsmMessageType,
-        pdu_session_identity: u8,
-        procedure_transaction_identity: u8,
+        pdu_session_identity: PduSessionId,
+        procedure_transaction_identity: Pti,
     ) -> Self {
         Self {
             extended_protocol_discriminator: EXTENDED_PROTOCOL_DISCRIMINATOR_5GSM,
@@ -204,8 +205,8 @@ impl GsmHeader {
         // reject it on decode.
         Ok([
             self.extended_protocol_discriminator,
-            self.pdu_session_identity,
-            self.procedure_transaction_identity,
+            self.pdu_session_identity.0,
+            self.procedure_transaction_identity.0,
             u8::from(self.message_type),
         ])
     }
@@ -231,8 +232,8 @@ impl<'a> Decode<'a> for GsmHeader {
         }
 
         let extended_protocol_discriminator = buffer.get_u8();
-        let pdu_session_identity = buffer.get_u8();
-        let procedure_transaction_identity = buffer.get_u8();
+        let pdu_session_identity = PduSessionId(buffer.get_u8());
+        let procedure_transaction_identity = Pti(buffer.get_u8());
         let message_type_value = buffer.get_u8();
 
         let message_type = GsmMessageType::from(message_type_value);
@@ -243,14 +244,14 @@ impl<'a> Decode<'a> for GsmHeader {
                  0x{extended_protocol_discriminator:02x}"
             )));
         }
-        if pdu_session_identity > 15 {
+        if pdu_session_identity.0 > 15 {
             return Err(Error::ReservedPduSessionIdentity {
                 identity: pdu_session_identity,
                 pti: procedure_transaction_identity,
                 message_type: message_type_value,
             });
         }
-        if procedure_transaction_identity == 255 {
+        if procedure_transaction_identity == Pti(255) {
             return Err(Error::DecodingError(
                 "expected a procedure transaction identity of at most 254, found 255".into(),
             ));
@@ -384,19 +385,16 @@ nas_message! {
     /// use oxirush_nas::nas_5gs::*;
     ///
     /// // An initial registration with the SUCI of the null scheme
-    /// let octets = hex::decode("7e004179000d0102f8390000000000000010022e08a020000000000000");
-    /// let octets = octets.unwrap();
-    /// let Message::Gmm(_, GmmMessage::RegistrationRequest(request)) =
-    ///     Message::decode(&octets).unwrap()
-    /// else {
-    ///     unreachable!()
-    /// };
+    /// let octets = hex::decode("7e004179000d0102f8390000000000000010022e08a020000000000000")?;
+    /// let message = Message::decode(&octets)?;
+    /// let request = message.body::<RegistrationRequest>()?;
     /// let kind = request.fgs_registration_type.registration_type();
     /// assert_eq!(kind, RegistrationTypeValue::InitialRegistration);
     /// assert_eq!(request.ngksi.to_string(), "no key");
     /// let identity = request.fgs_mobile_identity.to_string();
     /// assert_eq!(identity, "suci-0-208-93-0000-0-0-0000000120");
     /// assert!(request.requested_nssai.is_none());
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     pub struct RegistrationRequest {
         mandatory {
@@ -460,13 +458,14 @@ nas_message! {
     /// use oxirush_nas::nas_5gs::*;
     ///
     /// // An ACCEPT on 3GPP access, with the 5G-GUTI that the AMF assigns
-    /// let plmn = Plmn::new("208", "93").unwrap();
-    /// let guti = Guti5g::new(plmn, 0xca, 0x3fe, 0, 0x1122_3344).unwrap();
-    /// let result = RegistrationResult::from_result(RegistrationResultValue::ThreeGppAccess).unwrap();
+    /// let plmn = Plmn::new("208", "93")?;
+    /// let guti = Guti5g::new(plmn, 0xca, 0x3fe, 0, 0x1122_3344)?;
+    /// let result = RegistrationResult::from(RegistrationResultValue::ThreeGppAccess);
     /// let accept = RegistrationAccept::new(result)
-    ///     .with_fg_guti(MobileIdentity::from_guti(guti));
-    /// let octets = Message::new_5gmm(accept).encode().unwrap();
+    ///     .with_fg_guti(MobileIdentity::from(guti));
+    /// let octets = Message::new_5gmm(accept).encode()?;
     /// assert_eq!(hex::encode(octets), "7e0042010177000bf202f839caff8011223344");
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     pub struct RegistrationAccept {
         mandatory {
@@ -557,13 +556,14 @@ nas_message! {
     /// use oxirush_nas::nas_5gs::*;
     ///
     /// // Cause #22, and a T3346 value of ten minutes
-    /// let cause = GmmCause::from_cause(GmmCauseValue::Congestion);
+    /// let cause = GmmCause::from(GmmCauseValue::Congestion);
     /// let reject = RegistrationReject::new(cause)
-    ///     .with_t3346_value(GprsTimer2::from_seconds(600).unwrap());
+    ///     .with_t3346_value(GprsTimer2::from_seconds(600)?);
     /// let reject = Message::new_5gmm(reject);
-    /// assert_eq!(reject.encode().unwrap(), [0x7e, 0x00, 0x44, 0x16, 0x5f, 0x01, 0x2a]);
+    /// assert_eq!(reject.encode()?, [0x7e, 0x00, 0x44, 0x16, 0x5f, 0x01, 0x2a]);
     /// let shown = "5GMM RegistrationReject (5gmm-cause: #22 (Congestion), t3346-value: 10 min)";
     /// assert_eq!(reject.to_string(), shown);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     pub struct RegistrationReject {
         mandatory {
@@ -761,17 +761,18 @@ nas_message! {
     ///
     /// // A challenge of 5G AKA under ngKSI 0: the ABBA, RAND and AUTN
     /// let ngksi = KeySetIdentifierValue::Native(0);
-    /// let ngksi = KeySetIdentifier::from_key_set_identifier(ngksi).unwrap();
+    /// let ngksi = KeySetIdentifier::from(ngksi);
     /// let request = AuthenticationRequest::new(ngksi, Abba::new(vec![0, 0]))
     ///     .with_authentication_parameter_rand(AuthenticationParameterRand::from_rand([0x23; 16]))
     ///     .with_authentication_parameter_autn(AuthenticationParameterAutn::from_autn([0x55; 16]));
-    /// let octets = Message::new_5gmm(request).encode().unwrap();
+    /// let octets = Message::new_5gmm(request).encode()?;
     ///
     /// // The header, ngKSI, the ABBA, then RAND after its IEI and AUTN after its
     /// // IEI and length
     /// assert_eq!(hex::encode(&octets[..8]), "7e00560002000021");
     /// assert_eq!(hex::encode(&octets[24..26]), "2010");
     /// assert_eq!(octets.len(), 42);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     pub struct AuthenticationRequest {
         mandatory {
@@ -864,13 +865,14 @@ nas_message! {
     /// // REGISTRATION REQUEST replayed: EA0 and EA2, IA2
     /// let algorithms =
     ///     SecurityAlgorithms::from_algorithms(Algorithm::Aes, Algorithm::Aes);
-    /// let ngksi = KeySetIdentifier::from_key_set_identifier(KeySetIdentifierValue::Native(0)).unwrap();
+    /// let ngksi = KeySetIdentifier::from(KeySetIdentifierValue::Native(0));
     /// let capability = UeSecurityCapability::new(vec![0xa0, 0x20]);
     /// let command = SecurityModeCommand::new(algorithms, ngksi, capability);
     ///
     /// // Plain here: SecurityContext::protect sends it integrity protected
-    /// let octets = Message::new_5gmm(command).encode().unwrap();
+    /// let octets = Message::new_5gmm(command).encode()?;
     /// assert_eq!(hex::encode(octets), "7e005d220002a020");
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     pub struct SecurityModeCommand {
         mandatory {
@@ -946,18 +948,19 @@ nas_message! {
     /// UL NAS Transport (TS 24.501 §8.2.10).
     ///
     /// ```
-    /// use oxirush_nas::nas_5gs::*;
+    /// use oxirush_nas::identity::{PduSessionId, Pti};
+    /// use oxirush_nas::nas_5gs::{
+    ///     IntegrityProtectionMaximumDataRate, Message, PduSessionEstablishmentRequest, UlNasTransport,
+    /// };
     ///
-    /// // A PDU SESSION ESTABLISHMENT REQUEST of PDU session 5 in the payload container
-    /// let rate = IntegrityProtectionMaximumDataRate::new(0xffff);
-    /// let request = Message::new_5gsm(PduSessionEstablishmentRequest::new(rate), 5, 1);
-    /// let transport = UlNasTransport::new(
-    ///     PayloadContainerType::from_kind(PayloadContainerKind::N1SmInformation).unwrap(),
-    ///     PayloadContainer::from_n1_sm_message(&request).unwrap(),
-    /// )
-    /// .with_pdu_session_id(PduSessionIdentity2::from_pdu_session_id(5));
-    /// let octets = Message::new_5gmm(transport).encode().unwrap();
+    /// // It carries a PDU SESSION ESTABLISHMENT REQUEST of PDU session 5
+    /// let rate = IntegrityProtectionMaximumDataRate::default();
+    /// let request = PduSessionEstablishmentRequest::new(rate);
+    /// let request = Message::new_5gsm(request, PduSessionId(5), Pti(1));
+    /// let transport = UlNasTransport::from_5gsm(&request)?;
+    /// let octets = Message::new_5gmm(transport).encode()?;
     /// assert_eq!(hex::encode(octets), "7e00670100062e0501c1ffff1205");
+    /// # Ok::<(), oxirush_nas::Error>(())
     /// ```
     pub struct UlNasTransport {
         mandatory {
@@ -1447,16 +1450,15 @@ crate::common::nas_messages! {
     /// A 5GMM message.
     ///
     /// ```
-    /// use oxirush_nas::nas_5gs::{GmmCauseValue, GmmMessage, Message};
+    /// use oxirush_nas::nas_5gs::{GmmCauseValue, GmmStatus, Message};
     ///
     /// // 5GMM STATUS, cause #22
-    /// let message = Message::decode(&[0x7e, 0x00, 0x64, 0x16]).unwrap();
-    /// let Message::Gmm(_, GmmMessage::FiveGmmStatus(status)) = &message else {
-    ///     unreachable!()
-    /// };
+    /// let message = Message::decode(&[0x7e, 0x00, 0x64, 0x16])?;
+    /// let status = message.body::<GmmStatus>()?;
     /// assert_eq!(status.fgmm_cause.cause(), GmmCauseValue::Congestion);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
-    pub enum GmmMessage;
+    pub enum GmmMessage of Message::Gmm;
     /// The type of a 5GMM message (§9.7).
     ///
     /// It converts from and to `u8`. A value that the table does not have is
@@ -1580,21 +1582,21 @@ impl GmmMessage<'_> {
     /// [`UnknownIe::is_comprehension_required`](crate::UnknownIe::is_comprehension_required)
     /// is true for one of them, a receiver refuses the message (§7.5.1).
     pub fn unknown_ies(&self) -> &UnknownIes {
-        self.body().unknown_ies()
+        self.any_body().unknown_ies()
     }
 }
 
 impl Encode for GmmMessage<'_> {
     fn encode_into(&self, buffer: &mut Vec<u8>) -> Result<()> {
-        self.body().encode_into(buffer)
+        self.any_body().encode_into(buffer)
     }
 
     fn encoded_len(&self) -> usize {
-        self.body().encoded_len()
+        self.any_body().encoded_len()
     }
 
     fn encoded_capacity(&self) -> usize {
-        self.body().encoded_capacity()
+        self.any_body().encoded_capacity()
     }
 }
 
@@ -1612,7 +1614,7 @@ impl<'a> TryFrom<(GmmMessageType, &mut &'a [u8])> for GmmMessage<'a> {
 
 crate::common::nas_messages! {
     /// A 5GSM message.
-    pub enum GsmMessage;
+    pub enum GsmMessage of Message::Gsm;
     /// The type of a 5GSM message (§9.7).
     ///
     /// It converts from and to `u8`. A value that the table does not have is
@@ -1670,21 +1672,21 @@ impl GsmMessage<'_> {
     /// [`UnknownIe::is_comprehension_required`](crate::UnknownIe::is_comprehension_required)
     /// is true for one of them, a receiver refuses the message (§7.5.1).
     pub fn unknown_ies(&self) -> &UnknownIes {
-        self.body().unknown_ies()
+        self.any_body().unknown_ies()
     }
 }
 
 impl Encode for GsmMessage<'_> {
     fn encode_into(&self, buffer: &mut Vec<u8>) -> Result<()> {
-        self.body().encode_into(buffer)
+        self.any_body().encode_into(buffer)
     }
 
     fn encoded_len(&self) -> usize {
-        self.body().encoded_len()
+        self.any_body().encoded_len()
     }
 
     fn encoded_capacity(&self) -> usize {
-        self.body().encoded_capacity()
+        self.any_body().encoded_capacity()
     }
 }
 
@@ -1705,14 +1707,15 @@ impl<'a> TryFrom<(GsmMessageType, &mut &'a [u8])> for GsmMessage<'a> {
 /// ```rust
 /// use oxirush_nas::nas_5gs::{GmmMessage, Message};
 ///
-/// let bytes = hex::decode("7e004179000d0199f9070000000000000010022e08a020000000000000").unwrap();
-/// let msg = Message::decode(&bytes).unwrap();
+/// let bytes = hex::decode("7e004179000d0199f9070000000000000010022e08a020000000000000")?;
+/// let msg = Message::decode(&bytes)?;
 /// match msg {
 ///     Message::Gmm(hdr, GmmMessage::RegistrationRequest(reg)) => {
 ///         println!("Got registration request");
 ///     }
 ///     _ => {}
 /// }
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 #[non_exhaustive]
 #[derive(Clone, PartialEq)]
@@ -1869,9 +1872,10 @@ impl<'a> Message<'a> {
     /// use oxirush_nas::nas_5gs::*;
     ///
     /// // A plain 5GMM STATUS with cause #22
-    /// let status = GmmStatus::new(GmmCause::from_cause(GmmCauseValue::Congestion));
+    /// let status = GmmStatus::new(GmmCause::from(GmmCauseValue::Congestion));
     /// let message = Message::new_5gmm(status);
-    /// assert_eq!(message.encode().unwrap(), [0x7e, 0x00, 0x64, 0x16]);
+    /// assert_eq!(message.encode()?, [0x7e, 0x00, 0x64, 0x16]);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     pub fn new_5gmm(message: impl Into<GmmMessage<'a>>) -> Self {
         let message = message.into();
@@ -1906,17 +1910,18 @@ impl<'a> Message<'a> {
     /// procedure transaction.
     ///
     /// ```
-    /// use oxirush_nas::nas_5gs::*;
+    /// use oxirush_nas::identity::{PduSessionId, Pti};
+    /// use oxirush_nas::nas_5gs::{Message, PduSessionReleaseComplete};
     ///
-    /// // A PDU SESSION RELEASE COMPLETE of PDU session 5, PTI 1
-    /// let (session_id, pti) = (5, 1);
-    /// let complete = Message::new_5gsm(PduSessionReleaseComplete::new(), session_id, pti);
-    /// assert_eq!(complete.encode().unwrap(), [0x2e, 0x05, 0x01, 0xd4]);
+    /// let complete = PduSessionReleaseComplete::new();
+    /// let message = Message::new_5gsm(complete, PduSessionId(5), Pti(1));
+    /// assert_eq!(message.encode()?, [0x2e, 0x05, 0x01, 0xd4]);
+    /// # Ok::<(), oxirush_nas::Error>(())
     /// ```
     pub fn new_5gsm(
         message: impl Into<GsmMessage<'a>>,
-        pdu_session_identity: u8,
-        procedure_transaction_identity: u8,
+        pdu_session_identity: PduSessionId,
+        procedure_transaction_identity: Pti,
     ) -> Self {
         let message = message.into();
         let header = GsmHeader::new(
@@ -2004,7 +2009,7 @@ impl<'a> Message<'a> {
                 let header = GsmHeader::decode_from(buffer)?;
                 if let GsmMessageType::Unknown(message_type) = header.message_type {
                     return Err(Error::UnknownSessionMessageType {
-                        identity: header.pdu_session_identity,
+                        identity: header.pdu_session_identity.0,
                         pti: header.procedure_transaction_identity,
                         message_type,
                     });
@@ -2019,10 +2024,35 @@ impl<'a> Message<'a> {
 }
 
 impl<'a> Message<'a> {
+    crate::common::body_methods! {
+        /// ```
+        /// use oxirush_nas::nas_5gs::*;
+        ///
+        /// // A REGISTRATION REJECT, cause #22, with the value of T3346
+        /// let message = Message::decode(&[0x7e, 0x00, 0x44, 0x16, 0x5f, 0x01, 0x2a])?;
+        /// let reject = message.body::<RegistrationReject>()?;
+        /// assert_eq!(reject.fgmm_cause.cause(), GmmCauseValue::Congestion);
+        /// assert_eq!(reject.t3346_value()?.to_seconds(), Some(600));
+        ///
+        /// let error = message.body::<RegistrationAccept>().unwrap_err();
+        /// assert_eq!(error.to_string(), "expected RegistrationAccept, found RegistrationReject");
+        /// # Ok::<(), oxirush_nas::Error>(())
+        /// ```
+    }
+
+    pub(crate) fn body_name(&self) -> &'static str {
+        match self {
+            Self::Gmm(_, message) => message.name(),
+            Self::Gsm(_, message) => message.name(),
+            Self::SecurityProtected(..) => "a protected message",
+            Self::Opaque(_) => "a ciphered message",
+        }
+    }
+
     /// Returns the IEs that the decoder did not read, also of a message inside
     /// a security header. See [`GmmMessage::unknown_ies`].
     pub fn unknown_ies(&self) -> &UnknownIes {
-        self.body()
+        self.any_body()
             .map_or(&crate::common::NO_UNKNOWN_IES, |body| body.unknown_ies())
     }
 
@@ -2034,13 +2064,13 @@ impl<'a> Message<'a> {
     pub fn ignored_ies(
         &self,
     ) -> impl Iterator<Item = (crate::UnknownIe<'_>, Option<crate::IgnoredIeReason>)> {
-        crate::common::ignored_ies(self.body())
+        crate::common::ignored_ies(self.any_body())
     }
 
-    pub(crate) fn body(&self) -> Option<&dyn crate::common::MessageBody> {
+    pub(crate) fn any_body(&self) -> Option<&dyn crate::common::AnyBody> {
         match self.innermost() {
-            Self::Gmm(_, message) => Some(message.body()),
-            Self::Gsm(_, message) => Some(message.body()),
+            Self::Gmm(_, message) => Some(message.any_body()),
+            Self::Gsm(_, message) => Some(message.any_body()),
             Self::SecurityProtected(..) | Self::Opaque(_) => None,
         }
     }
@@ -2054,11 +2084,12 @@ impl<'a> Message<'a> {
     /// use oxirush_nas::nas_5gs::*;
     ///
     /// // A REGISTRATION COMPLETE, integrity protected
-    /// let message = Message::decode(&[0x7e, 0x01, 0, 0, 0, 0, 0, 0x7e, 0x00, 0x43]).unwrap();
+    /// let message = Message::decode(&[0x7e, 0x01, 0, 0, 0, 0, 0, 0x7e, 0x00, 0x43])?;
     /// assert!(matches!(
     ///     message.innermost(),
     ///     Message::Gmm(_, GmmMessage::RegistrationComplete(_))
     /// ));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     pub fn innermost(&self) -> &Self {
         let mut message = self;
@@ -2072,7 +2103,7 @@ impl<'a> Message<'a> {
 /// The header of a plain message, by which clause 7 chooses the answer.
 enum Head {
     Gmm(GmmMessageType),
-    Gsm(u8, u8, GsmMessageType),
+    Gsm(PduSessionId, Pti, GsmMessageType),
 }
 
 impl Head {
@@ -2088,7 +2119,7 @@ impl Head {
                 pti,
                 kind,
                 ..,
-            ] => Some(Self::Gsm(identity, pti, kind.into())),
+            ] => Some(Self::Gsm(PduSessionId(identity), Pti(pti), kind.into())),
             _ => None,
         }
     }
@@ -2116,7 +2147,7 @@ impl Head {
                     true if faulty => GmmCauseValue::InvalidMandatoryInformation,
                     true => return Answer::NoError,
                 };
-                let status = GmmStatus::new(GmmCause::from_cause(cause));
+                let status = GmmStatus::new(GmmCause::from(cause));
                 Answer::Send(OwnedMessage::new_5gmm(status))
             }
             Self::Gsm(identity, pti, kind) => {
@@ -2139,8 +2170,8 @@ impl Head {
 /// identity that its type does not have (§7.3), whatever the state of the
 /// receiver. [`Answer::NoError`] where the identities are no fault.
 fn unforeseen(
-    identity: u8,
-    pti: u8,
+    identity: PduSessionId,
+    pti: Pti,
     kind: GsmMessageType,
     direction: Direction,
 ) -> Answer<OwnedMessage> {
@@ -2148,22 +2179,22 @@ fn unforeseen(
     use Direction::{Downlink, Uplink};
     use GsmMessageType as Type;
     let invalid_pti = || {
-        let status = GsmStatus::new(GsmCause::from_cause(GsmCauseValue::InvalidPtiValue));
+        let status = GsmStatus::new(GsmCause::from(GsmCauseValue::InvalidPtiValue));
         Answer::Send(OwnedMessage::new_5gsm(status, identity, pti))
     };
     // TS 24.007 §11.2.3.1a and §11.2.3.1b: 0 is no PTI and no PDU session
     // identity, 255 is a reserved PTI, and 16 to 255 are reserved PDU
     // session identities.
-    let session = (1..=15).contains(&identity);
+    let session = (1..=15).contains(&identity.0);
     match (direction, kind) {
-        _ if pti == 255 => Answer::Ignore,
+        _ if pti == Pti(255) => Answer::Ignore,
         // §7.3.1 specifies no special answer to a remote UE report
         // with an unassigned PTI. A type in the wrong direction is §7.4.
         _ if kind.is_defined_in(direction)
             && !matches!(kind, Type::RemoteUeReport | Type::RemoteUeReportResponse)
-            && !kind.pti_range().contains(&pti) =>
+            && !kind.pti_range().contains(&pti.0) =>
         {
-            if direction == Downlink && pti == 0 {
+            if direction == Downlink && pti == Pti(0) {
                 Answer::Ignore
             } else {
                 invalid_pti()
@@ -2176,7 +2207,7 @@ fn unforeseen(
             Answer::Send(refusal(identity, pti, kind, cause, direction))
         }
         // §7.3.2 has a network ignore a reserved identity alone
-        (Uplink, _) if identity > 15 => Answer::Ignore,
+        (Uplink, _) if identity.0 > 15 => Answer::Ignore,
         (Downlink, _) if !session => Answer::Ignore,
         _ => Answer::NoError,
     }
@@ -2185,15 +2216,15 @@ fn unforeseen(
 /// The answer that refuses a 5GSM message for `cause`: the message that
 /// §7.3.2 and §7.5.3 name for its type, or 5GSM STATUS.
 fn refusal(
-    identity: u8,
-    pti: u8,
+    identity: PduSessionId,
+    pti: Pti,
     kind: GsmMessageType,
     cause: crate::nas_5gs::GsmCauseValue,
     direction: Direction,
 ) -> OwnedMessage {
     use Direction::{Downlink, Uplink};
     use GsmMessageType as Type;
-    let cause = GsmCause::from_cause(cause);
+    let cause = GsmCause::from(cause);
     let answer: GsmMessage = match (direction, kind) {
         (Uplink, Type::PduSessionEstablishmentRequest) => {
             PduSessionEstablishmentReject::new(cause).into()
@@ -2249,7 +2280,7 @@ impl Encode for Message<'_> {
         let mut out;
         match plain {
             Message::Gmm(header, message) if header.message_type == message.message_type() => {
-                let body = message.body();
+                let body = message.any_body();
                 out = Vec::with_capacity(
                     envelope_len + header.encoded_len() + body.encoded_capacity(),
                 );
@@ -2260,7 +2291,7 @@ impl Encode for Message<'_> {
                 body.encode_into(&mut out)?;
             }
             Message::Gsm(header, message) if header.message_type == message.message_type() => {
-                let body = message.body();
+                let body = message.any_body();
                 out = Vec::with_capacity(
                     envelope_len + header.encoded_len() + body.encoded_capacity(),
                 );
@@ -2378,9 +2409,10 @@ impl OwnedMessage {
     /// // A REGISTRATION REJECT, kept after the buffer that it came in
     /// let kept: OwnedMessage = {
     ///     let buffer = vec![0x7e, 0x00, 0x44, 0x16];
-    ///     Message::decode_owned(&buffer).unwrap()
+    ///     Message::decode_owned(&buffer)?
     /// };
-    /// assert_eq!(kept.encode().unwrap(), [0x7e, 0x00, 0x44, 0x16]);
+    /// assert_eq!(kept.encode()?, [0x7e, 0x00, 0x44, 0x16]);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     ///
     /// # Errors
@@ -2472,9 +2504,10 @@ impl<'a> Message<'a> {
     /// use oxirush_nas::nas_5gs::*;
     ///
     /// // A REGISTRATION REJECT, cause #22, and the message type of an EPS message
-    /// let reject = Message::decode(&[0x7e, 0x00, 0x44, 0x16]).unwrap();
+    /// let reject = Message::decode(&[0x7e, 0x00, 0x44, 0x16])?;
     /// assert_eq!(reject.to_string(), "5GMM RegistrationReject (5gmm-cause: #22 (Congestion))");
     /// assert!(Message::decode(&[0x07, 0x44, 0x03]).is_err());
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     pub fn decode(octets: &'a [u8]) -> Result<Self> {
         <Self as Decode<'a>>::decode(octets)
@@ -2508,23 +2541,25 @@ impl<'a> Message<'a> {
     /// process it in spite of the error ([`Self::decode_lenient`]).
     ///
     /// ```
-    /// use oxirush_nas::nas_5gs::Message;
     /// use oxirush_nas::Direction;
+    /// use oxirush_nas::identity::{PduSessionId, Pti};
+    /// use oxirush_nas::nas_5gs::*;
     ///
     /// // PDU SESSION ESTABLISHMENT REQUEST (PDU session 5, PTI 1) that ends
     /// // before its integrity protection maximum data rate
     /// let octets = [0x2e, 0x05, 0x01, 0xc1];
     /// let error = Message::decode(&octets).unwrap_err();
-    /// let answer = Message::answer_to_refused(&octets, &error, Direction::Uplink).unwrap();
-    /// // PDU SESSION ESTABLISHMENT REJECT, cause #96
-    /// assert_eq!(answer.encode().unwrap(), [0x2e, 0x05, 0x01, 0xc3, 0x60]);
+    /// let answer = Message::answer_to_refused(&octets, &error, Direction::Uplink);
+    /// let reject = PduSessionEstablishmentReject::new(GsmCauseValue::InvalidMandatoryInformation);
+    /// let reject = Message::new_5gsm(reject, PduSessionId(5), Pti(1));
+    /// assert_eq!(answer, Some(reject));
     ///
     /// // A 5GMM message type that does not exist
     /// let octets = [0x7e, 0x00, 0x01];
     /// let error = Message::decode(&octets).unwrap_err();
-    /// let answer = Message::answer_to_refused(&octets, &error, Direction::Downlink).unwrap();
-    /// // 5GMM STATUS, cause #97
-    /// assert_eq!(answer.encode().unwrap(), [0x7e, 0x00, 0x64, 0x61]);
+    /// let answer = Message::answer_to_refused(&octets, &error, Direction::Downlink);
+    /// let status = GmmStatus::new(GmmCauseValue::MessageTypeNonExistentOrNotImplemented);
+    /// assert_eq!(answer, Some(Message::new_5gmm(status)));
     /// ```
     pub fn answer_to_refused(
         octets: &[u8],
@@ -2574,7 +2609,7 @@ impl<'a> Message<'a> {
     /// the UE receives it. Protect the plain answer when required.
     ///
     /// ```
-    /// use oxirush_nas::nas_5gs::Message;
+    /// use oxirush_nas::nas_5gs::*;
     /// use oxirush_nas::{Answer, Direction};
     ///
     /// // REGISTRATION COMPLETE with an unknown IE 0x03, comprehension
@@ -2582,20 +2617,22 @@ impl<'a> Message<'a> {
     /// let octets = [0x7e, 0x00, 0x43, 0x03, 0x01, 0x00];
     /// let received = Message::decode(&octets);
     /// assert!(received.is_ok());
-    /// let answer = Message::answer_to(&octets, &received, Direction::Uplink).into_message().unwrap();
+    /// let answer = Message::answer_to(&octets, &received, Direction::Uplink);
     /// // 5GMM STATUS, cause #96
-    /// assert_eq!(answer.encode().unwrap(), [0x7e, 0x00, 0x64, 0x60]);
+    /// let status = |cause: GmmCauseValue| Answer::Send(Message::new_5gmm(GmmStatus::new(cause)));
+    /// assert_eq!(answer, status(GmmCauseValue::InvalidMandatoryInformation));
     ///
     /// // A message type that does not exist, and a message without a fault
     /// let refused = [0x7e, 0x00, 0x01];
     /// let answer = Message::answer_to(&refused, &Message::decode(&refused), Direction::Uplink);
-    /// assert_eq!(answer.into_message().unwrap().encode().unwrap(), [0x7e, 0x00, 0x64, 0x61]);
+    /// let unknown_type = status(GmmCauseValue::MessageTypeNonExistentOrNotImplemented);
+    /// assert_eq!(answer, unknown_type);
     /// let sound = [0x7e, 0x00, 0x43];
     /// let answer = Message::answer_to(&sound, &Message::decode(&sound), Direction::Uplink);
     /// assert_eq!(answer, Answer::NoError);
     /// // The same message, sent to a UE: 5GMM STATUS, cause #97
     /// let answer = Message::answer_to(&sound, &Message::decode(&sound), Direction::Downlink);
-    /// assert_eq!(answer.into_message().unwrap().encode().unwrap(), [0x7e, 0x00, 0x64, 0x61]);
+    /// assert_eq!(answer, unknown_type);
     /// ```
     ///
     /// The first line that applies gives the answer:
@@ -2689,7 +2726,7 @@ impl<'a> Message<'a> {
 
     /// The answer to a conditional IE error of a 5GMM message (§7.7.2).
     fn conditional_ie_error() -> OwnedMessage {
-        let cause = GmmCause::from_cause(crate::nas_5gs::GmmCauseValue::ConditionalIeError);
+        let cause = GmmCause::from(crate::nas_5gs::GmmCauseValue::ConditionalIeError);
         OwnedMessage::new_5gmm(GmmStatus::new(cause))
     }
 
@@ -2708,7 +2745,7 @@ impl<'a> Message<'a> {
     /// IE.
     ///
     /// ```
-    /// use oxirush_nas::nas_5gs::{GmmCauseValue, GmmMessage, Message, GmmCause, GmmStatus, RegistrationTypeValue};
+    /// use oxirush_nas::nas_5gs::{GmmCause, GmmCauseValue, GmmStatus, Message, RegistrationRequest, RegistrationTypeValue};
     /// use oxirush_nas::{IeFault, IeName, Error};
     ///
     /// // REGISTRATION REQUEST whose SUCI is a network specific identifier with
@@ -2716,10 +2753,9 @@ impl<'a> Message<'a> {
     /// let octets = hex::decode(
     ///     "7e004179002a1174797065312e7269643637382e7363686964302e757365726964757365723137\
     ///      406f70657261746f72",
-    /// )
-    /// .unwrap();
+    /// )?;
     /// let refusal = Error::InvalidMandatoryIe {
-    ///     ie: IeName::of("fgs_mobile_identity"),
+    ///     ie: &IeName { message: "RegistrationRequest", field: "fgs_mobile_identity" },
     ///     fault: IeFault::Syntax,
     ///     reason: Some(Box::new(
     ///         "invalid realm: expected at least two labels, such as example.com".into(),
@@ -2728,20 +2764,19 @@ impl<'a> Message<'a> {
     /// assert_eq!(Message::decode(&octets), Err(refusal.clone()));
     ///
     /// // The AMF can inspect the malformed IE before choosing its answer.
-    /// let (message, faults) = Message::decode_lenient(&octets, oxirush_nas::DecodeOptions::STRICT).unwrap();
+    /// let (message, faults) = Message::decode_lenient(&octets, oxirush_nas::DecodeOptions::STRICT)?;
     /// assert_eq!(faults, [refusal]);
-    /// let Message::Gmm(_, GmmMessage::RegistrationRequest(request)) = &message else {
-    ///     panic!("another message")
-    /// };
+    /// let request = message.body::<RegistrationRequest>()?;
     /// let registration = request.fgs_registration_type.registration_type();
     /// assert_eq!(registration, RegistrationTypeValue::InitialRegistration);
     /// let identity = String::from_utf8_lossy(&request.fgs_mobile_identity.value[1..]);
     /// assert_eq!(identity, "type1.rid678.schid0.useriduser17@operator");
     ///
     /// // Its answer (§7.5.1): 5GMM STATUS with cause #96 "invalid mandatory information"
-    /// let cause = GmmCause::from_cause(GmmCauseValue::InvalidMandatoryInformation);
+    /// let cause = GmmCause::from(GmmCauseValue::InvalidMandatoryInformation);
     /// let status = Message::new_5gmm(GmmStatus::new(cause));
-    /// assert_eq!(status.encode().unwrap(), [0x7e, 0x00, 0x64, 0x60]);
+    /// assert_eq!(status.encode()?, [0x7e, 0x00, 0x64, 0x60]);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     pub fn decode_lenient(
         mut octets: &'a [u8],
@@ -2773,18 +2808,19 @@ impl<'a> Message<'a> {
     ///
     /// ```
     /// use oxirush_nas::nas_5gs::Message;
-    /// use oxirush_nas::{DecodeOptions, IeName, tree};
+    /// use oxirush_nas::{DecodeOptions, tree};
     ///
     /// // AUTHENTICATION REQUEST that ends after its ngKSI, before its ABBA
     /// let octets = [0x7e, 0x00, 0x56, 0x01];
-    /// let read = Message::read_incomplete(&octets, DecodeOptions::STRICT).unwrap();
-    /// assert_eq!(read.missing, [IeName::of("abba")]);
+    /// let read = Message::read_incomplete(&octets, DecodeOptions::STRICT).ok_or("not incomplete")?;
+    /// assert_eq!(read.missing[0].to_string(), "abba");
     /// let ngksi = tree!({"native": 1});
     /// assert_eq!(read.tree, tree!({"message-type": "authentication-request", "ngksi": ngksi}));
     /// assert!(Message::from_tree(read.tree).is_err());
     ///
     /// // One that ends inside its ABBA is not read
     /// assert!(Message::read_incomplete(&[0x7e, 0x00, 0x56, 0x01, 0x02, 0x00], DecodeOptions::STRICT).is_none());
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     ///
     /// [`IeFault::Missing`]: crate::IeFault::Missing
@@ -2841,20 +2877,21 @@ impl<'a> Message<'a> {
     ///
     /// // UL NAS TRANSPORT whose PDU session ID comes after its MA PDU
     /// // session information, which its table places after it
-    /// let octets = hex::decode("7e00670100082e0101c1ffff9181a11201").unwrap();
+    /// let octets = hex::decode("7e00670100082e0101c1ffff9181a11201")?;
     /// let session = |message: &Message| match message {
     ///     Message::Gmm(_, GmmMessage::UlNasTransport(transport)) => {
     ///         transport.pdu_session_id.clone()
     ///     }
     ///     _ => None,
     /// };
-    /// assert!(session(&Message::decode(&octets).unwrap()).is_none());
+    /// assert!(session(&Message::decode(&octets)?).is_none());
     /// let options = DecodeOptions::STRICT.with_out_of_sequence();
-    /// let taken = Message::decode_with(&octets, options).unwrap();
+    /// let taken = Message::decode_with(&octets, options)?;
     /// assert!(session(&taken).is_some());
     ///
     /// // It is encoded in the order it came, and check() says so
-    /// assert_eq!(taken.encode().unwrap(), octets);
+    /// assert_eq!(taken.encode()?, octets);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     pub fn decode_with(
         mut octets: &'a [u8],
@@ -2881,11 +2918,12 @@ impl<'a> Message<'a> {
     /// use oxirush_nas::nas_5gs::*;
     ///
     /// // A REGISTRATION REJECT with cause #22 and a T3346 value of ten minutes
-    /// let cause = GmmCause::from_cause(GmmCauseValue::Congestion);
-    /// let t3346 = GprsTimer2::from_seconds(600).unwrap();
+    /// let cause = GmmCause::from(GmmCauseValue::Congestion);
+    /// let t3346 = GprsTimer2::from_seconds(600)?;
     /// let reject = RegistrationReject::new(cause).with_t3346_value(t3346);
-    /// let octets = Message::new_5gmm(reject).encode().unwrap();
+    /// let octets = Message::new_5gmm(reject).encode()?;
     /// assert_eq!(octets, [0x7e, 0x00, 0x44, 0x16, 0x5f, 0x01, 0x2a]);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     pub fn encode(&self) -> Result<Vec<u8>> {
         <Self as Encode>::encode(self)
@@ -2909,9 +2947,10 @@ impl<'a> Message<'a> {
     /// use oxirush_nas::nas_5gs::Message;
     ///
     /// // A REGISTRATION REJECT whose T3346 value is there twice
-    /// let octets = hex::decode("7e0044165f012a5f012a").unwrap();
-    /// let findings = Message::decode(&octets).unwrap().check();
+    /// let octets = hex::decode("7e0044165f012a5f012a")?;
+    /// let findings = Message::decode(&octets)?.check();
     /// assert_eq!(findings[0].to_string(), "[Error] unknown_ies: IEI 0x5f was ignored as repeated");
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     pub fn check(&self) -> Vec<crate::ValidationError> {
         crate::common::Validate::check(self)
@@ -2937,7 +2976,7 @@ impl Message<'_> {
         match self {
             Message::Gmm(_, message) => {
                 f.write_str("5GMM ")?;
-                message.body().show(f, carried)
+                message.any_body().show(f, carried)
             }
             Message::Gsm(header, message) => {
                 write!(
@@ -2945,7 +2984,7 @@ impl Message<'_> {
                     "5GSM (PSI={}, PTI={}) ",
                     header.pdu_session_identity, header.procedure_transaction_identity
                 )?;
-                message.body().show(f, carried)
+                message.any_body().show(f, carried)
             }
             Message::SecurityProtected(header, inner) => {
                 write!(
@@ -3415,7 +3454,7 @@ mod envelope_tests {
             panic!("expected PDU SESSION MODIFICATION REQUEST");
         };
         let descriptions = request.requested_qos_flow_descriptions.unwrap();
-        assert_eq!(descriptions.try_descriptions(), None);
+        assert!(descriptions.try_descriptions().is_err());
         let [Err(error)] = descriptions.parse_descriptions()[..] else {
             panic!("expected one QoS flow description error");
         };
@@ -3510,7 +3549,11 @@ mod envelope_tests {
     #[test]
     fn reserved_5gsm_pti_is_encodable_but_rejected_on_receipt() {
         // Negative tests can send PTI 255; a receiver rejects it on decode.
-        let header = GsmHeader::new(GsmMessageType::PduSessionEstablishmentRequest, 1, 255);
+        let header = GsmHeader::new(
+            GsmMessageType::PduSessionEstablishmentRequest,
+            PduSessionId(1),
+            Pti(255),
+        );
         let mut buffer = Vec::new();
         header.encode_into(&mut buffer).unwrap();
         assert_eq!(buffer, [0x2e, 1, 255, 193]);
@@ -3526,22 +3569,26 @@ mod envelope_tests {
         assert_eq!(
             Message::decode(&wire),
             Err(Error::ReservedPduSessionIdentity {
-                identity: 16,
-                pti: 1,
+                identity: PduSessionId(16),
+                pti: Pti(1),
                 message_type: 0xd4,
             })
         );
         assert_eq!(
             Message::decode(&hex::decode("2eff05c9").unwrap()),
             Err(Error::ReservedPduSessionIdentity {
-                identity: 255,
-                pti: 5,
+                identity: PduSessionId(255),
+                pti: Pti(5),
                 message_type: 0xc9,
             })
         );
 
         let message = Message::Gsm(
-            GsmHeader::new(GsmMessageType::PduSessionReleaseComplete, 16, 1),
+            GsmHeader::new(
+                GsmMessageType::PduSessionReleaseComplete,
+                PduSessionId(16),
+                Pti(1),
+            ),
             GsmMessage::PduSessionReleaseComplete(Box::default()),
         );
         assert_eq!(message.encode().unwrap(), wire);
@@ -3656,7 +3703,10 @@ mod envelope_tests {
     #[test]
     fn an_invalid_mandatory_ie_is_answered_by_the_message_that_answers_its_message() {
         let invalid = Error::InvalidMandatoryIe {
-            ie: crate::common::IeName::of("x"),
+            ie: &crate::common::IeName {
+                message: "X",
+                field: "x",
+            },
             fault: crate::common::IeFault::Syntax,
             reason: None,
         };

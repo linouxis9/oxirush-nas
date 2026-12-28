@@ -4,6 +4,7 @@
 //! session AMBR and of the bit rates of a QoS flow (TS 24.501 §9.11.4.14, Table
 //! 9.11.4.14.1, and §9.11.4.12): the same steps from 1 kbps.
 
+use oxirush_nas::identity::Rates;
 use oxirush_nas::nas_5gs::{QosFlowBitRate, SessionAmbr, SessionAmbrUnit};
 use oxirush_nas::nas_eps::{ExtendedApnAmbr, ExtendedEpsQos};
 
@@ -53,11 +54,25 @@ fn each_unit_of_the_extended_apn_ambr_is_its_step() {
         assert_eq!(ambr.uplink_kbps(), Some(256 * PBPS), "{unit}");
     }
     // A rate takes the smallest unit that codes it exactly in 16 bits
-    let ambr = ExtendedApnAmbr::from_kbps(4 * MBPS, 65_535 * 16 * MBPS).unwrap();
+    let ambr = ExtendedApnAmbr::from_kbps(Rates {
+        uplink: 65_535 * 16 * MBPS,
+        downlink: 4 * MBPS,
+    })
+    .unwrap();
     assert_eq!(ambr.to_bytes(), [0x03, 0x00, 0x01, 0x04, 0xff, 0xff]);
-    let ambr = ExtendedApnAmbr::from_kbps(65_536 * 4 * MBPS, 3 * PBPS).unwrap();
+    let ambr = ExtendedApnAmbr::from_kbps(Rates {
+        uplink: 3 * PBPS,
+        downlink: 65_536 * 4 * MBPS,
+    })
+    .unwrap();
     assert_eq!(ambr.to_bytes(), [0x04, 0x40, 0x00, 0x0a, 0xb7, 0x1b]);
-    assert!(ExtendedApnAmbr::from_kbps(MBPS, 4 * MBPS).is_err());
+    assert!(
+        ExtendedApnAmbr::from_kbps(Rates {
+            uplink: 4 * MBPS,
+            downlink: MBPS
+        })
+        .is_err()
+    );
 }
 
 #[test]
@@ -94,7 +109,17 @@ fn each_unit_of_the_extended_quality_of_service_is_its_step() {
     assert_eq!(qos.mbr_ul_kbps(), Some(256 * PBPS));
     assert_eq!(qos.gbr_dl_kbps(), Some(256 * PBPS));
     // Each pair of rates shares its smallest unit
-    let qos = ExtendedEpsQos::from_kbps(20 * GBPS, 12 * GBPS, 5 * GBPS, 64 * TBPS).unwrap();
+    let qos = ExtendedEpsQos::default()
+        .with_maximum_bitrates(Rates {
+            uplink: 20 * GBPS,
+            downlink: 12 * GBPS,
+        })
+        .unwrap()
+        .with_guaranteed_bitrates(Rates {
+            uplink: 5 * GBPS,
+            downlink: 64 * TBPS,
+        })
+        .unwrap();
     assert_eq!(
         qos.to_bytes(),
         [0x02, 0x4e, 0x20, 0x2e, 0xe0, 0x07, 0x00, 0x00, 0xfa, 0x00]
@@ -132,7 +157,7 @@ fn each_unit_of_the_session_ambr_is_its_step() {
         assert_eq!(ambr.uplink_kbps(), Some(256 * step_of(unit)), "{unit}");
         let parsed = ambr.parse().unwrap();
         assert_eq!(
-            (parsed.dl_kbps, parsed.ul_kbps),
+            (parsed.downlink, parsed.uplink),
             (3 * step_of(unit), 256 * step_of(unit))
         );
         let rate = QosFlowBitRate { unit, value: 5 };
@@ -150,9 +175,11 @@ fn a_session_ambr_reads_the_fields_that_its_value_has() {
     // A value cut short has the fields that it reaches, and no rate
     let short = SessionAmbr::new(vec![0x06, 0x01, 0x02]);
     assert_eq!((short.downlink_value(), short.uplink_value()), (0x0102, 0));
+    assert_eq!((short.downlink_kbps(), short.uplink_kbps()), (None, None));
     assert_eq!(
-        (short.downlink_kbps(), short.uplink_kbps(), short.parse()),
-        (None, None, None)
+        short.parse().unwrap_err().to_string(),
+        "cannot decode: invalid session AMBR: expected 6 octets with a unit for each rate, found \
+         3 octets"
     );
     assert_eq!(SessionAmbr::new(vec![0x06, 0x01]).downlink_value(), 0);
     assert_eq!(SessionAmbr::new(vec![]).downlink_value(), 0);
@@ -169,7 +196,7 @@ fn a_session_ambr_reads_the_fields_that_its_value_has() {
     let longer = SessionAmbr::new(vec![0x06, 0x01, 0x02, 0x0b, 0x03, 0x04, 0xff]);
     let parsed = longer.parse().unwrap();
     assert_eq!(
-        (parsed.dl_kbps, parsed.ul_kbps),
+        (parsed.downlink, parsed.uplink),
         (0x0102 * MBPS, 0x0304 * GBPS)
     );
 }

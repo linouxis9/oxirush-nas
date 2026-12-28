@@ -52,6 +52,8 @@ pub use types::*;
 
 #[cfg(feature = "tree")]
 pub use crate::common::message_tree::Incomplete;
+#[cfg(feature = "tree")]
+pub use message_tree::{check_path, enumerated_at};
 #[cfg(feature = "security")]
 pub use oxirush_security::nas_5gs::{KAmf, KNasEnc, KNasInt, NasConnection};
 #[cfg(feature = "security")]

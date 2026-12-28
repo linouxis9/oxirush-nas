@@ -150,7 +150,7 @@ nas_ie_lv!(
     /// // RES* has 16 octets, and RES 4 to 16
     /// let parameter = AuthenticationResponseParameter::from_res_star([0xab; 16]);
     /// assert_eq!(parameter.res_star(), Some(&[0xab; 16]));
-    /// let res = AuthenticationResponseParameter::from_res(&[1, 2, 3, 4, 5, 6, 7, 8]).unwrap();
+    /// let res = AuthenticationResponseParameter::from_res(&[1, 2, 3, 4, 5, 6, 7, 8])?;
     /// assert_eq!(res.res(), [1, 2, 3, 4, 5, 6, 7, 8]);
     /// assert!(AuthenticationResponseParameter::from_res(&[1, 2, 3]).is_err());
     ///
@@ -159,6 +159,7 @@ nas_ie_lv!(
     ///     format!("{parameter:?}"),
     ///     "AuthenticationResponseParameter { value: hidden (16 octets) }"
     /// );
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     AuthenticationResponseParameter,
     secret

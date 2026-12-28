@@ -20,11 +20,66 @@
 
 use crate::common::{Error, Reader, Result};
 use crate::nas_5gs::{
-    Dnn, GmmCause, GprsTimer3, MaPduSessionInformation, OwnedAdditionalInformation, OwnedDnn,
-    OwnedGprsTimer3, OwnedSNssai, PduSessionIdentity2, ReleaseAssistanceIndication, RequestType,
-    SNssai,
+    DlNasTransport, Dnn, GmmCause, GprsTimer3, MaPduSessionInformation, Message,
+    OwnedAdditionalInformation, OwnedDnn, OwnedGprsTimer3, OwnedSNssai, PayloadContainer,
+    PayloadContainerKind, PduSessionIdentity2, ReleaseAssistanceIndication, RequestType, SNssai,
+    UlNasTransport,
 };
 use crate::prelude::*;
+
+/// The two NAS TRANSPORT messages as the carriers of a 5GSM message.
+macro_rules! carries_5gsm {
+    ($($name:ident)+) => {$(
+        impl<'a> $name<'a> {
+            /// Creates the message that carries `message`, a 5GSM message. The
+            /// payload container type and the PDU session ID come from it.
+            ///
+            /// # Errors
+            ///
+            /// `message` is not a 5GSM message, or it does not encode.
+            pub fn from_5gsm(message: &Message<'_>) -> Result<Self> {
+                let Message::Gsm(header, _) = message else {
+                    let found = message.body_name();
+                    let expected = "expected a 5GSM message";
+                    return Err(Error::EncodingError(format!("{expected}, found {found}")));
+                };
+                let container = PayloadContainer::new(message.encode()?);
+                Ok(Self::new(PayloadContainerKind::N1SmInformation, container)
+                    .with_pdu_session_id(header.pdu_session_identity))
+            }
+
+            /// Decodes the 5GSM message that the message carries.
+            ///
+            /// # Errors
+            ///
+            /// The payload container has another type, or it is no 5GSM message.
+            pub fn decode_5gsm(&self) -> Result<Message<'_>> {
+                match self.payload_container_type.kind() {
+                    PayloadContainerKind::N1SmInformation => {
+                        n1_sm_message(&self.payload_container.value)
+                    }
+                    other => Err(Error::DecodingError(format!(
+                        "expected N1 SM information in the payload container, found {}",
+                        other.name().unwrap_or("a reserved type"),
+                    ))),
+                }
+            }
+        }
+    )+};
+}
+
+carries_5gsm!(UlNasTransport DlNasTransport);
+
+/// Decodes the octets of N1 SM information.
+pub(crate) fn n1_sm_message(octets: &[u8]) -> Result<Message<'_>> {
+    match Message::decode(octets)? {
+        message @ Message::Gsm(..) => Ok(message),
+        other => Err(Error::DecodingError(format!(
+            "expected a 5GSM message, found {}",
+            other.body_name()
+        ))),
+    }
+}
 
 #[non_exhaustive]
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -454,18 +509,14 @@ mod tests {
     fn test_multiple_payload_container_roundtrip() {
         let container = MultiplePayloadContainer {
             entries: vec![MultiplePayloadEntry {
-                payload_container_type: crate::nas_5gs::PayloadContainerType::from_kind(
+                payload_container_type: crate::nas_5gs::PayloadContainerType::from(
                     crate::nas_5gs::PayloadContainerKind::N1SmInformation,
-                )
-                .unwrap(),
+                ),
                 optional_ies: vec![
                     MultiplePayloadOptionalIe::PduSessionId(PduSessionIdentity2::new(5)),
-                    MultiplePayloadOptionalIe::RequestType(
-                        RequestType::from_request_type(
-                            crate::nas_5gs::RequestTypeValue::InitialRequest,
-                        )
-                        .unwrap(),
-                    ),
+                    MultiplePayloadOptionalIe::RequestType(RequestType::from(
+                        crate::nas_5gs::RequestTypeValue::InitialRequest,
+                    )),
                 ],
                 contents: vec![0x2E, 0x01, 0x01, 0xC1],
             }],

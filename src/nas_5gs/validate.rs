@@ -21,16 +21,17 @@
 //! ```rust
 //! use oxirush_nas::nas_5gs::Message;
 //!
-//! let bytes = hex::decode("7e004179000d0199f9070000000000000010022e08a020000000000000").unwrap();
-//! let msg = Message::decode(&bytes).unwrap();
+//! let bytes = hex::decode("7e004179000d0199f9070000000000000010022e08a020000000000000")?;
+//! let msg = Message::decode(&bytes)?;
 //! let errors = msg.check();
 //! assert!(errors.is_empty(), "Validation errors: {:?}", errors);
+//! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 
 use crate::nas_5gs::*;
 use crate::prelude::*;
 
-use crate::common::{ReceiverSyntaxCheck, joined, with_optional_ie_checks};
+use crate::common::{ReceiverSyntaxCheck, has_finding, joined, with_optional_ie_checks};
 pub(crate) use crate::common::{Severity, Validate, ValidationError};
 
 // The rules of the IE types that `check()` checks: the value lengths of
@@ -52,22 +53,22 @@ crate::common::ie_rules! {
     Aun3DeviceSecurityKey<'_>: lengths(34, usize::MAX), display;
     Aun3Indication<'_>: lengths(1, 1);
     CagInformationList<'_>: lengths(0, usize::MAX), sender, receiver;
-    CiotSmallDataContainer<'_>: lengths(2, 255);
+    CiotSmallDataContainer<'_>: lengths(2, 255), sender_reason;
     CipheringKeyData<'_>: lengths(31, 2672), sender, receiver, display;
     ConfigurationUpdateIndication;
     ControlPlaneOnlyIndication: sender;
     ControlPlaneServiceType;
     DeRegistrationType;
     Dnn<'_>: lengths(1, 100), sender_apn, receiver, display;
-    DrxParameters<'_>: lengths(1, 1);
+    DrxParameters<'_>: lengths(1, 1), sender_table;
     DsTtEthernetPortMacAddress<'_>: lengths(6, 6);
-    EapMessage<'_>: lengths(4, 1500), display;
+    EapMessage<'_>: lengths(4, 1500), sender_reason, display;
     EcnMarkingForL4sIndication<'_>: lengths(0, 255);
     EpsNasMessageContainer<'_>: lengths(1, usize::MAX), display;
     EpsNasSecurityAlgorithms: sender, display;
-    EthernetHeaderCompressionConfiguration<'_>: lengths(1, 1);
+    EthernetHeaderCompressionConfiguration<'_>: lengths(1, 1), sender_table;
     ExtendedCagInformationList<'_>: lengths(0, usize::MAX), sender, receiver;
-    ExtendedGmmCause<'_>: lengths(1, 1);
+    ExtendedGmmCause<'_>: lengths(1, 1), sender_reason;
     ExtendedLadnInformation<'_>: lengths(0, 1784);
     ExtendedRejectedNssai<'_>: lengths(3, 88), sender, receiver;
     FeatureAuthorizationIndication<'_>: lengths(1, 255);
@@ -77,35 +78,35 @@ crate::common::ie_rules! {
     GsmCause: display;
     GsmCongestionReAttemptIndicator<'_>: lengths(1, 1);
     GsmNetworkFeatureSupport<'_>: lengths(1, 13);
-    IdentityType;
+    IdentityType: sender(1..=7);
     IntegrityProtectionMaximumDataRate: sender;
     IpHeaderCompressionConfiguration<'_>: lengths(3, 255), sender;
-    KeySetIdentifier: display;
+    KeySetIdentifier: sender, display;
     LadnIndication<'_>: lengths(0, 808), sender, receiver;
     LadnInformation<'_>: lengths(0, 1712), sender, receiver;
     LpWuspsAssistanceInformation<'_>: lengths(0, 1);
-    LpWusStatus;
+    LpWusStatus: sender_reason;
     MaPduSessionInformation;
     MappedEpsBearerContexts<'_>: lengths(4, 65535), sender, receiver;
     MappedNssai<'_>: lengths(1, 40), sender, receiver;
-    MaximumNumberOfSupportedPacketFilters<'_>: sender, receiver;
+    MaximumNumberOfSupportedPacketFilters<'_>: sender_reason, receiver;
     MessageContainer<'_>: lengths(1, usize::MAX), display, hidden_when_carried;
     MicoIndication;
     MobileIdentity<'_>: lengths(1, usize::MAX), sender, receiver, display;
     N3iwfIdentifier<'_>: lengths(5, usize::MAX);
     N3Qai<'_>: lengths(6, usize::MAX), sender, receiver;
     N5gcIndication;
-    NbN1ModeDrxParameters<'_>: lengths(1, 1);
+    NbN1ModeDrxParameters<'_>: lengths(1, 1), sender_table;
     NetworkFeatureSupport<'_>: lengths(1, 4), sender;
     NetworkSlicingIndication;
     Nid<'_>: lengths(6, 6);
     Non3GppAccessPathSwitchingIndication<'_>: lengths(1, 1);
     Non3GppDelayBudget<'_>: lengths(3, usize::MAX);
-    Non3GppDeviceInformation<'_>: lengths(4, usize::MAX);
+    Non3GppDeviceInformation<'_>: lengths(4, usize::MAX), sender_reason;
     Non3GppPathSwitchingInformation<'_>: lengths(1, 1);
     NsagInformation<'_>: lengths(6, 3140), sender, receiver;
     Nssai<'_>: lengths(2, 144), sender, receiver, display;
-    NssaiInclusionMode;
+    NssaiInclusionMode: sender_table;
     NssrgInformation<'_>: lengths(4, 4096), sender, receiver;
     OnDemandNssai<'_>: lengths(3, 208);
     OperatorDefinedAccessCategoryDefinitions<'_>: lengths(0, 8320), sender, receiver;
@@ -127,7 +128,7 @@ crate::common::ie_rules! {
     ProseRelayTransactionIdentity;
     ProtocolDescription<'_>: lengths(3, usize::MAX), sender;
     QosFlowDescriptions<'_>: lengths(3, 65535), sender;
-    QosRules<'_>: lengths(4, 65535), sender;
+    QosRules<'_>: lengths(4, 65535), sender_reason;
     RanTimingSynchronization<'_>: lengths(1, 1);
     ReAttemptIndicator<'_>: lengths(1, 1), sender;
     ReceivedMbsContainer<'_>: lengths(6, 65535), sender, receiver, display;
@@ -144,7 +145,7 @@ crate::common::ie_rules! {
     S1UeSecurityCapability<'_>: lengths(2, 5), sender;
     SecurityAlgorithms: sender, display;
     ServiceAreaList<'_>: lengths(4, 112), sender, receiver;
-    ServiceLevelAaContainer<'_>: lengths(1, 65535), display;
+    ServiceLevelAaContainer<'_>: lengths(1, 65535), sender_reason, display;
     ServiceType;
     SessionAmbr<'_>: lengths(6, 6), sender, display;
     SmPduDnRequestContainer<'_>: lengths(1, 253);
@@ -193,7 +194,7 @@ impl ReceiverSyntaxCheck for TrackingAreaIdentityList<'_> {
 
 impl ReceiverSyntaxCheck for SNssai<'_> {
     fn receiver_syntax_ok(&self) -> bool {
-        self.parse().is_some()
+        self.parsed().is_some()
     }
 }
 
@@ -209,7 +210,7 @@ impl ReceiverSyntaxCheck for Nssai<'_> {
 
 impl ReceiverSyntaxCheck for MappedNssai<'_> {
     fn receiver_syntax_ok(&self) -> bool {
-        self.try_parse_all().is_some()
+        self.parsed().is_some()
     }
 }
 
@@ -245,7 +246,7 @@ impl ReceiverSyntaxCheck for MappedEpsBearerContexts<'_> {
 
 impl ReceiverSyntaxCheck for OperatorDefinedAccessCategoryDefinitions<'_> {
     fn receiver_syntax_ok(&self) -> bool {
-        self.try_definitions().is_some()
+        self.parsed().is_some()
     }
 }
 
@@ -300,19 +301,19 @@ impl ReceiverSyntaxCheck for ExtendedCagInformationList<'_> {
 
 impl ReceiverSyntaxCheck for ReceivedMbsContainer<'_> {
     fn receiver_syntax_ok(&self) -> bool {
-        self.try_sessions().is_some()
+        self.parsed().is_some()
     }
 }
 
 impl ReceiverSyntaxCheck for RequestedMbsContainer<'_> {
     fn receiver_syntax_ok(&self) -> bool {
-        self.try_sessions().is_some()
+        self.parsed().is_some()
     }
 }
 
 impl ReceiverSyntaxCheck for N3Qai<'_> {
     fn receiver_syntax_ok(&self) -> bool {
-        self.try_entries().is_some()
+        self.parsed().is_some()
     }
 }
 
@@ -374,14 +375,14 @@ impl Validate for Message<'_> {
                         ),
                     });
                 }
-                if hdr.pdu_session_identity == 0 || hdr.pdu_session_identity > 15 {
+                if !(1..=15).contains(&hdr.pdu_session_identity.0) {
                     errs.push(ValidationError {
                         severity: Severity::Error,
                         field: "pdu_session_identity",
                         message: format!("expected 1 to 15, found {}", hdr.pdu_session_identity),
                     });
                 }
-                let pti = hdr.procedure_transaction_identity;
+                let pti = hdr.procedure_transaction_identity.0;
                 let range = msg.message_type().pti_range();
                 if !range.contains(&pti) {
                     let expected = match (*range.start(), *range.end()) {
@@ -569,7 +570,7 @@ impl Validate for Message<'_> {
 
 impl Validate for GmmMessage<'_> {
     fn check(&self) -> Vec<ValidationError> {
-        let body = self.body();
+        let body = self.any_body();
         let unknown = body.unknown_ies();
         with_optional_ie_checks(
             body.check(),
@@ -582,7 +583,7 @@ impl Validate for GmmMessage<'_> {
 
 impl Validate for GsmMessage<'_> {
     fn check(&self) -> Vec<ValidationError> {
-        let body = self.body();
+        let body = self.any_body();
         let unknown = body.unknown_ies();
         with_optional_ie_checks(
             body.check(),
@@ -641,7 +642,7 @@ macro_rules! impl_validate_snssai_eap {
             impl Validate for $name {
                 fn check(&self) -> Vec<ValidationError> {
                     let mut errors = self.sender_check_findings();
-                    if self.s_nssai.value.len() > 4 || self.s_nssai.parse().is_none() {
+                    if self.s_nssai.value.len() > 4 && self.s_nssai.is_well_formed() {
                         errors.push(ValidationError {
                             severity: Severity::Error,
                             field: "s_nssai",
@@ -671,27 +672,13 @@ macro_rules! impl_validate_optional_epco {
     };
 }
 
-fn push_ie_strict_result(
-    errs: &mut Vec<ValidationError>,
-    field: &'static str,
-    result: crate::nas_5gs::Result<()>,
-) {
-    if let Err(err) = result {
-        errs.push(ValidationError {
-            severity: Severity::Error,
-            field,
-            message: err.to_string(),
-        });
-    }
-}
-
-// The packet syntax is common to all carriers. The procedure determines
+// The packet syntax is a rule of the IE. The procedure determines
 // the permitted codes (TS 24.501 §§5.4.1.2, 5.4.7, 5.5.4 and 6.3.1).
 fn push_eap(errors: &mut Vec<ValidationError>, eap: Option<&EapMessage>, allowed: &[EapCode]) {
     let Some(eap) = eap else { return };
-    if let Err(error) = eap.validate_strict() {
-        push_ie_strict_result(errors, "eap_message", Err(error));
-    } else if !eap.eap_code().is_some_and(|code| allowed.contains(&code)) {
+    if !has_finding(errors, "eap_message")
+        && !eap.eap_code().is_some_and(|code| allowed.contains(&code))
+    {
         let expected = match allowed {
             [code] => code.to_string(),
             _ => "success or failure".into(),
@@ -716,28 +703,6 @@ fn push_header_spare(errors: &mut Vec<ValidationError>, spare_half_octet: u8) {
     }
 }
 
-fn push_payload_container_type(
-    errors: &mut Vec<ValidationError>,
-    container_type: Option<&PayloadContainerType>,
-) {
-    if let Some(container_type) = container_type {
-        let message = if container_type.value & 0xF0 != 0 {
-            Some("expected bits 8 to 5 clear")
-        } else if container_type.kind().name().is_none() {
-            Some("reserved payload container type")
-        } else {
-            None
-        };
-        if let Some(message) = message {
-            errors.push(ValidationError {
-                severity: Severity::Error,
-                field: "payload_container_type",
-                message: message.into(),
-            });
-        }
-    }
-}
-
 fn push_sor_direction(
     errors: &mut Vec<ValidationError>,
     container: &SorTransparentContainer,
@@ -749,6 +714,40 @@ fn push_sor_direction(
             field: "sor_transparent_container",
             message: "expected a container of the direction of the message".into(),
         });
+    }
+}
+
+/// N1 SM information is a 5GSM message, and the PDU session ID IE beside it
+/// names the PDU session of its header (TS 24.501 §§5.4.5.2.2 and 5.4.5.3.2).
+fn push_session_message(
+    errors: &mut Vec<ValidationError>,
+    container: &PayloadContainer,
+    id: Option<&PduSessionIdentity2>,
+) {
+    let mut error = |field, message| {
+        if !has_finding(errors, field) {
+            errors.push(ValidationError {
+                severity: Severity::Error,
+                field,
+                message,
+            });
+        }
+    };
+    match crate::nas_5gs::payload::n1_sm_message(&container.value) {
+        Ok(Message::Gsm(header, _)) => {
+            let session = header.pdu_session_identity;
+            if let Some(id) = id
+                && id.value != session.0
+            {
+                let message = format!(
+                    "expected {session}, the PDU session of the 5GSM message, found {}",
+                    id.value
+                );
+                error("pdu_session_id", message);
+            }
+        }
+        Ok(_) => {}
+        Err(reason) => error("payload_container", reason.to_string()),
     }
 }
 
@@ -801,22 +800,13 @@ fn push_optional_epco(
     errors: &mut Vec<ValidationError>,
     epco: Option<&ExtendedProtocolConfigurationOptions>,
 ) {
-    if let Some(epco) = epco {
-        if epco.value.is_empty() {
-            errors.push(ValidationError {
-                severity: Severity::Error,
-                field: "extended_protocol_configuration_options",
-                message: "expected at least 1 octet, found none".into(),
-            });
-        } else if epco.value[0] & 0xf8 != 0x80 {
-            errors.push(ValidationError {
-                severity: Severity::Error,
-                field: "extended_protocol_configuration_options",
-                message: "expected the extension bit set and spare bits of zero in the first \
-                          octet"
-                    .into(),
-            });
-        }
+    if epco.is_some_and(|epco| (epco.value.first()).is_some_and(|octet| octet & 0xf8 != 0x80)) {
+        errors.push(ValidationError {
+            severity: Severity::Error,
+            field: "extended_protocol_configuration_options",
+            message: "expected the extension bit set and spare bits of zero in the first octet"
+                .into(),
+        });
     }
 }
 
@@ -838,32 +828,25 @@ impl Validate for RegistrationRequest<'_> {
             });
         }
 
-        // Mobile identity must not be empty
-        if self.fgs_mobile_identity.value.is_empty() {
+        // An initial registration has a SUCI or a 5G-GUTI
+        let first = self.fgs_mobile_identity.value.first();
+        let id_type = first.map_or(0, |octet| octet & 0x07);
+        if !matches!(id_type, 0x01 | 0x02) && !has_finding(&errs, "fgs_mobile_identity") {
             errs.push(ValidationError {
-                severity: Severity::Error,
+                severity: Severity::Warning,
                 field: "fgs_mobile_identity",
-                message: "expected an identity, found no octets".into(),
+                message: format!(
+                    "expected a SUCI (1) or a 5G-GUTI (2) in a REGISTRATION REQUEST, found the \
+                     identity type {id_type}"
+                ),
             });
-        } else {
-            let id_type = self.fgs_mobile_identity.value[0] & 0x07;
-            // RegistrationRequest only allows SUCI (1), GUTI (2), or 5G-S-TMSI (4) for initial
-            if id_type != 0x01 && id_type != 0x02 {
-                errs.push(ValidationError {
-                    severity: Severity::Warning,
-                    field: "fgs_mobile_identity",
-                    message: format!(
-                        "expected a SUCI (1) or a 5G-GUTI (2) in a REGISTRATION REQUEST, found \
-                         the identity type {id_type}"
-                    ),
-                });
-            }
         }
 
         // The non-current native ngKSI is that of a native context, 0 to 6
         // (§8.2.6.2).
         if let Some(ksi) = &self.non_current_native_nas_key_set_identifier
             && ksi.value > 6
+            && !has_finding(&errs, "non_current_native_nas_key_set_identifier")
         {
             errs.push(ValidationError {
                 severity: Severity::Error,
@@ -875,22 +858,11 @@ impl Validate for RegistrationRequest<'_> {
             });
         }
 
-        if let Some(capability) = &self.fgmm_capability {
-            push_ie_strict_result(&mut errs, "fgmm_capability", capability.validate_strict());
-        }
-        if let Some(container) = &self.service_level_aa_container {
-            push_ie_strict_result(
-                &mut errs,
-                "service_level_aa_container",
-                container.validate_strict(),
-            );
-        }
-
-        push_payload_container_type(&mut errs, self.payload_container_type.as_ref());
         match (&self.payload_container_type, &self.payload_container) {
             (None, None) => {}
             (Some(container_type), Some(_))
                 if container_type.kind() == PayloadContainerKind::UePolicy => {}
+            (Some(_), Some(_)) if has_finding(&errs, "payload_container_type") => {}
             (Some(_), Some(_)) => errs.push(ValidationError {
                 severity: Severity::Error,
                 field: "payload_container_type",
@@ -917,26 +889,9 @@ impl Validate for RegistrationAccept<'_> {
         let mut errs = self.sender_check_findings();
         push_eap(&mut errs, self.eap_message.as_ref(), &[EapCode::Failure]);
 
-        // Registration result must not be empty
-        if self.fgs_registration_result.value.is_empty() {
-            errs.push(ValidationError {
-                severity: Severity::Error,
-                field: "fgs_registration_result",
-                message: "expected 1 octet, found none".into(),
-            });
-        }
-
-        if let Some(container) = &self.service_level_aa_container {
-            push_ie_strict_result(
-                &mut errs,
-                "service_level_aa_container",
-                container.validate_strict(),
-            );
-        }
-        if let Some(status) = &self.lp_wus_status {
-            push_ie_strict_result(&mut errs, "lp_wus_status", status.validate_strict());
-        }
-        if let Some(container) = &self.sor_transparent_container {
+        if let Some(container) = &self.sor_transparent_container
+            && container.is_well_formed()
+        {
             push_sor_direction(
                 &mut errs,
                 container,
@@ -962,26 +917,6 @@ impl Validate for RegistrationReject<'_> {
                 field: "fgmm_cause",
                 message: format!("unknown 5GMM cause 0x{:02x}", self.fgmm_cause.value),
             });
-        }
-        if let Some(cause) = &self.extended_5gmm_cause {
-            push_ie_strict_result(&mut errs, "extended_5gmm_cause", cause.validate_strict());
-        }
-        errs
-    }
-}
-
-impl Validate for ConfigurationUpdateCommand<'_> {
-    fn check(&self) -> Vec<ValidationError> {
-        let mut errs = self.sender_check_findings();
-        if let Some(container) = &self.service_level_aa_container {
-            push_ie_strict_result(
-                &mut errs,
-                "service_level_aa_container",
-                container.validate_strict(),
-            );
-        }
-        if let Some(status) = &self.lp_wus_status {
-            push_ie_strict_result(&mut errs, "lp_wus_status", status.validate_strict());
         }
         errs
     }
@@ -1036,6 +971,9 @@ impl Validate for SecurityModeCommand<'_> {
         push_eap(&mut errs, self.eap_message.as_ref(), &[EapCode::Success]);
 
         let sa = &self.selected_nas_security_algorithms;
+        if !sa.is_well_formed() {
+            return errs;
+        }
         if CipheringAlgorithm::named(sa.ciphering_raw()).is_none() {
             errs.push(ValidationError {
                 severity: Severity::Warning,
@@ -1069,25 +1007,20 @@ impl Validate for SecurityModeCommand<'_> {
 impl Validate for SecurityModeComplete<'_> {
     fn check(&self) -> Vec<ValidationError> {
         let mut errors = self.sender_check_findings();
-        // NAS message container should be present for initial registration
-        // (contains the initial RegistrationRequest), but it's technically optional
         if self
             .imeisv
             .as_ref()
             .is_some_and(|identity| identity.as_imeisv().is_none())
+            && !has_finding(&errors, "imeisv")
         {
             errors.push(ValidationError {
                 severity: Severity::Error,
                 field: "imeisv",
-                message: "expected an IMEISV of 9 octets".into(),
+                message: "expected an IMEISV".into(),
             });
         }
-        if self
-            .non_imeisv_pei
-            .as_ref()
-            .and_then(|identity| identity.as_imei())
-            .is_some_and(|imei| !imei.as_str().ends_with('0'))
-        {
+        let imei = (self.non_imeisv_pei.as_ref()).and_then(|identity| identity.as_imei());
+        if imei.is_some_and(|imei| !imei.as_str().ends_with('0')) {
             errors.push(ValidationError {
                 severity: Severity::Error,
                 field: "non_imeisv_pei",
@@ -1098,38 +1031,9 @@ impl Validate for SecurityModeComplete<'_> {
     }
 }
 
-impl Validate for IdentityRequest<'_> {
-    fn check(&self) -> Vec<ValidationError> {
-        let mut errs = self.sender_check_findings();
-        if self.identity_type.value & 0xF8 != 0 {
-            errs.push(ValidationError {
-                severity: Severity::Error,
-                field: "identity_type",
-                message: "expected spare bits of zero".into(),
-            });
-        }
-        let id_type = self.identity_type.value & 0x07;
-        if id_type == 0 || id_type > 7 {
-            errs.push(ValidationError {
-                severity: Severity::Error,
-                field: "identity_type",
-                message: format!("unknown identity type {id_type}"),
-            });
-        }
-        errs
-    }
-}
-
 impl Validate for IdentityResponse<'_> {
     fn check(&self) -> Vec<ValidationError> {
         let mut errs = self.sender_check_findings();
-        if self.mobile_identity.value.is_empty() {
-            errs.push(ValidationError {
-                severity: Severity::Error,
-                field: "mobile_identity",
-                message: "expected an identity, found no octets".into(),
-            });
-        }
         if self
             .mobile_identity
             .as_imei()
@@ -1158,13 +1062,6 @@ impl Validate for ServiceRequest<'_> {
                 ),
             });
         }
-        if self.fg_s_tmsi.value.is_empty() {
-            errs.push(ValidationError {
-                severity: Severity::Error,
-                field: "fg_s_tmsi",
-                message: "expected a 5G-S-TMSI, found no octets".into(),
-            });
-        }
         errs
     }
 }
@@ -1185,8 +1082,6 @@ impl Validate for UlNasTransport<'_> {
     fn check(&self) -> Vec<ValidationError> {
         let mut errs = self.sender_check_findings();
 
-        push_payload_container_type(&mut errs, Some(&self.payload_container_type));
-
         let kind = self.payload_container_type.kind();
         push_payload_checks(
             &mut errs,
@@ -1194,14 +1089,12 @@ impl Validate for UlNasTransport<'_> {
             &self.payload_container,
             SorTransparentContainerDirection::UeToNetwork,
         );
-        if let Some(request_type) = &self.request_type
-            && !request_type.is_well_formed()
-        {
-            errs.push(ValidationError {
-                severity: Severity::Error,
-                field: "request_type",
-                message: "expected a request type that a sender uses and a spare bit of 0".into(),
-            });
+        if kind == PayloadContainerKind::N1SmInformation {
+            push_session_message(
+                &mut errs,
+                &self.payload_container,
+                self.pdu_session_id.as_ref(),
+            );
         }
         if self.has_conditional_ie_error() {
             errs.push(ValidationError {
@@ -1220,14 +1113,6 @@ impl Validate for UlNasTransport<'_> {
                 severity: Severity::Error,
                 field: "additional_information",
                 message: "required with an LPP or SLPP container".into(),
-            });
-        }
-
-        if self.payload_container.value.is_empty() {
-            errs.push(ValidationError {
-                severity: Severity::Error,
-                field: "payload_container",
-                message: "expected at least 1 octet, found none".into(),
             });
         }
 
@@ -1270,8 +1155,6 @@ impl Validate for DlNasTransport<'_> {
             errs.retain(|finding| finding.field != "pdu_session_id");
         }
 
-        push_payload_container_type(&mut errs, Some(&self.payload_container_type));
-
         let kind = self.payload_container_type.kind();
         push_payload_checks(
             &mut errs,
@@ -1279,6 +1162,15 @@ impl Validate for DlNasTransport<'_> {
             &self.payload_container,
             SorTransparentContainerDirection::NetworkToUe,
         );
+        // With a 5GMM cause, the message returns what the UE sent, which can
+        // be wrong
+        if kind == PayloadContainerKind::N1SmInformation && self.fgmm_cause.is_none() {
+            push_session_message(
+                &mut errs,
+                &self.payload_container,
+                self.pdu_session_id.as_ref(),
+            );
+        }
         if self.pdu_session_id.is_none() && self.has_conditional_ie_error() {
             errs.push(ValidationError {
                 severity: Severity::Error,
@@ -1303,14 +1195,6 @@ impl Validate for DlNasTransport<'_> {
             });
         }
 
-        if self.payload_container.value.is_empty() {
-            errs.push(ValidationError {
-                severity: Severity::Error,
-                field: "payload_container",
-                message: "expected at least 1 octet, found none".into(),
-            });
-        }
-
         errs
     }
 }
@@ -1329,8 +1213,6 @@ impl ControlPlaneServiceRequest<'_> {
 impl Validate for ControlPlaneServiceRequest<'_> {
     fn check(&self) -> Vec<ValidationError> {
         let mut errs = self.sender_check_findings();
-        push_payload_container_type(&mut errs, self.payload_container_type.as_ref());
-
         if self.ciot_small_data_container.is_some()
             && !self.ciot_small_data_container_is_exclusive()
         {
@@ -1339,14 +1221,6 @@ impl Validate for ControlPlaneServiceRequest<'_> {
                 field: "ciot_small_data_container",
                 message: "expected no other optional IE with a CIoT small data container".into(),
             });
-        }
-
-        if let Some(container) = &self.ciot_small_data_container {
-            push_ie_strict_result(
-                &mut errs,
-                "ciot_small_data_container",
-                container.validate_strict(),
-            );
         }
 
         if self.payload_container.is_some() && self.payload_container_type.is_none() {
@@ -1383,61 +1257,14 @@ impl Validate for PduSessionEstablishmentRequest<'_> {
             &mut errs,
             self.extended_protocol_configuration_options.as_ref(),
         );
-        if !self.integrity_protection_maximum_data_rate.is_well_formed() {
-            errs.push(ValidationError {
-                severity: Severity::Error,
-                field: "integrity_protection_maximum_data_rate",
-                message: "expected 64 kbps, NULL or the full data rate, for uplink and for \
-                          downlink"
-                    .into(),
-            });
-        }
-        if let Some(session_type) = &self.pdu_session_type
-            && !session_type.is_well_formed()
+        if (self.suggested_interface_identifier.as_ref())
+            .is_some_and(|address| address.is_well_formed() && address.smf_ipv6_ll_indicator())
         {
             errs.push(ValidationError {
                 severity: Severity::Error,
-                field: "pdu_session_type",
-                message: "expected a type that a sender uses and a spare bit of 0".into(),
+                field: "suggested_interface_identifier",
+                message: "expected no SMF address indication (SI6LLA) from the UE".into(),
             });
-        }
-        if let Some(ssc_mode) = &self.ssc_mode
-            && !ssc_mode.is_well_formed()
-        {
-            errs.push(ValidationError {
-                severity: Severity::Error,
-                field: "ssc_mode",
-                message: "expected a mode that a sender uses and a spare bit of 0".into(),
-            });
-        }
-        if let Some(address) = &self.suggested_interface_identifier {
-            if !address.is_well_formed() {
-                errs.push(ValidationError {
-                    severity: Severity::Error,
-                    field: "suggested_interface_identifier",
-                    message: "expected the address of its PDU session type".into(),
-                });
-            } else if address.smf_ipv6_ll_indicator() {
-                errs.push(ValidationError {
-                    severity: Severity::Error,
-                    field: "suggested_interface_identifier",
-                    message: "expected no SMF address indication (SI6LLA) from the UE".into(),
-                });
-            }
-        }
-        if let Some(packet_filters) = &self.maximum_number_of_supported_packet_filters {
-            push_ie_strict_result(
-                &mut errs,
-                "maximum_number_of_supported_packet_filters",
-                packet_filters.validate_strict(),
-            );
-        }
-        if let Some(container) = &self.service_level_aa_container {
-            push_ie_strict_result(
-                &mut errs,
-                "service_level_aa_container",
-                container.validate_strict(),
-            );
         }
         errs
     }
@@ -1446,59 +1273,11 @@ impl Validate for PduSessionEstablishmentRequest<'_> {
 impl Validate for PduSessionEstablishmentAccept<'_> {
     fn check(&self) -> Vec<ValidationError> {
         let mut errs = self.sender_check_findings();
-        if !self.selected_pdu_session_type.is_well_formed() {
-            errs.push(ValidationError {
-                severity: Severity::Error,
-                field: "selected_pdu_session_type",
-                message: "expected a type that a sender uses and a spare bit of 0".into(),
-            });
-        }
-        let selected_ssc_mode = self.selected_ssc_mode.value;
-        if selected_ssc_mode & 0x08 != 0 || SscModeValue::named(selected_ssc_mode & 0x07).is_none()
-        {
-            errs.push(ValidationError {
-                severity: Severity::Error,
-                field: "selected_ssc_mode",
-                message: "expected a mode that a sender uses and a spare bit of 0".into(),
-            });
-        }
         push_optional_epco(
             &mut errs,
             self.extended_protocol_configuration_options.as_ref(),
         );
         push_eap(&mut errs, self.eap_message.as_ref(), &[EapCode::Success]);
-
-        if let Some(address) = &self.pdu_address
-            && !address.is_well_formed()
-        {
-            errs.push(ValidationError {
-                severity: Severity::Error,
-                field: "pdu_address",
-                message: "expected the address of its PDU session type".into(),
-            });
-        }
-
-        // QoS rules must not be empty
-        if self.authorized_qos_rules.value.is_empty() {
-            errs.push(ValidationError {
-                severity: Severity::Error,
-                field: "authorized_qos_rules",
-                message: "expected at least one QoS rule, found none".into(),
-            });
-        }
-        push_ie_strict_result(
-            &mut errs,
-            "authorized_qos_rules",
-            self.authorized_qos_rules.validate_strict(),
-        );
-
-        if let Some(container) = &self.service_level_aa_container {
-            push_ie_strict_result(
-                &mut errs,
-                "service_level_aa_container",
-                container.validate_strict(),
-            );
-        }
 
         errs
     }
@@ -1519,13 +1298,6 @@ impl Validate for PduSessionEstablishmentReject<'_> {
                 message: format!("unknown 5GSM cause 0x{:02x}", self.fgsm_cause.value),
             });
         }
-        if let Some(container) = &self.service_level_aa_container {
-            push_ie_strict_result(
-                &mut errs,
-                "service_level_aa_container",
-                container.validate_strict(),
-            );
-        }
         errs
     }
 }
@@ -1537,16 +1309,6 @@ impl Validate for PduSessionModificationRequest<'_> {
             &mut errs,
             self.extended_protocol_configuration_options.as_ref(),
         );
-        if let Some(packet_filters) = &self.maximum_number_of_supported_packet_filters {
-            push_ie_strict_result(
-                &mut errs,
-                "maximum_number_of_supported_packet_filters",
-                packet_filters.validate_strict(),
-            );
-        }
-        if let Some(rules) = &self.requested_qos_rules {
-            push_ie_strict_result(&mut errs, "requested_qos_rules", rules.validate_strict());
-        }
         if let Some(descriptions) = &self.requested_qos_flow_descriptions
             && descriptions.contains_eps_bearer_identity()
         {
@@ -1555,20 +1317,6 @@ impl Validate for PduSessionModificationRequest<'_> {
                 field: "requested_qos_flow_descriptions",
                 message: "expected no EPS bearer identity in a message from the UE".into(),
             });
-        }
-        if let Some(container) = &self.service_level_aa_container {
-            push_ie_strict_result(
-                &mut errs,
-                "service_level_aa_container",
-                container.validate_strict(),
-            );
-        }
-        if let Some(device_information) = &self.non_3gpp_device_information {
-            push_ie_strict_result(
-                &mut errs,
-                "non_3gpp_device_information",
-                device_information.validate_strict(),
-            );
         }
         errs
     }
@@ -1581,16 +1329,6 @@ impl Validate for PduSessionModificationCommand<'_> {
             &mut errs,
             self.extended_protocol_configuration_options.as_ref(),
         );
-        if let Some(rules) = &self.authorized_qos_rules {
-            push_ie_strict_result(&mut errs, "authorized_qos_rules", rules.validate_strict());
-        }
-        if let Some(container) = &self.service_level_aa_container {
-            push_ie_strict_result(
-                &mut errs,
-                "service_level_aa_container",
-                container.validate_strict(),
-            );
-        }
         errs
     }
 }
@@ -1603,96 +1341,14 @@ impl Validate for PduSessionReleaseCommand<'_> {
             self.extended_protocol_configuration_options.as_ref(),
         );
         push_eap(&mut errs, self.eap_message.as_ref(), &[EapCode::Failure]);
-        if let Some(container) = &self.service_level_aa_container {
-            push_ie_strict_result(
-                &mut errs,
-                "service_level_aa_container",
-                container.validate_strict(),
-            );
-        }
         errs
-    }
-}
-
-impl Validate for ServiceLevelAuthenticationCommand<'_> {
-    fn check(&self) -> Vec<ValidationError> {
-        let mut errs = self.sender_check_findings();
-        if self.service_level_aa_container.value.len() < 3 {
-            errs.push(ValidationError {
-                severity: Severity::Error,
-                field: "service_level_aa_container",
-                message: "expected at least 3 octets".into(),
-            });
-        }
-        push_ie_strict_result(
-            &mut errs,
-            "service_level_aa_container",
-            self.service_level_aa_container.validate_strict(),
-        );
-        errs
-    }
-}
-
-impl Validate for ServiceLevelAuthenticationComplete<'_> {
-    fn check(&self) -> Vec<ValidationError> {
-        let mut errs = self.sender_check_findings();
-        if self.service_level_aa_container.value.len() < 3 {
-            errs.push(ValidationError {
-                severity: Severity::Error,
-                field: "service_level_aa_container",
-                message: "expected at least 3 octets".into(),
-            });
-        }
-        push_ie_strict_result(
-            &mut errs,
-            "service_level_aa_container",
-            self.service_level_aa_container.validate_strict(),
-        );
-        errs
-    }
-}
-
-impl Validate for RelayKeyRequest<'_> {
-    fn check(&self) -> Vec<ValidationError> {
-        let mut errors = self.sender_check_findings();
-        if self.relay_key_request_parameters.parse().is_none() {
-            errors.push(ValidationError {
-                severity: Severity::Error,
-                field: "relay_key_request_parameters",
-                message: "expected at least 20 octets".into(),
-            });
-        }
-        errors
     }
 }
 
 impl Validate for RelayKeyAccept<'_> {
     fn check(&self) -> Vec<ValidationError> {
         let mut errors = self.sender_check_findings();
-        if self.relay_key_response_parameters.parse().is_none() {
-            errors.push(ValidationError {
-                severity: Severity::Error,
-                field: "relay_key_response_parameters",
-                message: "expected at least 49 octets".into(),
-            });
-        }
         push_eap(&mut errors, self.eap_message.as_ref(), &[EapCode::Success]);
-        errors
-    }
-}
-
-impl Validate for NotificationResponse<'_> {
-    fn check(&self) -> Vec<ValidationError> {
-        let mut errors = self.sender_check_findings();
-        if let Some(status) = &self.pdu_session_status
-            && !(2..=32).contains(&status.value.len())
-        {
-            errors.push(ValidationError {
-                severity: Severity::Error,
-                field: "pdu_session_status",
-                message: "expected 2 to 32 octets".into(),
-            });
-        }
         errors
     }
 }
@@ -1738,17 +1394,6 @@ impl Validate for PduSessionModificationComplete<'_> {
             &mut errors,
             self.extended_protocol_configuration_options.as_ref(),
         );
-        if self
-            .port_management_information_container
-            .as_ref()
-            .is_some_and(|ie| ie.value.is_empty())
-        {
-            errors.push(ValidationError {
-                severity: Severity::Error,
-                field: "port_management_information_container",
-                message: "expected at least 1 octet, found none".into(),
-            });
-        }
         errors
     }
 }
@@ -1765,14 +1410,6 @@ impl Validate for DeregistrationRequestUeOriginating<'_> {
                     "unknown access type {}",
                     self.de_registration_type.access_type_raw()
                 ),
-            });
-        }
-
-        if self.fgs_mobile_identity.value.is_empty() {
-            errs.push(ValidationError {
-                severity: Severity::Error,
-                field: "fgs_mobile_identity",
-                message: "expected an identity, found no octets".into(),
             });
         }
 
@@ -1799,26 +1436,12 @@ impl Validate for DeregistrationRequestUeTerminated<'_> {
     }
 }
 
-impl Validate for Notification<'_> {
-    fn check(&self) -> Vec<ValidationError> {
-        let mut errs = self.sender_check_findings();
-
-        if !self.access_type.is_well_formed() {
-            errs.push(ValidationError {
-                severity: Severity::Error,
-                field: "access_type",
-                message: format!("unknown access type {}", self.access_type.access_type_raw()),
-            });
-        }
-
-        errs
-    }
-}
-
 impl Validate for RegistrationComplete<'_> {
     fn check(&self) -> Vec<ValidationError> {
         let mut errors = self.sender_check_findings();
-        if let Some(container) = &self.sor_transparent_container {
+        if let Some(container) = &self.sor_transparent_container
+            && container.is_well_formed()
+        {
             push_sor_direction(
                 &mut errors,
                 container,
@@ -1834,6 +1457,13 @@ impl_validate_empty!(
     DeregistrationAcceptUeTerminated<'_>,
     ConfigurationUpdateComplete<'_>,
     SecurityModeReject<'_>,
+    ConfigurationUpdateCommand<'_>,
+    IdentityRequest<'_>,
+    ServiceLevelAuthenticationCommand<'_>,
+    ServiceLevelAuthenticationComplete<'_>,
+    RelayKeyRequest<'_>,
+    NotificationResponse<'_>,
+    Notification<'_>,
     GmmStatus<'_>,
     GsmStatus<'_>,
     RemoteUeReportResponse<'_>,
@@ -1966,9 +1596,11 @@ mod tests {
         let wire = [0x7e, 0x00, 0x5b, 0xf1];
         let message = Message::decode(&wire).unwrap();
         assert_eq!(message.encode().unwrap(), wire);
-        assert!(message.check().iter().any(|error| {
-            error.field == "identity_type" && error.message.contains("spare bits of zero")
-        }));
+        let findings: Vec<_> = message.check().iter().map(ToString::to_string).collect();
+        assert_eq!(
+            findings,
+            ["[Error] identity_type: expected 1 to 7, found 241"]
+        );
     }
 
     #[test]
@@ -2123,7 +1755,7 @@ mod tests {
                 .any(|error| error.field == "pdu_session_status")
         );
         let valid = NotificationResponse::new()
-            .with_pdu_session_status(PduSessionStatus::from_sessions(&[1]).unwrap());
+            .with_pdu_session_status(PduSessionStatus::from_sessions(&[PduSessionId(1)]).unwrap());
         assert!(valid.check().is_empty());
     }
 
@@ -2361,12 +1993,9 @@ mod tests {
     fn payload_container_types_and_registration_pair_are_checked() {
         let invalid =
             UlNasTransport::new(PayloadContainerType::new(0), PayloadContainer::new(vec![1]));
-        assert!(
-            invalid
-                .check()
-                .iter()
-                .any(|e| { e.field == "payload_container_type" && e.message.contains("reserved") })
-        );
+        assert!(invalid.check().iter().any(|e| {
+            e.field == "payload_container_type" && e.message.contains("a defined payload")
+        }));
 
         let registration = RegistrationRequest::new(
             RegistrationType::new(0x01),
@@ -2380,9 +2009,8 @@ mod tests {
                 .iter()
                 .any(|e| e.field == "payload_container_type")
         );
-        let wrong_kind = registration.with_payload_container_type(
-            PayloadContainerType::from_kind(PayloadContainerKind::Sms).unwrap(),
-        );
+        let wrong_kind = registration
+            .with_payload_container_type(PayloadContainerType::from(PayloadContainerKind::Sms));
         assert!(
             wrong_kind.check().iter().any(|e| {
                 e.field == "payload_container_type" && e.message.contains("UE policy")
@@ -2428,7 +2056,7 @@ mod tests {
                 .any(|e| e.field == "selected_pdu_session_type")
         );
         let mut accept = PduSessionEstablishmentAccept::new(
-            PduSessionType::from_session_type(PduSessionTypeValue::Ipv4).unwrap(),
+            PduSessionType::from(PduSessionTypeValue::Ipv4),
             SscMode::new(1),
             QosRules::new(vec![]),
             SessionAmbr::new(vec![0; 6]),
@@ -2486,11 +2114,11 @@ mod tests {
             PayloadContainerKind::CIoT,
         ] {
             let ul = UlNasTransport::new(
-                PayloadContainerType::from_kind(kind).unwrap(),
+                PayloadContainerType::from(kind),
                 PayloadContainer::new(vec![0x01]),
             );
             let dl = DlNasTransport::new(
-                PayloadContainerType::from_kind(kind).unwrap(),
+                PayloadContainerType::from(kind),
                 PayloadContainer::new(vec![0x01]),
             );
             assert!(ul.check().iter().any(|e| e.field == "pdu_session_id"));
@@ -2502,7 +2130,7 @@ mod tests {
             PayloadContainerKind::SlppMessageContainer,
         ] {
             let message = UlNasTransport::new(
-                PayloadContainerType::from_kind(kind).unwrap(),
+                PayloadContainerType::from(kind),
                 PayloadContainer::new(vec![0x01]),
             );
             assert!(
@@ -2519,7 +2147,7 @@ mod tests {
             PayloadContainerKind::SlppMessageContainer,
         ] {
             let message = DlNasTransport::new(
-                PayloadContainerType::from_kind(kind).unwrap(),
+                PayloadContainerType::from(kind),
                 PayloadContainer::new(vec![0x01]),
             );
             assert!(
@@ -2534,7 +2162,7 @@ mod tests {
     #[test]
     fn request_and_access_type_sender_values_are_strict() {
         let request = UlNasTransport::new(
-            PayloadContainerType::from_kind(PayloadContainerKind::Sms).unwrap(),
+            PayloadContainerType::from(PayloadContainerKind::Sms),
             PayloadContainer::new(vec![1]),
         )
         .with_request_type(RequestType::new(7));
@@ -2565,9 +2193,9 @@ mod tests {
             KeySetIdentifier::default(),
         )
         .with_ciot_small_data_container(ciot)
-        .with_release_assistance_indication(
-            ReleaseAssistanceIndication::from_ddx(DownlinkDataExpected::NoFurtherData).unwrap(),
-        );
+        .with_release_assistance_indication(ReleaseAssistanceIndication::from(
+            DownlinkDataExpected::NoFurtherData,
+        ));
 
         let errs = msg.check();
         assert!(

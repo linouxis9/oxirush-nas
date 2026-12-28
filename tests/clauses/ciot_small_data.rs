@@ -4,6 +4,7 @@
 //! the DDX, spare bits and the length of the additional information that follows;
 //! 255 octets at most.
 
+use oxirush_nas::identity::PduSessionId;
 use oxirush_nas::nas_5gs::{
     CiotSmallDataContainer as Container, CiotSmallDataContainerContents as Contents,
     CiotSmallDataDownlinkDataExpected as Ddx,
@@ -17,7 +18,7 @@ fn octets(text: &str) -> Vec<u8> {
 /// `value` decodes to `contents`, which encodes to it, and is sound for a sender.
 fn both_ways(value: Vec<u8>, contents: Contents) {
     let container = Container::new(value.clone());
-    assert_eq!(container.parse(), Some(contents.clone()), "{value:02x?}");
+    assert_eq!(container.parse(), Ok(contents.clone()), "{value:02x?}");
     assert_eq!(Container::from_parsed(&contents).unwrap().value, value);
     assert!(container.validate_strict().is_ok(), "{value:02x?}");
 }
@@ -29,7 +30,7 @@ fn each_data_type_has_its_fields() {
         octets("0d aabb"),
         Contents::ControlPlaneUserData {
             downlink_data_expected: Ddx::NoFurtherUplinkOrDownlink,
-            pdu_session_id: 5,
+            pdu_session_id: PduSessionId(5),
             data: vec![0xaa, 0xbb],
         },
     );
@@ -69,16 +70,16 @@ fn spare_bits_a_short_additional_information_and_a_length_are_refused() {
         octets("40 03 0102"),
     ] {
         let container = Container::new(value.clone());
-        assert_eq!(container.parse(), None, "{value:02x?}");
+        assert!(container.parse().is_err(), "{value:02x?}");
         assert!(container.validate_strict().is_err(), "{value:02x?}");
     }
     // Contents of 255 octets at most, and of one at least
     let mut largest = vec![0x20];
     largest.resize(255, 0xaa);
-    assert!(Container::new(largest.clone()).parse().is_some());
+    assert!(Container::new(largest.clone()).parse().is_ok());
     assert!(Container::new(largest.clone()).validate_strict().is_ok());
     largest.push(0xaa);
-    assert_eq!(Container::new(largest.clone()).parse(), None);
+    assert!(Container::new(largest.clone()).parse().is_err());
     assert!(Container::new(largest).validate_strict().is_err());
     assert!(Container::new(Vec::new()).validate_strict().is_err());
 }

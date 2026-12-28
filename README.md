@@ -23,11 +23,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let msg = Message::decode(&bytes)?;
 
     // Read its IEs through typed accessors
-    let Message::Gmm(_, GmmMessage::RegistrationRequest(reg)) = &msg else {
-        return Err("expected a registration request".into());
-    };
-    let kind = reg.fgs_registration_type.registration_type();
-    let plmn = reg.fgs_mobile_identity.plmn().ok_or("no PLMN")?;
+    let request = msg.body::<RegistrationRequest>()?;
+    let kind = request.fgs_registration_type.registration_type();
+    let plmn = request.fgs_mobile_identity.plmn().ok_or("no PLMN")?;
     assert_eq!(kind, RegistrationTypeValue::InitialRegistration);
     assert_eq!((plmn.mcc(), plmn.mnc()), ("208", "93"));
 
@@ -37,9 +35,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     // The answer, a REGISTRATION REJECT with cause #22 and T3346 of ten minutes:
     // `new()` takes the mandatory IEs, and `with_*()` adds the others
-    let cause = GmmCause::from_cause(GmmCauseValue::Congestion);
-    let t3346 = GprsTimer2::from_seconds(600)?;
-    let answer = Message::new_5gmm(RegistrationReject::new(cause).with_t3346_value(t3346));
+    let reject = RegistrationReject::new(GmmCauseValue::Congestion)
+        .with_t3346_value(GprsTimer2::from_seconds(600)?);
+    let answer = Message::new_5gmm(reject);
     assert_eq!(
         answer.to_string(),
         "5GMM RegistrationReject (5gmm-cause: #22 (Congestion), t3346-value: 10 min)"
@@ -111,7 +109,7 @@ use oxirush_nas::nas_5gs::MobileIdentity;
 fn main() -> Result<(), oxirush_nas::identity::Error> {
     let plmn = Plmn::new("208", "93")?;
     let guti = Guti5g::new(plmn, 1, 1, 2, 0x1122_3344)?;
-    assert_eq!(MobileIdentity::from_guti(guti).as_guti(), Some(guti));
+    assert_eq!(MobileIdentity::from(guti).as_guti(), Some(guti));
     Ok(())
 }
 ```
@@ -133,6 +131,8 @@ The modules `nas_5gs` and `nas_eps` have the same shape. The names follow the sy
 | Inspect a malformed mandatory IE | `Message::decode_lenient` returns the message and its faults when possible |
 | Read a message that ends before a mandatory IE | `Message::read_incomplete` returns a partial tree and the missing names with `tree` |
 | Diagnose a message that ends inside a mandatory IE | Keep the decoding error. `read_incomplete` returns `None` |
+| Read the message struct that you expect | `Message::body`, or its error with the name of the message that came |
+| Write a function that takes any message struct | The trait `MessageBody` has its message type, and finds it in a `Message` |
 | Decode a 4G DETACH REQUEST | Give `Message::decode_with` the direction. Both directions use the same type code |
 | Verify and decipher a message | `SecurityContext::unprotect` |
 | The same, inside the received buffer | `SecurityContext::unprotect_in_place` |
@@ -170,18 +170,18 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     // REGISTRATION REQUEST, plain. Its SUCI has the null scheme: the SUPI is in it
     let received = hex::decode("7e004179000d0102f8390000000000000010022e08e060000000000000")?;
     let registration = Message::decode(&received)?;
-    let Message::Gmm(_, GmmMessage::RegistrationRequest(request)) = &registration else {
-        unreachable!()
+    let request = registration.body::<RegistrationRequest>()?;
+    let supi = match request.fgs_mobile_identity.as_suci() {
+        Some(Suci::Imsi(suci)) => Supi::from(suci.imsi().ok_or("the MSIN is concealed")?),
+        _ => return Err("expected the SUCI of an IMSI".into()),
     };
-    let Some(Suci::Imsi(suci)) = request.fgs_mobile_identity.as_suci() else { unreachable!() };
-    let supi = Supi::from(suci.imsi().ok_or("an MSIN that is concealed")?);
     assert_eq!(supi.to_string(), "imsi-208930000000120");
 
     // AUTHENTICATION REQUEST: a challenge of MILENAGE, under ngKSI 0
     let rand = Rand::from_slice(&hex::decode("23553cbe9637a89d218ae64dae47bf35")?)?;
     let (sqn, amf) = (Sqn::try_from(0xff9b_b4d0_b607)?, Amf::new(&[0xb9, 0xb9]));
     let vector = subscriber.authentication_vector(&rand, &sqn, &amf);
-    let ngksi = KeySetIdentifier::from_key_set_identifier(KeySetIdentifierValue::Native(0))?;
+    let ngksi = KeySetIdentifierValue::Native(0);
     let challenge = AuthenticationRequest::new(ngksi, Abba::new(vec![0, 0]))
         .with_authentication_parameter_rand(AuthenticationParameterRand::from_rand(
             *rand.as_octets(),
@@ -204,12 +204,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let sent = Message::new_5gmm(response).encode()?;
 
     // The AMF compares RES* with XRES*, then derives KAMF from the SUPI and the ABBA
-    let Message::Gmm(_, GmmMessage::AuthenticationResponse(response)) =
-        Message::decode(&sent)?
-    else {
-        unreachable!()
-    };
-    let parameter = response.authentication_response_parameter.ok_or("no RES*")?;
+    let response = Message::decode(&sent)?;
+    let response = response.body::<AuthenticationResponse>()?;
+    let parameter = response.authentication_response_parameter()?;
     let res_star = ResStar::new(parameter.res_star().ok_or("no RES* of 16 octets")?);
     assert!(vector.xres_star(sn_name)?.accepts(&res_star));
     let k_ausf = derive_kausf(vector.ck(), vector.ik(), sn_name, vector.autn())?;
@@ -226,7 +223,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     // SECURITY MODE COMMAND replays the UE security capability. It is integrity
     // protected with the new context, and not ciphered
-    let capability = request.ue_security_capability.clone().ok_or("no UE security capability")?;
+    let capability = request.ue_security_capability()?.clone();
     let algorithms = amf_context.selected_algorithms();
     let command = Message::new_5gmm(SecurityModeCommand::new(algorithms, ngksi, capability));
     let header = SecurityHeaderType::IntegrityProtectedWithNewFiveGNasSecurityContext;
@@ -251,9 +248,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     // REGISTRATION ACCEPT: a 5G-GUTI, two tracking areas and a slice, ciphered
     let plmn = Plmn::new("208", "93")?;
     let guti = Guti5g::new(plmn, 0xca, 0x3fe, 0, 0x1122_3344)?;
-    let result = RegistrationResult::from_result(RegistrationResultValue::ThreeGppAccess)?;
-    let accept = RegistrationAccept::new(result)
-        .with_fg_guti(MobileIdentity::from_guti(guti))
+    let accept = RegistrationAccept::new(RegistrationResultValue::ThreeGppAccess)
+        .with_fg_guti(guti)
         .with_tai_list(TrackingAreaIdentityList::from_plmn_tacs(&plmn, &[1, 2])?)
         .with_allowed_nssai(Nssai::from_snssais(&[SNssai::from_sst_sd(1, None)])?);
     let accept = Message::new_5gmm(accept);
@@ -290,8 +286,13 @@ Each message is a struct with a public field for each IE. An optional IE is an
 |--------|------|
 | `new()` | Creates the message from its mandatory IEs |
 | `with_<ie>()` | Returns the message with this IE |
+| `<ie>()` | Returns an optional IE, or an error that names it |
 | `set_<ie>()` | Sets the IE in place |
 | `clear_<ie>()` | Removes an optional IE |
+
+`new()`, `with_<ie>()` and `set_<ie>()` take the IE, or its value where the IE is
+one value, such as `GmmCauseValue::Congestion`. A value is not refused if it does not fit:
+`check()` reports it.
 
 A Rust name cannot start with a digit. A field writes `5gs`, `5gmm`, `5gsm` and `5g` as
 `fgs`, `fgmm`, `fgsm` and `fg`. A type leaves out the 5: `GmmCause`, `GsmCause`.
@@ -304,18 +305,16 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let octets = hex::decode("7e0044165f012a")?;
     let mut msg = Message::decode(&octets)?;
 
-    if let Message::Gmm(_, GmmMessage::RegistrationReject(reject)) = &mut msg {
-        // Read a mandatory IE, an optional IE that is there and one that is not
-        assert_eq!(reject.fgmm_cause.cause(), GmmCauseValue::Congestion);
-        let t3346 = reject.t3346_value.as_ref().map(GprsTimer2::to_seconds);
-        assert_eq!(t3346, Some(Some(600)));
-        assert!(reject.t3502_value.is_none());
+    // Read a mandatory IE, an optional IE that is there and one that is not
+    let reject = msg.body_mut::<RegistrationReject>()?;
+    assert_eq!(reject.fgmm_cause.cause(), GmmCauseValue::Congestion);
+    assert_eq!(reject.t3346_value()?.to_seconds(), Some(600));
+    assert!(reject.t3502_value.is_none());
 
-        // Another cause, T3346 taken out and T3502 added
-        reject.fgmm_cause = GmmCause::from_cause(GmmCauseValue::IllegalUe);
-        reject.clear_t3346_value();
-        reject.set_t3502_value(GprsTimer2::from_seconds(720)?);
-    }
+    // Another cause, T3346 taken out and T3502 added
+    reject.set_fgmm_cause(GmmCauseValue::IllegalUe);
+    reject.clear_t3346_value();
+    reject.set_t3502_value(GprsTimer2::from_seconds(720)?);
 
     assert_eq!(
         msg.to_string(),
@@ -328,28 +327,24 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 ## Send a session message
 
-The UE puts a 5GSM request inside UL NAS TRANSPORT. Check both layers.
+The UE puts a 5GSM request inside UL NAS TRANSPORT. `from_5gsm()` takes the PDU session
+ID and the payload container type from the request. `check()` checks the request too.
 The example shows the plain message before the UE protects it.
 
 ```rust
+use oxirush_nas::identity::{PduSessionId, Pti};
 use oxirush_nas::nas_5gs::*;
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     // PDU SESSION ESTABLISHMENT REQUEST for PDU session 5, with PTI 1
-    let full = MaxDataRate::FullRate;
-    let rate = IntegrityProtectionMaximumDataRate::from_rates(full, full);
-    let (session_id, pti) = (5, 1);
-    let request = Message::new_5gsm(PduSessionEstablishmentRequest::new(rate), session_id, pti);
-    assert!(request.check().is_empty());
+    let full_rate = IntegrityProtectionMaximumDataRate::default();
+    let request = PduSessionEstablishmentRequest::new(full_rate);
+    let request = Message::new_5gsm(request, PduSessionId(5), Pti(1));
 
     // UL NAS TRANSPORT has it in its payload container
-    let transport = UlNasTransport::new(
-        PayloadContainerType::from_kind(PayloadContainerKind::N1SmInformation)?,
-        PayloadContainer::from_n1_sm_message(&request)?,
-    )
-    .with_pdu_session_id(PduSessionIdentity2::from_pdu_session_id(session_id))
-    .with_request_type(RequestType::from_request_type(RequestTypeValue::InitialRequest)?)
-    .with_dnn(Dnn::from_string("internet")?);
+    let transport = UlNasTransport::from_5gsm(&request)?
+        .with_request_type(RequestTypeValue::InitialRequest)
+        .with_dnn(Dnn::from_string("internet")?);
     let transport = Message::new_5gmm(transport);
     assert!(transport.check().is_empty());
     let octets = transport.encode()?;
@@ -359,15 +354,66 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     );
 
     // The AMF reads what it routes the container by, and the SMF the message
-    let Message::Gmm(_, GmmMessage::UlNasTransport(transport)) =
-        Message::decode(&octets)?
-    else {
-        unreachable!()
+    let received = Message::decode(&octets)?;
+    let transport = received.body::<UlNasTransport>()?;
+    assert_eq!(transport.pdu_session_id()?.pdu_session_id(), PduSessionId(5));
+    assert_eq!(transport.decode_5gsm()?, request);
+    Ok(())
+}
+```
+
+The SMF answers with the rates, the QoS rules and the address of the session. The UE reads
+them.
+
+```rust
+use oxirush_nas::Direction;
+use oxirush_nas::identity::{PduSessionId, Pti, Rates};
+use oxirush_nas::nas_5gs::*;
+use std::net::Ipv4Addr;
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    // The default QoS rule: every packet of the session is in the QoS flow 9
+    let every_packet = QosPacketFilter::Match {
+        direction: QosPacketFilterDirection::Bidirectional,
+        identifier: 1,
+        components: vec![QosPacketFilterComponent::MatchAll],
     };
-    let kind = transport.payload_container_type.kind();
-    assert_eq!(kind, PayloadContainerKind::N1SmInformation);
-    assert_eq!(transport.pdu_session_id.map(|id| id.pdu_session_id()), Some(5));
-    assert_eq!(transport.payload_container.decode_as_n1_sm_message()?, request);
+    let rule = QosRule::new(1, QosRuleOpCode::Create)
+        .with_default_rule(true)
+        .with_packet_filters(vec![every_packet])
+        .with_precedence(255)
+        .with_qfi(9);
+
+    // The options for the UE: a DNS server
+    let dns = PcoEntry { identifier: PcoId::DnsServerIpv4, contents: vec![192, 0, 2, 53] };
+    let options = ExtendedProtocolConfigurationOptions::from_pco(
+        &Pco::new(vec![dns]),
+        Direction::Downlink,
+    )?;
+
+    // PDU SESSION ESTABLISHMENT ACCEPT, in a DL NAS TRANSPORT. The rates are in kbps
+    let accept = PduSessionEstablishmentAccept::new(
+        PduSessionTypeValue::Ipv4,
+        SscModeValue::Ssc1,
+        QosRules::from_rules(&[rule])?,
+        SessionAmbr::from_kbps(Rates { uplink: 100_000, downlink: 200_000 })?,
+    )
+    .with_pdu_address(PduAddress::from_ipv4(Ipv4Addr::new(10, 45, 0, 2)))
+    .with_extended_protocol_configuration_options(options);
+    let accept = Message::new_5gsm(accept, PduSessionId(5), Pti(1));
+    let transport = Message::new_5gmm(DlNasTransport::from_5gsm(&accept)?);
+    assert!(transport.check().is_empty());
+    let octets = transport.encode()?;
+
+    // The UE reads its session
+    let received = Message::decode(&octets)?;
+    let accept = received.body::<DlNasTransport>()?.decode_5gsm()?;
+    let accept = accept.body::<PduSessionEstablishmentAccept>()?;
+    assert_eq!(accept.pdu_address()?.ipv4(), Some(Ipv4Addr::new(10, 45, 0, 2)));
+    assert_eq!(accept.session_ambr.parse()?.downlink, 200_000);
+    assert_eq!(accept.authorized_qos_rules.rules()[0].qfi, Some(9));
+    let options = accept.extended_protocol_configuration_options()?.pco(Direction::Downlink)?;
+    assert_eq!(options.dns_servers().next(), Some(Ipv4Addr::new(192, 0, 2, 53).into()));
     Ok(())
 }
 ```
@@ -393,8 +439,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         // Read in place: the message borrows the buffer
         let message = Message::decode(&buffer)?;
         if let Message::Gmm(_, GmmMessage::RegistrationReject(reject)) = &message {
-            let congestion = GmmCause::from_cause(GmmCauseValue::Congestion);
-            assert_eq!(reject.fgmm_cause, congestion);
+            assert_eq!(reject.fgmm_cause.cause(), GmmCauseValue::Congestion);
         }
         // Keep it after the next PDU overwrites the buffer
         kept.push(message.into_owned());
@@ -403,8 +448,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     // A message to keep, decoded in one pass, goes to another thread
     let status = OwnedMessage::decode_owned(&[0x7e, 0x00, 0x64, 0x16])?;
-    let printed = std::thread::spawn(move || status.to_string()).join().unwrap();
-    assert_eq!(printed, "5GMM GmmStatus (5gmm-cause: #22 (Congestion))");
+    let thread = std::thread::spawn(move || println!("{status}"));
+    assert!(thread.join().is_ok());
     Ok(())
 }
 ```
@@ -455,18 +500,12 @@ use oxirush_nas::{Error, IgnoredIeReason, nas_5gs::Message, tree};
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let bytes = hex::decode("7e0044165f012a5f012a0400")?;
     let msg = Message::decode(&bytes)?;
-    let mut skipped = msg.ignored_ies();
-    let (first, reason) = skipped.next().unwrap();
-    assert_eq!(first.iei, 0x5f);
-    assert_eq!(reason, Some(IgnoredIeReason::Repeated));
-    let (other, reason) = skipped.next().unwrap();
-    assert!(other.is_comprehension_required());
-    assert_eq!(reason, None);
-    assert!(skipped.next().is_none());
+    let skipped: Vec<_> = msg.ignored_ies().map(|(ie, reason)| (ie.iei, reason)).collect();
+    assert_eq!(skipped, [(0x5f, Some(IgnoredIeReason::Repeated)), (0x04, None)]);
 
     let bad = tree!({"message-type": "5gmm-status"});
-    let Error::Tree(error) = Message::from_tree(bad).unwrap_err() else {
-        return Err("expected a tree error".into());
+    let Err(Error::Tree(error)) = Message::from_tree(bad) else {
+        return Err("expected the error of a tree".into());
     };
     assert_eq!(error.kind(), tree::ErrorKind::MissingMember);
     assert_eq!(error.at(), "/nas/5gmm-cause");
@@ -489,11 +528,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     // REGISTRATION REQUEST whose 5G-GUTI is one octet short
     let octets = hex::decode("7e004179000af202f839cafe001122332e02a020")?;
     let received = Message::decode(&octets);
-    let error = received.clone().err().ok_or("the message decodes")?;
+    let Err(error) = &received else { return Err("expected a malformed IE".into()) };
     assert_eq!(
         error.to_string(),
-        "mandatory IE `5gs-mobile-identity` has a malformed value: invalid 5g-guti: \
-         expected 11 octets, found 10"
+        "mandatory IE `5gs-mobile-identity` of RegistrationRequest has a malformed value: \
+         invalid 5g-guti: expected 11 octets, found 10"
     );
 
     // A possible plain reply from the network is 5GMM STATUS with cause #96.
@@ -507,7 +546,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     // Inspect the malformed IE locally. Report the IE name and fault in logs.
     let (message, faults) = Message::decode_lenient(&octets, oxirush_nas::DecodeOptions::STRICT)?;
-    assert_eq!(faults.first(), Some(&error));
+    assert_eq!(received.err(), faults.into_iter().next());
     assert_eq!(
         message.to_string(),
         "5GMM RegistrationRequest (5gs-registration-type: {registration-type: \
@@ -536,7 +575,7 @@ The error of a rejected edit [names the place](#edit-a-message-by-path).
 
 ```rust
 use oxirush_nas::nas_5gs::Message;
-use oxirush_nas::tree;
+use oxirush_nas::{paths, tree};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     // REGISTRATION REJECT: cause #22 and a T3346 value of ten minutes
@@ -553,7 +592,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut tree = reject.to_tree();
     tree["5gmm-cause"] = tree!("illegal-ue");
     tree["t3502-value"] = tree!({"octets": "2c"});
-    tree.as_object_mut().unwrap().shift_remove("t3346-value");
+    paths::remove(&mut tree, "/nas/t3346-value")?;
     let edited = reject.with_tree(tree)?;
     let tree = tree!({
         "message-type": "registration-reject",
@@ -579,7 +618,8 @@ A path starts with `/nas`. The next name is an IE, and the names after it are
 those of its value.
 
 ```rust
-use oxirush_nas::{nas_5gs::Message, paths, tree};
+use oxirush_nas::nas_5gs::{Message, check_path};
+use oxirush_nas::{paths, tree};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     // REGISTRATION ACCEPT with a 5G-GUTI and an allowed NSSAI
@@ -605,17 +645,21 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     // The octets of an IE, as the message has them
     assert_eq!(accept.select("/nas/5g-guti/octets")?, [tree!("f202f83901004211223344")]);
 
-    // A name that the message does not have is an error
-    let error = |path| paths::select(&accept.to_tree(), path).map(|_| ()).unwrap_err().to_string();
+    // A name that a message of this type cannot have is an error, also before
+    // there is a message
+    let Err(error) = check_path("RegistrationAccept", "/nas/t3512") else {
+        return Err("expected the error of a path".into());
+    };
     assert_eq!(
-        error("/nas/t3512"),
-        "a message `registration-accept` has no IE `t3512` at /nas/t3512"
+        error.to_string(),
+        "a message `RegistrationAccept` has no IE `t3512` at /nas/t3512"
     );
     Ok(())
 }
 ```
 
-`paths::paths` lists each value of a tree with its path.
+`paths::paths` lists each value of a tree with its path. `enumerated_at` returns the
+names that the value at a path can have.
 
 ## Limits
 

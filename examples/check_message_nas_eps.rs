@@ -21,7 +21,7 @@
 //! for corresponding EMM procedures.
 use oxirush_nas::nas_eps::Message;
 
-fn main() {
+fn main() -> Result<(), Box<dyn std::error::Error>> {
     // Three messages of an attach, each with a label
     let messages = [
         (
@@ -37,8 +37,8 @@ fn main() {
 
     for (label, hex_payload) in &messages {
         // Decode
-        let bytes = hex::decode(hex_payload).expect("invalid hex");
-        let msg = Message::decode(&bytes).expect("decode failed");
+        let bytes = hex::decode(hex_payload)?;
+        let msg = Message::decode(&bytes)?;
 
         // Display
         println!("=== {label} ===");
@@ -55,4 +55,6 @@ fn main() {
             println!();
         }
     }
+
+    Ok(())
 }

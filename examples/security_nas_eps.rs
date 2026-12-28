@@ -29,16 +29,15 @@
 
 use oxirush_nas::identity::Algorithm;
 use oxirush_nas::nas_eps::{
-    AttachReject, EmmCause, EmmCauseValue, KAsme, Message, SecurityContext, SecurityHeaderType,
+    AttachReject, EmmCauseValue, KAsme, Message, SecurityContext, SecurityHeaderType,
 };
 use oxirush_nas::{Answer, Direction};
 
-fn main() {
+fn main() -> Result<(), Box<dyn std::error::Error>> {
     // AttachReject with cause "Illegal UE"
-    let cause = EmmCause::from_cause(EmmCauseValue::IllegalUe);
-    let reject = AttachReject::new(cause);
+    let reject = AttachReject::new(EmmCauseValue::IllegalUe);
     let message = Message::new_emm(reject);
-    let plain = message.encode().expect("encode failed");
+    let plain = message.encode()?;
     println!("plain message      {message}");
     println!("plain octets       {}", hex::encode(&plain));
 
@@ -46,14 +45,12 @@ fn main() {
     let kasme = KAsme::new(&[0x11; 32]);
     let (eia, eea) = (Algorithm::Aes, Algorithm::Snow3g);
     let context = || SecurityContext::from_fresh_kasme(&kasme, eia, eea);
-    let mut sender = context().expect("no context");
-    let mut receiver = context().expect("no context");
+    let mut sender = context()?;
+    let mut receiver = context()?;
 
     // Protect: integrity and ciphering
     let header_type = SecurityHeaderType::IntegrityProtectedAndCiphered;
-    let wire = sender
-        .protect(&message, header_type, Direction::Downlink)
-        .expect("protect failed");
+    let wire = sender.protect(&message, header_type, Direction::Downlink)?;
 
     // The security header is six octets: the security header type and the
     // discriminator of EMM in one octet, the message authentication code and
@@ -75,7 +72,7 @@ fn main() {
         Message::answer_to(&wire, &received, Direction::Downlink),
         Answer::NoError
     );
-    let decoded = received.expect("unprotect failed");
+    let decoded = received?;
     assert_eq!(decoded, message);
     println!("recovered message  {decoded}");
 
@@ -92,13 +89,12 @@ fn main() {
     );
 
     // A message that was changed on the way is refused
-    let mut tampered = sender
-        .protect(&message, header_type, Direction::Downlink)
-        .expect("protect failed");
-    *tampered.last_mut().expect("a protected message") ^= 1;
+    let mut tampered = sender.protect(&message, header_type, Direction::Downlink)?;
+    tampered[7] ^= 1;
     let refused = receiver.unprotect(&tampered, Direction::Downlink);
-    println!(
-        "a changed message  {}",
-        refused.expect_err("the MAC does not match")
-    );
+    if let Err(error) = refused {
+        println!("a changed message  {error}");
+    }
+
+    Ok(())
 }

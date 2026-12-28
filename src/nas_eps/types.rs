@@ -278,10 +278,11 @@ nas_ie_lv!(
     /// ```
     /// use oxirush_nas::nas_eps::MobileIdentity;
     ///
-    /// let identity = MobileIdentity::from_imsi("208930000000001").unwrap();
+    /// let identity = MobileIdentity::from_imsi("208930000000001")?;
     /// assert_eq!(hex::encode(&identity.value), "2980390000000010");
-    /// assert_eq!(identity.as_imsi().unwrap().to_string(), "208930000000001");
     /// assert_eq!(identity.to_string(), "imsi-208930000000001");
+    /// assert_eq!(identity.as_imsi().map(|imsi| imsi.to_string()), Some("208930000000001".into()));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     MobileIdentity
 );

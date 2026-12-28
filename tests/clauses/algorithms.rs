@@ -15,16 +15,16 @@ fn each_value_of_three_bits_is_the_algorithm_of_its_number() {
         Algorithm::Zuc,
     ];
     for code in 0..8 {
-        let expected = algorithms.get(usize::from(code)).copied().ok_or(code);
+        let expected = algorithms.get(usize::from(code)).copied();
         let fgs = nas_5gs::SecurityAlgorithms::new(code << 4 | code);
         let eps = nas_eps::SecurityAlgorithms::new(code << 4 | code);
         assert_eq!(
-            (fgs.ciphering(), fgs.integrity()),
+            (fgs.ciphering().ok(), fgs.integrity().ok()),
             (expected, expected),
             "{code}"
         );
         assert_eq!(
-            (eps.ciphering(), eps.integrity()),
+            (eps.ciphering().ok(), eps.integrity().ok()),
             (expected, expected),
             "{code}"
         );

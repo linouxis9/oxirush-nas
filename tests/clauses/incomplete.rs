@@ -312,7 +312,13 @@ fn an_eps_detach_request_is_the_one_of_its_direction() {
     let octets = [0x07, 0x45];
     let read = nas_eps::Message::read_incomplete(&octets, strict).unwrap();
     assert_eq!(read.tree, tree!({"message-type": "detach-request"}));
-    assert_eq!(read.missing, [IeName::of("detach_type")]);
+    assert_eq!(
+        read.missing,
+        [IeName {
+            message: "DetachRequestUeTerminated",
+            field: "detach_type"
+        }]
+    );
     let read = nas_eps::Message::read_incomplete(&octets, downlink).unwrap();
     assert_eq!(names(read), ["detach-type"]);
     let read = nas_eps::Message::read_incomplete(&octets, uplink).unwrap();

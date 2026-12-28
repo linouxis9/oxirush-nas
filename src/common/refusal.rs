@@ -111,7 +111,6 @@ impl Refusal {
         }
     }
 
-    #[cfg(test)]
     pub(crate) fn reason(&self) -> &str {
         &self.0.why
     }

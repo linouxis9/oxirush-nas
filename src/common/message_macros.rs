@@ -70,7 +70,7 @@ fn place_of(index: &IeiIndex, iei: u8) -> Option<usize> {
 #[inline]
 pub(crate) fn decode_mandatory_ie<'i, T>(
     buffer: &mut &'i [u8],
-    field: &'static str,
+    ie: &'static crate::IeName,
     min_length: usize,
     decode: impl FnOnce(&mut &'i [u8]) -> Result<T>,
     receivable: impl FnOnce(&T) -> bool,
@@ -78,27 +78,27 @@ pub(crate) fn decode_mandatory_ie<'i, T>(
     faults: crate::common::Faults<'_, '_>,
 ) -> Result<T> {
     let before = buffer.len();
-    let value = decode(buffer).map_err(|error| undecoded(field, error, before))?;
+    let value = decode(buffer).map_err(|error| undecoded(ie, error, before))?;
     let too_short = before - buffer.len() < min_length;
     if too_short || !receivable(&value) {
         let (fault, reason) = match too_short {
             true => (IeFault::TooShort, None),
             false => (IeFault::Syntax, reason(&value)),
         };
-        keep_or_refuse(field, fault, reason, faults)?;
+        keep_or_refuse(ie, fault, reason, faults)?;
     }
     Ok(value)
 }
 
 /// The error of a mandatory IE that is not decoded, from `octets` octets.
 #[cold]
-fn undecoded(field: &'static str, error: Error, octets: usize) -> Error {
+fn undecoded(ie: &'static crate::IeName, error: Error, octets: usize) -> Error {
     let fault = match error {
         Error::BufferTooShort if octets == 0 => IeFault::Missing,
         Error::BufferTooShort => IeFault::Truncated,
         _ => IeFault::Syntax,
     };
-    let (ie, reason) = (crate::common::IeName::of(field), None);
+    let reason = None;
     Error::InvalidMandatoryIe { ie, fault, reason }
 }
 
@@ -106,12 +106,12 @@ fn undecoded(field: &'static str, error: Error, octets: usize) -> Error {
 /// `faults`, or returns it without a list.
 #[cold]
 fn keep_or_refuse(
-    field: &'static str,
+    ie: &'static crate::IeName,
     fault: IeFault,
     reason: Option<String>,
     faults: crate::common::Faults<'_, '_>,
 ) -> Result<()> {
-    let (ie, reason) = (crate::common::IeName::of(field), reason.map(Box::new));
+    let reason = reason.map(Box::new);
     let error = Error::InvalidMandatoryIe { ie, fault, reason };
     match &mut faults.faults {
         Some(faults) => {
@@ -557,7 +557,7 @@ impl SenderFindings {
 /// Pair each retained IE with its recorded reason. Entries for known
 /// fields have no corresponding item in the raw list.
 pub(crate) fn ignored_ies(
-    body: Option<&dyn MessageBody>,
+    body: Option<&dyn AnyBody>,
 ) -> impl Iterator<Item = (UnknownIe<'_>, Option<IgnoredIeReason>)> {
     let mut reasons = body
         .into_iter()
@@ -572,9 +572,48 @@ pub(crate) fn ignored_ies(
         .map(move |ie| (ie, reasons.next().flatten()))
 }
 
+/// The error of an optional IE that is not in `body`, or that the decoder ignored.
+#[cold]
+pub(crate) fn missing(ie: &'static crate::IeName, ieis: &[u8], body: &dyn AnyBody) -> Missing {
+    let ignored = ignored_ies(Some(body)).find(|(kept, _)| ieis.contains(&kept.table_iei()));
+    Missing {
+        ie,
+        ignored: ignored.and_then(|(_, reason)| reason),
+    }
+}
+
+/// The error of the method of an optional IE: the message does not have the IE.
+///
+/// ```
+/// use oxirush_nas::nas_5gs::{Message, RegistrationReject};
+///
+/// let reject = Message::decode(&[0x7e, 0x00, 0x44, 0x16])?;
+/// let error = reject.body::<RegistrationReject>()?.eap_message().unwrap_err();
+/// assert_eq!(error.to_string(), "missing eap-message in RegistrationReject");
+/// # Ok::<(), oxirush_nas::Error>(())
+/// ```
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Missing {
+    /// The IE and its message.
+    pub ie: &'static crate::IeName,
+    /// Why the decoder ignored the IE, or `None` if it is absent.
+    ///
+    /// The octets of an ignored IE are in the `unknown_ies` of the message.
+    pub ignored: Option<IgnoredIeReason>,
+}
+
+impl core::fmt::Display for Missing {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        let what = self.ignored.map_or("missing", IgnoredIeReason::name);
+        write!(f, "{what} {} in {}", self.ie, self.ie.message)
+    }
+}
+
+impl core::error::Error for Missing {}
+
 /// What the message enums use of every message struct, so that each enum
 /// lists its variants once. `nas_message!` implements it.
-pub(crate) trait MessageBody: crate::common::Encode + crate::common::Validate {
+pub(crate) trait AnyBody: crate::common::Encode + crate::common::Validate {
     /// Writes the text of the message. `carried` says whether a container
     /// carries the message.
     fn show(&self, f: &mut core::fmt::Formatter<'_>, carried: bool) -> core::fmt::Result;
@@ -755,9 +794,13 @@ macro_rules! nas_message {
 
             /// Creates the message from its mandatory IEs, in the order of the
             /// message table.
-            pub fn new( $($mfield: $mtype),* ) -> Self {
+            ///
+            /// An IE is a value of its type, or of a type that converts into it, such as the
+            /// value of a cause. No value is refused: [`check()`](Self::check) reports a number
+            /// that does not fit into its IE.
+            pub fn new( $($mfield: impl Into<$mtype>),* ) -> Self {
                 Self {
-                    $( $mfield, )*
+                    $( $mfield: $mfield.into(), )*
                     $( $ofield: None, )*
                     unknown_ies: UnknownIes::new(),
                     optional_ie_order: crate::common::IeOrder::new(),
@@ -768,28 +811,39 @@ macro_rules! nas_message {
             pastey::paste! {
                 $(
                     #[doc = concat!("Sets the mandatory IE `", stringify!($mfield), "`.")]
-                    pub fn [< set_ $mfield >](&mut self, value: $mtype) -> &mut Self {
-                        self.$mfield = value;
+                    pub fn [< set_ $mfield >](&mut self, value: impl Into<$mtype>) -> &mut Self {
+                        self.$mfield = value.into();
                         self
                     }
 
                     #[doc = concat!("Returns the message with the mandatory IE `", stringify!($mfield), "` set.")]
-                    pub fn [< with_ $mfield >](mut self, value: $mtype) -> Self {
-                        self.$mfield = value;
+                    pub fn [< with_ $mfield >](mut self, value: impl Into<$mtype>) -> Self {
+                        self.$mfield = value.into();
                         self
                     }
                 )*
 
                 $(
+                    #[doc = concat!("Returns the optional IE `", stringify!($ofield), "`, or [`Missing`](crate::Missing).")]
+                    pub fn $ofield(&self) -> core::result::Result<&$otype, crate::Missing> {
+                        self.$ofield.as_ref().ok_or_else(|| {
+                            let ie = &crate::IeName {
+                                message: stringify!($name),
+                                field: stringify!($ofield),
+                            };
+                            crate::common::missing(ie, &[$($iei),+], self)
+                        })
+                    }
+
                     #[doc = concat!("Sets the optional IE `", stringify!($ofield), "`.")]
-                    pub fn [< set_ $ofield >](&mut self, value: $otype) -> &mut Self {
-                        self.$ofield = Some(value);
+                    pub fn [< set_ $ofield >](&mut self, value: impl Into<$otype>) -> &mut Self {
+                        self.$ofield = Some(value.into());
                         self
                     }
 
                     #[doc = concat!("Returns the message with the optional IE `", stringify!($ofield), "` set.")]
-                    pub fn [< with_ $ofield >](mut self, value: $otype) -> Self {
-                        self.$ofield = Some(value);
+                    pub fn [< with_ $ofield >](mut self, value: impl Into<$otype>) -> Self {
+                        self.$ofield = Some(value.into());
                         self
                     }
 
@@ -927,24 +981,27 @@ macro_rules! nas_message {
             pub(crate) fn decode_incomplete<'i, M: oxirush_utils::fields::MakeOctets<'i, 'a>>(
                 buffer: &mut &'i [u8],
                 faults: crate::common::Faults<'_, '_>,
-            ) -> Option<(Self, Vec<crate::common::IeName>)> {
+            ) -> Option<(Self, Vec<crate::IeName>)> {
                 #[allow(unused_imports)]
                 use crate::common::Reader;
                 let mut missing = Vec::new();
                 $(
                     let $mfield = match missing.is_empty() {
-                        true => match nas_message!(@mandatory buffer, faults, $mfield, $mtype,
+                        true => match nas_message!(@mandatory buffer, faults, $name, $mfield, $mtype,
                             [$($mattr)?], [$($mmin)?])
                         {
                             Ok(value) => value,
                             Err(Error::InvalidMandatoryIe { ie, fault: crate::common::IeFault::Missing, .. }) => {
-                                missing.push(ie);
+                                missing.push(*ie);
                                 <$mtype>::blank()
                             }
                             Err(_) => return None,
                         },
                         false => {
-                            missing.push(crate::common::IeName::of(stringify!($mfield)));
+                            missing.push(crate::IeName {
+                                message: stringify!($name),
+                                field: stringify!($mfield),
+                            });
                             <$mtype>::blank()
                         }
                     };
@@ -956,7 +1013,7 @@ macro_rules! nas_message {
             }
         }
 
-        impl crate::common::MessageBody for $name<'_> {
+        impl crate::common::AnyBody for $name<'_> {
             fn show(&self, f: &mut core::fmt::Formatter<'_>, carried: bool) -> core::fmt::Result {
                 f.write_str(stringify!($name))?;
                 #[allow(unused_mut)]
@@ -1126,7 +1183,7 @@ macro_rules! nas_message {
         /// IEIs: `ignored: [0x5e malformed, 0x6a unknown]`.
         impl core::fmt::Display for $name<'_> {
             fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-                crate::common::MessageBody::show(self, f, false)
+                crate::common::AnyBody::show(self, f, false)
             }
         }
 
@@ -1202,7 +1259,7 @@ macro_rules! nas_message {
                 #[allow(unused_imports)]
                 use crate::common::Reader;
                 $(
-                    let $mfield = nas_message!(@mandatory buffer, faults, $mfield, $mtype,
+                    let $mfield = nas_message!(@mandatory buffer, faults, $name, $mfield, $mtype,
                         [$($mattr)?], [$($mmin)?])?;
                 )*
                 Ok(Self::new( $($mfield),* ))
@@ -1279,11 +1336,14 @@ macro_rules! nas_message {
 
     // A mandatory IE from the front of the buffer, as `decode_mandatory_ie`
     // reads it: the attribute of its half octet and its least length, if any.
-    (@mandatory $buffer:ident, $faults:ident, $mfield:ident, $mtype:ty,
+    (@mandatory $buffer:ident, $faults:ident, $name:ident, $mfield:ident, $mtype:ty,
         [$($mattr:ident)?], [$($mmin:expr)?]) => {
         crate::common::decode_mandatory_ie(
             $buffer,
-            stringify!($mfield),
+            &crate::IeName {
+                message: stringify!($name),
+                field: stringify!($mfield),
+            },
             nas_message!(@min $($mmin)?),
             |buffer| Ok(nas_message!(@decode_mand buffer, $mtype $(, $mattr)?)),
             |value: &$mtype| nas_message!(@receivable value, $mfield),
@@ -1457,14 +1517,16 @@ macro_rules! nas_message_empty {
 ///
 /// The macro writes the enum of the messages, each in a box, and the enum of
 /// the types, with `Unknown` for another code. It also writes the conversions
-/// between them and the function that decodes the struct of a type.
+/// between them, the function that decodes the struct of a type, and
+/// [`MessageBody`](crate::MessageBody) for each struct: `of Message::Gmm` is the variant that
+/// has the enum after its header.
 ///
 /// A type that several messages share follows the table: its code, the function
 /// that decodes one of its messages, and those messages.
 macro_rules! nas_messages {
     (
         $(#[$message_meta:meta])*
-        $vis:vis enum $message:ident;
+        $vis:vis enum $message:ident of $pdu:ident::$sublayer:ident;
         $(#[$type_meta:meta])*
         $type_vis:vis enum $kind:ident;
         {
@@ -1569,10 +1631,55 @@ macro_rules! nas_messages {
             }
         )+)*
 
+        $(
+            impl<'a> $crate::MessageBody for $body<'a> {
+                type Message = $pdu<'a>;
+                type MessageType = $kind;
+                const MESSAGE_TYPE: $kind = $kind::$variant;
+                const NAME: &'static str = stringify!($body);
+
+                fn __of(message: &Self::Message) -> Option<&Self> {
+                    match message {
+                        $pdu::$sublayer(_, $message::$variant(body)) => Some(body),
+                        _ => None,
+                    }
+                }
+
+                fn __of_mut(message: &mut Self::Message) -> Option<&mut Self> {
+                    match message {
+                        $pdu::$sublayer(_, $message::$variant(body)) => Some(body),
+                        _ => None,
+                    }
+                }
+            }
+        )+
+        $($(
+            impl<'a> $crate::MessageBody for $sbody<'a> {
+                type Message = $pdu<'a>;
+                type MessageType = $kind;
+                const MESSAGE_TYPE: $kind = $kind::$shared;
+                const NAME: &'static str = stringify!($sbody);
+
+                fn __of(message: &Self::Message) -> Option<&Self> {
+                    match message {
+                        $pdu::$sublayer(_, $message::$svariant(body)) => Some(body),
+                        _ => None,
+                    }
+                }
+
+                fn __of_mut(message: &mut Self::Message) -> Option<&mut Self> {
+                    match message {
+                        $pdu::$sublayer(_, $message::$svariant(body)) => Some(body),
+                        _ => None,
+                    }
+                }
+            }
+        )+)*
+
         /// Formats the message: its name and its IEs.
         impl core::fmt::Display for $message<'_> {
             fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-                self.body().show(f, false)
+                self.any_body().show(f, false)
             }
         }
 
@@ -1599,12 +1706,20 @@ macro_rules! nas_messages {
             #[cfg(feature = "tree")]
             pub fn present_ies(&self) -> Vec<&'static str> {
                 let mut names = Vec::new();
-                self.body().present(&mut |name| names.push(name));
+                self.any_body().present(&mut |name| names.push(name));
                 names
             }
 
+            /// The name of the struct of the message.
+            pub(crate) fn name(&self) -> &'static str {
+                match self {
+                    $(Self::$variant(_) => stringify!($body),)+
+                    $($(Self::$svariant(_) => stringify!($sbody),)+)*
+                }
+            }
+
             /// The message struct of the variant.
-            pub(crate) fn body(&self) -> &dyn $crate::common::MessageBody {
+            pub(crate) fn any_body(&self) -> &dyn $crate::common::AnyBody {
                 match self {
                     $(Self::$variant(message) => &**message,)+
                     $($(Self::$svariant(message) => &**message,)+)*
@@ -1678,7 +1793,7 @@ macro_rules! nas_messages {
 
             /// The message struct of the variant, to change it.
             #[cfg(feature = "tree")]
-            pub(crate) fn body_mut(&mut self) -> &mut dyn $crate::common::MessageBody {
+            pub(crate) fn any_body_mut(&mut self) -> &mut dyn $crate::common::AnyBody {
                 match self {
                     $(Self::$variant(message) => &mut **message,)+
                     $($(Self::$svariant(message) => &mut **message,)+)*
@@ -1727,4 +1842,46 @@ macro_rules! nas_messages {
     };
 }
 
-pub(crate) use {nas_message, nas_message_empty, nas_message_impl_default, nas_messages};
+/// The methods of `Message` that return the struct of a message by its type. `body_name()` of
+/// `Message` is what an error calls the message.
+macro_rules! body_methods {
+    ($(#[$example:meta])*) => {
+        /// Returns the body of the message, if it is a `T`.
+        ///
+        $(#[$example])*
+        ///
+        /// # Errors
+        ///
+        /// It is another message. A message with a security header is one too. To read it
+        /// without a check of its MAC, call [`innermost`](Self::innermost) first.
+        pub fn body<T>(&self) -> core::result::Result<&T, $crate::WrongMessage>
+        where
+            T: $crate::MessageBody<Message = Self>,
+        {
+            T::__of(self).ok_or($crate::WrongMessage {
+                expected: T::NAME,
+                found: Some(self.body_name()),
+            })
+        }
+
+        /// Returns the body of the message, if it is a `T`, to change it.
+        ///
+        /// # Errors
+        ///
+        /// The same as for [`body`](Self::body).
+        pub fn body_mut<T>(&mut self) -> core::result::Result<&mut T, $crate::WrongMessage>
+        where
+            T: $crate::MessageBody<Message = Self>,
+        {
+            let found = Some(self.body_name());
+            T::__of_mut(self).ok_or($crate::WrongMessage {
+                expected: T::NAME,
+                found,
+            })
+        }
+    };
+}
+
+pub(crate) use {
+    body_methods, nas_message, nas_message_empty, nas_message_impl_default, nas_messages,
+};

@@ -7,7 +7,7 @@
 #![cfg(feature = "tree")]
 
 use oxirush_nas::tree::Takes;
-use oxirush_nas::{DecodeOptions, Direction, nas_5gs, nas_eps};
+use oxirush_nas::{DecodeOptions, Direction, nas_5gs, nas_eps, tree};
 
 /// Each message of the fixtures: its name, its system and direction, and its
 /// octets.
@@ -288,4 +288,50 @@ fn a_flag_that_a_tree_does_not_write_is_not_set() {
     .unwrap_err()
     .to_string();
     assert!(error.contains("the E bit and parameters"), "{error}");
+}
+
+/// Each path of the trees of the fixtures of a system passes `check_path`, and
+/// a value that has names there has one of them, or a number.
+macro_rules! paths_of_the_fixtures {
+    ($system:ident, $fixtures:literal) => {
+        let lines = include_str!($fixtures).lines();
+        let mut names = 0;
+        for line in lines.filter(|line| !line.starts_with('#')) {
+            let (name, octets) = line.split_once('\t').unwrap();
+            let octets = hex::decode(octets).unwrap();
+            let message = $system::Message::decode(&octets).unwrap();
+            let tree = message.to_tree();
+            let kind = tree["message-type"].as_str().unwrap();
+            for (path, value) in oxirush_nas::paths::paths(&tree) {
+                let checked = $system::check_path(kind, &path);
+                assert!(checked.is_ok(), "{name}: {checked:?}");
+                let possible = $system::enumerated_at(kind, &path).unwrap();
+                if let (Some(possible), Some(value)) = (possible, value.as_str()) {
+                    assert!(possible.contains(&value), "{name}: {value} at {path}");
+                    names += 1;
+                }
+            }
+        }
+        assert!(names > 50, "{names}");
+    };
+}
+
+#[test]
+fn the_paths_of_a_message_pass_check_path() {
+    paths_of_the_fixtures!(nas_5gs, "fixtures/nas-5gs.tsv");
+    paths_of_the_fixtures!(nas_eps, "fixtures/nas-eps.tsv");
+}
+
+#[test]
+fn check_path_names_what_a_message_cannot_have() {
+    let fault = |checked: Result<(), tree::Error>| checked.unwrap_err().to_string();
+    assert_eq!(
+        fault(nas_5gs::check_path("RegistrationReject", "/nas/eps-qos")),
+        "a message `RegistrationReject` has no IE `eps-qos` at /nas/eps-qos"
+    );
+    assert!(nas_5gs::check_path("attach-accept", "/nas/guti").is_err());
+    nas_eps::check_path("attach-accept", "/nas/guti").unwrap();
+    // The message of a container is not checked
+    let inner = "/nas/esm-message-container/nas/eps-qos";
+    nas_eps::check_path("AttachAccept", inner).unwrap();
 }

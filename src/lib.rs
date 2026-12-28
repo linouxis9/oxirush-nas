@@ -66,7 +66,7 @@
 //!
 //!     // Build the answer: REGISTRATION REJECT, cause #22, T3346 of ten minutes.
 //!     // `new()` takes the mandatory IEs, `with_*()` adds the others
-//!     let cause = GmmCause::from_cause(GmmCauseValue::Congestion);
+//!     let cause = GmmCause::from(GmmCauseValue::Congestion);
 //!     let t3346 = GprsTimer2::from_seconds(600)?;
 //!     let reject = RegistrationReject::new(cause).with_t3346_value(t3346);
 //!     let answer = Message::new_5gmm(reject);
@@ -109,19 +109,18 @@
 //! use oxirush_nas::nas_5gs::*;
 //!
 //! // A 5G-GUTI, two tracking areas of one PLMN and two S-NSSAIs
-//! let plmn = Plmn::new("208", "93").unwrap();
-//! let guti = Guti5g::new(plmn, 0xca, 0x3fe, 0, 0x1122_3344).unwrap();
+//! let plmn = Plmn::new("208", "93")?;
+//! let guti = Guti5g::new(plmn, 0xca, 0x3fe, 0, 0x1122_3344)?;
 //! let tacs = [1, 2];
 //! let slices = [SNssai::from_sst_sd(1, None), SNssai::from_sst_sd(1, Some([1, 2, 3]))];
 //!
 //! // REGISTRATION ACCEPT with them
-//! let result = RegistrationResult::from_result(RegistrationResultValue::ThreeGppAccess).unwrap();
-//! let accept = RegistrationAccept::new(result)
-//!     .with_fg_guti(MobileIdentity::from_guti(guti))
-//!     .with_tai_list(TrackingAreaIdentityList::from_plmn_tacs(&plmn, &tacs).unwrap())
-//!     .with_allowed_nssai(Nssai::from_snssais(&slices).unwrap());
+//! let accept = RegistrationAccept::new(RegistrationResultValue::ThreeGppAccess)
+//!     .with_fg_guti(guti)
+//!     .with_tai_list(TrackingAreaIdentityList::from_plmn_tacs(&plmn, &tacs)?)
+//!     .with_allowed_nssai(Nssai::from_snssais(&slices)?);
 //! let accept = Message::new_5gmm(accept);
-//! let octets = accept.encode().unwrap();
+//! let octets = accept.encode()?;
 //! assert_eq!(
 //!     hex::encode(&octets),
 //!     "7e0042010177000bf202f839caff8011223344540a0102f839000001000002150701010401010203"
@@ -136,15 +135,13 @@
 //! # );
 //!
 //! // The other end reads them
-//! let Message::Gmm(_, GmmMessage::RegistrationAccept(read)) =
-//!     Message::decode(&octets).unwrap()
-//! else {
-//!     unreachable!()
-//! };
-//! assert_eq!(read.fg_guti.unwrap().as_guti(), Some(guti));
-//! assert_eq!(read.tai_list.unwrap().entries()[0].tacs(), tacs);
-//! let slices = read.allowed_nssai.unwrap().parse_allowed();
+//! let received = Message::decode(&octets)?;
+//! let read = received.body::<RegistrationAccept>()?;
+//! assert_eq!(read.fg_guti()?.as_guti(), Some(guti));
+//! assert_eq!(read.tai_list()?.entries()[0].tacs(), tacs);
+//! let slices = read.allowed_nssai()?.parse_allowed();
 //! assert_eq!((slices[1].sst, slices[1].sd), (1, Some([1, 2, 3])));
+//! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 //!
 //! A getter returns the code that was received, and `Other` for a code without a
@@ -177,22 +174,23 @@
 //! // the network share after authentication, and the same algorithms
 //! let kamf = KAmf::new(&[0x11; 32]);
 //! let (nia, nea) = (Algorithm::Aes, Algorithm::Snow3g);
-//! let mut network = SecurityContext::from_fresh_kamf(&kamf, nia, nea).unwrap();
-//! let mut ue = SecurityContext::from_fresh_kamf(&kamf, nia, nea).unwrap();
+//! let mut network = SecurityContext::from_fresh_kamf(&kamf, nia, nea)?;
+//! let mut ue = SecurityContext::from_fresh_kamf(&kamf, nia, nea)?;
 //!
 //! // The network ciphers the 5GMM STATUS and then computes the MAC
 //! // over the sequence number and ciphertext.
-//! let status = Message::decode(&[0x7e, 0x00, 0x64, 0x16]).unwrap();
+//! let status = Message::decode(&[0x7e, 0x00, 0x64, 0x16])?;
 //! let header_type = SecurityHeaderType::IntegrityProtectedAndCiphered;
 //! let (downlink, access) = (Direction::Downlink, NasConnection::ThreeGpp);
-//! let octets = network.protect(&status, header_type, downlink, access).unwrap();
+//! let octets = network.protect(&status, header_type, downlink, access)?;
 //! assert_eq!(octets.len(), 7 + 4);
 //!
 //! // The UE checks the MAC, deciphers and decodes
 //! let received = ue.unprotect(&octets, downlink, access).map(|verified| verified.message);
 //! assert_eq!(Message::answer_to(&octets, &received, downlink), Answer::NoError);
-//! assert_eq!(received.unwrap(), status);
+//! assert_eq!(received?, status);
 //! # }
+//! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 //!
 //! # JSON
@@ -205,16 +203,17 @@
 //! use oxirush_nas::nas_5gs::Message;
 //! use oxirush_nas::tree;
 //!
-//! let octets = hex::decode("7e0044165f012a").unwrap();
-//! let reject = Message::decode(&octets).unwrap();
+//! let octets = hex::decode("7e0044165f012a")?;
+//! let reject = Message::decode(&octets)?;
 //! let tree = tree!({
 //!     "message-type": "registration-reject",
 //!     "5gmm-cause": "congestion",
 //!     "t3346-value": 600,
 //! });
 //! assert_eq!(reject.to_tree(), tree);
-//! assert_eq!(Message::from_tree(tree).unwrap(), reject);
+//! assert_eq!(Message::from_tree(tree)?, reject);
 //! # }
+//! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 //!
 #![cfg_attr(
@@ -352,7 +351,7 @@ struct Readme;
 // `nas_5gs::SecurityContext` and `nas_eps::SecurityContext`.
 pub use common::{
     Answer, Decode, DecodeOptions, Direction, Encode, Error, IeFault, IeName, IgnoredIeReason,
-    MAX_IE_VALUE_LENGTH, Octets, Result, Severity, UnknownIe, UnknownIes, UnknownIesIter,
+    MAX_IE_VALUE_LENGTH, Missing, Octets, Result, Severity, UnknownIe, UnknownIes, UnknownIesIter,
     ValidationError, ValueError, ValueFault,
 };
 #[cfg(feature = "security")]
@@ -366,6 +365,7 @@ pub use oxirush_security::SecurityError;
 // How a decoded value keeps its octets: borrowed or copied
 pub use oxirush_utils::fields::{Borrowing, Copying, IntoOwned, MakeOctets, OwnedOctets};
 pub use oxirush_utils::identity;
+pub use oxirush_utils::message::{MessageBody, WrongMessage};
 /// To read or edit a message by path, use the functions of [`paths`]. Their paths
 /// start with `/nas`.
 #[cfg(feature = "tree")]
@@ -376,6 +376,7 @@ pub use common::message_tree::{IeRow, Incomplete};
 
 #[cfg(test)]
 mod tests {
+    use crate::identity::Pti;
     use crate::nas_5gs::*;
 
     // Test container recursive decode
@@ -527,7 +528,7 @@ mod tests {
     #[test]
     fn test_registration_reject_accepts_legacy_forbidden_tai_ieis() {
         let mut encoded = Message::new_5gmm(
-            messages::RegistrationReject::new(GmmCause::from_cause(GmmCauseValue::IllegalUe))
+            messages::RegistrationReject::new(GmmCause::from(GmmCauseValue::IllegalUe))
                     .with_forbidden_tais_for_the_list_of_fgs_forbidden_tracking_areas_for_roaming(
                         TrackingAreaIdentityList::new(vec![0x00, 0x02, 0xf8, 0x39, 0, 0, 1]),
                     )
@@ -593,7 +594,7 @@ mod tests {
     #[test]
     fn test_service_reject_accepts_legacy_forbidden_tai_ieis() {
         let mut encoded = Message::new_5gmm(
-            messages::ServiceReject::new(GmmCause::from_cause(GmmCauseValue::IllegalUe))
+            messages::ServiceReject::new(GmmCause::from(GmmCauseValue::IllegalUe))
                     .with_forbidden_tais_for_the_list_of_fgs_forbidden_tracking_areas_for_roaming(
                         TrackingAreaIdentityList::new(vec![0x00, 0x02, 0xf8, 0x39, 0, 0, 1]),
                     )
@@ -632,9 +633,9 @@ mod tests {
     #[test]
     fn test_encode_decode_identity_request() {
         // Build an IdentityRequest for SUCI
-        let msg = Message::new_5gmm(messages::IdentityRequest::new(
-            IdentityType::from_identity_type(MobileIdentityType5gs::Suci).unwrap(),
-        ));
+        let msg = Message::new_5gmm(messages::IdentityRequest::new(IdentityType::from(
+            MobileIdentityType5gs::Suci,
+        )));
         let encoded = msg.encode().unwrap();
         let decoded = Message::decode(&encoded).unwrap();
         let re_encoded = decoded.encode().unwrap();
@@ -643,7 +644,7 @@ mod tests {
 
     #[test]
     fn test_encode_decode_registration_reject() {
-        let msg = Message::new_5gmm(messages::RegistrationReject::new(GmmCause::from_cause(
+        let msg = Message::new_5gmm(messages::RegistrationReject::new(GmmCause::from(
             GmmCauseValue::IllegalUe,
         )));
         let encoded = msg.encode().unwrap();
@@ -655,7 +656,7 @@ mod tests {
     #[test]
     fn test_encode_decode_auth_failure() {
         let msg = Message::new_5gmm(
-            messages::AuthenticationFailure::new(GmmCause::from_cause(GmmCauseValue::SynchFailure))
+            messages::AuthenticationFailure::new(GmmCause::from(GmmCauseValue::SynchFailure))
                 .with_authentication_failure_parameter(AuthenticationFailureParameter::new(
                     vec![0x01; 14],
                 )),
@@ -671,7 +672,7 @@ mod tests {
         let msg = Message::new_5gmm(messages::DeregistrationRequestUeOriginating::new(
             DeRegistrationType::new(0x09), // switch_off=1, 3GPP access
             KeySetIdentifier::new(0),
-            MobileIdentity::from_guti(
+            MobileIdentity::from(
                 Guti5g::new(
                     Plmn::from_digits([2, 0, 8], &[9, 3]).unwrap(),
                     0x02,
@@ -692,13 +693,10 @@ mod tests {
     fn test_message_protect_rejects_plain_5gsm_inner_message() {
         let inner = Message::new_5gsm(
             messages::PduSessionEstablishmentRequest::new(
-                IntegrityProtectionMaximumDataRate::from_rates(
-                    MaxDataRate::FullRate,
-                    MaxDataRate::FullRate,
-                ),
+                IntegrityProtectionMaximumDataRate::default(),
             ),
-            1,
-            1,
+            PduSessionId(1),
+            Pti(1),
         );
 
         assert!(Message::protect(inner, SecurityHeaderType::IntegrityProtected, 0, 0).is_err());
@@ -708,13 +706,10 @@ mod tests {
     fn test_security_protected_plain_5gsm_is_reported_by_validation() {
         let inner = Message::new_5gsm(
             messages::PduSessionEstablishmentRequest::new(
-                IntegrityProtectionMaximumDataRate::from_rates(
-                    MaxDataRate::FullRate,
-                    MaxDataRate::FullRate,
-                ),
+                IntegrityProtectionMaximumDataRate::default(),
             ),
-            1,
-            1,
+            PduSessionId(1),
+            Pti(1),
         )
         .encode()
         .unwrap();

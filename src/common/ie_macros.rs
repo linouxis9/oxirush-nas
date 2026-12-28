@@ -385,6 +385,24 @@ macro_rules! nas_ie_flags {
     };
 }
 
+/// `Default` for an IE of flags: each bit of its octet is zero.
+macro_rules! no_flag {
+    ($(#[$doc:meta])* $name:ident) => {
+        crate::common::no_flag!(@default [$(#[$doc])*] $name, 0);
+    };
+    ($(#[$doc:meta])* $name:ident<'_>) => {
+        crate::common::no_flag!(@default [$(#[$doc])*] $name<'_>, [0]);
+    };
+    (@default [$($doc:tt)*] $name:ty, $value:expr) => {
+        impl Default for $name {
+            $($doc)*
+            fn default() -> Self {
+                Self::new($value)
+            }
+        }
+    };
+}
+
 /// Whether `encode_into` takes an IE: a value that its format has no length
 /// for is an error there.
 pub(crate) trait Encodes {
@@ -402,4 +420,5 @@ pub(crate) trait IeFormat {
 
 pub(crate) use {
     nas_ie_flags, nas_ie_lv, nas_ie_lve, nas_ie_struct, nas_ie_v, nas_ie_v_fixed, nas_ie_v_u16,
+    no_flag,
 };

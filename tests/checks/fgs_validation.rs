@@ -3,6 +3,7 @@
 //! takes or ignores.
 
 use oxirush_nas::ValidationError;
+use oxirush_nas::identity::{PduSessionId, Pti};
 use oxirush_nas::nas_5gs::*;
 
 /// Whether a finding names `field`.
@@ -130,13 +131,19 @@ fn the_inner_message_of_an_envelope_is_a_plain_5gmm_message() {
 fn a_5gsm_message_has_a_pdu_session_identity_of_1_to_15_and_a_pti_for_a_ue_request() {
     // §9.4: PDU session identity values 1 to 15; §9.6: the PTI of a request
     // of the UE is assigned, and 255 is reserved
-    let release = |psi, pti| Message::new_5gsm(PduSessionReleaseRequest::new(), psi, pti).check();
+    let release = |psi, pti| {
+        Message::new_5gsm(PduSessionReleaseRequest::new(), PduSessionId(psi), Pti(pti)).check()
+    };
     assert!(release(15, 1).is_empty(), "{:?}", release(15, 1));
     assert!(names(&release(0, 1), "pdu_session_identity"));
     assert!(names(&release(16, 1), "pdu_session_identity"));
     assert!(names(&release(5, 0), "procedure_transaction_identity"));
     assert!(names(&release(5, 255), "procedure_transaction_identity"));
-    let command = Message::new_5gsm(PduSessionReleaseCommand::new(GsmCause::new(36)), 5, 0);
+    let command = Message::new_5gsm(
+        PduSessionReleaseCommand::new(GsmCause::new(36)),
+        PduSessionId(5),
+        Pti(0),
+    );
     assert!(!names(&command.check(), "procedure_transaction_identity"));
 }
 
@@ -330,11 +337,11 @@ fn a_transport_has_a_pdu_session_identity_that_is_assigned() {
     // §9.11.3.41 and TS 24.007 table 11.2.3.1b.1: 1 to 15
     for (identity, assigned) in [(0, false), (1, true), (15, true), (16, false), (255, false)] {
         let transport = UlNasTransport::new(
-            PayloadContainerType::from_kind(PayloadContainerKind::N1SmInformation).unwrap(),
-            PayloadContainer::new(vec![0x2e, 5, 1, 0xd4]),
+            PayloadContainerType::from(PayloadContainerKind::N1SmInformation),
+            PayloadContainer::new(vec![0x2e, identity, 1, 0xd4]),
         )
-        .with_pdu_session_id(PduSessionIdentity2::from_pdu_session_id(identity))
-        .with_old_pdu_session_id(PduSessionIdentity2::from_pdu_session_id(identity));
+        .with_pdu_session_id(PduSessionId(identity))
+        .with_old_pdu_session_id(PduSessionId(identity));
         for field in ["pdu_session_id", "old_pdu_session_id"] {
             assert_eq!(names(&transport.check(), field), !assigned, "{identity}");
         }
@@ -421,13 +428,13 @@ fn a_service_level_aa_container_of_an_authentication_message_has_three_octets_at
     // §8.3.17 and §8.3.18, SERVICE-LEVEL AUTHENTICATION COMMAND and COMPLETE: the
     // service-level-AA container is a type 6 IE of 5 octets at least
     let field = "service_level_aa_container";
-    let short = "expected at least 3 octets";
+    let short = "expected 5 to 65538 octets in the message";
     let container = ServiceLevelAaContainer::new(vec![0x10, 0x02, 0x00, 0x01]);
     let command = ServiceLevelAuthenticationCommand::new(container.clone()).check();
     assert!(!says(&command, field, short), "{command:?}");
     let complete = ServiceLevelAuthenticationComplete::new(container).check();
     assert!(!says(&complete, field, short), "{complete:?}");
-    let two = ServiceLevelAaContainer::new(vec![0x10, 0x00]);
+    let two = ServiceLevelAaContainer::new(vec![0x81, 0x91]);
     assert!(says(
         &ServiceLevelAuthenticationCommand::new(two.clone()).check(),
         field,
@@ -538,7 +545,9 @@ macro_rules! taken {
     (Gsm $variant:ident, $message:expr, $field:ident, $value:expr) => {{
         let mut message = $message;
         message.$field = Some($value);
-        let octets = Message::new_5gsm(message, 5, 1).encode().unwrap();
+        let octets = Message::new_5gsm(message, PduSessionId(5), Pti(1))
+            .encode()
+            .unwrap();
         match Message::decode(&octets).unwrap() {
             Message::Gsm(_, GsmMessage::$variant(message)) => message.$field.is_some(),
             other => panic!("{other:?}"),
@@ -589,7 +598,7 @@ fn a_receiver_ignores_an_optional_list_that_it_cannot_read() {
     assert!(
         ReceivedMbsContainer::new(received.clone())
             .try_sessions()
-            .is_none()
+            .is_err()
     );
     assert!(
         !taken!(Gsm PduSessionModificationCommand, PduSessionModificationCommand::new(), received_mbs_container, ReceivedMbsContainer::new(received))
@@ -598,7 +607,7 @@ fn a_receiver_ignores_an_optional_list_that_it_cannot_read() {
     assert!(
         RequestedMbsContainer::new(requested.clone())
             .try_sessions()
-            .is_none()
+            .is_err()
     );
     assert!(
         !taken!(Gsm PduSessionModificationRequest, PduSessionModificationRequest::new(), requested_mbs_container, RequestedMbsContainer::new(requested))
@@ -648,11 +657,11 @@ fn a_receiver_takes_the_mapped_nssai_and_the_n3qai_that_it_reads() {
     let mapped = MappedNssai::from_snssais(&[SNssai::new(vec![1])]).unwrap();
     assert!(taken!(Gmm RegistrationRequest, request(), requested_mapped_nssai, mapped));
     let overrun = MappedNssai::new(vec![0x05, 0x01]);
-    assert!(overrun.try_parse_all().is_none());
+    assert!(overrun.try_parse_all().is_err());
     assert!(!taken!(Gmm RegistrationRequest, request(), requested_mapped_nssai, overrun));
     // §9.11.4.36: two N3QAI entries of one QFI and no parameter
     let n3qai = N3Qai::new(vec![1, 1, 0, 1, 2, 0]);
-    assert!(n3qai.try_entries().is_some());
+    assert!(n3qai.try_entries().is_ok());
     assert!(
         taken!(Gsm PduSessionModificationCommand, PduSessionModificationCommand::new(), n3_qai, n3qai)
     );

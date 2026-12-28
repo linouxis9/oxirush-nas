@@ -23,11 +23,12 @@
 //! use oxirush_nas::nas_5gs::Message;
 //!
 //! // 5GMM STATUS, cause #22
-//! let status = Message::decode(&[0x7e, 0x00, 0x64, 0x16]).unwrap();
+//! let status = Message::decode(&[0x7e, 0x00, 0x64, 0x16])?;
 //! assert_eq!(
 //!     status.to_tree().to_string(),
 //!     r#"{"message-type":"5gmm-status","5gmm-cause":"congestion"}"#
 //! );
+//! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 //!
 //! - [`to_tree()`] returns the tree of a message.
@@ -60,18 +61,16 @@
 //!     "message-type": "registration-reject",
 //!     "5gmm-cause": "congestion",
 //!     "t3346-value": 600,
-//! }))
-//! .unwrap();
-//! assert_eq!(hex::encode(reject.encode().unwrap()), "7e0044165f012a");
+//! }))?;
+//! assert_eq!(hex::encode(reject.encode()?), "7e0044165f012a");
 //!
 //! // A 5GSM message writes the fields of its header that its type does not decide
 //! let complete = Message::from_tree(tree!({
 //!     "message-type": "pdu-session-release-complete",
 //!     "pdu-session-identity": 5,
 //!     "procedure-transaction-identity": 1,
-//! }))
-//! .unwrap();
-//! assert_eq!(hex::encode(complete.encode().unwrap()), "2e0501d4");
+//! }))?;
+//! assert_eq!(hex::encode(complete.encode()?), "2e0501d4");
 //!
 //! // A mandatory IE that is left out is an error
 //! let tree = tree!({"message-type": "registration-reject"});
@@ -87,6 +86,7 @@
 //!     "cannot encode: invalid pdu-session-identity: expected 1 to 15, found 16 at \
 //!      /nas/pdu-session-status/1"
 //! );
+//! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 //!
 //! ## Send any octets
@@ -99,14 +99,14 @@
 //! use oxirush_nas::tree;
 //!
 //! // REGISTRATION REJECT: cause #22 and a T3346 value of ten minutes
-//! let bytes = hex::decode("7e0044165f012a").unwrap();
-//! let reject = Message::decode(&bytes).unwrap();
+//! let bytes = hex::decode("7e0044165f012a")?;
+//! let reject = Message::decode(&bytes)?;
 //!
 //! // A T3346 value of two octets, where the specification has one
 //! let mut tree = reject.to_tree();
 //! tree["t3346-value"] = tree!({"octets": "2a2b"});
-//! let edited = reject.with_tree(tree).unwrap();
-//! assert_eq!(hex::encode(edited.encode().unwrap()), "7e0044165f022a2b");
+//! let edited = reject.with_tree(tree)?;
+//! assert_eq!(hex::encode(edited.encode()?), "7e0044165f022a2b");
 //!
 //! // The 5GMM cause has no length: it is one octet
 //! let mut tree = reject.to_tree();
@@ -115,6 +115,7 @@
 //!     reject.with_tree(tree).unwrap_err().to_string(),
 //!     r#"cannot encode: expected one octet, found "ffff" at /nas/5gmm-cause/octets"#
 //! );
+//! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 //!
 //! ## Read the message in a container
@@ -124,8 +125,8 @@
 //! use oxirush_nas::tree;
 //!
 //! // ATTACH REQUEST with a PDN CONNECTIVITY REQUEST in its ESM message container
-//! let bytes = hex::decode("07410108298039000000001002e0e000040201d031").unwrap();
-//! let attach = Message::decode(&bytes).unwrap();
+//! let bytes = hex::decode("07410108298039000000001002e0e000040201d031")?;
+//! let attach = Message::decode(&bytes)?;
 //! assert_eq!(
 //!     attach.to_tree()["esm-message-container"],
 //!     tree!({
@@ -140,11 +141,12 @@
 //! // The value of the container is the tree of its message
 //! let mut tree = attach.to_tree();
 //! tree["esm-message-container"]["pdn-type"] = tree!("ipv6");
-//! let edited = attach.with_tree(tree).unwrap();
+//! let edited = attach.with_tree(tree)?;
 //! assert_eq!(
-//!     hex::encode(edited.encode().unwrap()),
+//!     hex::encode(edited.encode()?),
 //!     "07410108298039000000001002e0e000040201d021"
 //! );
+//! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 //!
 //! A payload container with several payloads is a list:
@@ -155,8 +157,8 @@
 //!
 //! // UL NAS TRANSPORT with one entry: a PDU SESSION ESTABLISHMENT REQUEST of
 //! // PDU session 5
-//! let bytes = hex::decode("7e00670f000e01000b111201052e0501c1ffff91").unwrap();
-//! let transport = Message::decode(&bytes).unwrap();
+//! let bytes = hex::decode("7e00670f000e01000b111201052e0501c1ffff91")?;
+//! let transport = Message::decode(&bytes)?;
 //! assert_eq!(
 //!     transport.to_tree()["payload-container"],
 //!     tree!({"entries": [{
@@ -171,6 +173,7 @@
 //!         },
 //!     }]})
 //! );
+//! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 //!
 //! ## Convert one IE
@@ -185,7 +188,7 @@
 //! use oxirush_nas::tree::Tree;
 //!
 //! // The NASC of an NGAP HANDOVER REQUEST from EPS
-//! let octets = hex::decode("0102030422290000").unwrap();
+//! let octets = hex::decode("0102030422290000")?;
 //! let nasc = S1ModeToN1ModeNasTransparentContainer::new(octets);
 //! assert_eq!(
 //!     nasc.to_tree(),
@@ -200,7 +203,7 @@
 //! // The container that its tree writes, with another NCC
 //! let mut fields = nasc.to_tree();
 //! fields["ncc"] = tree!(3);
-//! let written: S1ModeToN1ModeNasTransparentContainer = tree::from_value(&fields).unwrap();
+//! let written: S1ModeToN1ModeNasTransparentContainer = tree::from_value(&fields)?;
 //! assert_eq!(hex::encode(&written.value), "0102030422390000");
 //!
 //! // A container of a message is the tree of its message
@@ -209,6 +212,7 @@
 //!     container.to_tree(),
 //!     tree!({"message-type": "5gmm-status", "5gmm-cause": "congestion"})
 //! );
+//! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 //!
 //! ## Read the protocol configuration options
@@ -229,18 +233,17 @@
 //!         {"container": {"identifier": 0xc023, "contents": "01010010047573657206736563726574"}},
 //!         "dns-server-ipv4-address-request",
 //!     ],
-//! }))
-//! .unwrap();
+//! }))?;
 //! assert_eq!(
-//!     hex::encode(request.encode().unwrap()),
+//!     hex::encode(request.encode()?),
 //!     "0201d011271780c0231001010010047573657206736563726574000d00"
 //! );
 //!
 //! // The network answers in an ACTIVATE DEFAULT EPS BEARER CONTEXT REQUEST
 //! let bytes = hex::decode(
 //!     "5201c101090908696e7465726e657405010a000001271080c023050201000500000d0408080808"
-//! ).unwrap();
-//! let answer = Message::decode(&bytes).unwrap();
+//! )?;
+//! let answer = Message::decode(&bytes)?;
 //! assert_eq!(
 //!     answer.to_tree()["protocol-configuration-options"],
 //!     tree!([
@@ -248,6 +251,7 @@
 //!         {"dns-server-ipv4-address": "8.8.8.8"},
 //!     ])
 //! );
+//! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 //!
 //! ## Edit a list
@@ -256,8 +260,8 @@
 //! use oxirush_nas::{nas_5gs::Message, paths, tree};
 //!
 //! // REGISTRATION ACCEPT with an extended emergency number list: 112
-//! let bytes = hex::decode("7e004201017a0005000211f200").unwrap();
-//! let accept = Message::decode(&bytes).unwrap();
+//! let bytes = hex::decode("7e004201017a0005000211f200")?;
+//! let accept = Message::decode(&bytes)?;
 //! let mut tree = accept.to_tree();
 //! assert_eq!(
 //!     tree["extended-emergency-number-list"],
@@ -267,12 +271,13 @@
 //! // A number of the police is added at the end of the list
 //! let police = tree!({"digits": "17", "sub-services": "police"});
 //! let numbers = "/nas/extended-emergency-number-list/numbers/-";
-//! paths::insert(&mut tree, numbers, police).unwrap();
-//! let edited = accept.with_tree(tree).unwrap();
+//! paths::insert(&mut tree, numbers, police)?;
+//! let edited = accept.with_tree(tree)?;
 //! assert_eq!(
-//!     hex::encode(edited.encode().unwrap()),
+//!     hex::encode(edited.encode()?),
 //!     "7e004201017a000e000211f200017106f0373b3d2e03"
 //! );
+//! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 //!
 //! ## Edit a protected message
@@ -286,8 +291,8 @@
 //! use oxirush_nas::tree;
 //!
 //! // 5GMM STATUS under an integrity protected header
-//! let bytes = hex::decode("7e01e73b901b007e006416").unwrap();
-//! let protected = Message::decode(&bytes).unwrap();
+//! let bytes = hex::decode("7e01e73b901b007e006416")?;
+//! let protected = Message::decode(&bytes)?;
 //! assert_eq!(
 //!     protected.to_tree(),
 //!     tree!({
@@ -313,13 +318,14 @@
 //!
 //! // The tree writes the code of the edited message
 //! tree["security-header"]["message-authentication-code"] = tree!("0x01020304");
-//! let edited = protected.with_tree(tree).unwrap();
-//! assert_eq!(hex::encode(edited.encode().unwrap()), "7e0101020304007e006403");
+//! let edited = protected.with_tree(tree)?;
+//! assert_eq!(hex::encode(edited.encode()?), "7e0101020304007e006403");
 //!
 //! // A message that is ciphered has its octets
-//! let bytes = hex::decode("7e024b708bc300026ff75c").unwrap();
-//! let ciphered = Message::decode(&bytes).unwrap();
+//! let bytes = hex::decode("7e024b708bc300026ff75c")?;
+//! let ciphered = Message::decode(&bytes)?;
 //! assert_eq!(ciphered.to_tree()["ciphered-message"], tree!({"octets": "026ff75c"}));
+//! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 //!
 //! ## List every value of a message
@@ -328,8 +334,8 @@
 //! use oxirush_nas::{nas_5gs::Message, paths, tree};
 //!
 //! // REGISTRATION ACCEPT with a 5G-GUTI and an allowed NSSAI
-//! let bytes = hex::decode("7e0042010177000bf202f8390100421122334415020101").unwrap();
-//! let accept = Message::decode(&bytes).unwrap();
+//! let bytes = hex::decode("7e0042010177000bf202f8390100421122334415020101")?;
+//! let accept = Message::decode(&bytes)?;
 //! let tree = accept.to_tree();
 //!
 //! // Each value with the path that selects it
@@ -355,19 +361,20 @@
 //! );
 //!
 //! // A coded value by its name and an identity by its parts
-//! let select = |path| paths::select(&tree, path).unwrap();
-//! assert_eq!(select("/nas/message-type"), [&tree!("registration-accept")]);
-//! assert_eq!(select("/nas/5gs-registration-result/result"), [&tree!("3gpp-access")]);
-//! assert_eq!(select("/nas/5g-guti/guti/tmsi"), [&tree!(0x1122_3344)]);
+//! let select = |path| paths::select(&tree, path);
+//! assert_eq!(select("/nas/message-type")?, [&tree!("registration-accept")]);
+//! assert_eq!(select("/nas/5gs-registration-result/result")?, [&tree!("3gpp-access")]);
+//! assert_eq!(select("/nas/5g-guti/guti/tmsi")?, [&tree!(0x1122_3344)]);
 //!
 //! // A name in any case, and `*` for each entry of a list
-//! assert_eq!(select("/NAS/Allowed NSSAI/*/SST"), [&tree!(1)]);
+//! assert_eq!(select("/NAS/Allowed NSSAI/*/SST")?, [&tree!(1)]);
 //!
 //! // An optional IE that the message does not have selects nothing
-//! assert!(select("/nas/t3512-value").is_empty());
+//! assert!(select("/nas/t3512-value")?.is_empty());
 //!
 //! // A name that the message cannot have is an error
 //! assert!(paths::select(&tree, "/nas/t3512").is_err());
+//! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 //!
 //! # Paths
@@ -524,11 +531,12 @@
 //! [`from_tree()`]: crate::nas_5gs::Message::from_tree
 //! [`with_tree()`]: crate::nas_5gs::Message::with_tree
 
+use crate::common::readable::unknown;
 use crate::prelude::*;
 use alloc::rc::Rc;
 use oxirush_utils::tree::Value;
 use oxirush_utils::tree::{
-    self, Absent, Edit, Error, ErrorKind, Family, Key, Next, Place, Root, Step,
+    self, Absent, Edit, Error, ErrorKind, Family, Key, Next, Place, Root, Step, Takes,
 };
 
 /// The name after an IE that selects its octets.
@@ -734,8 +742,8 @@ fn can_have(kind: &str, name: &str) -> bool {
 /// use oxirush_nas::{nas_5gs::Message, paths, tree};
 ///
 /// // REGISTRATION ACCEPT with a 5G-GUTI and an allowed NSSAI
-/// let octets = hex::decode("7e0042010177000bf202f8390100421122334415020101").unwrap();
-/// let tree = Message::decode(&octets).unwrap().to_tree();
+/// let octets = hex::decode("7e0042010177000bf202f8390100421122334415020101")?;
+/// let tree = Message::decode(&octets)?.to_tree();
 /// assert_eq!(paths::select(&tree, "/nas/5g-guti/guti/plmn")?, [&tree!("208-93")]);
 /// let slices = tree::Path::new("/NAS/Allowed NSSAI/*/SST")?;
 /// assert_eq!(paths::select(&tree, &slices)?, [&tree!(1)]);
@@ -743,13 +751,119 @@ fn can_have(kind: &str, name: &str) -> bool {
 /// // An IE that the message does not have selects nothing, and one that it cannot have is an error
 /// assert!(paths::select(&tree, "/nas/t3512-value")?.is_empty());
 /// assert!(paths::select(&tree, "/nas/t3512").is_err());
-/// # Ok::<(), tree::Error>(())
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 pub fn select<'a>(
     tree: &'a Value,
     path: &(impl tree::AsPath + ?Sized),
 ) -> Result<Vec<&'a Value>, Error> {
     tree::select_in(&Trees::default(), tree, path)
+}
+
+/// The messages of a system that have one name, for `check_path`: the fields of
+/// the header, and the rows of the table of the message.
+pub(crate) type Tables = Vec<(&'static [&'static str], &'static [crate::IeRow])>;
+
+/// What the values at `path` take in a message `message`, which has `tables`.
+///
+/// It is empty for the path of the message itself.
+pub(crate) fn selectable(
+    tables: &Tables,
+    message: &str,
+    path: &str,
+) -> Result<Vec<&'static Takes>, Error> {
+    let refused =
+        |kind, part: &str, reason: String| Err(Error::new(kind, path, reason).with_member(part));
+    if tables.is_empty() {
+        let reason = format!("there is no message `{message}`");
+        return refused(ErrorKind::NoSuchMember, message, reason);
+    }
+    let parts = tree::segments(path)?;
+    let mut parts = parts.iter().map(String::as_str).peekable();
+    parts.next_if(|part| tree::same_name(part, "nas"));
+    let Some(ie) = parts.next() else {
+        return Ok(Vec::new());
+    };
+    let named = |name: &str| ie == "*" || tree::same_name(name, ie);
+    let mut places: Vec<&'static Takes> = Vec::new();
+    for (header, rows) in tables {
+        // A field of the header has no members
+        let fields = header.iter().filter(|name| named(name));
+        places.extend(fields.map(|_| &Takes::Text));
+        places.extend((rows.iter().filter(|row| named(row.name))).map(|row| row.takes));
+    }
+    if places.is_empty() {
+        let reason = format!("a message `{message}` has no IE `{ie}`");
+        return refused(ErrorKind::NoSuchMember, ie, reason);
+    }
+    // A message has the octets of each IE
+    let octets = |part: &&str| tree::same_name(part, OCTETS);
+    if places.iter().all(|place| place.member(OCTETS).is_none()) && parts.next_if(octets).is_some()
+    {
+        places = vec![&Takes::Octets(None)];
+    }
+    for part in parts {
+        let mut inside = Vec::new();
+        for place in &places {
+            below(place, part, &mut inside);
+        }
+        if inside.is_empty() {
+            let names: Vec<_> = places.iter().flat_map(|place| place.names()).collect();
+            return match names.is_empty() || places.iter().any(|place| is_list(place)) {
+                true => {
+                    let reason = format!("this value has no member {part:?}");
+                    refused(ErrorKind::Scalar, part, reason)
+                }
+                false => {
+                    let reason = unknown(part, &names, "member").reason().to_string();
+                    refused(ErrorKind::NoSuchMember, part, reason)
+                }
+            };
+        }
+        places = inside;
+    }
+    Ok(places)
+}
+
+/// Adds what `part` selects in a value that takes `takes` to `inside`.
+fn below(takes: &'static Takes, part: &str, inside: &mut Vec<&'static Takes>) {
+    match takes {
+        // The type of the message in a container is not known
+        Takes::Message => inside.push(takes),
+        Takes::OneOf(forms) => forms.iter().for_each(|form| below(form, part, inside)),
+        Takes::List(entry) if part == "*" || part == "-" || tree::position(part).is_some() => {
+            inside.push(entry);
+        }
+        Takes::Members(_, members) => {
+            let named = |name: &str| part == "*" || tree::same_name(name, part);
+            let members = members.iter().filter(|(name, _)| named(name));
+            inside.extend(members.map(|(_, takes)| *takes));
+        }
+        _ => {}
+    }
+}
+
+fn is_list(takes: &Takes) -> bool {
+    match takes {
+        Takes::List(_) => true,
+        Takes::OneOf(forms) => forms.iter().any(|form| is_list(form)),
+        _ => false,
+    }
+}
+
+/// The names that a value can have which takes one of `places`, if they are the
+/// same for each.
+pub(crate) fn enumerated(places: &[&'static Takes]) -> Option<&'static [&'static str]> {
+    fn names_of(place: &Takes) -> Option<&'static [&'static str]> {
+        match place {
+            Takes::Named(names) => Some(names),
+            Takes::OneOf(forms) => forms.iter().find_map(|form| names_of(form)),
+            _ => None,
+        }
+    }
+    let mut names = places.iter().map(|place| names_of(place));
+    let first = names.next()??;
+    names.all(|other| other == Some(first)).then_some(first)
 }
 
 /// Returns every value of the tree of a message, with its path.
@@ -777,12 +891,12 @@ pub fn paths(tree: &Value) -> Vec<(String, Value)> {
 /// use oxirush_nas::{nas_5gs::Message, paths, tree};
 ///
 /// // 5GMM STATUS, cause #22 "congestion"
-/// let status = Message::decode(&[0x7e, 0x00, 0x64, 0x16]).unwrap();
+/// let status = Message::decode(&[0x7e, 0x00, 0x64, 0x16])?;
 /// let mut tree = status.to_tree();
 /// paths::set(&mut tree, "/nas/5gmm-cause", tree!("illegal-ue"))?;
-/// let edited = status.with_tree(tree).unwrap();
-/// assert_eq!(edited.encode().unwrap(), [0x7e, 0x00, 0x64, 0x03]);
-/// # Ok::<(), tree::Error>(())
+/// let edited = status.with_tree(tree)?;
+/// assert_eq!(edited.encode()?, [0x7e, 0x00, 0x64, 0x03]);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 pub fn set(
     tree: &mut Value,

@@ -21,7 +21,7 @@
 //! are computed without this crate, by the program beside them.
 #![cfg(feature = "security")]
 
-use oxirush_nas::identity::Algorithm;
+use oxirush_nas::identity::{Algorithm, PduSessionId};
 use oxirush_nas::nas_5gs::*;
 
 use oxirush_nas::nas_eps as e;
@@ -264,7 +264,7 @@ fn the_cleartext_ies_are_those_of_the_clause() {
         KeySetIdentifier::new(0),
     )
     .with_ciot_small_data_container(small)
-    .with_pdu_session_status(PduSessionStatus::from_sessions(&[5]).unwrap());
+    .with_pdu_session_status(PduSessionStatus::from_sessions(&[PduSessionId(5)]).unwrap());
     let complete = Message::new_5gmm(request);
     let Message::Gmm(_, GmmMessage::ControlPlaneServiceRequest(cleartext)) = sent(&complete) else {
         panic!()

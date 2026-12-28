@@ -2,6 +2,7 @@
 //! specification open.
 #[cfg(feature = "security")]
 use oxirush_nas::identity::Algorithm;
+use oxirush_nas::identity::Pti;
 use oxirush_nas::{Decode, Direction, Error, IeFault, IeName};
 use oxirush_nas::{nas_5gs as f, nas_eps as e};
 
@@ -60,14 +61,17 @@ fn a_mandatory_ie_says_whether_it_is_missing_cut_short_or_wrong() {
     assert_eq!(
         error,
         Error::InvalidMandatoryIe {
-            ie: IeName::of("fgs_registration_type"),
+            ie: &IeName {
+                message: "RegistrationRequest",
+                field: "fgs_registration_type"
+            },
             fault: IeFault::Missing,
             reason: None,
         }
     );
     assert_eq!(
         error.to_string(),
-        "mandatory IE `5gs-registration-type` is missing: the message ends before it"
+        "mandatory IE `5gs-registration-type` of RegistrationRequest is missing: the message ends before it"
     );
 
     // The mobile identity says 13 octets and the message has two of them
@@ -75,20 +79,20 @@ fn a_mandatory_ie_says_whether_it_is_missing_cut_short_or_wrong() {
         text(f::Message::decode(&[
             0x7e, 0x00, 0x41, 0x79, 0x00, 0x0d, 0x01, 0x99
         ])),
-        "mandatory IE `5gs-mobile-identity` is cut short: the message ends inside it"
+        "mandatory IE `5gs-mobile-identity` of RegistrationRequest is cut short: the message ends inside it"
     );
 
     // AUTHENTICATION RESPONSE of EPS whose parameter has three octets:
     // Table 8.2.8.1 has four or more
     assert_eq!(
         text(e::Message::decode(&[0x07, 0x53, 0x03, 0, 0, 0])),
-        "mandatory IE `authentication-response-parameter` is shorter than its message allows"
+        "mandatory IE `authentication-response-parameter` of AuthenticationResponse is shorter than its message allows"
     );
 
     // A 5GS mobile identity whose type of identity is reserved
     assert_eq!(
         text(f::Message::decode(&[0x7e, 0x00, 0x5c, 0x00, 0x01, 0x07])),
-        "mandatory IE `mobile-identity` has a malformed value: invalid eui-64: expected at \
+        "mandatory IE `mobile-identity` of IdentityResponse has a malformed value: invalid eui-64: expected at \
          least 9 octets, found 1"
     );
 
@@ -234,7 +238,10 @@ const REALM: &str = "invalid realm: expected at least two labels, such as exampl
 fn a_message_with_a_faulty_mandatory_ie_is_read_with_its_fault() {
     let octets = hex::decode(REALM_OF_ONE_LABEL).unwrap();
     let fault = Error::InvalidMandatoryIe {
-        ie: IeName::of("fgs_mobile_identity"),
+        ie: &IeName {
+            message: "RegistrationRequest",
+            field: "fgs_mobile_identity",
+        },
         fault: IeFault::Syntax,
         reason: Some(Box::new(REALM.into())),
     };
@@ -342,7 +349,10 @@ fn each_faulty_mandatory_ie_is_listed() {
     // Table 8.2.8.1 has four or more
     let octets = [0x07, 0x53, 0x03, 1, 2, 3];
     let short = Error::InvalidMandatoryIe {
-        ie: IeName::of("authentication_response_parameter"),
+        ie: &IeName {
+            message: "AuthenticationResponse",
+            field: "authentication_response_parameter",
+        },
         fault: IeFault::TooShort,
         reason: None,
     };
@@ -366,7 +376,10 @@ fn each_faulty_mandatory_ie_is_listed() {
     assert_eq!(
         faults,
         [Error::InvalidMandatoryIe {
-            ie: IeName::of("mobile_identity"),
+            ie: &IeName {
+                message: "IdentityResponse",
+                field: "mobile_identity"
+            },
             fault: IeFault::Syntax,
             reason: Some(Box::new(
                 "invalid eui-64: expected at least 9 octets, found 1".into()
@@ -1105,8 +1118,7 @@ fn a_protected_message_inside_another_has_no_answer() {
 /// The typed constructor of a registration result.
 #[test]
 fn a_registration_result_is_built_from_its_value() {
-    let result =
-        f::RegistrationResult::from_result(f::RegistrationResultValue::Non3GppAccess).unwrap();
+    let result = f::RegistrationResult::from(f::RegistrationResultValue::Non3GppAccess);
     assert_eq!(result.value, [0x02]);
     assert_eq!(
         result.result().effective(),
@@ -1115,9 +1127,9 @@ fn a_registration_result_is_built_from_its_value() {
     assert!(result.is_well_formed());
 }
 
-/// An error names an IE once, by the name of its table, in `Display` and in
-/// `Debug`, and says why a value is not one of its type in the words of
-/// oxirush-utils.
+/// An error names an IE once, by the name of its table in `Display` and by its
+/// field in `Debug`, and says why a value is not one of its type in the words
+/// of oxirush-utils.
 #[test]
 fn an_ie_has_one_name_and_its_value_the_reason_it_is_refused() {
     // REGISTRATION REQUEST whose 5G-GUTI is one octet short
@@ -1125,24 +1137,24 @@ fn an_ie_has_one_name_and_its_value_the_reason_it_is_refused() {
     let error = f::Message::decode(&octets).unwrap_err();
     assert_eq!(
         error.to_string(),
-        "mandatory IE `5gs-mobile-identity` has a malformed value: invalid 5g-guti: \
+        "mandatory IE `5gs-mobile-identity` of RegistrationRequest has a malformed value: invalid 5g-guti: \
          expected 11 octets, found 10"
     );
     assert_eq!(
         format!("{error:?}"),
-        "InvalidMandatoryIe { ie: \"5gs-mobile-identity\", fault: Syntax, reason: \
-         Some(\"invalid 5g-guti: expected 11 octets, found 10\") }"
+        "InvalidMandatoryIe { ie: IeName { message: \"RegistrationRequest\", field: \
+         \"fgs_mobile_identity\" }, fault: Syntax, reason: Some(\"invalid 5g-guti: expected 11 octets, found 10\") }"
     );
     let Error::InvalidMandatoryIe { ie, .. } = error else {
         unreachable!()
     };
-    assert_eq!(ie.field(), "fgs_mobile_identity");
+    assert_eq!(ie.field, "fgs_mobile_identity");
 
     // ATTACH REQUEST of EPS whose GUTI is one octet short
     let octets = hex::decode("0741710af602f8390001021122332e02e0e000040201d031").unwrap();
     assert_eq!(
         e::Message::decode(&octets).unwrap_err().to_string(),
-        "mandatory IE `eps-mobile-identity` has a malformed value: invalid guti: \
+        "mandatory IE `eps-mobile-identity` of AttachRequest has a malformed value: invalid guti: \
          expected 11 octets, found 10"
     );
 }
@@ -1200,7 +1212,10 @@ fn a_mandatory_ie_too_short_for_its_table_has_no_other_reason() {
     // EPS AUTHENTICATION RESPONSE whose RES has three octets, where Table
     // 8.2.8.1 of TS 24.301 has four at least
     let refusal = Error::InvalidMandatoryIe {
-        ie: IeName::of("authentication_response_parameter"),
+        ie: &IeName {
+            message: "AuthenticationResponse",
+            field: "authentication_response_parameter",
+        },
         fault: IeFault::TooShort,
         reason: None,
     };
@@ -1271,7 +1286,7 @@ fn the_5gsm_sender_checks_the_pti_of_each_procedure() {
             let f::Message::Gsm(header, _) = &mut sent else {
                 unreachable!()
             };
-            header.procedure_transaction_identity = pti;
+            header.procedure_transaction_identity = Pti(pti);
             let findings = sent.check();
             wire[2] = pti;
             let decoded = f::Message::decode(&wire);

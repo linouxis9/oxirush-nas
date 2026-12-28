@@ -41,11 +41,6 @@ oxirush_utils::bits! {
 crate::common::field_table::table_ie!(UeStatus, octets, 1..=1, receives 0, trailing);
 
 impl UeStatus<'_> {
-    /// Creates the IE from both registration states with the spare bits clear.
-    pub fn from_status(n1_reg: bool, s1_reg: bool) -> Self {
-        Self::new([(u8::from(n1_reg) << 1) | u8::from(s1_reg)])
-    }
-
     /// The sender rule that [`Self::is_well_formed`] checks, as `check()` says it.
     pub(crate) const SENDER_RULE: &'static str = "one octet with bits 8 to 3 clear";
     /// Returns whether a sender may send this value: one octet with bits 8 to 3
@@ -54,6 +49,11 @@ impl UeStatus<'_> {
         matches!(self.value.as_slice(), [octet] if octet & 0xfc == 0)
     }
 }
+
+crate::common::no_flag!(
+    /// The status of a UE that is registered in neither N1 mode nor S1 mode.
+    UeStatus<'_>
+);
 
 /// A range of ports, from the lowest to the highest (TS 24.501 §9.11.4.29, TS
 /// 24.301 §9.9.4.20).
@@ -130,13 +130,6 @@ oxirush_utils::bits! {
 crate::common::field_table::table_ie!(UeRadioCapabilityIdDeletionIndication, octet, 1..=1, receives 1, code);
 
 impl UeRadioCapabilityIdDeletionIndication {
-    /// Creates the IE from a deletion request with the spare bit clear.
-    pub fn from_deletion_request(
-        request: RadioCapabilityIdDeletionRequest,
-    ) -> core::result::Result<Self, crate::common::ValueError> {
-        crate::common::coded("deletion-request", request, 3).map(Self::new)
-    }
-
     /// Creates the IE from the code of a deletion request, 0 to 7.
     pub fn from_deletion_request_raw(
         request: u8,
@@ -145,6 +138,8 @@ impl UeRadioCapabilityIdDeletionIndication {
         Ok(Self::new(request))
     }
 }
+
+crate::common::from_value!(RadioCapabilityIdDeletionRequest => UeRadioCapabilityIdDeletionIndication, 3);
 
 /// Registration wait range (TS 24.501 §9.11.3.84; TS 24.301 §9.9.3.75):
 /// minimum and maximum wait times, each a GPRS timer octet.
@@ -203,17 +198,19 @@ impl PlmnIdentity<'_> {
         crate::common::plmn_at(self.value.get(..3)?)
     }
 
-    /// Creates the IE from a PLMN identity.
-    pub fn from_plmn(plmn: &Plmn) -> Self {
-        Self::new(plmn.to_nas_octets())
-    }
-
     /// The sender rule that [`Self::is_well_formed`] checks, as `check()` says it.
     pub(crate) const SENDER_RULE: &'static str = "exactly three octets that decode";
     /// Returns whether a sender may send this value: exactly three octets that
     /// decode.
     pub fn is_well_formed(&self) -> bool {
         self.value.len() == 3 && self.plmn().is_some()
+    }
+}
+
+impl From<Plmn> for PlmnIdentity<'_> {
+    /// Creates the IE from a PLMN identity.
+    fn from(plmn: Plmn) -> Self {
+        Self::new(plmn.to_nas_octets())
     }
 }
 
@@ -242,7 +239,7 @@ mod tests {
         );
 
         let plmn = crate::common::Plmn::from_digits([2, 0, 8], &[9, 3]).unwrap();
-        let disaster = nas_eps::PlmnIdentity::from_plmn(&plmn);
+        let disaster = nas_eps::PlmnIdentity::from(plmn);
         assert!(disaster.is_well_formed());
         assert_eq!(
             nas_5gs::PlmnIdentity::new(vec![0x02, 0xf8, 0x39, 0]).plmn(),

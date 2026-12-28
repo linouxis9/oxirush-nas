@@ -48,7 +48,7 @@ fn an_update_list_has_each_data_set_with_its_type_and_its_length() {
     let container = Container::from_parsed(&contents).unwrap();
     assert_eq!(container.value, value);
     let received = Container::new(value);
-    assert_eq!(received.parse(), Some(contents));
+    assert_eq!(received.parse(), Ok(contents));
     assert_eq!(
         received.data_type(),
         Some(UeParametersUpdateDataType::UpdateList)
@@ -70,7 +70,7 @@ fn each_indication_of_the_header_is_its_own_bit() {
         assert_eq!(container.header_octet(), Some(header));
         assert_eq!(container.acknowledgement_requested(), Some(ack));
         assert_eq!(container.re_registration_requested(), Some(reg));
-        assert_eq!(container.parse(), Some(contents));
+        assert_eq!(container.parse(), Ok(contents));
     }
     for (roaming, octet) in [
         (DisasterRoaming::new(true, false, false), 0x01),
@@ -81,7 +81,7 @@ fn each_indication_of_the_header_is_its_own_bit() {
         let contents = Contents::UpdateList(UpdateList::new(false, false, [0; 16], 0, vec![set]));
         let container = Container::from_parsed(&contents).unwrap();
         assert_eq!(container.value[19..], [0x03, 0x00, 0x01, octet]);
-        assert_eq!(container.parse(), Some(contents));
+        assert_eq!(container.parse(), Ok(contents));
     }
 }
 
@@ -92,7 +92,7 @@ fn an_acknowledgement_has_the_header_protection_and_upu_mac_iue() {
     let contents = Contents::Acknowledgement(Acknowledgement::new(true, [0xee; 16]));
     assert_eq!(Container::from_parsed(&contents).unwrap().value, value);
     let received = Container::new(value);
-    assert_eq!(received.parse(), Some(contents));
+    assert_eq!(received.parse(), Ok(contents));
     assert_eq!(received.header_protection_supported(), Some(true));
     assert_eq!(received.acknowledgement_requested(), None);
     assert_eq!(received.re_registration_requested(), None);
@@ -104,7 +104,7 @@ fn an_acknowledgement_has_the_header_protection_and_upu_mac_iue() {
 fn a_receiver_keeps_a_reserved_data_set_and_refuses_one_that_is_not_coded() {
     let start = "00 abababababababababababababababab 0007";
     let reserved = Container::new(octets(&format!("{start} 0f 0002 aabb")));
-    let Some(Contents::UpdateList(list)) = reserved.parse() else {
+    let Ok(Contents::UpdateList(list)) = reserved.parse() else {
         panic!("{:?}", reserved.parse());
     };
     assert_eq!(
@@ -129,17 +129,19 @@ fn a_receiver_keeps_a_reserved_data_set_and_refuses_one_that_is_not_coded() {
     ];
     for data_sets in refused {
         let container = Container::new(octets(&format!("{start} {data_sets}")));
-        assert_eq!(container.parse(), None, "{data_sets}");
+        assert!(container.parse().is_err(), "{data_sets}");
     }
     // An update list without CounterUPU, and an acknowledgement without all
     // of UPU-MAC-IUE
-    assert_eq!(
-        Container::new(octets("00 abababababababababababababababab 00")).parse(),
-        None
+    assert!(
+        Container::new(octets("00 abababababababababababababababab 00"))
+            .parse()
+            .is_err()
     );
-    assert_eq!(
-        Container::new(octets("01 eeeeeeeeeeeeeeeeeeeeeeeeeeeeee")).parse(),
-        None
+    assert!(
+        Container::new(octets("01 eeeeeeeeeeeeeeeeeeeeeeeeeeeeee"))
+            .parse()
+            .is_err()
     );
 }
 
@@ -150,7 +152,7 @@ fn the_flags_and_the_lengths_of_a_data_set_are_read_as_written() {
     let acknowledgement = Acknowledgement::new(false, [0xee; 16]);
     assert_eq!(
         without.parse(),
-        Some(Contents::Acknowledgement(acknowledgement))
+        Ok(Contents::Acknowledgement(acknowledgement))
     );
     // A protected header with ACK alone
     let header = UeParametersUpdateProtectedHeaderInformation::new(
@@ -162,11 +164,11 @@ fn the_flags_and_the_lengths_of_a_data_set_are_read_as_written() {
     let contents = Contents::UpdateList(UpdateList::new(false, false, [0; 16], 0, vec![set]));
     let container = Container::from_parsed(&contents).unwrap();
     assert_eq!(container.value[19..], [0x05, 0x00, 0x01, 0x02]);
-    assert_eq!(container.parse(), Some(contents));
+    assert_eq!(container.parse(), Ok(contents));
     // An empty data set of a reserved type, at the end of the container
     let start = "00 abababababababababababababababab 0007";
     let empty = Container::new(octets(&format!("{start} 0e 0000")));
-    let Some(Contents::UpdateList(list)) = empty.parse() else {
+    let Ok(Contents::UpdateList(list)) = empty.parse() else {
         panic!("{:?}", empty.parse());
     };
     let reserved = Set::Unknown {

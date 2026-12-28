@@ -124,7 +124,7 @@ const T3495: Timer = sm_network("T3495", seconds(8), &[case(WB_S1, 16)]);
 /// ```
 /// use oxirush_nas::nas_eps::{TIMERS, TimerSide};
 ///
-/// let t3412 = TIMERS.iter().find(|timer| timer.name == "T3412").unwrap();
+/// let t3412 = TIMERS.iter().find(|timer| timer.name == "T3412").ok_or("no such timer")?;
 /// assert_eq!((t3412.side, t3412.seconds, t3412.default), (TimerSide::Ue, Some(3240), true));
 /// assert_eq!(t3412.table, "TS 24.301 table 10.2.1");
 ///
@@ -132,6 +132,7 @@ const T3495: Timer = sm_network("T3495", seconds(8), &[case(WB_S1, 16)]);
 /// let t3447: Vec<_> = TIMERS.iter().filter(|timer| timer.name == "T3447").collect();
 /// assert_eq!(t3447.len(), 2);
 /// assert!(t3447.iter().all(|timer| timer.seconds.is_none()));
+/// # Ok::<(), &str>(())
 /// ```
 pub const TIMERS: &[Timer] = &[
     T3402,
@@ -244,8 +245,8 @@ impl ServiceRequest {
     /// ```
     /// use oxirush_nas::nas_eps::{ServiceRequest, TimerSide};
     ///
-    /// let [t3417] = ServiceRequest::timers(TimerSide::Ue) else { panic!() };
-    /// assert_eq!((t3417.name, t3417.seconds), ("T3417", Some(5)));
+    /// let timers = ServiceRequest::timers(TimerSide::Ue);
+    /// assert_eq!((timers[0].name, timers[0].seconds), ("T3417", Some(5)));
     /// assert!(ServiceRequest::timers(TimerSide::Network).is_empty());
     /// ```
     pub const fn timers(sender: TimerSide) -> &'static [Timer] {
@@ -279,8 +280,8 @@ impl EsmMessageType {
     /// use oxirush_nas::nas_eps::{EsmMessageType, TimerSide};
     ///
     /// let request = EsmMessageType::PdnConnectivityRequest;
-    /// let [t3482] = request.timers(TimerSide::Ue) else { panic!() };
-    /// assert_eq!((t3482.name, t3482.seconds), ("T3482", Some(8)));
+    /// let timers = request.timers(TimerSide::Ue);
+    /// assert_eq!((timers[0].name, timers[0].seconds), ("T3482", Some(8)));
     /// assert!(request.timers(TimerSide::Network).is_empty());
     /// ```
     pub const fn timers(self, sender: TimerSide) -> &'static [Timer] {

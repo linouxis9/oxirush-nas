@@ -20,6 +20,7 @@
 //! Getters follow the rules for a receiver (TS 24.007 §11.1.4 and §11.4.2).
 //! `is_well_formed()` checks the rules for a sender.
 
+use crate::common::Direction;
 use crate::common::field_table::field_row;
 use crate::common::types::AuthenticationFailureParameter;
 use crate::common::types::AuthenticationParameterAutn;
@@ -39,6 +40,7 @@ use crate::common::types::SupportedCodecList;
 use crate::common::types::TimeZone;
 use crate::nas_eps::types::ProtocolConfigurationOptions;
 use crate::prelude::*;
+use core::net::IpAddr;
 
 // ── Authentication parameters (§10.5.3.1, §10.5.3.1.1, §10.5.3.2.2) ─────────
 
@@ -528,18 +530,13 @@ impl ImeisvRequest {
         self.request_raw() == 1
     }
 
-    /// Creates the IE from a request value.
-    pub fn from_request(
-        request: crate::common::ts24008::ImeisvRequestValue,
-    ) -> core::result::Result<Self, crate::common::ValueError> {
-        crate::common::coded("request", request, 3).map(Self::new)
-    }
-
     /// Creates the IE from a flag.
     pub fn from_requested(requested: bool) -> Self {
         Self::new(u8::from(requested))
     }
 }
+
+crate::common::from_value!(ImeisvRequestValue => ImeisvRequest, 3);
 
 // ── Non-3GPP NW provided policies (§10.5.5.37) ───────────────────────────────
 
@@ -634,25 +631,112 @@ impl MobileStationClassmark2<'_> {
 
 // ── Protocol configuration options (§10.5.6.3, §10.5.6.3A) ──────────────────
 
-/// The sender of the options. The length field of some containers depends on
-/// it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum PcoDirection {
-    /// From the UE to the network.
-    Uplink,
-    /// From the network to the UE.
-    Downlink,
+/// Writes [`PcoId`] from the table of its identifiers.
+macro_rules! pco_ids {
+    ($($value:literal $variant:ident $name:literal,)+) => {
+        /// The identifier of a unit of the protocol configuration options: a
+        /// protocol or a container (TS 24.008 Table 10.5.154).
+        ///
+        /// In the two directions, one identifier has two meanings. The UE asks
+        /// for a value with an empty container, and the network gives the value
+        /// in the container of the same identifier.
+        ///
+        /// `Other` compares equal to the named variant with the same number.
+        #[non_exhaustive]
+        #[derive(Debug, Clone, Copy)]
+        pub enum PcoId {
+            $(
+                #[doc = concat!("`", stringify!($value), "`: ", $name, ".")]
+                $variant,
+            )+
+            /// An identifier without a name here.
+            Other(u16),
+        }
+
+        impl From<u16> for PcoId {
+            fn from(identifier: u16) -> Self {
+                match identifier {
+                    $($value => Self::$variant,)+
+                    other => Self::Other(other),
+                }
+            }
+        }
+
+        impl From<PcoId> for u16 {
+            fn from(identifier: PcoId) -> u16 {
+                match identifier {
+                    $(PcoId::$variant => $value,)+
+                    PcoId::Other(other) => other,
+                }
+            }
+        }
+    };
 }
 
-#[cfg(feature = "tree")]
-crate::common::readable::readable!(
-    enum PcoDirection {
-        Uplink,
-        Downlink,
+pco_ids! {
+    0x0001 PCscfIpv6 "P-CSCF IPv6 address",
+    0x0002 ImCnSubsystemSignalling "IM CN subsystem signalling flag",
+    0x0003 DnsServerIpv6 "DNS server IPv6 address",
+    0x0005 BearerControlMode "bearer control mode: support of network requested bearer control, and the selected mode",
+    0x000a IpAddressViaNas "IP address allocation via NAS signalling",
+    0x000b Ipv4AddressViaDhcpv4 "IPv4 address allocation via DHCPv4",
+    0x000c PCscfIpv4 "P-CSCF IPv4 address",
+    0x000d DnsServerIpv4 "DNS server IPv4 address",
+    0x000e Msisdn "MSISDN",
+    0x0010 Ipv4LinkMtu "IPv4 link MTU",
+    0x0011 LocalAddressInTft "support of a local address in a TFT",
+    0x0012 PCscfReselection "P-CSCF re-selection support",
+    0x0015 NonIpLinkMtu "non-IP link MTU",
+    0x0016 ApnRateControl "APN rate control",
+    0x0017 PsDataOff "3GPP PS data off",
+    0x001a PduSessionId "PDU session ID",
+    0x001b SNssai "S-NSSAI and its PLMN",
+    0x001c QosRules "QoS rules",
+    0x001d SessionAmbr "session AMBR",
+    0x001f QosFlowDescriptions "QoS flow descriptions",
+    0x0020 EthernetFramePayloadMtu "Ethernet frame payload MTU",
+    0x0021 UnstructuredLinkMtu "unstructured link MTU",
+    0x0022 FgsmCause "5GSM cause",
+    0x0023 LongQosRules "QoS rules with a length of two octets",
+    0x0024 LongQosFlowDescriptions "QoS flow descriptions with a length of two octets",
+    0x8021 Ipcp "IPCP",
+    0xc021 Lcp "LCP",
+    0xc023 Pap "PAP",
+    0xc223 Chap "CHAP",
+}
+
+impl PartialEq for PcoId {
+    fn eq(&self, other: &Self) -> bool {
+        u16::from(*self) == u16::from(*other)
     }
-);
+}
+
+impl Eq for PcoId {}
+
+impl core::hash::Hash for PcoId {
+    fn hash<H: core::hash::Hasher>(&self, state: &mut H) {
+        u16::from(*self).hash(state);
+    }
+}
+
+/// A tree has the number.
 #[cfg(feature = "tree")]
-crate::common::readable::serde_by_readable!(PcoDirection);
+impl crate::common::readable::Readable for PcoId {
+    const TAKES: &'static oxirush_utils::tree::Takes =
+        <u16 as crate::common::readable::Readable>::TAKES;
+
+    fn shown(&self, name: &'static str) -> oxirush_utils::tree::Value {
+        u16::from(*self).shown(name)
+    }
+
+    fn read(
+        value: &oxirush_utils::tree::Value,
+    ) -> core::result::Result<Self, crate::common::refusal::Refusal> {
+        u16::read(value).map(Self::from)
+    }
+}
+#[cfg(feature = "tree")]
+crate::common::readable::serde_by_readable!(PcoId);
 
 /// A unit of the protocol configuration options: a protocol or a container (TS
 /// 24.008 §10.5.6.3.1).
@@ -661,8 +745,8 @@ crate::common::readable::serde_by_readable!(PcoDirection);
 /// or if the crate does not know the identifier.
 #[derive(Clone, PartialEq, Eq)]
 pub struct PcoEntry {
-    /// Protocol ID or container ID.
-    pub identifier: u16,
+    /// What the unit is.
+    pub identifier: PcoId,
     /// The octets of the contents.
     pub contents: Vec<u8>,
 }
@@ -675,15 +759,15 @@ crate::common::readable::serde_by_readable!(secret PcoEntry);
 impl core::fmt::Debug for PcoEntry {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         f.debug_struct("PcoEntry")
-            .field("identifier", &format_args!("{:#06x}", self.identifier))
+            .field("identifier", &self.identifier)
             .field("contents", &format_args!("{}", self.shown()))
             .finish()
     }
 }
 
-fn pco_empty_indicator(identifier: u16, direction: PcoDirection) -> bool {
+fn pco_empty_indicator(identifier: u16, direction: Direction) -> bool {
     match direction {
-        PcoDirection::Uplink => matches!(
+        Direction::Uplink => matches!(
             identifier,
             0x0001 | 0x0002 | 0x0003 | 0x0005 | 0x0007
                 ..=0x0013
@@ -704,7 +788,7 @@ fn pco_empty_indicator(identifier: u16, direction: PcoDirection) -> bool {
                     | 0x0050
                     | 0x0057
         ),
-        PcoDirection::Downlink => matches!(
+        Direction::Downlink => matches!(
             identifier,
             0x0002 | 0x000f | 0x0011 | 0x0013
                 | 0x0017
@@ -717,9 +801,9 @@ fn pco_empty_indicator(identifier: u16, direction: PcoDirection) -> bool {
     }
 }
 
-fn pco_reserved_container(identifier: u16, direction: PcoDirection) -> bool {
+fn pco_reserved_container(identifier: u16, direction: Direction) -> bool {
     match direction {
-        PcoDirection::Uplink => matches!(
+        Direction::Uplink => matches!(
             identifier,
             0x0006
                 | 0x001b..=0x001f
@@ -730,7 +814,7 @@ fn pco_reserved_container(identifier: u16, direction: PcoDirection) -> bool {
                 | 0x003b..=0x0040
                 | 0x0048..=0x0049
         ),
-        PcoDirection::Downlink => matches!(
+        Direction::Downlink => matches!(
             identifier,
             0x0006 | 0x000a
                 ..=0x000b | 0x0012 | 0x001a | 0x0022 | 0x0039 | 0x0047 | 0x0050 | 0x0052 | 0x0058
@@ -742,7 +826,7 @@ impl PcoEntry {
     /// The contents in hexadecimal, or their length if they can hold a secret.
     pub(crate) fn shown(&self) -> String {
         use crate::common::display::{Hex, Hidden};
-        match self.identifier {
+        match u16::from(self.identifier) {
             // A service-level-AA container and an EAP message
             0x0041 | 0x0051 => Hidden(self.contents.len()).to_string(),
             // The other containers of Table 10.5.154, IPCP and LCP
@@ -755,57 +839,59 @@ impl PcoEntry {
 
     /// Returns whether a sender may send this unit (TS 24.008 §10.5.6.3). A
     /// unit with an unknown identifier is accepted.
-    pub fn is_well_formed(&self, direction: PcoDirection) -> bool {
+    pub fn is_well_formed(&self, direction: Direction) -> bool {
         let length = self.contents.len();
-        if pco_empty_indicator(self.identifier, direction) {
+        let identifier = u16::from(self.identifier);
+        if pco_empty_indicator(identifier, direction) {
             return length == 0;
         }
-        match (direction, self.identifier) {
+        match (direction, identifier) {
             // NBIFOM mode: exactly one octet, UE- or network-initiated.
             (_, 0x0014) => matches!(self.contents.as_slice(), [0 | 1]),
             // 3GPP PS data off UE status.
-            (PcoDirection::Uplink, 0x0017) => matches!(self.contents.as_slice(), [1 | 2]),
+            (Direction::Uplink, 0x0017) => matches!(self.contents.as_slice(), [1 | 2]),
             // PDU session identity and 5GSM cause value.
-            (PcoDirection::Uplink, 0x001a) => {
+            (Direction::Uplink, 0x001a) => {
                 matches!(self.contents.as_slice(), [identity] if (1..=15).contains(identity))
             }
-            (PcoDirection::Uplink, 0x0022) => length == 1,
+            (Direction::Uplink, 0x0022) => length == 1,
             // DNS security support carries exactly one TLS or DTLS selector.
-            (PcoDirection::Uplink, 0x0039) => matches!(self.contents.as_slice(), [1 | 2]),
+            (Direction::Uplink, 0x0039) => matches!(self.contents.as_slice(), [1 | 2]),
             // EAS rediscovery support is empty or one three-bit capability.
-            (PcoDirection::Uplink, 0x003a) => {
+            (Direction::Uplink, 0x003a) => {
                 matches!(self.contents.as_slice(), [] | [0x00..=0x07])
             }
 
             // Network-provided fixed-size address and MTU containers.
-            (PcoDirection::Downlink, 0x0001 | 0x0003 | 0x0007) => length == 16,
-            (PcoDirection::Downlink, 0x0008) => length == 17,
-            (PcoDirection::Downlink, 0x0009 | 0x000c | 0x000d) => length == 4,
-            (PcoDirection::Downlink, 0x0010 | 0x0015 | 0x001e | 0x0020 | 0x0021) => length == 2,
-            (PcoDirection::Downlink, 0x0004) => length == 1,
-            (PcoDirection::Downlink, 0x0005) => matches!(self.contents.as_slice(), [1 | 2]),
-            (PcoDirection::Downlink, 0x0027) => length > 0,
+            (Direction::Downlink, 0x0001 | 0x0003 | 0x0007) => length == 16,
+            (Direction::Downlink, 0x0008) => length == 17,
+            (Direction::Downlink, 0x0009 | 0x000c | 0x000d) => length == 4,
+            (Direction::Downlink, 0x0010 | 0x0015 | 0x001e | 0x0020 | 0x0021) => length == 2,
+            (Direction::Downlink, 0x0004) => length == 1,
+            (Direction::Downlink, 0x0005) => matches!(self.contents.as_slice(), [1 | 2]),
+            (Direction::Downlink, 0x0027) => length > 0,
             // PVS IPv4 starts with the address and may append DNN/S-NSSAI.
-            (PcoDirection::Downlink, 0x0036) => length >= 4,
-            (PcoDirection::Downlink, 0x003b) => length == 8,
-            (PcoDirection::Downlink, 0x003c) => length == 32,
+            (Direction::Downlink, 0x0036) => length >= 4,
+            (Direction::Downlink, 0x003b) => length == 8,
+            (Direction::Downlink, 0x003c) => length == 32,
 
             // A reserved additional-parameter identifier is not valid in a
             // sender PCO. Other identifiers can still name a configuration
             // protocol whose support is implementation-dependent.
-            _ if pco_reserved_container(self.identifier, direction) => false,
+            _ if pco_reserved_container(identifier, direction) => false,
             // Unknown, operator-specific, and containers delegated to another
             // clause/protocol are kept opaque.
             _ => true,
         }
     }
 
-    fn is_receiver_usable(&self, direction: PcoDirection) -> bool {
+    fn is_receiver_usable(&self, direction: Direction) -> bool {
         // Empty requests/indicators retain their identifier semantics when
         // the receiver ignores forbidden contents. For 003AH, excess octets
         // and spare capability bits are likewise ignored.
-        pco_empty_indicator(self.identifier, direction)
-            || matches!((direction, self.identifier), (PcoDirection::Uplink, 0x003a))
+        let identifier = u16::from(self.identifier);
+        pco_empty_indicator(identifier, direction)
+            || matches!((direction, identifier), (Direction::Uplink, 0x003a))
             || self.is_well_formed(direction)
     }
 }
@@ -829,19 +915,70 @@ crate::common::readable::serde_by_readable!(secret Pco);
 
 impl Pco {
     /// Creates the options from their units.
-    pub fn new(configuration_protocol: u8, entries: Vec<PcoEntry>) -> Self {
+    pub fn new(entries: Vec<PcoEntry>) -> Self {
         Self {
-            configuration_protocol,
+            configuration_protocol: 0,
             entries,
         }
+    }
+
+    /// Creates the options with which a UE asks for `identifiers`: an empty
+    /// container for each.
+    ///
+    /// ```
+    /// use oxirush_nas::nas_5gs::ExtendedProtocolConfigurationOptions;
+    /// use oxirush_nas::Direction;
+    /// use oxirush_nas::nas_5gs::{Pco, PcoId};
+    ///
+    /// let options = Pco::request([PcoId::DnsServerIpv4, PcoId::Ipv4LinkMtu]);
+    /// let options = ExtendedProtocolConfigurationOptions::from_pco(&options, Direction::Uplink)?;
+    /// assert_eq!(hex::encode(&*options.value), "80000d00001000");
+    /// # Ok::<(), oxirush_nas::Error>(())
+    /// ```
+    pub fn request(identifiers: impl IntoIterator<Item = PcoId>) -> Self {
+        let entry = |identifier| PcoEntry {
+            identifier,
+            contents: Vec::new(),
+        };
+        Self::new(identifiers.into_iter().map(entry).collect())
+    }
+
+    /// Returns the addresses of the DNS servers that the network gives.
+    pub fn dns_servers(&self) -> impl Iterator<Item = IpAddr> + '_ {
+        self.addresses(PcoId::DnsServerIpv4, PcoId::DnsServerIpv6)
+    }
+
+    /// Returns the addresses of the P-CSCFs that the network gives.
+    pub fn p_cscf_addresses(&self) -> impl Iterator<Item = IpAddr> + '_ {
+        self.addresses(PcoId::PCscfIpv4, PcoId::PCscfIpv6)
+    }
+
+    /// Returns the MTU of the IPv4 link that the network gives, in octets.
+    pub fn ipv4_link_mtu(&self) -> Option<u16> {
+        let contents = self.entry(PcoId::Ipv4LinkMtu)?.contents.as_slice();
+        contents.try_into().ok().map(u16::from_be_bytes)
+    }
+
+    /// The addresses in the containers `ipv4` and `ipv6`, in their order.
+    fn addresses(&self, ipv4: PcoId, ipv6: PcoId) -> impl Iterator<Item = IpAddr> + '_ {
+        self.entries.iter().filter_map(move |entry| {
+            let contents = entry.contents.as_slice();
+            if entry.identifier == ipv4 {
+                <[u8; 4]>::try_from(contents).ok().map(IpAddr::from)
+            } else if entry.identifier == ipv6 {
+                <[u8; 16]>::try_from(contents).ok().map(IpAddr::from)
+            } else {
+                None
+            }
+        })
     }
 }
 
 /// Whether a container uses a two-octet length (NOTE to Table 10.5.154).
-pub(crate) fn pco_two_octet_length(identifier: u16, direction: PcoDirection) -> bool {
+pub(crate) fn pco_two_octet_length(identifier: u16, direction: Direction) -> bool {
     match direction {
-        PcoDirection::Uplink => matches!(identifier, 0x0041 | 0x0051 | 0x0056),
-        PcoDirection::Downlink => matches!(
+        Direction::Uplink => matches!(identifier, 0x0041 | 0x0051 | 0x0056),
+        Direction::Downlink => matches!(
             identifier,
             0x0023 | 0x0024 | 0x0030 | 0x0031 | 0x0032 | 0x0041 | 0x0051 | 0x0056
         ),
@@ -850,8 +987,18 @@ pub(crate) fn pco_two_octet_length(identifier: u16, direction: PcoDirection) -> 
 
 impl Pco {
     /// The units of the octets after octet 3, or `None` if one is cut short.
-    pub(crate) fn units(mut remaining: &[u8], direction: PcoDirection) -> Option<Vec<PcoEntry>> {
+    pub(crate) fn units(remaining: &[u8], direction: Direction) -> Option<Vec<PcoEntry>> {
         let mut units = Vec::new();
+        Self::read_units(remaining, direction, &mut units).map(|()| units)
+    }
+
+    /// Adds the units of the octets after octet 3 to `units`, or returns `None`
+    /// at one that is cut short.
+    fn read_units(
+        mut remaining: &[u8],
+        direction: Direction,
+        units: &mut Vec<PcoEntry>,
+    ) -> Option<()> {
         while !remaining.is_empty() {
             let (identifier, rest) = remaining.split_first_chunk::<2>()?;
             let identifier = u16::from_be_bytes(*identifier);
@@ -866,19 +1013,35 @@ impl Pco {
                 return None;
             }
             units.push(PcoEntry {
-                identifier,
+                identifier: identifier.into(),
                 contents: rest[..length].to_vec(),
             });
             remaining = &rest[length..];
         }
-        Some(units)
+        Some(())
+    }
+
+    /// The options in the octets `value` of an IE, or what is wrong with them.
+    fn received(value: &[u8], direction: Direction) -> crate::common::Result<Self> {
+        Self::from_bytes(value, direction).ok_or_else(|| {
+            let what = "protocol configuration options";
+            let Some((_, units)) = value.split_first() else {
+                return crate::common::malformed(what, "at least 1 octet", value);
+            };
+            let mut complete = Vec::new();
+            Self::read_units(units, direction, &mut complete);
+            let entry = complete.len();
+            crate::common::Error::DecodingError(format!(
+                "invalid {what}: unit {entry} is cut short"
+            ))
+        })
     }
 
     /// Parses the options that `direction` sends.
     ///
     /// It ignores the extension bit and the spare bits, and skips a container
     /// with invalid contents. It returns `None` if a unit is cut short.
-    pub fn from_bytes(value: &[u8], direction: PcoDirection) -> Option<Self> {
+    pub fn from_bytes(value: &[u8], direction: Direction) -> Option<Self> {
         let (&first, units) = value.split_first()?;
         let mut entries = Self::units(units, direction)?;
         entries.retain(|entry| entry.is_receiver_usable(direction));
@@ -890,7 +1053,7 @@ impl Pco {
 
     /// Parses as [`Self::from_bytes`], also requiring the extension bit set and
     /// the spare bits clear.
-    pub fn from_bytes_strict(value: &[u8], direction: PcoDirection) -> Option<Self> {
+    pub fn from_bytes_strict(value: &[u8], direction: Direction) -> Option<Self> {
         let (&first, units) = value.split_first()?;
         let entries = Self::units(units, direction)?;
         let valid = first & 0xf8 == 0x80 && entries.iter().all(|e| e.is_well_formed(direction));
@@ -904,20 +1067,21 @@ impl Pco {
     /// PPP, and a sender must be allowed to send each unit.
     pub fn to_bytes(
         &self,
-        direction: PcoDirection,
+        direction: Direction,
     ) -> core::result::Result<Vec<u8>, crate::common::ValueError> {
         use crate::common::{ValueError, sized, within};
         within("configuration-protocol", self.configuration_protocol, 0, 0)?;
         let mut value = vec![0x80];
         for (at, entry) in self.entries.iter().enumerate() {
+            let identifier = u16::from(entry.identifier);
             if !entry.is_well_formed(direction) {
                 let expected = "an identifier that this direction has, with the contents that \
                                 TS 24.008 Table 10.5.154 gives it";
-                return Err(ValueError::value("identifier", entry.identifier, expected).at(at));
+                return Err(ValueError::value("identifier", identifier, expected).at(at));
             }
             let octets = entry.contents.len();
-            value.extend_from_slice(&entry.identifier.to_be_bytes());
-            if pco_two_octet_length(entry.identifier, direction) {
+            value.extend_from_slice(&identifier.to_be_bytes());
+            if pco_two_octet_length(identifier, direction) {
                 let limit = usize::from(u16::MAX);
                 sized("contents", "octets", octets, 0, limit).map_err(|error| error.at(at))?;
                 value.extend_from_slice(&(octets as u16).to_be_bytes());
@@ -930,9 +1094,8 @@ impl Pco {
         Ok(value)
     }
 
-    /// Returns the first receiver-usable unit with the given protocol or
-    /// container ID.
-    pub fn entry(&self, identifier: u16) -> Option<&PcoEntry> {
+    /// Returns the first unit `identifier`.
+    pub fn entry(&self, identifier: PcoId) -> Option<&PcoEntry> {
         self.entries
             .iter()
             .find(|entry| entry.identifier == identifier)
@@ -942,15 +1105,20 @@ impl Pco {
 /// Protocol configuration options (TS 24.008 §10.5.6.3), at most 251 value
 /// octets.
 impl ProtocolConfigurationOptions<'_> {
-    /// Parses the value sent in `direction` (receiver rules).
-    pub fn pco(&self, direction: PcoDirection) -> Option<Pco> {
-        Pco::from_bytes(&self.value, direction)
+    /// Returns the options, which `direction` sends. It skips a container with
+    /// invalid contents.
+    ///
+    /// # Errors
+    ///
+    /// The IE is empty, or a unit is cut short.
+    pub fn pco(&self, direction: Direction) -> crate::common::Result<Pco> {
+        Pco::received(&self.value, direction)
     }
 
     /// Creates the IE from units, 251 octets at most.
     pub fn from_pco(
         pco: &Pco,
-        direction: PcoDirection,
+        direction: Direction,
     ) -> core::result::Result<Self, crate::common::ValueError> {
         let value = pco.to_bytes(direction)?;
         let member = "protocol-configuration-options";
@@ -963,12 +1131,15 @@ impl ProtocolConfigurationOptions<'_> {
     /// It has at most 251 octets, PPP as its protocol, and complete units. A
     /// container with a length of two octets needs the extended options (table
     /// 10.5.154, NOTE 2).
-    pub fn is_well_formed(&self, direction: PcoDirection) -> bool {
+    pub fn is_well_formed(&self, direction: Direction) -> bool {
         self.value.len() <= 251
             && Pco::from_bytes_strict(&self.value, direction).is_some_and(|pco| {
                 pco.configuration_protocol == 0
                     && !pco.entries.iter().any(|entry| {
-                        crate::common::ts24008::pco_two_octet_length(entry.identifier, direction)
+                        crate::common::ts24008::pco_two_octet_length(
+                            entry.identifier.into(),
+                            direction,
+                        )
                     })
             })
     }
@@ -977,15 +1148,20 @@ impl ProtocolConfigurationOptions<'_> {
 /// Extended protocol configuration options (TS 24.008 §10.5.6.3A), coded
 /// as octet 3 onwards of the PCO IE.
 impl ExtendedProtocolConfigurationOptions<'_> {
-    /// Parses the value sent in `direction` (receiver rules).
-    pub fn pco(&self, direction: PcoDirection) -> Option<Pco> {
-        Pco::from_bytes(&self.value, direction)
+    /// Returns the options, which `direction` sends. It skips a container with
+    /// invalid contents.
+    ///
+    /// # Errors
+    ///
+    /// The IE is empty, or a unit is cut short.
+    pub fn pco(&self, direction: Direction) -> crate::common::Result<Pco> {
+        Pco::received(&self.value, direction)
     }
 
     /// Creates the IE from units, 65535 octets at most.
     pub fn from_pco(
         pco: &Pco,
-        direction: PcoDirection,
+        direction: Direction,
     ) -> core::result::Result<Self, crate::common::ValueError> {
         let value = pco.to_bytes(direction)?;
         let member = "extended-protocol-configuration-options";
@@ -995,7 +1171,7 @@ impl ExtendedProtocolConfigurationOptions<'_> {
 
     /// Returns whether a sender may send this value in `direction`: PPP as its
     /// protocol, and complete units.
-    pub fn is_well_formed(&self, direction: PcoDirection) -> bool {
+    pub fn is_well_formed(&self, direction: Direction) -> bool {
         Pco::from_bytes_strict(&self.value, direction)
             .is_some_and(|pco| pco.configuration_protocol == 0)
     }
@@ -1066,17 +1242,23 @@ impl NetworkName<'_> {
 
     /// Encodes text with the GSM 7-bit default alphabet when every character is
     /// in it, otherwise as UCS2.
-    pub fn from_name(name: &str, add_ci: bool) -> Self {
-        let ci = u8::from(add_ci) << 3;
+    ///
+    /// ```
+    /// use oxirush_nas::nas_5gs::NetworkName;
+    ///
+    /// let name = NetworkName::from_name("OxiRush").with_add_ci(true);
+    /// assert_eq!(name.name().as_deref(), Some("OxiRush"));
+    /// ```
+    pub fn from_name(name: &str) -> Self {
         let value = match crate::common::gsm7::encode_septets(name) {
             Ok(septets) => {
                 let spare = ((8 - septets.len() * 7 % 8) % 8) as u8;
-                let mut value = vec![0x80 | ci | spare];
+                let mut value = vec![0x80 | spare];
                 value.extend(crate::common::gsm7::pack_septets(&septets));
                 value
             }
             Err(_) => {
-                let mut value = vec![0x80 | (u8::from(NetworkNameCodingScheme::Ucs2)) << 4 | ci];
+                let mut value = vec![0x80 | (u8::from(NetworkNameCodingScheme::Ucs2)) << 4];
                 value.extend(name.encode_utf16().flat_map(u16::to_be_bytes));
                 value
             }
@@ -1108,6 +1290,14 @@ impl NetworkName<'_> {
     /// Sets the "Add CI" flag.
     pub fn set_add_ci(&mut self, add_ci: bool) -> &mut Self {
         self.update_header(0x08, u8::from(add_ci) << 3)
+    }
+
+    /// Returns the IE with the "Add CI" flag set to `add_ci`: whether the MS adds
+    /// the initials of the country to the name.
+    #[must_use]
+    pub fn with_add_ci(mut self, add_ci: bool) -> Self {
+        self.set_add_ci(add_ci);
+        self
     }
 
     /// Sets the number of spare bits in the last octet, 0 to 7. It must be 0
@@ -1294,13 +1484,6 @@ oxirush_utils::bits! {
 crate::common::field_table::table_ie!(DaylightSavingTime, octets, 1..=1, receives 1, name);
 
 impl DaylightSavingTime<'_> {
-    /// Creates the IE from an adjustment with the spare bits clear.
-    pub fn from_adjustment(
-        adjustment: DaylightSavingAdjustment,
-    ) -> core::result::Result<Self, crate::common::ValueError> {
-        crate::common::coded("adjustment", adjustment, 2).map(|octet| Self::new([octet]))
-    }
-
     /// The sender rule that [`Self::is_well_formed`] checks, as `check()` says it.
     pub(crate) const SENDER_RULE: &'static str =
         "one octet with a defined value and spare bits clear";
@@ -1310,6 +1493,8 @@ impl DaylightSavingTime<'_> {
         matches!(self.value.as_slice(), [octet] if *octet <= 2)
     }
 }
+
+crate::common::from_value!(DaylightSavingAdjustment => DaylightSavingTime<'_>, 2);
 
 /// One local emergency number (TS 24.008 §10.5.3.13).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -1373,9 +1558,21 @@ pub(crate) fn number_digits_are_well_formed(octets: &[u8]) -> bool {
 
 /// Emergency number list (TS 24.008 §10.5.3.13), 3 to 48 value octets.
 impl EmergencyNumberList<'_> {
-    /// Returns the emergency numbers, or `None` if an entry is empty or cut
-    /// short.
-    pub fn numbers(&self) -> Option<Vec<EmergencyNumber>> {
+    /// Returns the emergency numbers.
+    ///
+    /// # Errors
+    ///
+    /// The octets of the IE are malformed.
+    pub fn numbers(&self) -> crate::common::Result<Vec<EmergencyNumber>> {
+        crate::common::whole(
+            self.parsed(),
+            "emergency number list",
+            "complete numbers with their categories",
+            &self.value,
+        )
+    }
+
+    pub(crate) fn parsed(&self) -> Option<Vec<EmergencyNumber>> {
         let mut numbers = Vec::new();
         let mut remaining = self.value.as_slice();
         while let Some((&length, rest)) = remaining.split_first() {
@@ -1523,9 +1720,21 @@ impl ExtendedDrxParameters<'_> {
 /// Supported codec list (TS 24.008 §10.5.4.32): system identifications, each
 /// followed by a codec bitmap (TS 26.103).
 impl SupportedCodecList<'_> {
-    /// Returns the system identifications and their codec bitmaps, or `None` if
-    /// an entry is cut short or has no bitmap.
-    pub fn codec_bitmaps(&self) -> Option<Vec<(u8, Vec<u8>)>> {
+    /// Returns the system identifications and their codec bitmaps.
+    ///
+    /// # Errors
+    ///
+    /// The octets of the IE are malformed.
+    pub fn codec_bitmaps(&self) -> crate::common::Result<Vec<(u8, Vec<u8>)>> {
+        crate::common::whole(
+            self.parsed(),
+            "supported codec list",
+            "complete entries with a bitmap",
+            &self.value,
+        )
+    }
+
+    pub(crate) fn parsed(&self) -> Option<Vec<(u8, Vec<u8>)>> {
         let mut remaining = self.value.as_slice();
         let mut bitmaps = Vec::new();
         while let Some((&system, rest)) = remaining.split_first() {
@@ -1562,8 +1771,7 @@ impl SupportedCodecList<'_> {
     /// Returns whether a sender may send this value: at least one complete
     /// entry.
     pub fn is_well_formed(&self) -> bool {
-        self.codec_bitmaps()
-            .is_some_and(|bitmaps| !bitmaps.is_empty())
+        self.parsed().is_some_and(|bitmaps| !bitmaps.is_empty())
     }
 }
 
@@ -1731,190 +1939,196 @@ mod tests {
         // 0x000D DNS server IPv4 address request, then 0x0023 (QoS rules),
         // which has a two-octet length only from the network.
         let downlink = [0x80, 0x00, 0x0d, 0x00, 0x00, 0x23, 0x00, 0x01, 0xaa];
-        let pco = Pco::from_bytes(&downlink, PcoDirection::Downlink).unwrap();
-        assert!(pco.entry(0x000d).is_none());
-        assert_eq!(pco.entry(0x0023).unwrap().contents, [0xaa]);
+        let pco = Pco::from_bytes(&downlink, Direction::Downlink).unwrap();
+        assert!(pco.entry(PcoId::DnsServerIpv4).is_none());
+        assert_eq!(pco.entry(PcoId::LongQosRules).unwrap().contents, [0xaa]);
         assert_eq!(
-            pco.to_bytes(PcoDirection::Downlink).unwrap(),
+            pco.to_bytes(Direction::Downlink).unwrap(),
             [0x80, 0x00, 0x23, 0x00, 0x01, 0xaa]
         );
         let uplink = Pco::from_bytes(
             &[0x80, 0x00, 0x0d, 0x00, 0x00, 0x23, 0x01, 0xaa],
-            PcoDirection::Uplink,
+            Direction::Uplink,
         )
         .unwrap();
-        assert!(uplink.entry(0x000d).is_some());
-        assert_eq!(uplink.entry(0x0023).unwrap().contents, [0xaa]);
+        assert!(uplink.entry(PcoId::DnsServerIpv4).is_some());
+        assert_eq!(uplink.entry(PcoId::LongQosRules).unwrap().contents, [0xaa]);
         // Such a container needs ePCO (NOTE 2 to Table
         // 10.5.154); in the ePCO IE it is fine.
         let pco_ie = ProtocolConfigurationOptions::new(downlink);
-        assert!(pco_ie.pco(PcoDirection::Downlink).is_some());
-        assert!(!pco_ie.is_well_formed(PcoDirection::Downlink));
+        assert!(pco_ie.pco(Direction::Downlink).is_ok());
+        assert!(!pco_ie.is_well_formed(Direction::Downlink));
         let epco_downlink = [0x80, 0x00, 0x23, 0x00, 0x01, 0xaa];
-        assert!(FgsEpco::new(epco_downlink).is_well_formed(PcoDirection::Downlink));
+        assert!(FgsEpco::new(epco_downlink).is_well_formed(Direction::Downlink));
 
         // Spare and extension bits are ignored on receipt, and every
         // configuration protocol is read as PPP by the caller.
         let received = ProtocolConfigurationOptions::new(vec![0x7b, 0x00, 0x0d, 0x00]);
-        let pco = received.pco(PcoDirection::Uplink).unwrap();
+        let pco = received.pco(Direction::Uplink).unwrap();
         assert_eq!((pco.configuration_protocol, pco.entries.len()), (3, 1));
-        assert!(!received.is_well_formed(PcoDirection::Uplink));
+        assert!(!received.is_well_formed(Direction::Uplink));
         let nonempty_request =
-            Pco::from_bytes(&[0x80, 0x00, 0x0d, 0x01, 0xaa], PcoDirection::Uplink).unwrap();
-        assert_eq!(nonempty_request.entry(0x000d).unwrap().contents, [0xaa]);
+            Pco::from_bytes(&[0x80, 0x00, 0x0d, 0x01, 0xaa], Direction::Uplink).unwrap();
+        assert_eq!(
+            nonempty_request
+                .entry(PcoId::DnsServerIpv4)
+                .unwrap()
+                .contents,
+            [0xaa]
+        );
         assert!(
-            Pco::from_bytes_strict(&[0x80, 0x00, 0x0d, 0x01, 0xaa], PcoDirection::Uplink).is_none()
+            Pco::from_bytes_strict(&[0x80, 0x00, 0x0d, 0x01, 0xaa], Direction::Uplink).is_none()
         );
 
-        let epco = FgsEpco::from_pco(&pco_with_ppp(), PcoDirection::Uplink).unwrap();
-        assert!(epco.is_well_formed(PcoDirection::Uplink));
-        assert_eq!(epco.pco(PcoDirection::Uplink), Some(pco_with_ppp()));
+        let epco = FgsEpco::from_pco(&pco_with_ppp(), Direction::Uplink).unwrap();
+        assert!(epco.is_well_formed(Direction::Uplink));
+        assert_eq!(epco.pco(Direction::Uplink), Ok(pco_with_ppp()));
 
         // V19.5 late-release containers have direction-specific rules.
         for entry in [
             PcoEntry {
-                identifier: 0x0032,
+                identifier: PcoId::Other(0x0032),
                 contents: vec![],
             },
             PcoEntry {
-                identifier: 0x0039,
+                identifier: PcoId::Other(0x0039),
                 contents: vec![1],
             },
             PcoEntry {
-                identifier: 0x0039,
+                identifier: PcoId::Other(0x0039),
                 contents: vec![2],
             },
             PcoEntry {
-                identifier: 0x003a,
+                identifier: PcoId::Other(0x003a),
                 contents: vec![],
             },
             PcoEntry {
-                identifier: 0x003a,
+                identifier: PcoId::Other(0x003a),
                 contents: vec![7],
             },
         ] {
-            assert!(entry.is_well_formed(PcoDirection::Uplink), "{entry:?}");
+            assert!(entry.is_well_formed(Direction::Uplink), "{entry:?}");
         }
         for entry in [
             PcoEntry {
-                identifier: 0x0032,
+                identifier: PcoId::Other(0x0032),
                 contents: vec![0],
             },
             PcoEntry {
-                identifier: 0x0039,
+                identifier: PcoId::Other(0x0039),
                 contents: vec![],
             },
             PcoEntry {
-                identifier: 0x0039,
+                identifier: PcoId::Other(0x0039),
                 contents: vec![3],
             },
             PcoEntry {
-                identifier: 0x003a,
+                identifier: PcoId::Other(0x003a),
                 contents: vec![8],
             },
             PcoEntry {
-                identifier: 0x003a,
+                identifier: PcoId::Other(0x003a),
                 contents: vec![0, 0],
             },
         ] {
-            assert!(!entry.is_well_formed(PcoDirection::Uplink), "{entry:?}");
+            assert!(!entry.is_well_formed(Direction::Uplink), "{entry:?}");
         }
         for entry in [
             PcoEntry {
-                identifier: 0x0027,
+                identifier: PcoId::Other(0x0027),
                 contents: vec![b'a'],
             },
             PcoEntry {
-                identifier: 0x0036,
+                identifier: PcoId::Other(0x0036),
                 contents: vec![0; 4],
             },
             PcoEntry {
-                identifier: 0x0036,
+                identifier: PcoId::Other(0x0036),
                 contents: vec![0; 9],
             },
             PcoEntry {
-                identifier: 0x003b,
+                identifier: PcoId::Other(0x003b),
                 contents: vec![0; 8],
             },
             PcoEntry {
-                identifier: 0x003c,
+                identifier: PcoId::Other(0x003c),
                 contents: vec![0; 32],
             },
         ] {
-            assert!(entry.is_well_formed(PcoDirection::Downlink), "{entry:?}");
+            assert!(entry.is_well_formed(Direction::Downlink), "{entry:?}");
         }
         for entry in [
             PcoEntry {
-                identifier: 0x0027,
+                identifier: PcoId::Other(0x0027),
                 contents: vec![],
             },
             PcoEntry {
-                identifier: 0x0036,
+                identifier: PcoId::Other(0x0036),
                 contents: vec![0; 3],
             },
             PcoEntry {
-                identifier: 0x003b,
+                identifier: PcoId::Other(0x003b),
                 contents: vec![0; 7],
             },
             PcoEntry {
-                identifier: 0x003c,
+                identifier: PcoId::Other(0x003c),
                 contents: vec![0; 31],
             },
         ] {
-            assert!(!entry.is_well_formed(PcoDirection::Downlink), "{entry:?}");
+            assert!(!entry.is_well_formed(Direction::Downlink), "{entry:?}");
         }
 
         // Receivers use the first EAS capability octet and ignore extras,
         // while the same unit is not a conforming sender encoding.
         let eas_extra = [0x80, 0x00, 0x3a, 0x02, 0xf8, 0xaa];
         assert_eq!(
-            Pco::from_bytes(&eas_extra, PcoDirection::Uplink)
+            Pco::from_bytes(&eas_extra, Direction::Uplink)
                 .unwrap()
-                .entry(0x003a)
+                .entry(PcoId::Other(0x003a))
                 .unwrap()
                 .contents,
             [0xf8, 0xaa]
         );
-        assert!(Pco::from_bytes_strict(&eas_extra, PcoDirection::Uplink).is_none());
+        assert!(Pco::from_bytes_strict(&eas_extra, Direction::Uplink).is_none());
 
         // Reserved container identifiers are invalid for senders, while
         // receiver parsing keeps unsupported units opaque.
         for (direction, identifier) in [
-            (PcoDirection::Uplink, 0x0006),
-            (PcoDirection::Uplink, 0x003b),
-            (PcoDirection::Downlink, 0x0039),
-            (PcoDirection::Downlink, 0x0058),
+            (Direction::Uplink, 0x0006),
+            (Direction::Uplink, 0x003b),
+            (Direction::Downlink, 0x0039),
+            (Direction::Downlink, 0x0058),
         ] {
             let entry = PcoEntry {
-                identifier,
+                identifier: PcoId::Other(identifier),
                 contents: vec![],
             };
             assert!(!entry.is_well_formed(direction));
         }
         assert!(
             PcoEntry {
-                identifier: 0xff00,
+                identifier: PcoId::Other(0xff00),
                 contents: vec![0xaa],
             }
-            .is_well_formed(PcoDirection::Uplink)
+            .is_well_formed(Direction::Uplink)
         );
 
         // A downlink empty indicator also survives forbidden contents.
         let downlink_indicator = [0x80, 0x00, 0x0f, 0x01, 0xaa];
         assert!(
-            Pco::from_bytes(&downlink_indicator, PcoDirection::Downlink)
+            Pco::from_bytes(&downlink_indicator, Direction::Downlink)
                 .unwrap()
-                .entry(0x000f)
+                .entry(PcoId::Other(0x000f))
                 .is_some()
         );
-        assert!(Pco::from_bytes_strict(&downlink_indicator, PcoDirection::Downlink).is_none());
+        assert!(Pco::from_bytes_strict(&downlink_indicator, Direction::Downlink).is_none());
     }
 
     fn pco_with_ppp() -> Pco {
         Pco {
             configuration_protocol: 0,
             entries: vec![PcoEntry {
-                identifier: 0x0056,
+                identifier: PcoId::Other(0x0056),
                 contents: vec![0; 300],
             }],
         }
@@ -1927,11 +2141,11 @@ mod tests {
         };
 
         // "OxiRush": seven GSM 7-bit characters leave seven spare bits.
-        let name = NetworkName::from_name("OxiRush", false);
+        let name = NetworkName::from_name("OxiRush");
         assert_eq!((name.value[0], name.value.len()), (0x87, 8));
         assert_eq!(name.name().as_deref(), Some("OxiRush"));
         assert!(name.is_well_formed());
-        let ucs2 = NetworkName::from_name("Réseau 東", true);
+        let ucs2 = NetworkName::from_name("Réseau 東").with_add_ci(true);
         assert_eq!(ucs2.coding_scheme(), Some(NetworkNameCodingScheme::Ucs2));
         assert!(ucs2.add_ci());
         assert_eq!(ucs2.name().as_deref(), Some("Réseau 東"));
@@ -2109,7 +2323,7 @@ mod tests {
     /// §10.5.6.3 gives have those contents, in their direction.
     #[test]
     fn a_pco_container_has_the_contents_of_its_identifier() {
-        use PcoDirection::{Downlink, Uplink};
+        use Direction::{Downlink, Uplink};
         let entry = |identifier, contents: &[u8]| PcoEntry {
             identifier,
             contents: contents.to_vec(),
@@ -2126,11 +2340,11 @@ mod tests {
             (Downlink, 0x0005, &[2], &[3]),
         ] {
             assert!(
-                entry(identifier, good).is_well_formed(direction),
+                entry(PcoId::from(identifier), good).is_well_formed(direction),
                 "{identifier:#06x}"
             );
             assert!(
-                !entry(identifier, bad).is_well_formed(direction),
+                !entry(PcoId::from(identifier), bad).is_well_formed(direction),
                 "{identifier:#06x}"
             );
         }

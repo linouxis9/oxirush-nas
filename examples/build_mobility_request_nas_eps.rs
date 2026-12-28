@@ -21,21 +21,20 @@
 //! capability, check it with `check()`, encode it, and verify the round
 //! trip. The 5GS counterpart is a mobility registration update Registration
 //! Request.
-use oxirush_nas::identity::{GutiEps, Plmn};
+use oxirush_nas::identity::{Algorithm, GutiEps, Plmn};
 use oxirush_nas::nas_eps::*;
 
-fn main() {
+fn main() -> Result<(), Box<dyn std::error::Error>> {
     // Build an EPS GUTI with the same PLMN and TMSI as the 5GS counterpart.
-    let plmn = Plmn::new("208", "93").unwrap();
+    let plmn = Plmn::new("208", "93")?;
     let guti = GutiEps::new(plmn, 0x0040, 0, 0xcafe_babe);
 
     // TA updating with KSI 0; a non-periodic update carries the UE network
     // capability, and every update carries the old GUTI type.
-    let update_type = EpsUpdateType::from_update_type(UpdateType::TaUpdating).unwrap();
-    let key_set = KeySetIdentifier::new(0);
-    let old_guti = EpsMobileIdentity::from_guti(guti);
-    let capability = UeNetworkCapability::from_eea_eia(0xe0, 0xe0);
-    let request = TrackingAreaUpdateRequest::new(update_type, key_set, old_guti)
+    let key_set = KeySetIdentifierValue::Native(0);
+    let algorithms = [Algorithm::Null, Algorithm::Snow3g, Algorithm::Aes];
+    let capability = UeNetworkCapability::from_algorithms(&algorithms, &algorithms);
+    let request = TrackingAreaUpdateRequest::new(UpdateType::TaUpdating, key_set, guti)
         .with_ue_network_capability(capability)
         .with_old_guti_type(GutiType::from_mapped(false));
     let msg = Message::new_emm(request);
@@ -44,7 +43,7 @@ fn main() {
     assert!(msg.check().is_empty(), "{:?}", msg.check());
 
     // Encode to wire format
-    let wire_bytes = msg.encode().expect("encode failed");
+    let wire_bytes = msg.encode()?;
     println!(
         "TrackingAreaUpdateRequest ({} bytes): {}",
         wire_bytes.len(),
@@ -55,8 +54,10 @@ fn main() {
     println!("\n{msg}");
 
     // Verify round-trip
-    let decoded = Message::decode(&wire_bytes).expect("decode failed");
-    let re_encoded = decoded.encode().expect("re-encode failed");
+    let decoded = Message::decode(&wire_bytes)?;
+    let re_encoded = decoded.encode()?;
     assert_eq!(wire_bytes, re_encoded, "round-trip mismatch!");
     println!("Round-trip: OK");
+
+    Ok(())
 }

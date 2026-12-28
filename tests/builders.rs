@@ -19,8 +19,8 @@
 //! these calls panicked in 0.4.0.
 
 use oxirush_nas::ValueError;
-use oxirush_nas::identity::Algorithm;
 use oxirush_nas::identity::Plmn;
+use oxirush_nas::identity::{Algorithm, EpsBearerId, PduSessionId, Rates};
 use oxirush_nas::identity::{Guti5g, MobileIdentityType5gs, ProtectionScheme, STmsi5g, Tai5gs};
 use oxirush_nas::nas_5gs::*;
 use oxirush_nas::nas_eps;
@@ -60,14 +60,11 @@ fn identities_refuse_fields_that_are_out_of_range() {
     // An AMF set identifier of ten bits and an AMF pointer of six: a GUTI
     // and a 5G-S-TMSI are checked when they are made.
     let guti = Guti5g::new(plmn, 1, 0x3ff, 0x3f, 1).unwrap();
-    assert_eq!(MobileIdentity::from_guti(guti).as_guti(), Some(guti));
+    assert_eq!(MobileIdentity::from(guti).as_guti(), Some(guti));
     assert!(Guti5g::new(plmn, 1, 0x400, 0, 1).is_err());
     assert!(Guti5g::new(plmn, 1, 0, 0x40, 1).is_err());
     let s_tmsi = STmsi5g::new(0x3ff, 0x3f, 1).unwrap();
-    assert_eq!(
-        MobileIdentity::from_s_tmsi(s_tmsi).as_s_tmsi(),
-        Some(s_tmsi)
-    );
+    assert_eq!(MobileIdentity::from(s_tmsi).as_s_tmsi(), Some(s_tmsi));
     assert!(STmsi5g::new(0x400, 0, 1).is_err());
     assert!(STmsi5g::new(0, 0x40, 1).is_err());
     // An IMEI of 15 digits and an IMEISV of 16.
@@ -85,9 +82,6 @@ fn identities_refuse_fields_that_are_out_of_range() {
 fn lists_refuse_counts_that_are_out_of_range() {
     let plmn = Plmn::new("208", "93").unwrap();
     assert!(Nssai::from_snssais(&[]).is_err());
-    // A TAC that is reserved for a deleted TAI.
-    assert!(TrackingAreaIdentity::from_plmn_tac(&plmn, 1).is_ok());
-    assert!(TrackingAreaIdentity::from_plmn_tac(&plmn, 0xff_fffe).is_err());
     // One to sixteen tracking areas.
     type TaiList = TrackingAreaIdentityList<'static>;
     assert!(TaiList::from_plmn_tacs(&plmn, &[1; 16]).is_ok());
@@ -143,8 +137,20 @@ fn lists_refuse_counts_that_are_out_of_range() {
 
 #[test]
 fn values_refuse_what_their_field_cannot_hold() {
-    assert!(SessionAmbr::from_kbps(1000, 1000).is_ok());
-    assert!(SessionAmbr::from_kbps(u64::MAX, 1000).is_err());
+    assert!(
+        SessionAmbr::from_kbps(Rates {
+            uplink: 1000,
+            downlink: 1000
+        })
+        .is_ok()
+    );
+    assert!(
+        SessionAmbr::from_kbps(Rates {
+            uplink: 1000,
+            downlink: u64::MAX
+        })
+        .is_err()
+    );
     assert!(QosFlowBitRate::from_kbps(u64::MAX).is_err());
     // The control plane only indication is sent when it is set.
     assert!(ControlPlaneOnlyIndication::from_cpoi(true).is_ok());
@@ -302,91 +308,87 @@ fn nothing_keeps_the_low_bits_of_what_it_is_given() {
     // The lists of PDU sessions: 16 and 200 were left out, and 0 is spare
     let refused = "invalid pdu-session-identity in entry 1: expected 1 to 15, found 16";
     assert_eq!(
-        text(PduSessionStatus::from_sessions(&[5, 16, 200])),
+        text(PduSessionStatus::from_sessions(&[
+            PduSessionId(5),
+            PduSessionId(16),
+            PduSessionId(200)
+        ])),
         refused
     );
     assert_eq!(
-        text(AllowedPduSessionStatus::from_sessions(&[5, 16])),
+        text(AllowedPduSessionStatus::from_sessions(&[
+            PduSessionId(5),
+            PduSessionId(16)
+        ])),
         refused
     );
-    assert_eq!(text(UplinkDataStatus::from_sessions(&[5, 16])), refused);
     assert_eq!(
-        text(PduSessionReactivationResult::from_failed_sessions(&[5, 16])),
+        text(UplinkDataStatus::from_sessions(&[
+            PduSessionId(5),
+            PduSessionId(16)
+        ])),
+        refused
+    );
+    assert_eq!(
+        text(PduSessionReactivationResult::from_failed_sessions(&[
+            PduSessionId(5),
+            PduSessionId(16)
+        ])),
         refused
     );
     let refused = "invalid pdu-session-identity in entry 0: expected 1 to 15, found 0";
-    assert_eq!(text(PduSessionStatus::from_sessions(&[0])), refused);
     assert_eq!(
-        PduSessionStatus::from_sessions(&[5, 15]).unwrap().value,
+        text(PduSessionStatus::from_sessions(&[PduSessionId(0)])),
+        refused
+    );
+    assert_eq!(
+        PduSessionStatus::from_sessions(&[PduSessionId(5), PduSessionId(15)])
+            .unwrap()
+            .value,
         [0x20, 0x80]
     );
     let with_sessions = PagingRestrictionType::AllRestrictedExceptSpecifiedPduSessions;
     let restriction = PagingRestriction::from_restriction;
     assert_eq!(
-        text(restriction(with_sessions, &[5, 16])),
+        text(restriction(
+            with_sessions,
+            &[PduSessionId(5), PduSessionId(16)]
+        )),
         "invalid pdu-session-identity in entry 1: expected 1 to 15, found 16"
     );
     assert_eq!(
-        restriction(with_sessions, &[5]).unwrap().value,
+        restriction(with_sessions, &[PduSessionId(5)])
+            .unwrap()
+            .value,
         [3, 0x20, 0]
     );
     // Sessions with a type that has none were left out
     let refused = "invalid unrestricted-psis: expected no identities for a restriction type \
                    without a bitmap";
     assert_eq!(
-        text(restriction(PagingRestrictionType::AllRestricted, &[5])),
+        text(restriction(
+            PagingRestrictionType::AllRestricted,
+            &[PduSessionId(5)]
+        )),
         refused
     );
     let all = restriction(PagingRestrictionType::AllRestricted, &[]).unwrap();
     assert_eq!(all.value, [1]);
 
-    // The algorithms of the capabilities: one above the last was ignored
-    let mut capability = nas_eps::UeNetworkCapability::new(vec![0, 0]);
+    // The algorithms that have a number: one above the last was ignored
+    let mut capability = nas_eps::UeSecurityCapability::new([0xe0, 0xe0]);
     assert_eq!(
-        text(capability.set_eea(8, true).map(|_| ())),
-        "invalid eea: expected 0 to 7, found 8"
-    );
-    // Bit 1 of the octet of the EIAs is EPS-UPIP
-    assert_eq!(
-        text(capability.set_eia(7, true).map(|_| ())),
-        "invalid eia: expected 0 to 6, found 7"
-    );
-    assert_eq!(capability.value, [0, 0]);
-    let mut additional = nas_eps::UeAdditionalSecurityCapability::new(vec![0; 4]);
-    assert_eq!(
-        text(additional.set_ea(16, true).map(|_| ())),
-        "invalid 5g-ea: expected 0 to 15, found 16"
+        text(capability.set_uia(8, true).map(|_| ())),
+        "invalid uia: expected 1 to 7, found 8"
     );
     assert_eq!(
-        text(additional.set_ia(16, true).map(|_| ())),
-        "invalid 5g-ia: expected 0 to 15, found 16"
-    );
-    // Bit 8 of the octets of UIA and of GEA is spare, and was cleared
-    let replayed = nas_eps::UeSecurityCapability::from_algorithms;
-    assert_eq!(
-        text(replayed(0xe0, 0xe0, Some((0xc0, 0xc0)), None)),
-        "invalid uia: expected 0 to 127, found 192"
-    );
-    assert_eq!(
-        text(replayed(0xe0, 0xe0, None, Some(0x80))),
-        "invalid gea: expected 0 to 127, found 128"
-    );
-    assert_eq!(
-        replayed(0xe0, 0xe0, Some((0xc0, 0x40)), None)
-            .unwrap()
-            .value,
-        [0xe0, 0xe0, 0xc0, 0x40]
+        text(capability.set_gea(0, true).map(|_| ())),
+        "invalid gea: expected 1 to 7, found 0"
     );
 
     // A value that was written as another, or not at all
     let refused = "invalid type-of-identity: expected a type other than `no-identity`";
-    assert_eq!(
-        text(IdentityType::from_identity_type(
-            MobileIdentityType5gs::NoIdentity
-        )),
-        refused
-    );
-    let mut asked = IdentityType::from_identity_type(MobileIdentityType5gs::Imei).unwrap();
+    let mut asked = IdentityType::from(MobileIdentityType5gs::Imei);
     assert_eq!(
         text(
             asked
@@ -419,7 +421,7 @@ fn nothing_keeps_the_low_bits_of_what_it_is_given() {
         text(RelayKeyRequestParameters::from_parsed(&parameters)),
         refused
     );
-    let name = NetworkName::from_name("net", false);
+    let name = NetworkName::from_name("net");
     assert_eq!(
         text(name.clone().set_spare_bits(8).map(|_| ())),
         "invalid spare-bits: expected 0 to 7, found 8"
@@ -502,7 +504,8 @@ fn a_refusal_says_the_member_what_it_was_given_and_the_limit() {
         error.to_string(),
         "invalid plmns: expected 1 to 15 entries, found 16"
     );
-    let error = nas_eps::EpsBearerContextStatus::from_bearers(&[5, 16]).unwrap_err();
+    let error = nas_eps::EpsBearerContextStatus::from_bearers(&[EpsBearerId(5), EpsBearerId(16)])
+        .unwrap_err();
     assert_eq!(
         (error.member, error.entry),
         ("eps-bearer-identity", Some(1))
@@ -514,8 +517,8 @@ fn a_refusal_says_the_member_what_it_was_given_and_the_limit() {
 
     // A value that is there twice
     let causes = [
-        (5, GmmCauseValue::Congestion),
-        (5, GmmCauseValue::IllegalUe),
+        (PduSessionId(5), GmmCauseValue::Congestion),
+        (PduSessionId(5), GmmCauseValue::IllegalUe),
     ];
     let error = PduSessionReactivationResultErrorCause::from_entries(&causes).unwrap_err();
     assert_eq!(error.fault, ValueFault::Repeated { given: 5 });
@@ -538,7 +541,7 @@ fn a_refusal_says_the_member_what_it_was_given_and_the_limit() {
     );
     let error = (nas_eps::PagingRestriction::from_restriction(
         nas_eps::PagingRestrictionType::AllRestricted,
-        &[5],
+        &[EpsBearerId(5)],
     ))
     .unwrap_err();
     assert_eq!(
@@ -563,7 +566,7 @@ fn a_refusal_says_the_member_what_it_was_given_and_the_limit() {
 }
 
 /// The text of a refusal, or "accepted".
-fn refusal<T>(built: Result<T, ValueError>) -> String {
+fn refusal<T, E: ToString>(built: Result<T, E>) -> String {
     match built {
         Ok(_) => "accepted".into(),
         Err(error) => error.to_string(),
@@ -599,9 +602,9 @@ fn a_number_that_is_wider_than_its_field_is_refused() {
         pdu_session_id,
         data: vec![0x45],
     };
-    assert!(CiotSmallDataContainer::from_parsed(&data(7)).is_ok());
+    assert!(CiotSmallDataContainer::from_parsed(&data(PduSessionId(7))).is_ok());
     assert_eq!(
-        refusal(CiotSmallDataContainer::from_parsed(&data(9))),
+        refusal(CiotSmallDataContainer::from_parsed(&data(PduSessionId(9)))),
         "invalid pdu-session-id: expected 0 to 7, found 9"
     );
 
@@ -678,15 +681,11 @@ fn a_coded_value_that_is_wider_than_its_field_is_refused() {
     };
     let join_or_more = RequestedMbsSession::new(RequestedMbsOperation::Other(5), session);
     assert_eq!(
-        refusal(RequestedMbsContainer::try_from_sessions(&[join_or_more])),
+        refusal(RequestedMbsContainer::from_sessions(&[join_or_more])),
         "invalid operation in entry 0: expected 0 to 3, found 5"
     );
-    let description = QosFlowDescription::new(
-        1,
-        QosFlowOpCode::Other(9),
-        true,
-        vec![QosFlowParameter::FiveQi(9)],
-    );
+    let mut description = QosFlowDescription::create(1, vec![QosFlowParameter::FiveQi(9)]);
+    description.op_code = QosFlowOpCode::Other(9);
     assert!(QosFlowDescriptions::from_descriptions(&[description]).is_err());
     let drx = nas_eps::S1DrxValue::Other(0x16);
     assert_eq!(
@@ -694,52 +693,26 @@ fn a_coded_value_that_is_wider_than_its_field_is_refused() {
         "invalid s1-drx-value: expected 0 to 15, found 22"
     );
 
-    let support = |emc: u8, emf: u8| {
-        let (emc, emf) = (
-            EmergencyServiceSupport::Other(emc),
-            EmergencyFallbackSupport::Other(emf),
-        );
-        NetworkFeatureSupport::from_features(false, false, emc, emf, false, false, false, false)
-    };
+    let mut support = NetworkFeatureSupport::default();
     assert_eq!(
-        refusal(support(0x14, 0)),
-        "invalid emc: expected 0 to 3, found 20"
+        refusal(
+            support
+                .set_emc(EmergencyServiceSupport::Other(0x14))
+                .map(|_| ())
+        ),
+        "invalid EMC: expected at most 3, found 20"
     );
     assert_eq!(
-        refusal(support(0, 0x14)),
-        "invalid emf: expected 0 to 3, found 20"
+        refusal(
+            support
+                .set_emf(EmergencyFallbackSupport::Other(0x14))
+                .map(|_| ())
+        ),
+        "invalid EMF: expected at most 3, found 20"
     );
     let steering = AtsssSteeringFunctionality::Other(0x10);
     assert_eq!(
-        refusal(GsmCapability::from_flags(
-            false, steering, false, false, false
-        )),
-        "invalid atsss-st: expected 0 to 15, found 16"
-    );
-    let registration = RegistrationTypeValue::Other(9);
-    assert_eq!(
-        refusal(RegistrationType::from_registration_type(registration)),
-        "invalid registration-type: expected 0 to 7, found 9"
-    );
-    // 9 would be the result 1 and the flag "SMS allowed"
-    assert_eq!(
-        refusal(RegistrationResult::from_result(
-            RegistrationResultValue::Other(9)
-        )),
-        "invalid result: expected 0 to 7, found 9"
-    );
-    assert_eq!(
-        refusal(DrxParameters::from_drx_value(DrxValue::Other(16))),
-        "invalid drx-value: expected 0 to 15, found 16"
-    );
-    let detach = nas_eps::UeDetachKind::Other(9);
-    assert_eq!(
-        refusal(nas_eps::UeDetachType::from_ue_detach_kind(detach, false)),
-        "invalid ue-detach-kind: expected 0 to 7, found 9"
-    );
-    let attach = nas_eps::AttachType::Other(9);
-    assert_eq!(
-        refusal(nas_eps::EpsAttachType::from_attach_type(attach)),
-        "invalid attach-type: expected 0 to 7, found 9"
+        refusal(GsmCapability::default().set_atsss_st(steering).map(|_| ())),
+        "invalid ATSSS-ST: expected at most 15, found 16"
     );
 }

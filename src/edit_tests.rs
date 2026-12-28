@@ -72,7 +72,7 @@ fn check<M: TreeMessage + Encode>(
         let Ok(message) = decode(&hex::decode(octets).unwrap()) else {
             continue;
         };
-        if message.body().is_none() {
+        if message.any_body().is_none() {
             continue;
         }
         let (start, optional) = parts(&message);
@@ -117,8 +117,8 @@ fn check<M: TreeMessage + Encode>(
                 assert_eq!(tree["unknown-ies"], again["unknown-ies"], "{}", context());
                 edited += 1;
                 left_out += usize::from(
-                    message.body().unwrap().unknown_ies().len()
-                        > read.body().unwrap().unknown_ies().len(),
+                    message.any_body().unwrap().unknown_ies().len()
+                        > read.any_body().unwrap().unknown_ies().len(),
                 );
             }
         }

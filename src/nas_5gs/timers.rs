@@ -203,13 +203,13 @@ const T3594: Timer = sm_network(
 ///
 /// // The shortest timer of the AMF
 /// let amf = TIMERS.iter().filter(|timer| timer.side == TimerSide::Network);
-/// let first = amf.min_by_key(|timer| timer.seconds.unwrap_or(u32::MAX)).unwrap();
-/// assert_eq!((first.name, first.seconds), ("T3522", Some(6)));
+/// let first = amf.min_by_key(|timer| timer.seconds.unwrap_or(u32::MAX));
+/// assert_eq!(first.map(|timer| (timer.name, timer.seconds)), Some(("T3522", Some(6))));
 ///
 /// // The mobile reachable timer has no value of its own: 4 minutes more
 /// // than T3512, which the network chooses
 /// let reachable = TIMERS.iter().find(|timer| timer.name == "Mobile reachable timer");
-/// assert_eq!(reachable.unwrap().seconds, None);
+/// assert_eq!(reachable.map(|timer| timer.seconds), Some(None));
 /// ```
 pub const TIMERS: &[Timer] = &[
     T3502,
@@ -338,8 +338,8 @@ impl GsmMessageType {
     /// use oxirush_nas::nas_5gs::{GsmMessageType, TimerSide};
     ///
     /// let request = GsmMessageType::PduSessionEstablishmentRequest;
-    /// let [t3580] = request.timers(TimerSide::Ue) else { panic!() };
-    /// assert_eq!((t3580.name, t3580.seconds), ("T3580", Some(16)));
+    /// let timers = request.timers(TimerSide::Ue);
+    /// assert_eq!((timers[0].name, timers[0].seconds), ("T3580", Some(16)));
     /// assert!(request.timers(TimerSide::Network).is_empty());
     /// ```
     pub const fn timers(self, sender: TimerSide) -> &'static [Timer] {

@@ -4,6 +4,7 @@
 
 use oxirush_nas::Direction;
 use oxirush_nas::Severity;
+use oxirush_nas::identity::{EpsBearerId, Pti};
 use oxirush_nas::nas_eps::*;
 use oxirush_nas::{Error, ValidationError};
 
@@ -702,20 +703,34 @@ fn the_eps_bearer_identity_and_the_pti_of_an_esm_message_match_its_procedure() {
     let pti_field = "procedure_transaction_identity";
     let connectivity = || PdnConnectivityRequest::new(RequestType::new(1), PdnType::new(1));
     // §6.1.2: a transaction related procedure has a PTI and no EBI
-    assert!(Message::new_esm(connectivity(), 0, 1).check().is_empty());
+    assert!(
+        Message::new_esm(connectivity(), EpsBearerId(0), Pti(1))
+            .check()
+            .is_empty()
+    );
     assert!(names(
-        &Message::new_esm(connectivity(), 5, 1).check(),
+        &Message::new_esm(connectivity(), EpsBearerId(5), Pti(1)).check(),
         field
     ));
     assert!(names(
-        &Message::new_esm(connectivity(), 0, 0).check(),
+        &Message::new_esm(connectivity(), EpsBearerId(0), Pti(0)).check(),
         pti_field
     ));
     // A response to a bearer request has an EBI and no PTI
     let accept = || ActivateDefaultEpsBearerContextAccept::new();
-    assert!(Message::new_esm(accept(), 5, 0).check().is_empty());
-    assert!(names(&Message::new_esm(accept(), 0, 0).check(), field));
-    assert!(names(&Message::new_esm(accept(), 5, 1).check(), pti_field));
+    assert!(
+        Message::new_esm(accept(), EpsBearerId(5), Pti(0))
+            .check()
+            .is_empty()
+    );
+    assert!(names(
+        &Message::new_esm(accept(), EpsBearerId(0), Pti(0)).check(),
+        field
+    ));
+    assert!(names(
+        &Message::new_esm(accept(), EpsBearerId(5), Pti(1)).check(),
+        pti_field
+    ));
     // A bearer request of the network, a REMOTE UE REPORT and an ESM DATA
     // TRANSPORT have an EBI, and the latter no PTI
     let request = || {
@@ -725,20 +740,46 @@ fn the_eps_bearer_identity_and_the_pti_of_an_esm_message_match_its_procedure() {
             PdnAddress::new(vec![1, 10, 0, 0, 1]),
         )
     };
-    assert!(!names(&Message::new_esm(request(), 5, 1).check(), field));
-    assert!(names(&Message::new_esm(request(), 0, 1).check(), field));
+    assert!(!names(
+        &Message::new_esm(request(), EpsBearerId(5), Pti(1)).check(),
+        field
+    ));
+    assert!(names(
+        &Message::new_esm(request(), EpsBearerId(0), Pti(1)).check(),
+        field
+    ));
     let report = || RemoteUeReport::new();
-    assert!(!names(&Message::new_esm(report(), 5, 1).check(), field));
-    assert!(names(&Message::new_esm(report(), 0, 1).check(), field));
+    assert!(!names(
+        &Message::new_esm(report(), EpsBearerId(5), Pti(1)).check(),
+        field
+    ));
+    assert!(names(
+        &Message::new_esm(report(), EpsBearerId(0), Pti(1)).check(),
+        field
+    ));
     let data = || EsmDataTransport::new(UserDataContainer::new(vec![0xaa]));
-    assert!(Message::new_esm(data(), 5, 0).check().is_empty());
-    assert!(names(&Message::new_esm(data(), 0, 0).check(), field));
-    assert!(names(&Message::new_esm(data(), 5, 1).check(), pti_field));
+    assert!(
+        Message::new_esm(data(), EpsBearerId(5), Pti(0))
+            .check()
+            .is_empty()
+    );
+    assert!(names(
+        &Message::new_esm(data(), EpsBearerId(0), Pti(0)).check(),
+        field
+    ));
+    assert!(names(
+        &Message::new_esm(data(), EpsBearerId(5), Pti(1)).check(),
+        pti_field
+    ));
     // and a NOTIFICATION has one or the other
     let notification = || Notification::new(NotificationIndicator::new(vec![1]));
-    assert!(Message::new_esm(notification(), 5, 0).check().is_empty());
+    assert!(
+        Message::new_esm(notification(), EpsBearerId(5), Pti(0))
+            .check()
+            .is_empty()
+    );
     assert!(names(
-        &Message::new_esm(notification(), 0, 0).check(),
+        &Message::new_esm(notification(), EpsBearerId(0), Pti(0)).check(),
         field
     ));
 }

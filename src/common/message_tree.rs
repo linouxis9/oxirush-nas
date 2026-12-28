@@ -21,16 +21,17 @@
 
 use crate::common::readable::{self, letters, letters_of, same_name};
 use crate::common::refusal::Refusal;
-use crate::common::ts24008::{Pco, PcoDirection, PcoEntry};
-use crate::common::{Encode, Error, Plmn, ValueError, within};
+use crate::common::ts24008::{Pco, PcoEntry};
+use crate::common::{Direction, Encode, Error, Plmn, ValueError, within};
 use crate::nas_5gs::{
     GsmCauseValue, QosFlowDescription, QosFlowDescriptions, QosRule, QosRules, SNssai,
-    SNssaiContents, SessionAmbr, SessionAmbrValue,
+    SNssaiContents, SessionAmbr,
 };
 use crate::prelude::*;
 use alloc::borrow::Cow;
 use core::any::Any;
 use core::net::{Ipv4Addr, Ipv6Addr};
+use oxirush_utils::identity::{EpsBearerId, Rates};
 use oxirush_utils::tree::{self, ErrorKind, Map, Value};
 use readable::Readable;
 
@@ -515,15 +516,15 @@ pub(crate) trait TreeMessage: Clone + PartialEq + Encode {
 
     /// The message struct, read through a security header: `None` for what
     /// has none.
-    fn body(&self) -> Option<&dyn crate::common::MessageBody>;
+    fn any_body(&self) -> Option<&dyn crate::common::AnyBody>;
 
     /// [`Self::body`], to change it.
-    fn body_mut(&mut self) -> Option<&mut dyn crate::common::MessageBody>;
+    fn any_body_mut(&mut self) -> Option<&mut dyn crate::common::AnyBody>;
 
     /// The field of the message struct whose IE prints as `name`, read
     /// through a security header.
     fn slot(&mut self, name: &str) -> Option<&mut dyn Slot> {
-        self.body_mut()?.slot(name)
+        self.any_body_mut()?.slot(name)
     }
 
     /// The readable serde form of the header of the plain message, read
@@ -629,7 +630,7 @@ pub(crate) fn names(
 /// are read. A container that is too deep is not read as a message.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Scope {
-    sent: Option<PcoDirection>,
+    sent: Option<Direction>,
     inside: usize,
 }
 
@@ -646,7 +647,7 @@ impl Scope {
 
     /// The IEs of a message in this place that was sent in `direction`, or
     /// of one whose type does not say.
-    pub(crate) fn sent_by(self, direction: Option<PcoDirection>) -> Self {
+    pub(crate) fn sent_by(self, direction: Option<Direction>) -> Self {
         Self {
             sent: direction,
             ..self
@@ -654,7 +655,7 @@ impl Scope {
     }
 
     /// The direction of the message whose IEs are visited.
-    pub(crate) fn direction(self) -> Option<PcoDirection> {
+    pub(crate) fn direction(self) -> Option<Direction> {
         self.sent
     }
 
@@ -681,6 +682,33 @@ pub(crate) struct ExtendedEmergencyNumbers {
 
 #[cfg(feature = "tree")]
 crate::common::readable::readable!(struct ExtendedEmergencyNumbers { valid_only_in_plmn, numbers });
+
+/// The rates of an AMBR as a tree writes them.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct RatesForm {
+    dl_kbps: u64,
+    ul_kbps: u64,
+}
+
+crate::common::readable::readable!(struct RatesForm { dl_kbps, ul_kbps });
+
+impl From<Rates> for RatesForm {
+    fn from(rates: Rates) -> Self {
+        Self {
+            dl_kbps: rates.downlink,
+            ul_kbps: rates.uplink,
+        }
+    }
+}
+
+impl From<RatesForm> for Rates {
+    fn from(form: RatesForm) -> Self {
+        Self {
+            uplink: form.ul_kbps,
+            downlink: form.dl_kbps,
+        }
+    }
+}
 
 /// A unit of the protocol configuration options (TS 24.008 §10.5.6.3): a
 /// container of the additional parameters list by the name that Table
@@ -729,7 +757,7 @@ pub(crate) enum ConfigurationUnit {
         plmn: PlmnText,
     },
     QosRules(Vec<QosRule>),
-    SessionAmbr(SessionAmbrValue),
+    SessionAmbr(RatesForm),
     QosFlowDescriptions(Vec<QosFlowDescription>),
     /// Another protocol or container.
     Container {
@@ -739,7 +767,7 @@ pub(crate) enum ConfigurationUnit {
 }
 
 #[cfg(feature = "tree")]
-crate::common::readable::readable!(enum ConfigurationUnit { PCscfIpv6AddressRequest, ImCnSubsystemSignallingFlag, DnsServerIpv6AddressRequest, MsSupportOfNetworkRequestedBearerControl, IpAddressAllocationViaNasSignalling, Ipv4AddressAllocationViaDhcpv4, PCscfIpv4AddressRequest, DnsServerIpv4AddressRequest, MsisdnRequest, Ipv4LinkMtuRequest, MsSupportOfLocalAddressInTft, PCscfReselectionSupport, NonIpLinkMtuRequest, EthernetFramePayloadMtuRequest, PCscfIpv6Address(Ipv6Addr), DnsServerIpv6Address(Ipv6Addr), SelectedBearerControlMode(BearerControlMode), PCscfIpv4Address(Ipv4Addr), DnsServerIpv4Address(Ipv4Addr), Ipv4LinkMtu(u16), NetworkSupportOfLocalAddressInTft, NonIpLinkMtu(u16), EthernetFramePayloadMtu(u16), PduSessionId(u8), FgsmCause(GsmCauseValue), SNssai { sst, sd, mapped_sst, mapped_sd, plmn }, QosRules(Vec<QosRule>), SessionAmbr(SessionAmbrValue), QosFlowDescriptions(Vec<QosFlowDescription>), Container { identifier, contents } });
+crate::common::readable::readable!(enum ConfigurationUnit { PCscfIpv6AddressRequest, ImCnSubsystemSignallingFlag, DnsServerIpv6AddressRequest, MsSupportOfNetworkRequestedBearerControl, IpAddressAllocationViaNasSignalling, Ipv4AddressAllocationViaDhcpv4, PCscfIpv4AddressRequest, DnsServerIpv4AddressRequest, MsisdnRequest, Ipv4LinkMtuRequest, MsSupportOfLocalAddressInTft, PCscfReselectionSupport, NonIpLinkMtuRequest, EthernetFramePayloadMtuRequest, PCscfIpv6Address(Ipv6Addr), DnsServerIpv6Address(Ipv6Addr), SelectedBearerControlMode(BearerControlMode), PCscfIpv4Address(Ipv4Addr), DnsServerIpv4Address(Ipv4Addr), Ipv4LinkMtu(u16), NetworkSupportOfLocalAddressInTft, NonIpLinkMtu(u16), EthernetFramePayloadMtu(u16), PduSessionId(u8), FgsmCause(GsmCauseValue), SNssai { sst, sd, mapped_sst, mapped_sd, plmn }, QosRules(Vec<QosRule>), SessionAmbr(RatesForm), QosFlowDescriptions(Vec<QosFlowDescription>), Container { identifier, contents } });
 
 /// The selected bearer control mode (TS 24.008 Table 10.5.154).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -758,13 +786,14 @@ crate::common::readable::readable!(
 
 impl ConfigurationUnit {
     /// The unit that `entry` is in a message sent in `direction`.
-    fn of(entry: &PcoEntry, direction: PcoDirection) -> Self {
-        use PcoDirection::{Downlink, Uplink};
+    fn of(entry: &PcoEntry, direction: Direction) -> Self {
+        use Direction::{Downlink, Uplink};
         let contents = entry.contents.as_slice();
         let ipv6 = || <[u8; 16]>::try_from(contents).ok().map(Ipv6Addr::from);
         let ipv4 = || <[u8; 4]>::try_from(contents).ok().map(Ipv4Addr::from);
         let number = || <[u8; 2]>::try_from(contents).ok().map(u16::from_be_bytes);
-        let unit = match (direction, entry.identifier, contents) {
+        let identifier = u16::from(entry.identifier);
+        let unit = match (direction, identifier, contents) {
             (_, 0x0002, []) => Some(Self::ImCnSubsystemSignallingFlag),
             (Uplink, 0x0001, []) => Some(Self::PCscfIpv6AddressRequest),
             (Uplink, 0x0003, []) => Some(Self::DnsServerIpv6AddressRequest),
@@ -798,13 +827,13 @@ impl ConfigurationUnit {
             // AMBR has it where each rate is in the largest unit that holds
             // it, as the crate writes it.
             (Uplink, 0x001a | 0x0022, _) | (Downlink, 0x001b..=0x001d | 0x001f, _) => {
-                Self::of_session(entry.identifier, contents)
+                Self::of_session(identifier, contents)
                     .filter(|unit| unit.entry(direction).is_ok_and(|was| was == *entry))
             }
             _ => None,
         };
         unit.unwrap_or_else(|| Self::Container {
-            identifier: entry.identifier,
+            identifier,
             contents: contents.to_vec(),
         })
     }
@@ -817,7 +846,7 @@ impl ConfigurationUnit {
             (0x0022, [cause]) => GsmCauseValue::named(*cause).map(Self::FgsmCause),
             (0x001b, _) => {
                 let (s_nssai, plmn) = contents.split_at(contents.len().checked_sub(3)?);
-                let s_nssai = SNssai::new(s_nssai.to_vec()).parse()?;
+                let s_nssai = SNssai::new(s_nssai.to_vec()).parsed()?;
                 Some(Self::SNssai {
                     sst: s_nssai.sst,
                     sd: s_nssai.sd,
@@ -830,8 +859,11 @@ impl ConfigurationUnit {
                 let rules = QosRules::new(contents.to_vec());
                 (rules.validate_strict().is_ok()).then(|| Self::QosRules(rules.rules()))
             }
-            (0x001d, _) => (SessionAmbr::new(contents.to_vec()).parse()).map(Self::SessionAmbr),
-            (0x001f, _) => (QosFlowDescriptions::new(contents.to_vec()).try_descriptions())
+            (0x001d, _) => {
+                let rates = SessionAmbr::new(contents.to_vec()).parsed()?;
+                Some(Self::SessionAmbr(rates.into()))
+            }
+            (0x001f, _) => (QosFlowDescriptions::new(contents.to_vec()).parsed())
                 .map(Self::QosFlowDescriptions),
             _ => None,
         }
@@ -839,8 +871,8 @@ impl ConfigurationUnit {
 
     /// The container that the unit is in a message sent in `direction`, or
     /// why it is none: a unit of the other direction.
-    fn entry(&self, direction: PcoDirection) -> Result<PcoEntry, Refusal> {
-        use PcoDirection::{Downlink, Uplink};
+    fn entry(&self, direction: Direction) -> Result<PcoEntry, Refusal> {
+        use Direction::{Downlink, Uplink};
         let value = |octets: Result<Vec<u8>, ValueError>| {
             octets.map_err(|error| {
                 let written = readable::to_value(self).unwrap_or_default();
@@ -902,7 +934,7 @@ impl ConfigurationUnit {
                 (Some(Downlink), 0x001c, rules)
             }
             Self::SessionAmbr(ambr) => {
-                let ambr = SessionAmbr::from_kbps(ambr.dl_kbps, ambr.ul_kbps);
+                let ambr = SessionAmbr::from_kbps(ambr.clone().into());
                 (
                     Some(Downlink),
                     0x001d,
@@ -939,7 +971,7 @@ impl ConfigurationUnit {
                 Err(why.into())
             }
             _ => Ok(PcoEntry {
-                identifier,
+                identifier: identifier.into(),
                 contents,
             }),
         }
@@ -957,11 +989,11 @@ impl ConfigurationUnit {
     /// The name of the unit that `identifier` is in a message sent in
     /// `direction`, if it has one there: that of the unit which [`Self::of`]
     /// reads in contents of the lengths that the units have.
-    fn named(identifier: u16, direction: PcoDirection) -> Option<String> {
+    fn named(identifier: u16, direction: Direction) -> Option<String> {
         ([&[][..], &[1], &[0; 2], &[0; 4], &[0; 16]].into_iter())
             .map(|contents| {
                 let entry = PcoEntry {
-                    identifier,
+                    identifier: identifier.into(),
                     contents: contents.to_vec(),
                 };
                 Self::of(&entry, direction)
@@ -971,7 +1003,7 @@ impl ConfigurationUnit {
     }
 
     /// The units of `pco`, of a message sent in `direction`.
-    pub(crate) fn units(pco: &Pco, direction: PcoDirection) -> Vec<Self> {
+    pub(crate) fn units(pco: &Pco, direction: Direction) -> Vec<Self> {
         (pco.entries.iter())
             .map(|entry| Self::of(entry, direction))
             .collect()
@@ -979,7 +1011,7 @@ impl ConfigurationUnit {
 
     /// The options that have `units` in the message of `scope`, and its
     /// direction; or why they are none.
-    pub(crate) fn options(units: &[Self], scope: Scope) -> Result<(Pco, PcoDirection), Refusal> {
+    pub(crate) fn options(units: &[Self], scope: Scope) -> Result<(Pco, Direction), Refusal> {
         let direction = scope.direction().ok_or(
             "the message type does not give the direction, which the names of the units depend \
              on (write the `octets`)",
@@ -996,7 +1028,7 @@ impl ConfigurationUnit {
     /// Why no IE has `options` in a message sent in `direction`: a
     /// container that cannot have its contents there, or what `error` says
     /// of the octets of a unit or of the units together.
-    pub(crate) fn unfit(options: &Pco, direction: PcoDirection, error: ValueError) -> Refusal {
+    pub(crate) fn unfit(options: &Pco, direction: Direction, error: ValueError) -> Refusal {
         let wrong = (options.entries.iter()).position(|entry| !entry.is_well_formed(direction));
         let Some(at) = wrong else {
             return error.into();
@@ -1004,7 +1036,7 @@ impl ConfigurationUnit {
         let entry = &options.entries[at];
         let why = format!(
             "invalid container 0x{:04x}: the contents `{}` are not allowed in the direction {}",
-            entry.identifier,
+            u16::from(entry.identifier),
             entry.shown(),
             towards(direction)
         );
@@ -1013,10 +1045,10 @@ impl ConfigurationUnit {
 }
 
 /// A direction in the words of the specifications.
-fn towards(direction: PcoDirection) -> &'static str {
+fn towards(direction: Direction) -> &'static str {
     match direction {
-        PcoDirection::Uplink => "UE to network",
-        PcoDirection::Downlink => "network to UE",
+        Direction::Uplink => "UE to network",
+        Direction::Downlink => "network to UE",
     }
 }
 
@@ -1039,7 +1071,7 @@ macro_rules! configuration_options_ie {
                 use $crate::common::readable::{from_value, to_value};
                 use $crate::common::message_tree::ConfigurationUnit;
                 let direction = scope.direction()?;
-                let options = self.pco(direction)?;
+                let options = self.pco(direction).ok()?;
                 if <$ie>::from_pco(&options, direction).ok()?.value != self.value {
                     return None;
                 }
@@ -1324,7 +1356,7 @@ pub(crate) fn start<M: TreeMessage>(
     message: &M,
     missing: &[&'static str],
 ) -> Result<Vec<u8>, Refusal> {
-    let body = message.body().ok_or("expected a plain message")?;
+    let body = message.any_body().ok_or("expected a plain message")?;
     let mut octets = Vec::new();
     match body.encode_mandatory(&mut octets, ends_before(body, missing)?) {
         Ok(()) => Ok(octets),
@@ -1341,7 +1373,7 @@ pub(crate) fn start<M: TreeMessage>(
 /// out: those IEs are the last of its table, and the tree writes no IE
 /// after them, mandatory or optional.
 fn ends_before(
-    body: &dyn crate::common::MessageBody,
+    body: &dyn crate::common::AnyBody,
     missing: &[&'static str],
 ) -> Result<usize, Refusal> {
     let Some(first) = missing.first() else {
@@ -1503,7 +1535,7 @@ pub(crate) fn tree_of<M: TreeMessage>(message: &M, scope: Scope, wanted: Option<
             );
         tree.insert(field.printed, value);
     });
-    let body = (message.body()).filter(|body| !body.unknown_ies().is_empty());
+    let body = (message.any_body()).filter(|body| !body.unknown_ies().is_empty());
     if let Some(body) = body.filter(|_| wants(UNKNOWN_IES)) {
         let (unknown, _) = body.kept();
         if !unknown.is_empty() {
@@ -1531,7 +1563,7 @@ pub(crate) fn meant<M: TreeMessage>(message: &M, scope: Scope) -> M {
             slot.put(ie);
         }
     }
-    if let Some(body) = meant.body_mut() {
+    if let Some(body) = meant.any_body_mut() {
         let (unknown, _) = body.kept();
         body.set_kept((unknown, crate::common::IeOrder::new()));
     }
@@ -1617,7 +1649,7 @@ pub(crate) fn unencoded<M: TreeMessage>(error: Error, message: &M) -> Refusal {
         return refused;
     }
     let refused = match message.protection_encodes() {
-        true => message.body().and_then(|body| body.refused_ie()),
+        true => message.any_body().and_then(|body| body.refused_ie()),
         false => Some(SECURITY_HEADER),
     };
     Refusal::from(error).or_at(refused)
@@ -1718,7 +1750,7 @@ pub(crate) fn with_edits<M: TreeMessage>(
     }
     let mut message = written_entries(original, edits, Mode::Edit, scope, &mut Vec::new())?;
     // A repetition of an IE that the edit takes out goes with it.
-    if let Some(body) = (message.body_mut()).filter(|body| !body.unknown_ies().is_empty()) {
+    if let Some(body) = (message.any_body_mut()).filter(|body| !body.unknown_ies().is_empty()) {
         let kept = body.kept();
         body.set_kept(kept);
     }
@@ -1802,7 +1834,7 @@ pub(crate) fn octets_at<M: TreeMessage>(message: &M, names: &[String], scope: Sc
         entries.push((field.printed, Entry::Ie(place)));
         place += 1;
     });
-    if let Some(body) = message.body() {
+    if let Some(body) = message.any_body() {
         body.absent(&mut |name, _| entries.push((name, Entry::Absent)));
         if !body.unknown_ies().is_empty() {
             entries.push((UNKNOWN_IES, Entry::Field));
@@ -2053,7 +2085,7 @@ fn written_entries<M: TreeMessage>(
     // tree leaves it out. One that a member left writes is added without a
     // value, and then written as any other.
     let mut added = Vec::new();
-    if let Some(body) = original.body() {
+    if let Some(body) = original.any_body() {
         body.absent(&mut |name, _| {
             let Some(at) = entries.find(name) else {
                 return;
@@ -2117,7 +2149,7 @@ fn written_entries<M: TreeMessage>(
         // The IEs of the message, which the error lists.
         let mut ie_names = Vec::new();
         message.ies(scope, &mut |visited| ie_names.push(visited.printed));
-        if let Some(body) = message.body() {
+        if let Some(body) = message.any_body() {
             body.absent(&mut |absent, _| ie_names.push(absent));
         }
         return Err(readable::unknown(&name, &ie_names, "IE"));
@@ -2194,9 +2226,9 @@ fn with_unknown_ies<M: TreeMessage>(
     let Some(unknown) = unknown else {
         return Ok(message);
     };
-    let kept = received.body().map(|body| body.kept().0);
+    let kept = received.any_body().map(|body| body.kept().0);
     if kept.is_none_or(|kept| kept != unknown) {
-        match message.body_mut() {
+        match message.any_body_mut() {
             Some(body) => {
                 let mut raw = Vec::new();
                 for ie in unknown.iter() {
@@ -2379,6 +2411,17 @@ pub(crate) fn members(value: &Value) -> Result<&Map, Refusal> {
     })
 }
 
+/// The algorithms that the octets of a capability have the bits of, by number.
+pub(crate) fn supported(octets: &[u8]) -> Vec<u16> {
+    let bits = octets
+        .iter()
+        .flat_map(|octet| (0..8).map(move |bit| octet & 0x80 >> bit != 0));
+    (0..)
+        .zip(bits)
+        .filter_map(|(number, set)| set.then_some(number))
+        .collect()
+}
+
 /// Octets as the numbers they are, where an IE has a list of identities.
 pub(crate) fn numbers(octets: &[u8]) -> Vec<u16> {
     octets.iter().copied().map(u16::from).collect()
@@ -2538,12 +2581,14 @@ pub(crate) trait Flags {
 /// use oxirush_nas::tree::Takes;
 ///
 /// let accept = GmmMessageType::RegistrationAccept.ies();
-/// let t3512 = accept.iter().find(|ie| ie.name == "t3512-value").unwrap();
+/// let t3512 = accept.iter().find(|ie| ie.name == "t3512-value").ok_or("no such IE")?;
 /// assert_eq!((t3512.iei, t3512.mandatory, t3512.length), (&[0x5e][..], false, Some((3, 3))));
 /// // Its seconds, or that it is deactivated.
-/// let Takes::OneOf([Takes::Named(["deactivated"]), Takes::Number(_)]) = t3512.takes else {
-///     panic!("{:?}", t3512.takes);
-/// };
+/// assert!(matches!(
+///     t3512.takes,
+///     Takes::OneOf([Takes::Named(["deactivated"]), Takes::Number(_)])
+/// ));
+/// # Ok::<(), &str>(())
 /// ```
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct IeRow {
@@ -2570,13 +2615,15 @@ pub struct IeRow {
 ///
 /// // ATTACH REQUEST that ends after its EPS attach type and its NAS key set
 /// // identifier, before its EPS mobile identity
-/// let read: Incomplete = Message::read_incomplete(&[0x07, 0x41, 0x71], DecodeOptions::STRICT)
-///     .unwrap();
+/// let octets = [0x07, 0x41, 0x71];
+/// let read: Option<Incomplete> = Message::read_incomplete(&octets, DecodeOptions::STRICT);
+/// let read = read.ok_or("not incomplete")?;
 /// assert_eq!(read.missing[0].to_string(), "eps-mobile-identity");
 /// assert_eq!(read.tree.get("eps-attach-type"), Some(&tree!("eps-attach")));
 ///
 /// // It writes back the octets that it was read from
-/// assert_eq!(Message::write_incomplete(read.tree).unwrap(), [0x07, 0x41, 0x71]);
+/// assert_eq!(Message::write_incomplete(read.tree)?, octets);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Incomplete {
@@ -3553,7 +3600,7 @@ mod shared_types {
     decoded_ie!(
         PlmnIdentity<'_>: message_tree::PlmnText,
         |ie| ie.plmn().map(message_tree::PlmnText),
-        |_, plmn| Ok(PlmnIdentity::from_plmn(&plmn.0))
+        |_, plmn| Ok(PlmnIdentity::from(plmn.0))
     );
     timer_ie!(GprsTimer);
     timer_ie!(GprsTimer2<'_>);
@@ -3565,7 +3612,7 @@ mod shared_types {
     );
     decoded_ie!(
         SupportedCodecList<'_>: Vec<(u8, Vec<u8>)>,
-        |ie| ie.codec_bitmaps(),
+        |ie| ie.parsed(),
         |_, bitmaps| SupportedCodecList::from_codec_bitmaps(&bitmaps)
     );
     built_ie!(UnavailabilityInformation<'_>, Self::from_fields, {
@@ -3596,11 +3643,11 @@ mod shared_types {
             name: ie.name()?,
             add_ci: ie.add_ci(),
         }),
-        |_, name| Ok(NetworkName::from_name(&name.name, name.add_ci))
+        |_, name| Ok(NetworkName::from_name(&name.name).with_add_ci(name.add_ci))
     );
     decoded_ie!(
         EmergencyNumberList<'_>: Vec<EmergencyNumber>,
-        |ie| ie.numbers(),
+        |ie| ie.parsed(),
         |_, numbers| EmergencyNumberList::from_numbers(&numbers)
     );
     decoded_ie!(
@@ -3609,16 +3656,16 @@ mod shared_types {
         |_, rate| ServingPlmnRateControl::from_rate(rate)
     );
     decoded_ie!(
-        EpsBearerContextStatus<'_>: Vec<u16>,
-        |ie| Some(numbers(&ie.active_bearers())),
-        |_, bearers| EpsBearerContextStatus::from_bearers(&octets("eps-bearer-identity", &bearers, 1, 15)?)
+        EpsBearerContextStatus<'_>: Vec<EpsBearerId>,
+        |ie| Some(ie.active_bearers()),
+        |_, bearers| EpsBearerContextStatus::from_bearers(&bearers)
     );
     decoded_ie!(
         ExtendedEmergencyNumberList<'_>: crate::common::message_tree::ExtendedEmergencyNumbers,
         |ie| {
             Some(crate::common::message_tree::ExtendedEmergencyNumbers {
                 valid_only_in_plmn: ie.valid_only_in_plmn()?,
-                numbers: ie.numbers()?,
+                numbers: ie.parsed()?,
             })
         },
         |_, list| {
@@ -3977,10 +4024,7 @@ pub(crate) mod tests {
         let nas_5gs::Message::Gmm(_, GmmMessage::UlNasTransport(transport)) = transport else {
             panic!("{transport:?}");
         };
-        let inner = transport
-            .payload_container
-            .decode_as_n1_sm_message()
-            .unwrap();
+        let inner = transport.decode_5gsm().unwrap();
         assert_eq!(
             inner.to_tree()["5gsm-cause"],
             oxirush_utils::tree!("regular-deactivation")

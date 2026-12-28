@@ -27,9 +27,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let bytes = hex::decode(
         "7e004179000d0102f8390000000000000010022e02e0e02f05040101020352\
          02f839000001",
-    )
-    .expect("hex");
-    let message = Message::decode(&bytes).expect("decode failed");
+    )?;
+    let message = Message::decode(&bytes)?;
 
     // The message to its tree, and each value with the path that selects it.
     let mut tree = message.to_tree();
@@ -87,10 +86,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     // And back to octets: each IE that changed is encoded from what was
     // written, and the others keep their octets.
-    let edited = message
-        .with_tree(tree.clone())
-        .expect("the tree is a message");
-    let edited_bytes = edited.encode().expect("encode failed");
+    let edited = message.with_tree(tree.clone())?;
+    let edited_bytes = edited.encode()?;
 
     // The octets before and after.
     println!("\n{}\n{}", hex::encode(&bytes), hex::encode(&edited_bytes));

@@ -34,15 +34,17 @@ pub enum TimerSide {
 /// ```
 /// use oxirush_nas::nas_5gs::{TIMERS, TimerCase, TimerSide};
 ///
-/// let t3510 = TIMERS.iter().find(|timer| timer.name == "T3510").unwrap();
+/// let timer = |name| TIMERS.iter().find(|timer| timer.name == name).ok_or("no such timer");
+/// let t3510 = timer("T3510")?;
 /// assert_eq!((t3510.side, t3510.seconds, t3510.default), (TimerSide::Ue, Some(15), false));
 /// assert_eq!(t3510.table, "TS 24.501 table 10.2.1");
 /// let satellite = TimerCase { when: "access via a satellite NG-RAN cell", seconds: 27 };
 /// assert_eq!(t3510.cases[1], satellite);
 ///
 /// // T3512 is 54 minutes unless the network gives another value
-/// let t3512 = TIMERS.iter().find(|timer| timer.name == "T3512").unwrap();
+/// let t3512 = timer("T3512")?;
 /// assert_eq!((t3512.seconds, t3512.default), (Some(54 * 60), true));
+/// # Ok::<(), &str>(())
 /// ```
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Timer {

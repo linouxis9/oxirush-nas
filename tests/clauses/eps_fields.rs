@@ -31,7 +31,7 @@ fn a_t3412_extended_value_is_a_unit_and_a_value_of_five_bits() {
 fn a_request_type_is_one_of_the_five_of_table_10_5_173() {
     let types = [
         (0, None),
-        (1, Some(RequestTypeValue::Initial)),
+        (1, Some(RequestTypeValue::InitialRequest)),
         (2, Some(RequestTypeValue::Handover)),
         (3, Some(RequestTypeValue::Rlos)),
         (4, Some(RequestTypeValue::Emergency)),

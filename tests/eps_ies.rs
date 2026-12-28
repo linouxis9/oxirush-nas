@@ -20,6 +20,8 @@
 //! them: every value that a table lists, the field that a value is read from,
 //! and what a sender may write.
 
+use core::net::IpAddr;
+use oxirush_nas::identity::{EpsBearerId, Rates};
 use oxirush_nas::nas_eps::*;
 
 #[test]
@@ -622,14 +624,15 @@ fn the_nat_port_of_a_remote_ue_is_in_its_port_ranges() {
 #[test]
 fn a_pkmf_address_is_an_ipv4_or_an_ipv6_address() {
     // §9.9.4.21: the address type in bits 3 to 1 of octet 3
-    let ipv4 = PkmfAddress::from_address("10.0.0.1".parse().unwrap());
+    let ipv4 = PkmfAddress::from(IpAddr::from([10, 0, 0, 1]));
     assert_eq!(ipv4.address_type_raw(), Some(1));
     assert_eq!(ipv4.address_type(), Some(PkmfAddressType::Ipv4));
     assert!(ipv4.is_well_formed());
-    let ipv6 = PkmfAddress::from_address("2001:db8::1".parse().unwrap());
+    let address: IpAddr = "2001:db8::1".parse().unwrap();
+    let ipv6 = PkmfAddress::from(address);
     assert_eq!(ipv6.address_type_raw(), Some(2));
     assert_eq!(ipv6.address_type(), Some(PkmfAddressType::Ipv6));
-    assert_eq!(ipv6.address(), Some("2001:db8::1".parse().unwrap()));
+    assert_eq!(ipv6.address(), Some(address));
     assert!(ipv6.is_well_formed());
     assert_eq!(PkmfAddress::new(vec![3, 0, 0, 0, 0]).address_type(), None);
 }
@@ -816,20 +819,20 @@ fn an_eps_mobile_identity_that_a_receiver_refuses_says_why() {
     // §9.9.3.12: an IMSI with a half octet that is no digit
     assert_eq!(
         attach_request_error("082980390a00000010"),
-        "mandatory IE `eps-mobile-identity` has a malformed value: invalid imsi: expected a \
+        "mandatory IE `eps-mobile-identity` of AttachRequest has a malformed value: invalid imsi: expected a \
          digit from 0 to 9, found 0xa"
     );
     // An IMSI of 16 digits, which no beginning of it reads as one of 15 at
     // most (TS 23.003 §2.2)
     assert_eq!(
         attach_request_error("09218039000000000000f1"),
-        "mandatory IE `eps-mobile-identity` has a malformed value: invalid imsi: expected 6 to \
+        "mandatory IE `eps-mobile-identity` of AttachRequest has a malformed value: invalid imsi: expected 6 to \
          15 digits, found 16"
     );
     // An IMEI of 13 digits
     assert_eq!(
         attach_request_error("074b095124303257"),
-        "mandatory IE `eps-mobile-identity` has a malformed value: invalid imei: expected 15 \
+        "mandatory IE `eps-mobile-identity` of AttachRequest has a malformed value: invalid imei: expected 15 \
          digits, found 13"
     );
 }
@@ -884,7 +887,7 @@ fn a_detach_type_is_one_of_table_9_9_3_7_1_in_each_direction() {
         NetworkDetachKind::from_value(0).effective(),
         NetworkDetachKind::ReattachNotRequired
     );
-    let switch_off = UeDetachType::from_ue_detach_kind(UeDetachKind::ImsiDetach, true).unwrap();
+    let switch_off = UeDetachType::from(UeDetachKind::ImsiDetach).with_switch_off(true);
     assert_eq!(switch_off.value, 0x0a);
     assert!(switch_off.switch_off());
 }
@@ -904,21 +907,47 @@ fn an_apn_ambr_is_coded_in_as_few_octets_as_its_rates_need() {
     // Up to 8640 kbps in octets 3 and 4, up to 256 Mbps with octets 5 and 6,
     // and up to 65280 Mbps with octets 7 and 8
     assert_eq!(
-        ApnAmbr::from_kbps(8, 64).unwrap().to_bytes().unwrap(),
+        ApnAmbr::from_kbps(Rates {
+            uplink: 64,
+            downlink: 8
+        })
+        .unwrap()
+        .to_bytes()
+        .unwrap(),
         [0x08, 0x40]
     );
     assert_eq!(
-        ApnAmbr::from_kbps(100_000, 8).unwrap().to_bytes().unwrap(),
+        ApnAmbr::from_kbps(Rates {
+            uplink: 8,
+            downlink: 100_000
+        })
+        .unwrap()
+        .to_bytes()
+        .unwrap(),
         [0xfe, 0x08, 0x9e, 0x00]
     );
     assert_eq!(
-        ApnAmbr::from_kbps(8, 100_000).unwrap().to_bytes().unwrap(),
+        ApnAmbr::from_kbps(Rates {
+            uplink: 100_000,
+            downlink: 8
+        })
+        .unwrap()
+        .to_bytes()
+        .unwrap(),
         [0x08, 0xfe, 0x00, 0x9e]
     );
-    let extended2 = ApnAmbr::from_kbps(300_000, 8).unwrap();
+    let extended2 = ApnAmbr::from_kbps(Rates {
+        uplink: 8,
+        downlink: 300_000,
+    })
+    .unwrap();
     assert_eq!(extended2.extension2, Some([0x01, 0x00]));
     assert_eq!(extended2.downlink_kbps(), Some(300_000));
-    let uplink2 = ApnAmbr::from_kbps(8, 300_000).unwrap();
+    let uplink2 = ApnAmbr::from_kbps(Rates {
+        uplink: 300_000,
+        downlink: 8,
+    })
+    .unwrap();
     assert_eq!(uplink2.extension2, Some([0x00, 0x01]));
     assert_eq!(uplink2.uplink_kbps(), Some(300_000));
 }
@@ -926,33 +955,48 @@ fn an_apn_ambr_is_coded_in_as_few_octets_as_its_rates_need() {
 #[test]
 fn an_extended_apn_ambr_replaces_the_rate_above_65280_mbps_alone() {
     // §9.9.4.29: 65280 Mbps is 16320 times the unit of 4 Mbps (3)
-    let ambr = ApnAggregateMaximumBitRate::from_kbps(8, 8).unwrap();
-    let at_limit = ExtendedApnAggregateMaximumBitRate::from_kbps(65_280_000, 65_280_000).unwrap();
+    let ambr = ApnAggregateMaximumBitRate::from_kbps(Rates {
+        uplink: 8,
+        downlink: 8,
+    })
+    .unwrap();
+    let at_limit = ExtendedApnAggregateMaximumBitRate::from_kbps(Rates {
+        uplink: 65_280_000,
+        downlink: 65_280_000,
+    })
+    .unwrap();
     assert_eq!(at_limit.value.as_slice(), [3, 0x3f, 0xc0, 3, 0x3f, 0xc0]);
     assert_eq!(at_limit.uplink_kbps(), Some(65_280_000));
     assert!(at_limit.is_well_formed());
     assert_eq!(
         ambr.effective_kbps(Some(&at_limit)),
-        Some(ApnAmbrValue {
-            dl_kbps: 8,
-            ul_kbps: 8,
+        Ok(Rates {
+            uplink: 8,
+            downlink: 8
         })
     );
-    let above = ExtendedApnAggregateMaximumBitRate::from_kbps(65_284_000, 65_284_000).unwrap();
+    let above = ExtendedApnAggregateMaximumBitRate::from_kbps(Rates {
+        uplink: 65_284_000,
+        downlink: 65_284_000,
+    })
+    .unwrap();
     assert_eq!(
         ambr.effective_kbps(Some(&above)),
-        Some(ApnAmbrValue {
-            dl_kbps: 65_284_000,
-            ul_kbps: 65_284_000,
+        Ok(Rates {
+            uplink: 65_284_000,
+            downlink: 65_284_000
         })
     );
-    let uplink_above =
-        ExtendedApnAggregateMaximumBitRate::from_kbps(65_280_000, 65_284_000).unwrap();
+    let uplink_above = ExtendedApnAggregateMaximumBitRate::from_kbps(Rates {
+        uplink: 65_284_000,
+        downlink: 65_280_000,
+    })
+    .unwrap();
     assert_eq!(
         ambr.effective_kbps(Some(&uplink_above)),
-        Some(ApnAmbrValue {
-            dl_kbps: 8,
-            ul_kbps: 65_284_000,
+        Ok(Rates {
+            uplink: 65_284_000,
+            downlink: 8
         })
     );
     // Units 0 to 2 are not used by a sender
@@ -963,19 +1007,59 @@ fn an_extended_apn_ambr_replaces_the_rate_above_65280_mbps_alone() {
 fn an_eps_qos_is_coded_in_as_few_octets_as_its_rates_need() {
     // §9.9.4.3: up to 8640 kbps in octets 4 to 7, up to 256 Mbps with octets 8
     // to 11, and up to 10 Gbps with octets 12 to 15
-    let plain = EpsQos::from_kbps(1, [64, 64, 8, 8]).unwrap();
+    let plain = EpsQos::new(1)
+        .with_maximum_bitrates(Rates {
+            uplink: 64,
+            downlink: 64,
+        })
+        .unwrap()
+        .with_guaranteed_bitrates(Rates {
+            uplink: 8,
+            downlink: 8,
+        })
+        .unwrap();
     assert_eq!(plain.bit_rates, Some([0x40, 0x40, 0x08, 0x08]));
     assert_eq!(plain.extension, None);
     assert_eq!(plain.extension2, None);
-    let extended = EpsQos::from_kbps(1, [64, 64, 8, 100_000]).unwrap();
+    let extended = EpsQos::new(1)
+        .with_maximum_bitrates(Rates {
+            uplink: 64,
+            downlink: 64,
+        })
+        .unwrap()
+        .with_guaranteed_bitrates(Rates {
+            uplink: 8,
+            downlink: 100_000,
+        })
+        .unwrap();
     assert_eq!(extended.bit_rates, Some([0x40, 0x40, 0x08, 0xfe]));
     assert_eq!(extended.extension, Some([0, 0, 0, 0x9e]));
     assert_eq!(extended.extension2, None);
-    let extended2 = EpsQos::from_kbps(1, [64, 64, 8, 1_000_000]).unwrap();
+    let extended2 = EpsQos::new(1)
+        .with_maximum_bitrates(Rates {
+            uplink: 64,
+            downlink: 64,
+        })
+        .unwrap()
+        .with_guaranteed_bitrates(Rates {
+            uplink: 8,
+            downlink: 1_000_000,
+        })
+        .unwrap();
     assert_eq!(extended2.extension, Some([0, 0, 0, 0xfa]));
     assert!(extended2.extension2.is_some_and(|group| group[3] != 0));
     assert_eq!(extended2.gbr_dl(), Some(EpsBitRate::Kbps(1_000_000)));
-    let first = EpsQos::from_kbps(1, [1_000_000, 64, 8, 8]).unwrap();
+    let first = EpsQos::new(1)
+        .with_maximum_bitrates(Rates {
+            uplink: 1_000_000,
+            downlink: 64,
+        })
+        .unwrap()
+        .with_guaranteed_bitrates(Rates {
+            uplink: 8,
+            downlink: 8,
+        })
+        .unwrap();
     assert_eq!(first.extension, Some([0xfa, 0, 0, 0]));
     assert_eq!(first.mbr_ul(), Some(EpsBitRate::Kbps(1_000_000)));
 }
@@ -984,10 +1068,10 @@ fn an_eps_qos_is_coded_in_as_few_octets_as_its_rates_need() {
 fn the_gbr_qcis_are_those_of_ts_23_203() {
     // TS 23.203 Table 6.1.7: QCI 1 to 4, 65 to 67, 71 to 76 and 82 to 85
     for qci in [1, 4, 65, 67, 71, 76, 82, 85] {
-        assert!(EpsQos::new(qci, None, None, None).is_gbr(), "{qci}");
+        assert!(EpsQos::new(qci).is_gbr(), "{qci}");
     }
     for qci in [5, 9, 69, 70, 79, 80, 128] {
-        assert!(!EpsQos::new(qci, None, None, None).is_gbr(), "{qci}");
+        assert!(!EpsQos::new(qci).is_gbr(), "{qci}");
     }
 }
 
@@ -1176,12 +1260,22 @@ fn an_extended_eps_qos_carries_the_rates_above_10_gbps() {
     assert_eq!(at_limit.mbr_dl_kbps(), Some(10_000_200));
     assert_eq!(at_limit.gbr_ul_kbps(), Some(10_000_200));
     assert_eq!(at_limit.gbr_dl_kbps(), None);
-    let sent = ExtendedEpsQos::from_kbps(10_000_000, 10_000_200, 0, 20_000_000).unwrap();
+    let sent = ExtendedEpsQos::default()
+        .with_maximum_bitrates(Rates {
+            uplink: 10_000_000,
+            downlink: 10_000_200,
+        })
+        .unwrap()
+        .with_guaranteed_bitrates(Rates {
+            uplink: 0,
+            downlink: 20_000_000,
+        })
+        .unwrap();
     assert_eq!((sent.mbr_ul, sent.mbr_dl), (0, 50_001));
     assert_eq!(sent.gbr_ul_kbps(), None);
     assert_eq!(sent.gbr_dl_kbps(), Some(20_000_000));
     // A sender writes ten octets and units from 1
-    assert!(ExtendedQualityOfService::from_qos(sent).is_well_formed());
+    assert!(ExtendedQualityOfService::from(sent).is_well_formed());
     assert!(!ExtendedQualityOfService::new(vec![0; 10]).is_well_formed());
     assert!(!ExtendedQualityOfService::new(vec![1; 9]).is_well_formed());
 }
@@ -1300,7 +1394,11 @@ fn s1_u_data_and_overhead_reduction_depend_on_cp_ciot() {
 #[test]
 fn a_header_compression_configuration_status_has_two_octets_and_ebi_0_spare() {
     // §9.9.4.27
-    let status = HeaderCompressionConfigurationStatus::from_not_used_ebis(&[5, 15]).unwrap();
+    let status = HeaderCompressionConfigurationStatus::from_not_used_ebis(&[
+        EpsBearerId(5),
+        EpsBearerId(15),
+    ])
+    .unwrap();
     assert_eq!(status.value.as_slice(), [0x20, 0x80]);
     assert!(status.is_well_formed());
     assert!(!HeaderCompressionConfigurationStatus::new(vec![0x21, 0x80]).is_well_formed());
@@ -1568,11 +1666,15 @@ fn the_half_octet_flags_of_emm_are_their_bits() {
     assert_eq!(ConnectivityType::new(0x12).connectivity_type_raw(), 2);
     // TS 24.008 §10.5.6.20: S1 mode offload (bit 1) and Iu mode (bit 2)
     assert_eq!(
-        WlanOffloadAcceptability::from_acceptability(true, false).value,
+        WlanOffloadAcceptability::default()
+            .with_s1_offload_acceptable(true)
+            .value,
         1
     );
     assert_eq!(
-        WlanOffloadAcceptability::from_acceptability(false, true).value,
+        WlanOffloadAcceptability::default()
+            .with_iu_offload_acceptable(true)
+            .value,
         2
     );
 }
@@ -1591,15 +1693,21 @@ fn an_extended_emm_cause_has_four_flags() {
         assert_eq!(cause.satellite_eutran_not_allowed(), bit == 0x08);
     }
     assert_eq!(
-        ExtendedEmmCause::from_flags(false, true, false, false).value,
+        ExtendedEmmCause::default()
+            .with_eps_optimization_not_supported(true)
+            .value,
         0x02
     );
     assert_eq!(
-        ExtendedEmmCause::from_flags(false, false, true, false).value,
+        ExtendedEmmCause::default()
+            .with_nb_iot_not_allowed(true)
+            .value,
         0x04
     );
     assert_eq!(
-        ExtendedEmmCause::from_flags(false, false, false, true).value,
+        ExtendedEmmCause::default()
+            .with_satellite_eutran_not_allowed(true)
+            .value,
         0x08
     );
 }

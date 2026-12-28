@@ -112,7 +112,7 @@ fn a_context_has_the_address_information_of_its_protocol() {
     for (octets, identifier, protocol) in contexts {
         let context = RemoteUeContext::new(identifier, protocol, None);
         let received = list(octets);
-        assert_eq!(received.contexts(), Some(vec![context.clone()]), "{octets}");
+        assert_eq!(received.contexts(), Ok(vec![context.clone()]), "{octets}");
         let written = RemoteUeContextList::from_contexts(&[context]).unwrap();
         assert_eq!(written.value, received.value, "{octets}");
     }
@@ -123,7 +123,7 @@ fn a_context_has_the_address_information_of_its_protocol() {
         "01 06 03 02 2143 04 01",
         "01 0a 03 02 2143 05 0200000000",
     ] {
-        assert_eq!(list(octets).contexts(), None, "{octets}");
+        assert!(list(octets).contexts().is_err(), "{octets}");
     }
 }
 
@@ -144,12 +144,12 @@ fn a_prukid_of_64_bits_has_the_hplmn_id_after_the_address_information() {
         RemoteUeContext::new(up.clone(), Protocol::NoIpInfo, Some(plmn())),
         RemoteUeContext::new(cp.clone(), Protocol::NoIpInfo, None),
     ];
-    assert_eq!(list(octets).contexts(), Some(contexts.clone()));
+    assert_eq!(list(octets).contexts(), Ok(contexts.clone()));
     let written = RemoteUeContextList::from_contexts(&contexts).unwrap();
     assert_eq!(written.value, list(octets).value);
     // A PRUK ID of 64 bits without the HPLMN ID, and one of an IMEI with it, which a
     // sender does not write either
-    assert_eq!(list("01 0b 09 08 0102030405060708 00").contexts(), None);
+    assert!(list("01 0b 09 08 0102030405060708 00").contexts().is_err());
     let without = RemoteUeContext::new(up, Protocol::NoIpInfo, None);
     assert!(RemoteUeContextList::from_contexts(&[without]).is_err());
     let imei = Id::Imei { value: vec![0x21] };
@@ -168,6 +168,6 @@ fn a_context_ends_where_its_length_says() {
         // A context longer than the IE, whose ID runs past it
         "01 09 03 05 21",
     ] {
-        assert_eq!(list(octets).contexts(), None, "{octets}");
+        assert!(list(octets).contexts().is_err(), "{octets}");
     }
 }

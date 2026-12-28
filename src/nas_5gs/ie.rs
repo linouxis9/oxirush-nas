@@ -31,8 +31,12 @@ use crate::prelude::*;
 
 pub(crate) use crate::common::Plmn;
 use crate::common::field_table::field_row;
-use crate::common::{Octets, coded, counted, sized, within};
+use crate::common::{
+    Octets, algorithm_octet, coded, counted, has_algorithm, identity_bit, identity_bits, sized,
+    within,
+};
 use crate::nas_5gs::*;
+use core::net::{Ipv4Addr, Ipv6Addr};
 
 /// How an S-NSSAI is made, for the refusal of one that is not.
 const S_NSSAI_LENGTHS: &str = "1, 2, 4, 5 or 8 octets";
@@ -47,10 +51,25 @@ const S_NSSAI_LENGTHS: &str = "1, 2, 4, 5 or 8 octets";
 
 // The identities of a 5GS mobile identity are those of oxirush-utils, which the
 // OxiRush crates share, in `crate::identity`.
+use oxirush_utils::identity::Algorithm;
 pub(crate) use oxirush_utils::identity::{
-    Guti5g, Imei, Imeisv, ImsiSuci, MobileIdentityType5gs, NaiSuci, RoutingIndicator, STmsi5g,
-    Suci, SupiType,
+    EpsBearerId, Guti5g, Imei, Imeisv, ImsiSuci, MobileIdentityType5gs, NaiSuci, PduSessionId,
+    Rates, RoutingIndicator, STmsi5g, Suci, SupiType,
 };
+
+impl From<Guti5g> for MobileIdentity<'_> {
+    /// Creates the mobile identity of a 5G-GUTI.
+    fn from(guti: Guti5g) -> Self {
+        Self::new(guti.to_nas_octets().to_vec())
+    }
+}
+
+impl From<STmsi5g> for MobileIdentity<'_> {
+    /// Creates the mobile identity of a 5G-S-TMSI.
+    fn from(s_tmsi: STmsi5g) -> Self {
+        Self::new(s_tmsi.to_nas_octets().to_vec())
+    }
+}
 
 impl MobileIdentity<'_> {
     /// Returns the type of identity: bits 3 to 1 of the first octet.
@@ -96,10 +115,13 @@ impl MobileIdentity<'_> {
     ///
     /// // The SUCI of a REGISTRATION REQUEST, with the null scheme: its IMSI is
     /// // in clear, and is the SUPI
-    /// let identity = MobileIdentity::new(hex::decode("0102f8390000000000000010").unwrap());
-    /// let Some(Suci::Imsi(suci)) = identity.as_suci() else { unreachable!() };
+    /// let identity = MobileIdentity::new(hex::decode("0102f8390000000000000010")?);
+    /// let Some(Suci::Imsi(suci)) = identity.as_suci() else {
+    ///     return Err("expected the SUCI of an IMSI".into());
+    /// };
     /// assert_eq!(suci.to_string(), "suci-0-208-93-0000-0-0-00000001");
-    /// assert_eq!(suci.imsi().unwrap().to_string(), "2089300000001");
+    /// assert_eq!(suci.imsi().map(|imsi| imsi.to_string()), Some("2089300000001".into()));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     pub fn as_suci(&self) -> Option<Suci> {
         Suci::from_nas_octets_tolerant(&self.value)
@@ -229,16 +251,6 @@ impl MobileIdentity<'_> {
             MobileIdentityType5gs::Guti => crate::common::plmn_at(self.value.get(1..)?),
             _ => None,
         }
-    }
-
-    /// Returns the mobile identity of a 5G-GUTI.
-    pub fn from_guti(guti: Guti5g) -> Self {
-        Self::new(guti.to_nas_octets().to_vec())
-    }
-
-    /// Returns the mobile identity of a 5G-S-TMSI.
-    pub fn from_s_tmsi(s_tmsi: STmsi5g) -> Self {
-        Self::new(s_tmsi.to_nas_octets().to_vec())
     }
 
     /// Creates the IE from a SUCI.
@@ -488,14 +500,7 @@ impl Default for RegistrationType {
     }
 }
 
-impl RegistrationType {
-    /// Creates the IE from a registration type, without a follow-on request.
-    pub fn from_registration_type(
-        reg_type: RegistrationTypeValue,
-    ) -> core::result::Result<Self, ValueError> {
-        coded("registration-type", reg_type, 3).map(Self::new)
-    }
-}
+crate::common::from_value!(RegistrationTypeValue => RegistrationType, 3);
 
 // The value is the half octet of a type 1 IE: octet 1, bits 4 to 1.
 oxirush_utils::bits! {
@@ -520,7 +525,7 @@ impl Default for KeySetIdentifier {
     }
 }
 
-crate::common::ts24301::key_set_identifier_ie!(KeySetIdentifier, builders);
+crate::common::ts24301::key_set_identifier_ie!(KeySetIdentifier);
 pub use crate::common::ts24301::KeySetIdentifierValue;
 
 // ---------------------------------------------------------------------------
@@ -555,12 +560,6 @@ impl IdentityType {
         Ok(self)
     }
 
-    /// Creates the IE from the type of the requested identity. "No identity" is
-    /// an error.
-    pub fn from_identity_type(t: MobileIdentityType5gs) -> core::result::Result<Self, ValueError> {
-        Ok(Self::new(Self::requested(t)?))
-    }
-
     /// The code of an identity type that an identity is asked for by.
     fn requested(identity_type: MobileIdentityType5gs) -> core::result::Result<u8, ValueError> {
         match identity_type {
@@ -570,6 +569,14 @@ impl IdentityType {
             }
             asked => Ok(asked as u8),
         }
+    }
+}
+
+impl From<MobileIdentityType5gs> for IdentityType {
+    /// Creates the IE from the type of the requested identity. `check()` reports
+    /// "no identity".
+    fn from(identity_type: MobileIdentityType5gs) -> Self {
+        Self::new(identity_type as u8)
     }
 }
 
@@ -669,12 +676,9 @@ impl GmmCause {
             None => format!("Unknown 5GMM cause 0x{:02x}", self.value),
         }
     }
-
-    /// Creates the IE from a cause.
-    pub fn from_cause(cause: GmmCauseValue) -> Self {
-        Self::new(u8::from(cause))
-    }
 }
+
+crate::common::from_value!(GmmCauseValue => GmmCause);
 
 // ---------------------------------------------------------------------------
 // 5GSM Cause (§9.11.4.2, Table 9.11.4.2.1)
@@ -773,12 +777,9 @@ impl GsmCause {
             None => format!("Unknown 5GSM cause 0x{:02x}", self.value),
         }
     }
-
-    /// Creates the IE from a cause.
-    pub fn from_cause(cause: GsmCauseValue) -> Self {
-        Self::new(u8::from(cause))
-    }
 }
+
+crate::common::from_value!(GsmCauseValue => GsmCause);
 
 // ---------------------------------------------------------------------------
 // GPRS timer, GPRS timer 2 and GPRS timer 3 (§9.11.2.3 to §9.11.2.5)
@@ -939,11 +940,6 @@ impl PayloadContainerType {
         (self.value & 0x0F) == 0x01
     }
 
-    /// Creates the IE from the kind of the payload.
-    pub fn from_kind(kind: PayloadContainerKind) -> core::result::Result<Self, ValueError> {
-        coded("kind", kind, 4).map(Self::new)
-    }
-
     /// The sender rule that [`Self::is_well_formed`] checks, as `check()` says it.
     pub(crate) const SENDER_RULE: &'static str =
         "a defined payload container type, bits 8 to 5 clear";
@@ -952,6 +948,8 @@ impl PayloadContainerType {
         self.value & 0xF0 == 0 && self.kind().name().is_some()
     }
 }
+
+crate::common::from_value!(PayloadContainerKind => PayloadContainerType, 4);
 
 // ---------------------------------------------------------------------------
 // PDU Session Type (§9.11.4.11)
@@ -993,11 +991,6 @@ oxirush_utils::bits! {
 crate::common::field_table::table_ie!(PduSessionType, octet, 1..=1, receives 1, code);
 
 impl PduSessionType {
-    /// Creates the IE from the type of a PDU session.
-    pub fn from_session_type(st: PduSessionTypeValue) -> core::result::Result<Self, ValueError> {
-        coded("session-type", st, 3).map(Self::new)
-    }
-
     /// The sender rule that [`Self::is_well_formed`] checks, as `check()` says it.
     pub(crate) const SENDER_RULE: &'static str = "a defined PDU session type, bit 4 clear";
     /// Returns whether a sender may send this value: a defined type, and zero
@@ -1006,6 +999,8 @@ impl PduSessionType {
         self.value & !0x07 == 0 && PduSessionTypeValue::named(self.value & 0x07).is_some()
     }
 }
+
+crate::common::from_value!(PduSessionTypeValue => PduSessionType, 3);
 
 // ---------------------------------------------------------------------------
 // Access Type (§9.11.2.1A)
@@ -1029,11 +1024,6 @@ oxirush_utils::bits! {
 crate::common::field_table::table_ie!(AccessType, octet, 1..=1, receives 1, code);
 
 impl AccessType {
-    /// Creates the IE from an access type.
-    pub fn from_access_type(at: AccessTypeValue) -> core::result::Result<Self, ValueError> {
-        coded("access-type", at, 2).map(Self::new)
-    }
-
     /// The sender rule that [`Self::is_well_formed`] checks, as `check()` says it.
     pub(crate) const SENDER_RULE: &'static str =
         "3GPP access or non-3GPP access, bits 4 and 3 clear";
@@ -1042,6 +1032,8 @@ impl AccessType {
         self.value & !0x03 == 0 && self.access_type().name().is_some()
     }
 }
+
+crate::common::from_value!(AccessTypeValue => AccessType, 2);
 
 // ---------------------------------------------------------------------------
 // Request Type (§9.11.3.47)
@@ -1142,20 +1134,14 @@ impl UeSecurityCapability<'_> {
         self.value.get(1).copied().unwrap_or(0)
     }
 
-    /// Returns whether the UE has the ciphering algorithm 5G-EA`algo`, 0 to 7.
-    pub fn supports_ea(&self, algo: u8) -> bool {
-        if algo > 7 {
-            return false;
-        }
-        (self.ea_byte() >> (7 - algo)) & 1 != 0
+    /// Returns whether the UE has the 5GS ciphering algorithm `algorithm`.
+    pub fn supports_ea(&self, algorithm: Algorithm) -> bool {
+        has_algorithm(self.ea_byte(), algorithm)
     }
 
-    /// Returns whether the UE has the integrity algorithm 5G-IA`algo`, 0 to 7.
-    pub fn supports_ia(&self, algo: u8) -> bool {
-        if algo > 7 {
-            return false;
-        }
-        (self.ia_byte() >> (7 - algo)) & 1 != 0
+    /// Returns whether the UE has the 5GS integrity algorithm `algorithm`.
+    pub fn supports_ia(&self, algorithm: Algorithm) -> bool {
+        has_algorithm(self.ia_byte(), algorithm)
     }
 
     /// Returns the octet of the EPS ciphering algorithms EEA0 to EEA7, or zero
@@ -1170,22 +1156,14 @@ impl UeSecurityCapability<'_> {
         self.value.get(3).copied().unwrap_or(0)
     }
 
-    /// Returns whether the UE has the EPS ciphering algorithm EEA`algo`, 0 to
-    /// 7.
-    pub fn supports_eea(&self, algo: u8) -> bool {
-        if algo > 7 {
-            return false;
-        }
-        (self.eea_byte() >> (7 - algo)) & 1 != 0
+    /// Returns whether the UE has the EPS ciphering algorithm `algorithm`.
+    pub fn supports_eea(&self, algorithm: Algorithm) -> bool {
+        has_algorithm(self.eea_byte(), algorithm)
     }
 
-    /// Returns whether the UE has the EPS integrity algorithm EIA`algo`, 0 to
-    /// 7.
-    pub fn supports_eia(&self, algo: u8) -> bool {
-        if algo > 7 {
-            return false;
-        }
-        (self.eia_byte() >> (7 - algo)) & 1 != 0
+    /// Returns whether the UE has the EPS integrity algorithm `algorithm`.
+    pub fn supports_eia(&self, algorithm: Algorithm) -> bool {
+        has_algorithm(self.eia_byte(), algorithm)
     }
 
     /// Returns whether the IE has the two octets of the EPS algorithms.
@@ -1193,14 +1171,20 @@ impl UeSecurityCapability<'_> {
         self.value.len() >= 4
     }
 
-    /// Creates the IE from the octets of the 5GS algorithms only.
-    pub fn from_capabilities(ea: u8, ia: u8) -> Self {
-        Self::new([ea, ia])
+    /// Creates the IE from the 5GS algorithms that the UE has.
+    pub fn from_algorithms(ciphering: &[Algorithm], integrity: &[Algorithm]) -> Self {
+        Self::new([algorithm_octet(ciphering), algorithm_octet(integrity)])
     }
 
-    /// Creates the IE from the octets of the 5GS and of the EPS algorithms.
-    pub fn from_capabilities_extended(ea: u8, ia: u8, eea: u8, eia: u8) -> Self {
-        Self::new([ea, ia, eea, eia])
+    /// Returns the IE with the EPS algorithms that the UE has.
+    #[must_use]
+    pub fn with_eps_algorithms(self, ciphering: &[Algorithm], integrity: &[Algorithm]) -> Self {
+        Self::new([
+            self.ea_byte(),
+            self.ia_byte(),
+            algorithm_octet(ciphering),
+            algorithm_octet(integrity),
+        ])
     }
 }
 
@@ -1210,25 +1194,20 @@ impl UeSecurityCapability<'_> {
 
 impl PduSessionStatus<'_> {
     /// Returns whether the PDU session `session_id`, 1 to 15, is active.
-    pub fn is_active(&self, session_id: u8) -> bool {
-        if !(1..=15).contains(&session_id) {
-            return false;
-        }
-        let byte_idx = (session_id / 8) as usize;
-        let bit_idx = session_id % 8;
-        self.value
-            .get(byte_idx)
-            .map(|b| (b >> bit_idx) & 1 != 0)
-            .unwrap_or(false)
+    pub fn is_active(&self, session_id: PduSessionId) -> bool {
+        identity_bit(&self.value, session_id.0) == Some(true)
     }
 
     /// Returns the identities of the active PDU sessions.
-    pub fn active_sessions(&self) -> Vec<u8> {
-        (1..=15).filter(|&id| self.is_active(id)).collect()
+    pub fn active_sessions(&self) -> Vec<PduSessionId> {
+        (1..=15)
+            .map(PduSessionId)
+            .filter(|&id| self.is_active(id))
+            .collect()
     }
 
     /// Creates the IE from the active PDU session identities, each 1 to 15.
-    pub fn from_sessions(sessions: &[u8]) -> core::result::Result<Self, ValueError> {
+    pub fn from_sessions(sessions: &[PduSessionId]) -> core::result::Result<Self, ValueError> {
         Ok(Self::new(psi_bitmap(sessions)?))
     }
 }
@@ -1238,13 +1217,8 @@ impl PduSessionStatus<'_> {
 ///
 /// It returns an error for 0, whose bit is spare, and for an identity above 15,
 /// which has no bit. The error names the entry.
-fn psi_bitmap(sessions: &[u8]) -> core::result::Result<[u8; 2], ValueError> {
-    let mut octets = [0u8; 2];
-    for (entry, &identity) in sessions.iter().enumerate() {
-        within("pdu-session-identity", identity, 1, 15).map_err(|error| error.at(entry))?;
-        octets[usize::from(identity / 8)] |= 1 << (identity % 8);
-    }
-    Ok(octets)
+fn psi_bitmap(sessions: &[PduSessionId]) -> core::result::Result<[u8; 2], ValueError> {
+    identity_bits("pdu-session-identity", sessions.iter().map(|id| id.0))
 }
 
 // ---------------------------------------------------------------------------
@@ -1315,9 +1289,16 @@ impl SNssaiContents {
 }
 
 impl SNssai<'_> {
-    /// Returns the parts of the S-NSSAI, or `None` if the IE does not have 1,
-    /// 2, 4, 5 or 8 octets.
-    pub fn parse(&self) -> Option<SNssaiContents> {
+    /// Returns the parts of the S-NSSAI.
+    ///
+    /// # Errors
+    ///
+    /// The octets of the IE are malformed.
+    pub fn parse(&self) -> crate::common::Result<SNssaiContents> {
+        crate::common::whole(self.parsed(), "S-NSSAI", S_NSSAI_LENGTHS, &self.value)
+    }
+
+    pub(crate) fn parsed(&self) -> Option<SNssaiContents> {
         if self.value.is_empty() {
             return None;
         }
@@ -1362,7 +1343,7 @@ impl SNssai<'_> {
     /// 2, 4, 5 or 8 (§9.11.2.8).
     pub fn from_value(value: Vec<u8>) -> core::result::Result<Self, ValueError> {
         let snssai = Self::new(value);
-        match snssai.parse() {
+        match snssai.parsed() {
             Some(_) => Ok(snssai),
             None => Err(ValueError::combination("s-nssai", S_NSSAI_LENGTHS)),
         }
@@ -1377,7 +1358,7 @@ impl SNssai<'_> {
     pub(crate) const SENDER_RULE: &'static str = "an SST alone, with an SD, with a mapped SST, or with a mapped SST and SD: 1, 2, 4, 5 or 8 octets";
     /// Returns whether a sender may send this value: 1, 2, 4, 5 or 8 octets.
     pub fn is_well_formed(&self) -> bool {
-        self.parse().is_some()
+        self.parsed().is_some()
     }
 
     /// Creates the IE from SST and optional SD.
@@ -1441,12 +1422,7 @@ oxirush_utils::bits! {
 }
 crate::common::field_table::table_ie!(RegistrationResult, octets, 1..=1, receives 1);
 
-impl RegistrationResult<'_> {
-    /// Creates the IE from a result, with no flag set.
-    pub fn from_result(result: RegistrationResultValue) -> core::result::Result<Self, ValueError> {
-        coded("result", result, 3).map(|octet| Self::new([octet]))
-    }
-}
+crate::common::from_value!(RegistrationResultValue => RegistrationResult<'_>, 3);
 
 impl RegistrationResult<'_> {
     /// The sender rule that [`Self::is_well_formed`] checks, as `check()` says it.
@@ -1491,12 +1467,7 @@ oxirush_utils::bits! {
 }
 crate::common::field_table::table_ie!(ServiceType, octet, 1..=1, receives 1, code);
 
-impl ServiceType {
-    /// Creates the IE from a service type.
-    pub fn from_service_type(value: ServiceTypeValue) -> core::result::Result<Self, ValueError> {
-        coded("service-type", value, 4).map(Self::new)
-    }
-}
+crate::common::from_value!(ServiceTypeValue => ServiceType, 4);
 
 // ---------------------------------------------------------------------------
 // NAS Message Container (§9.11.3.33) — recursive decode
@@ -1520,20 +1491,6 @@ impl MessageContainer<'_> {
 // ---------------------------------------------------------------------------
 
 impl<'a> PayloadContainer<'a> {
-    /// Decodes the 5GSM message of a payload container of the type "N1 SM
-    /// information".
-    ///
-    /// The container does not contain its type. Check the payload container
-    /// type IE of the message first.
-    pub fn decode_as_n1_sm_message(&self) -> crate::nas_5gs::Result<crate::nas_5gs::Message<'_>> {
-        crate::nas_5gs::Message::decode(&self.value)
-    }
-
-    /// Creates the IE from an N1 SM message.
-    pub fn from_n1_sm_message(msg: &crate::nas_5gs::Message) -> crate::nas_5gs::Result<Self> {
-        Ok(Self::new(msg.encode()?))
-    }
-
     /// Decodes the payload as a SOR transparent container (§9.11.3.39 /
     /// §9.11.3.51).
     pub fn decode_as_sor_transparent_container(
@@ -1560,7 +1517,7 @@ impl<'a> PayloadContainer<'a> {
         &self,
     ) -> crate::nas_5gs::Result<UeParametersUpdateTransparentContainer<'_>> {
         let container = UeParametersUpdateTransparentContainer::new(self.value.clone());
-        if container.parse().is_none() {
+        if container.parsed().is_none() {
             return Err(Error::DecodingError(
                 "invalid UE parameters update transparent container: expected its data type and \
                  complete data sets"
@@ -1638,8 +1595,21 @@ impl<'a> PayloadContainer<'a> {
 // ---------------------------------------------------------------------------
 
 impl Nssai<'_> {
-    /// Returns the S-NSSAIs, or `None` if one of them is malformed.
-    pub fn try_parse_all(&self) -> Option<Vec<SNssaiContents>> {
+    /// Returns the S-NSSAIs.
+    ///
+    /// # Errors
+    ///
+    /// The octets of the IE are malformed.
+    pub fn try_parse_all(&self) -> crate::common::Result<Vec<SNssaiContents>> {
+        crate::common::whole(
+            self.parsed(),
+            "NSSAI",
+            "complete S-NSSAIs of 1, 2, 4, 5 or 8 octets",
+            &self.value,
+        )
+    }
+
+    pub(crate) fn parsed(&self) -> Option<Vec<SNssaiContents>> {
         if self.value.is_empty() {
             return None;
         }
@@ -1652,7 +1622,7 @@ impl Nssai<'_> {
                 return None;
             }
             let end = pos.checked_add(entry_len)?;
-            let parsed = SNssai::new(self.value.get(pos..end)?).parse()?;
+            let parsed = SNssai::new(self.value.get(pos..end)?).parsed()?;
             entries.push(parsed);
             pos = end;
         }
@@ -1692,7 +1662,7 @@ impl Nssai<'_> {
                 if !matches!(length, 1 | 2 | 4 | 5 | 8) {
                     return None;
                 }
-                Some((SNssai::new(self.value.get(pos + 1..end)?).parse()?, end))
+                Some((SNssai::new(self.value.get(pos + 1..end)?).parsed()?, end))
             });
             match entry {
                 Some((entry, end)) => {
@@ -1744,7 +1714,7 @@ impl Nssai<'_> {
         counted("s-nssais", snssais.len(), 1, usize::MAX)?;
         let mut value = Vec::new();
         for (entry, snssai) in snssais.iter().enumerate() {
-            if snssai.parse().is_none() {
+            if snssai.parsed().is_none() {
                 return Err(ValueError::combination("s-nssai", S_NSSAI_LENGTHS).at(entry));
             }
             value.push(snssai.value.len() as u8);
@@ -1834,23 +1804,19 @@ impl TrackingAreaIdentity<'_> {
         )
     }
 
-    /// Creates a TAI from a PLMN and a TAC of 24 bits. 000000 and FFFFFE are
-    /// errors: they mean a deleted TAI.
-    pub fn from_plmn_tac(plmn: &Plmn, tac: u32) -> core::result::Result<Self, ValueError> {
-        if !Tai5gs::is_assignable_tac(tac) {
-            let assigned = "a TAC of 24 bits other than 0 and 0xfffffe, which mark a deleted TAI";
-            return Err(ValueError::value("tac", tac, assigned));
-        }
-        let mut value = plmn.to_nas_octets().to_vec();
-        value.extend_from_slice(&tac.to_be_bytes()[1..]);
-        Ok(Self::new(value))
-    }
-
     /// Creates a deleted TAI of a PLMN.
     pub fn from_deleted(plmn: &Plmn) -> Self {
         let mut value = plmn.to_nas_octets().to_vec();
         value.extend_from_slice(&[0xff, 0xff, 0xfe]);
         Self::new(value)
+    }
+}
+
+impl From<Tai5gs> for TrackingAreaIdentity<'_> {
+    /// Creates the IE from a TAI. The TACs `000000` and `FFFFFE` mean that the
+    /// TAI is deleted (§9.11.3.8).
+    fn from(tai: Tai5gs) -> Self {
+        Self::new(tai.to_nas_octets())
     }
 }
 
@@ -1868,25 +1834,20 @@ crate::common::ts24301::tai_list_ie!(TrackingAreaIdentityList, Tai5gs, u32, 3);
 
 impl AllowedPduSessionStatus<'_> {
     /// Returns whether the PDU session `session_id`, 1 to 15, is allowed.
-    pub fn is_allowed(&self, session_id: u8) -> bool {
-        if !(1..=15).contains(&session_id) {
-            return false;
-        }
-        let byte_idx = (session_id / 8) as usize;
-        let bit_idx = session_id % 8;
-        self.value
-            .get(byte_idx)
-            .map(|b| (b >> bit_idx) & 1 != 0)
-            .unwrap_or(false)
+    pub fn is_allowed(&self, session_id: PduSessionId) -> bool {
+        identity_bit(&self.value, session_id.0) == Some(true)
     }
 
     /// Returns the identities of the allowed PDU sessions.
-    pub fn allowed_sessions(&self) -> Vec<u8> {
-        (1..=15).filter(|&id| self.is_allowed(id)).collect()
+    pub fn allowed_sessions(&self) -> Vec<PduSessionId> {
+        (1..=15)
+            .map(PduSessionId)
+            .filter(|&id| self.is_allowed(id))
+            .collect()
     }
 
     /// Creates the IE from the allowed PDU session identities, each 1 to 15.
-    pub fn from_sessions(sessions: &[u8]) -> core::result::Result<Self, ValueError> {
+    pub fn from_sessions(sessions: &[PduSessionId]) -> core::result::Result<Self, ValueError> {
         Ok(Self::new(psi_bitmap(sessions)?))
     }
 }
@@ -1894,20 +1855,6 @@ impl AllowedPduSessionStatus<'_> {
 // ---------------------------------------------------------------------------
 // Session-AMBR (§9.11.4.14) — DL/UL aggregate maximum bit rate
 // ---------------------------------------------------------------------------
-
-/// A session-AMBR in kbps.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct SessionAmbrValue {
-    /// The rate of the downlink in kbps.
-    pub dl_kbps: u64,
-    /// The rate of the uplink in kbps.
-    pub ul_kbps: u64,
-}
-
-#[cfg(feature = "tree")]
-crate::common::readable::readable!(struct SessionAmbrValue { dl_kbps, ul_kbps });
-#[cfg(feature = "tree")]
-crate::common::readable::serde_by_readable!(SessionAmbrValue);
 
 oxirush_utils::named_values! {
     /// The unit of a session-AMBR.
@@ -2038,25 +1985,46 @@ impl SessionAmbr<'_> {
         ])
     }
 
-    /// Decodes the units and the values of both directions (table 9.11.4.14.1).
-    pub fn parse(&self) -> Option<SessionAmbrValue> {
-        if self.value.len() < 6 {
-            return None;
-        }
-        Some(SessionAmbrValue {
-            dl_kbps: self.downlink_kbps()?,
-            ul_kbps: self.uplink_kbps()?,
+    /// Returns the rates of the session.
+    ///
+    /// # Errors
+    ///
+    /// The octets of the IE are malformed.
+    pub fn parse(&self) -> crate::common::Result<Rates> {
+        crate::common::whole(
+            self.parsed(),
+            "session AMBR",
+            "6 octets with a unit for each rate",
+            &self.value,
+        )
+    }
+
+    pub(crate) fn parsed(&self) -> Option<Rates> {
+        Some(Rates {
+            uplink: self.uplink_kbps()?,
+            downlink: self.downlink_kbps()?,
         })
     }
 
-    /// Creates the IE from two rates in kbps. It returns an error for a rate
-    /// that no unit gives exactly.
-    pub fn from_kbps(dl_kbps: u64, ul_kbps: u64) -> core::result::Result<Self, ValueError> {
+    /// Creates the IE from the rates of the session.
+    ///
+    /// It returns an error for a rate that no unit gives exactly.
+    ///
+    /// ```
+    /// use oxirush_nas::identity::Rates;
+    /// use oxirush_nas::nas_5gs::SessionAmbr;
+    ///
+    /// // 100 Mbps up, 200 Mbps down
+    /// let rates = Rates { uplink: 100_000, downlink: 200_000 };
+    /// assert_eq!(SessionAmbr::from_kbps(rates)?.parse(), Ok(rates));
+    /// # Ok::<(), oxirush_nas::Error>(())
+    /// ```
+    pub fn from_kbps(rates: Rates) -> core::result::Result<Self, ValueError> {
         let exact = "up to 65535 times a unit of the session AMBR, 1 kbps to 256 Pbps";
         let coded =
             |member, kbps| kbps_to_ambr_unit(kbps).ok_or(ValueError::value(member, kbps, exact));
-        let (dl_unit, dl_val) = coded("dl-kbps", dl_kbps)?;
-        let (ul_unit, ul_val) = coded("ul-kbps", ul_kbps)?;
+        let (dl_unit, dl_val) = coded("dl-kbps", rates.downlink)?;
+        let (ul_unit, ul_val) = coded("ul-kbps", rates.uplink)?;
         Ok(Self::from_raw_fields(dl_unit, dl_val, ul_unit, ul_val))
     }
 
@@ -2221,48 +2189,6 @@ impl NetworkFeatureSupport<'_> {
         }
         self.value.get(index - 1).copied().unwrap_or(0)
     }
-
-    /// Creates the IE from individual feature flags (octet 1 + optional octet
-    /// 2).
-    #[allow(clippy::too_many_arguments)]
-    pub fn from_features(
-        ims_vops_3gpp: bool,
-        ims_vops_n3gpp: bool,
-        emc: EmergencyServiceSupport,
-        emf: EmergencyFallbackSupport,
-        iwk_n26: bool,
-        mpsi: bool,
-        mcsi: bool,
-        emcn3: bool,
-    ) -> core::result::Result<Self, ValueError> {
-        let emc = coded("emc", emc, 2)?;
-        let emf = coded("emf", emf, 2)?;
-        let mut b0: u8 = 0;
-        if ims_vops_3gpp {
-            b0 |= 0x01;
-        }
-        if ims_vops_n3gpp {
-            b0 |= 0x02;
-        }
-        b0 |= emc << 2 | emf << 4;
-        if iwk_n26 {
-            b0 |= 0x40;
-        }
-        if mpsi {
-            b0 |= 0x80;
-        }
-        let mut b1: u8 = 0;
-        if emcn3 {
-            b1 |= 0x01;
-        }
-        if mcsi {
-            b1 |= 0x02;
-        }
-        Ok(match b1 {
-            0 => Self::new([b0]),
-            _ => Self::new([b0, b1]),
-        })
-    }
 }
 
 impl NetworkFeatureSupport<'_> {
@@ -2309,22 +2235,10 @@ oxirush_utils::bits! {
 }
 crate::common::field_table::table_ie!(AllowedSscMode, octet, 1..=1, receives 1);
 
-impl AllowedSscMode {
-    /// Creates the IE from the SSC modes that are allowed.
-    pub fn from_modes(ssc1: bool, ssc2: bool, ssc3: bool) -> Self {
-        let mut v: u8 = 0;
-        if ssc1 {
-            v |= 0x01;
-        }
-        if ssc2 {
-            v |= 0x02;
-        }
-        if ssc3 {
-            v |= 0x04;
-        }
-        Self::new(v)
-    }
-}
+crate::common::no_flag!(
+    /// The IE with no SSC mode allowed. `with_ssc1(true)` allows SSC mode 1.
+    AllowedSscMode
+);
 
 oxirush_utils::bits! {
     over [crate::common::field_table::Row, field_row]
@@ -2366,20 +2280,11 @@ oxirush_utils::bits! {
 }
 crate::common::field_table::table_ie!(ConfigurationUpdateIndication, octet, 1..=1, receives 1);
 
-impl ConfigurationUpdateIndication {
-    /// Creates the IE from the flags ACK (the UE acknowledges the command) and
-    /// RED (the UE registers again).
-    pub fn from_flags(ack: bool, red: bool) -> Self {
-        let mut v: u8 = 0;
-        if ack {
-            v |= 0x01;
-        }
-        if red {
-            v |= 0x02;
-        }
-        Self::new(v)
-    }
-}
+crate::common::no_flag!(
+    /// The IE with no flag set. `with_ack(true)` asks the UE to acknowledge the
+    /// command, and `with_red(true)` to register again.
+    ConfigurationUpdateIndication
+);
 
 oxirush_utils::named_values! {
     /// What the UE asks for with a CONTROL PLANE SERVICE REQUEST (§9.11.3.18D).
@@ -2409,14 +2314,7 @@ oxirush_utils::bits! {
 }
 crate::common::field_table::table_ie!(ControlPlaneServiceType, octet, 1..=1, receives 1);
 
-impl ControlPlaneServiceType {
-    /// Creates the IE from a control plane service type.
-    pub fn from_service_type(
-        service_type: ControlPlaneServiceTypeValue,
-    ) -> core::result::Result<Self, ValueError> {
-        coded("service-type", service_type, 3).map(Self::new)
-    }
-}
+crate::common::from_value!(ControlPlaneServiceTypeValue => ControlPlaneServiceType, 3);
 
 crate::common::ts24301::control_plane_only_indication_ie!(ControlPlaneOnlyIndication);
 
@@ -2430,7 +2328,7 @@ pub use crate::common::ts24301::ExtendedEmergencyNumber;
 pub use crate::common::ts24301::{UePagingProbability, UeRequestTypeValue};
 pub use crate::common::ts24501::RadioCapabilityIdDeletionRequest;
 
-pub use crate::common::ts24008::{Pco, PcoDirection, PcoEntry};
+pub use crate::common::ts24008::{Pco, PcoEntry, PcoId};
 pub use crate::common::ts24301::DownlinkDataExpected;
 pub use crate::common::ts24301::{IpHdrCompAdditionalSetupType, IpHdrCompProfiles};
 crate::common::ts24301::header_compression_configuration_ie!(IpHeaderCompressionConfiguration);
@@ -2453,12 +2351,7 @@ oxirush_utils::bits! {
 }
 crate::common::field_table::table_ie!(MaPduSessionInformation, octet, 1..=1, receives 1, code);
 
-impl MaPduSessionInformation {
-    /// Creates the IE from the MA PDU session information.
-    pub fn from_info(info: MaPduSessionInfoValue) -> core::result::Result<Self, ValueError> {
-        coded("info", info, 4).map(Self::new)
-    }
-}
+crate::common::from_value!(MaPduSessionInfoValue => MaPduSessionInformation, 4);
 
 oxirush_utils::bits! {
     over [crate::common::field_table::Row, field_row]
@@ -2469,20 +2362,11 @@ oxirush_utils::bits! {
 }
 crate::common::field_table::table_ie!(MicoIndication, octet, 1..=1, receives 1);
 
-impl MicoIndication {
-    /// Creates the IE from the flags RAAI (all PLMN registration area) and
-    /// SPRTI (strictly periodic registration timer).
-    pub fn from_flags(raai: bool, sprti: bool) -> Self {
-        let mut v: u8 = 0;
-        if raai {
-            v |= 0x01;
-        }
-        if sprti {
-            v |= 0x02;
-        }
-        Self::new(v)
-    }
-}
+crate::common::no_flag!(
+    /// The IE with no flag set. RAAI means that the registration area is all of
+    /// the PLMN, and SPRTI is for the strictly periodic registration timer.
+    MicoIndication
+);
 
 oxirush_utils::bits! {
     over [crate::common::field_table::Row, field_row]
@@ -2509,20 +2393,11 @@ oxirush_utils::bits! {
 }
 crate::common::field_table::table_ie!(NetworkSlicingIndication, octet, 1..=1, receives 1);
 
-impl NetworkSlicingIndication {
-    /// Creates the IE from the flags NSSCI (the subscription to network slicing
-    /// changed) and DCNI (the UE used the default configured NSSAI).
-    pub fn from_flags(nssci: bool, dcni: bool) -> Self {
-        let mut v: u8 = 0;
-        if nssci {
-            v |= 0x01;
-        }
-        if dcni {
-            v |= 0x02;
-        }
-        Self::new(v)
-    }
-}
+crate::common::no_flag!(
+    /// The IE with no flag set. NSSCI means that the subscription to network
+    /// slicing changed, and DCNI that the UE used the default configured NSSAI.
+    NetworkSlicingIndication
+);
 
 oxirush_utils::bits! {
     over [crate::common::field_table::Row, field_row]
@@ -2532,12 +2407,7 @@ oxirush_utils::bits! {
 }
 crate::common::field_table::table_ie!(NssaiInclusionMode, octet, 1..=1, receives 1, code);
 
-impl NssaiInclusionMode {
-    /// Creates the IE from an NSSAI inclusion mode.
-    pub fn from_mode(mode: NssaiInclusionModeValue) -> core::result::Result<Self, ValueError> {
-        coded("mode", mode, 2).map(Self::new)
-    }
-}
+crate::common::from_value!(NssaiInclusionModeValue => NssaiInclusionMode, 2);
 
 oxirush_utils::bits! {
     over [crate::common::field_table::Row, field_row]
@@ -2558,13 +2428,13 @@ impl PriorityIndicator {
     pub fn access_identity_2_valid(&self) -> bool {
         self.mcsi()
     }
-
-    /// Creates the IE from the flags MPSI (access identity 1 is valid) and MCSI
-    /// (access identity 2 is valid).
-    pub fn from_flags(mpsi: bool, mcsi: bool) -> Self {
-        Self::new((mpsi as u8) | ((mcsi as u8) << 1))
-    }
 }
+
+crate::common::no_flag!(
+    /// The IE with no flag set. MPSI means that access identity 1 is valid, and
+    /// MCSI that access identity 2 is.
+    PriorityIndicator
+);
 
 oxirush_utils::bits! {
     over [crate::common::field_table::Row, field_row]
@@ -2595,11 +2465,6 @@ impl RequestType {
         )
     }
 
-    /// Creates the IE from the type of the request.
-    pub fn from_request_type(rt: RequestTypeValue) -> core::result::Result<Self, ValueError> {
-        coded("request-type", rt, 3).map(Self::new)
-    }
-
     /// The sender rule that [`Self::is_well_formed`] checks, as `check()` says it.
     pub(crate) const SENDER_RULE: &'static str = "a defined request type, bit 4 clear";
     /// Returns whether a sender may send this value: a defined type, and a zero
@@ -2608,6 +2473,8 @@ impl RequestType {
         self.value & !0x07 == 0 && RequestTypeValue::named(self.value & 0x07).is_some()
     }
 }
+
+crate::common::from_value!(RequestTypeValue => RequestType, 3);
 
 oxirush_utils::bits! {
     over [crate::common::field_table::Row, field_row]
@@ -2633,11 +2500,6 @@ oxirush_utils::bits! {
 crate::common::field_table::table_ie!(SscMode, octet, 1..=1, receives 1, code);
 
 impl SscMode {
-    /// Creates the IE from an SSC mode.
-    pub fn from_mode(mode: SscModeValue) -> core::result::Result<Self, ValueError> {
-        coded("mode", mode, 3).map(Self::new)
-    }
-
     /// The sender rule that [`Self::is_well_formed`] checks, as `check()` says it.
     pub(crate) const SENDER_RULE: &'static str = "a defined SSC mode, bit 4 clear";
     /// Returns whether a sender may send this value: a defined code and a zero
@@ -2647,19 +2509,16 @@ impl SscMode {
     }
 }
 
+crate::common::from_value!(SscModeValue => SscMode, 3);
+
 // ---------------------------------------------------------------------------
 // TV types (1-byte value)
 // ---------------------------------------------------------------------------
 
 impl PduSessionIdentity2 {
     /// Returns the PDU session identity.
-    pub fn pdu_session_id(&self) -> u8 {
-        self.value
-    }
-
-    /// Creates the IE from a PDU session identity.
-    pub fn from_pdu_session_id(id: u8) -> Self {
-        Self::new(id)
+    pub fn pdu_session_id(&self) -> PduSessionId {
+        PduSessionId(self.value)
     }
 
     /// The sender rule that [`Self::is_well_formed`] checks, as `check()` says it.
@@ -2670,6 +2529,14 @@ impl PduSessionIdentity2 {
     }
 }
 
+impl From<PduSessionId> for PduSessionIdentity2 {
+    /// Creates the IE from the identity of a session. `check()` reports an
+    /// identity outside 1 to 15.
+    fn from(id: PduSessionId) -> Self {
+        Self::new(id.0)
+    }
+}
+
 // ---------------------------------------------------------------------------
 // TV-fixed types (multi-byte value)
 // ---------------------------------------------------------------------------
@@ -2677,6 +2544,13 @@ impl PduSessionIdentity2 {
 // ---------------------------------------------------------------------------
 // V types
 // ---------------------------------------------------------------------------
+
+impl Default for IntegrityProtectionMaximumDataRate {
+    /// The full data rate in both directions.
+    fn default() -> Self {
+        Self::new(0xffff)
+    }
+}
 
 impl IntegrityProtectionMaximumDataRate {
     /// Returns the maximum uplink rate.
@@ -2696,9 +2570,16 @@ impl IntegrityProtectionMaximumDataRate {
         (self.value & 0xFF) as u8
     }
 
-    /// Creates the IE from the uplink and the downlink rate (§9.11.4.7).
-    pub fn from_rates(ul: MaxDataRate, dl: MaxDataRate) -> Self {
-        Self::new(((u16::from(u8::from(ul))) << 8) | (u16::from(u8::from(dl))))
+    /// Returns the IE with another uplink rate.
+    #[must_use]
+    pub fn with_ul(self, rate: MaxDataRate) -> Self {
+        Self::new(self.value & 0x00ff | u16::from(u8::from(rate)) << 8)
+    }
+
+    /// Returns the IE with another downlink rate.
+    #[must_use]
+    pub fn with_dl(self, rate: MaxDataRate) -> Self {
+        Self::new(self.value & 0xff00 | u16::from(u8::from(rate)))
     }
 
     /// The sender rule that [`Self::is_well_formed`] checks, as `check()` says it.
@@ -2755,9 +2636,6 @@ impl MaximumNumberOfSupportedPacketFilters<'_> {
         Ok(())
     }
 
-    /// The sender rule that [`Self::is_well_formed`] checks, as `check()` says it.
-    pub(crate) const SENDER_RULE: &'static str =
-        "two octets: 17 to 1024 packet filters, the spare bits clear (TS 24.501 §9.11.4.9)";
     /// Returns whether a sender may send this value (§9.11.4.9).
     pub fn is_well_formed(&self) -> bool {
         self.validate_strict().is_ok()
@@ -2788,20 +2666,11 @@ oxirush_utils::bits! {
 }
 crate::common::field_table::table_ie!(Additional5gSecurityInformation, octets, 1..=1, receives 1);
 
-impl Additional5gSecurityInformation<'_> {
-    /// Creates the IE from the flags RINMR (the UE sends its initial NAS
-    /// message again) and HDP (the K_AMF is derived again).
-    pub fn from_flags(rinmr: bool, hdp: bool) -> Self {
-        let mut v: u8 = 0;
-        if rinmr {
-            v |= 0x02;
-        }
-        if hdp {
-            v |= 0x01;
-        }
-        Self::new([v])
-    }
-}
+crate::common::no_flag!(
+    /// The IE with no flag set. RINMR asks for the whole initial NAS message
+    /// again, and HDP says that the K_AMF is derived again.
+    Additional5gSecurityInformation<'_>
+);
 
 impl IntraN1ModeNasTransparentContainer<'_> {
     fn ensure_value_len(&mut self) -> &mut [u8] {
@@ -3095,49 +2964,6 @@ impl GmmCapability<'_> {
     // Construction / raw access
     // ──────────────────────────────────────────────────────────────────
 
-    /// Creates a 5GMM capability of one octet from the usual flags of Release
-    /// 15.
-    ///
-    /// Use the setters or [`Self::from_octets`] for the other flags.
-    #[allow(clippy::too_many_arguments)]
-    pub fn from_flags(
-        sgc: bool,
-        iphc_cp_ciot: bool,
-        n3_data: bool,
-        cp_ciot: bool,
-        restrict_ec: bool,
-        lpp: bool,
-        ho_attach: bool,
-        s1_mode: bool,
-    ) -> Self {
-        let mut b: u8 = 0;
-        if sgc {
-            b |= 0x80;
-        }
-        if iphc_cp_ciot {
-            b |= 0x40;
-        }
-        if n3_data {
-            b |= 0x20;
-        }
-        if cp_ciot {
-            b |= 0x10;
-        }
-        if restrict_ec {
-            b |= 0x08;
-        }
-        if lpp {
-            b |= 0x04;
-        }
-        if ho_attach {
-            b |= 0x02;
-        }
-        if s1_mode {
-            b |= 0x01;
-        }
-        Self::new([b])
-    }
-
     /// Creates the IE from its octets, 1 to 13. `octets[0]` is octet 3 of the
     /// specification.
     ///
@@ -3203,6 +3029,11 @@ impl GmmCapability<'_> {
     }
 }
 
+crate::common::no_flag!(
+    /// A capability of one octet, with no flag set. `with_s1_mode(true)` sets one.
+    GmmCapability<'_>
+);
+
 oxirush_utils::named_values! {
     /// The length of the DRX cycle (§9.11.3.2A).
     pub enum DrxValue "TS 24.501 §9.11.3.2A" bits 4 others as 0x00 {
@@ -3223,12 +3054,7 @@ oxirush_utils::bits! {
 }
 crate::common::field_table::table_ie!(DrxParameters, octets, 1..=1, receives 1, name);
 
-impl DrxParameters<'_> {
-    /// Creates the IE from the length of the DRX cycle.
-    pub fn from_drx_value(drx: DrxValue) -> core::result::Result<Self, ValueError> {
-        coded("drx-value", drx, 4).map(|octet| Self::new([octet]))
-    }
-}
+crate::common::from_value!(DrxValue => DrxParameters<'_>, 4);
 
 oxirush_utils::bits! {
     over [crate::common::field_table::Row, field_row]
@@ -3270,31 +3096,6 @@ oxirush_utils::bits! {
 crate::common::field_table::table_ie!(GsmCapability, octets, 1..=13, receives 0, trailing);
 
 impl GsmCapability<'_> {
-    /// Creates a 5GSM capability of one octet from the usual flags of Release
-    /// 15.
-    pub fn from_flags(
-        tpmic: bool,
-        atsss_st: AtsssSteeringFunctionality,
-        ept_s1: bool,
-        mh6_pdu: bool,
-        rqos: bool,
-    ) -> core::result::Result<Self, ValueError> {
-        let mut b = coded("atsss-st", atsss_st, 4)? << 3;
-        if tpmic {
-            b |= 0x80;
-        }
-        if ept_s1 {
-            b |= 0x04;
-        }
-        if mh6_pdu {
-            b |= 0x02;
-        }
-        if rqos {
-            b |= 0x01;
-        }
-        Ok(Self::new([b]))
-    }
-
     /// Creates the IE from its octets, 1 to 13.
     pub fn from_octets(octets: Vec<u8>) -> core::result::Result<Self, ValueError> {
         sized("5gsm-capability", "octets", octets.len(), 1, 13)?;
@@ -3364,19 +3165,10 @@ oxirush_utils::bits! {
 }
 crate::common::field_table::table_ie!(GsmCongestionReAttemptIndicator, octets, 1..=1, receives 1);
 
-impl GsmCongestionReAttemptIndicator<'_> {
-    /// Creates the IE from both flags.
-    pub fn from_flags(abo: bool, catbo: bool) -> Self {
-        let mut b = 0u8;
-        if abo {
-            b |= 0x01;
-        }
-        if catbo {
-            b |= 0x02;
-        }
-        Self::new([b])
-    }
-}
+crate::common::no_flag!(
+    /// The IE with no flag set.
+    GsmCongestionReAttemptIndicator<'_>
+);
 
 oxirush_utils::bits! {
     over [crate::common::field_table::Row, field_row]
@@ -3387,24 +3179,27 @@ oxirush_utils::bits! {
 }
 crate::common::field_table::table_ie!(GsmNetworkFeatureSupport, octets, 1..=1, receives 1);
 
-impl GsmNetworkFeatureSupport<'_> {
-    /// Creates the IE from both flags.
-    pub fn from_flags(ept_s1: bool, naps: bool) -> Self {
-        let mut b = 0u8;
-        if ept_s1 {
-            b |= 0x01;
-        }
-        if naps {
-            b |= 0x02;
-        }
-        Self::new([b])
-    }
-}
+crate::common::no_flag!(
+    /// The IE with no flag set.
+    GsmNetworkFeatureSupport<'_>
+);
 
 impl MappedNssai<'_> {
-    /// Returns the mapped S-NSSAIs, or `None` if one is malformed. Each has an
-    /// SST, or an SST and an SD.
-    pub fn try_parse_all(&self) -> Option<Vec<SNssaiContents>> {
+    /// Returns the mapped S-NSSAIs. Each has an SST, or an SST and an SD.
+    ///
+    /// # Errors
+    ///
+    /// The octets of the IE are malformed.
+    pub fn try_parse_all(&self) -> crate::common::Result<Vec<SNssaiContents>> {
+        crate::common::whole(
+            self.parsed(),
+            "mapped NSSAI",
+            "complete S-NSSAIs of 1 or 4 octets",
+            &self.value,
+        )
+    }
+
+    pub(crate) fn parsed(&self) -> Option<Vec<SNssaiContents>> {
         let mut entries = Vec::new();
         let mut pos = 0;
         while pos < self.value.len() {
@@ -3415,7 +3210,7 @@ impl MappedNssai<'_> {
             }
             let end = pos.checked_add(entry_len)?;
             let snssai = SNssai::new(self.value.get(pos..end)?);
-            entries.push(snssai.parse()?);
+            entries.push(snssai.parsed()?);
             pos = end;
         }
         (!entries.is_empty()).then_some(entries)
@@ -3432,7 +3227,7 @@ impl MappedNssai<'_> {
         counted("s-nssais", snssais.len(), 1, 8)?;
         let mut value = Vec::new();
         for (entry, s) in snssais.iter().enumerate() {
-            if s.value.len() != 1 && s.value.len() != 4 || s.parse().is_none() {
+            if s.value.len() != 1 && s.value.len() != 4 || s.parsed().is_none() {
                 let rule = "an SST, or an SST and an SD";
                 return Err(ValueError::combination("s-nssai", rule).at(entry));
             }
@@ -3474,19 +3269,13 @@ impl PduAddress<'_> {
     }
 
     /// Returns the IPv4 address, if the type has one.
-    pub fn ipv4(&self) -> Option<[u8; 4]> {
-        match self.session_type() {
-            Some(PduSessionTypeValue::Ipv4) if self.value.len() >= 5 => {
-                Some([self.value[1], self.value[2], self.value[3], self.value[4]])
-            }
-            Some(PduSessionTypeValue::Ipv4v6) if self.value.len() >= 13 => Some([
-                self.value[9],
-                self.value[10],
-                self.value[11],
-                self.value[12],
-            ]),
-            _ => None,
-        }
+    pub fn ipv4(&self) -> Option<Ipv4Addr> {
+        let octets = match self.session_type()? {
+            PduSessionTypeValue::Ipv4 => self.value.get(1..5)?,
+            PduSessionTypeValue::Ipv4v6 => self.value.get(9..13)?,
+            _ => return None,
+        };
+        <[u8; 4]>::try_from(octets).ok().map(Ipv4Addr::from)
     }
 
     /// Returns the interface identifier of the IPv6 address, if the type has
@@ -3513,17 +3302,16 @@ impl PduAddress<'_> {
     }
 
     /// Returns the IPv6 link-local address of the SMF, if the IE has it.
-    pub fn smf_ipv6_link_local_address(&self) -> Option<[u8; 16]> {
+    pub fn smf_ipv6_link_local_address(&self) -> Option<Ipv6Addr> {
         let offset = self.smf_ipv6_link_local_address_offset()?;
-        self.value
-            .get(offset..offset + 16)
-            .and_then(|bytes| bytes.try_into().ok())
+        let octets = self.value.get(offset..offset + 16)?;
+        <[u8; 16]>::try_from(octets).ok().map(Ipv6Addr::from)
     }
 
     /// Creates an IPv4 PDU address.
-    pub fn from_ipv4(addr: [u8; 4]) -> Self {
+    pub fn from_ipv4(address: impl Into<Ipv4Addr>) -> Self {
         let mut v = vec![u8::from(PduSessionTypeValue::Ipv4)];
-        v.extend_from_slice(&addr);
+        v.extend_from_slice(&address.into().octets());
         Self::new(v)
     }
 
@@ -3536,10 +3324,10 @@ impl PduAddress<'_> {
 
     /// Creates an IPv4v6 PDU address from IPv6 interface identifier and IPv4
     /// address.
-    pub fn from_ipv4v6(iid: [u8; 8], ipv4: [u8; 4]) -> Self {
+    pub fn from_ipv4v6(iid: [u8; 8], ipv4: impl Into<Ipv4Addr>) -> Self {
         let mut v = vec![u8::from(PduSessionTypeValue::Ipv4v6)];
         v.extend_from_slice(&iid);
-        v.extend_from_slice(&ipv4);
+        v.extend_from_slice(&ipv4.into().octets());
         Self::new(v)
     }
 
@@ -3560,12 +3348,12 @@ impl PduAddress<'_> {
     /// Creates an IPv4 PDU address with an additional SMF IPv6 link-local
     /// address.
     pub fn from_ipv4_with_smf_ipv6_link_local_address(
-        addr: [u8; 4],
-        smf_ipv6_link_local_address: [u8; 16],
+        address: impl Into<Ipv4Addr>,
+        smf_ipv6_link_local_address: impl Into<Ipv6Addr>,
     ) -> Self {
         let mut v = vec![(u8::from(PduSessionTypeValue::Ipv4)) | 0x08];
-        v.extend_from_slice(&addr);
-        v.extend_from_slice(&smf_ipv6_link_local_address);
+        v.extend_from_slice(&address.into().octets());
+        v.extend_from_slice(&smf_ipv6_link_local_address.into().octets());
         Self::new(v)
     }
 
@@ -3573,11 +3361,11 @@ impl PduAddress<'_> {
     /// address.
     pub fn from_ipv6_iid_with_smf_ipv6_link_local_address(
         iid: [u8; 8],
-        smf_ipv6_link_local_address: [u8; 16],
+        smf_ipv6_link_local_address: impl Into<Ipv6Addr>,
     ) -> Self {
         let mut v = vec![(u8::from(PduSessionTypeValue::Ipv6)) | 0x08];
         v.extend_from_slice(&iid);
-        v.extend_from_slice(&smf_ipv6_link_local_address);
+        v.extend_from_slice(&smf_ipv6_link_local_address.into().octets());
         Self::new(v)
     }
 
@@ -3585,13 +3373,13 @@ impl PduAddress<'_> {
     /// address.
     pub fn from_ipv4v6_with_smf_ipv6_link_local_address(
         iid: [u8; 8],
-        ipv4: [u8; 4],
-        smf_ipv6_link_local_address: [u8; 16],
+        ipv4: impl Into<Ipv4Addr>,
+        smf_ipv6_link_local_address: impl Into<Ipv6Addr>,
     ) -> Self {
         let mut v = vec![(u8::from(PduSessionTypeValue::Ipv4v6)) | 0x08];
         v.extend_from_slice(&iid);
-        v.extend_from_slice(&ipv4);
-        v.extend_from_slice(&smf_ipv6_link_local_address);
+        v.extend_from_slice(&ipv4.into().octets());
+        v.extend_from_slice(&smf_ipv6_link_local_address.into().octets());
         Self::new(v)
     }
 
@@ -3637,29 +3425,24 @@ crate::common::enums::values_readable!(PduAddressTypeValue);
 impl PduSessionReactivationResult<'_> {
     /// Returns whether the network could not reactivate the user plane of the
     /// PDU session, 1 to 15.
-    pub fn reactivation_failed(&self, session_id: u8) -> bool {
-        if !(1..=15).contains(&session_id) {
-            return false;
-        }
-        let byte_idx = (session_id / 8) as usize;
-        let bit_idx = session_id % 8;
-        self.value
-            .get(byte_idx)
-            .map(|byte| byte >> bit_idx & 1 != 0)
-            .unwrap_or(false)
+    pub fn reactivation_failed(&self, session_id: PduSessionId) -> bool {
+        identity_bit(&self.value, session_id.0) == Some(true)
     }
 
     /// Returns the PDU sessions whose user plane the network could not or did
     /// not set up again.
-    pub fn failed_sessions(&self) -> Vec<u8> {
+    pub fn failed_sessions(&self) -> Vec<PduSessionId> {
         (1..=15)
-            .filter(|session_id| self.reactivation_failed(*session_id))
+            .map(PduSessionId)
+            .filter(|&id| self.reactivation_failed(id))
             .collect()
     }
 
     /// Creates the IE from the PDU sessions whose user plane was not set up
     /// again, 1 to 15.
-    pub fn from_failed_sessions(sessions: &[u8]) -> core::result::Result<Self, ValueError> {
+    pub fn from_failed_sessions(
+        sessions: &[PduSessionId],
+    ) -> core::result::Result<Self, ValueError> {
         Ok(Self::new(psi_bitmap(sessions)?))
     }
 }
@@ -3712,7 +3495,7 @@ impl RejectedNssai<'_> {
             .unwrap_or_default()
             .into_iter()
             .filter_map(|(cause, snssai)| {
-                Some((RejectedNssaiCause::named(cause)?, snssai.parse()?))
+                Some((RejectedNssaiCause::named(cause)?, snssai.parsed()?))
             })
             .collect()
     }
@@ -3723,7 +3506,7 @@ impl RejectedNssai<'_> {
         self.receiver_entries_raw()
             .unwrap_or_default()
             .into_iter()
-            .filter_map(|(cause, snssai)| Some((cause, snssai.parse()?)))
+            .filter_map(|(cause, snssai)| Some((cause, snssai.parsed()?)))
             .collect()
     }
 
@@ -3748,7 +3531,7 @@ impl RejectedNssai<'_> {
             if RejectedNssaiCause::named(cause).is_none() {
                 return Err(ValueError::value("cause", cause, "a defined cause").at(entry));
             }
-            if (len != 1 && len != 4) || snssai.parse().is_none() {
+            if (len != 1 && len != 4) || snssai.parsed().is_none() {
                 let rule = "an SST, or an SST and an SD";
                 return Err(ValueError::combination("s-nssai", rule).at(entry));
             }
@@ -3794,26 +3577,21 @@ impl UeUsageSetting<'_> {
 
 impl UplinkDataStatus<'_> {
     /// Returns whether the PDU session `session_id`, 1 to 15, has uplink data.
-    pub fn has_data(&self, session_id: u8) -> bool {
-        if !(1..=15).contains(&session_id) {
-            return false;
-        }
-        let byte_idx = (session_id / 8) as usize;
-        let bit_idx = session_id % 8;
-        self.value
-            .get(byte_idx)
-            .map(|b| (b >> bit_idx) & 1 != 0)
-            .unwrap_or(false)
+    pub fn has_data(&self, session_id: PduSessionId) -> bool {
+        identity_bit(&self.value, session_id.0) == Some(true)
     }
 
     /// Returns the identities of the PDU sessions with uplink data.
-    pub fn sessions_with_data(&self) -> Vec<u8> {
-        (1..=15).filter(|&id| self.has_data(id)).collect()
+    pub fn sessions_with_data(&self) -> Vec<PduSessionId> {
+        (1..=15)
+            .map(PduSessionId)
+            .filter(|&id| self.has_data(id))
+            .collect()
     }
 
     /// Creates the IE from the identities, 1 to 15, of the PDU sessions with
     /// pending uplink data.
-    pub fn from_sessions(sessions: &[u8]) -> core::result::Result<Self, ValueError> {
+    pub fn from_sessions(sessions: &[PduSessionId]) -> core::result::Result<Self, ValueError> {
         Ok(Self::new(psi_bitmap(sessions)?))
     }
 
@@ -3839,19 +3617,6 @@ oxirush_utils::bits! {
 crate::common::field_table::table_ie!(ReAttemptIndicator, octets, 1..=1, receives 0, trailing);
 
 impl ReAttemptIndicator<'_> {
-    /// Creates the IE from the two flags of the table, both of which say what
-    /// is not allowed.
-    pub fn from_flags(eplmnc_not_allowed: bool, ratc_not_allowed: bool) -> Self {
-        let mut v: u8 = 0;
-        if eplmnc_not_allowed {
-            v |= 0x02;
-        }
-        if ratc_not_allowed {
-            v |= 0x01;
-        }
-        Self::new([v])
-    }
-
     /// The sender rule that [`Self::is_well_formed`] checks, as `check()` says it.
     pub(crate) const SENDER_RULE: &'static str = "one octet with all six spare bits clear";
     /// Returns whether a sender may send this value: one octet with zero spare
@@ -3860,6 +3625,11 @@ impl ReAttemptIndicator<'_> {
         matches!(self.value.as_slice(), [octet] if octet & 0xfc == 0)
     }
 }
+
+crate::common::no_flag!(
+    /// The IE with no flag set. Each flag says what is not allowed.
+    ReAttemptIndicator<'_>
+);
 
 oxirush_utils::named_values! {
     /// The redundancy sequence number (RSN) of a PDU session (§9.11.4.33).
@@ -3881,16 +3651,13 @@ impl Rsn<'_> {
         self.value.first().copied().unwrap_or(0)
     }
 
-    /// Creates the IE from an RSN.
-    pub fn from_rsn(rsn: RsnValue) -> Self {
-        Self::new([u8::from(rsn)])
-    }
-
     /// Creates the IE from the code of an RSN.
     pub fn from_rsn_raw(rsn: u8) -> Self {
         Self::new([rsn])
     }
 }
+
+crate::common::from_value!(RsnValue => Rsn<'_>);
 
 pub use crate::common::ts24301::PagingRestrictionDecision;
 crate::common::ts24301::additional_request_result_ie!(AdditionalRequestResult);
@@ -4624,7 +4391,7 @@ impl QosRule {
     ///     .with_packet_filters(vec![filter])
     ///     .with_precedence(255)
     ///     .with_qfi(1);
-    /// let rules = QosRules::from_rules(&[rule]).unwrap();
+    /// let rules = QosRules::from_rules(&[rule])?;
     /// assert_eq!(hex::encode(&rules.value), "01000631310101ff01");
     ///
     /// // A UE reads them
@@ -4632,6 +4399,7 @@ impl QosRule {
     ///     assert_eq!((rule.rule_id, rule.qfi, rule.precedence), (1, Some(1), Some(255)));
     ///     assert!(rule.dqr && matches!(rule.packet_filters[..], [QosPacketFilter::Match { .. }]));
     /// }
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     pub fn new(rule_id: u8, op_code: QosRuleOpCode) -> Self {
         Self {
@@ -5544,8 +5312,6 @@ impl QosRules<'_> {
         Ok(())
     }
 
-    /// The sender rule that [`Self::is_well_formed`] checks, as `check()` says it.
-    pub(crate) const SENDER_RULE: &'static str = "complete QoS rules whose operation codes, packet filters and precedences the clause allows";
     /// Returns whether a sender may send this value.
     pub fn is_well_formed(&self) -> bool {
         self.validate_strict().is_ok()
@@ -5630,7 +5396,7 @@ pub enum QosFlowParameter {
     /// The averaging window in milliseconds.
     AveragingWindow(u16),
     /// The EPS bearer identity that the flow gets in 4G.
-    EpsBearerId(u8),
+    EpsBearerId(EpsBearerId),
     /// A parameter that this version of the crate does not know.
     Unknown {
         /// The identifier of the parameter.
@@ -5641,7 +5407,7 @@ pub enum QosFlowParameter {
 }
 
 #[cfg(feature = "tree")]
-crate::common::readable::readable!(enum QosFlowParameter { FiveQi(u8), GfbrUl(QosFlowBitRate), GfbrDl(QosFlowBitRate), MfbrUl(QosFlowBitRate), MfbrDl(QosFlowBitRate), AveragingWindow(u16), EpsBearerId(u8), Unknown { param_id, contents } });
+crate::common::readable::readable!(enum QosFlowParameter { FiveQi(u8), GfbrUl(QosFlowBitRate), GfbrDl(QosFlowBitRate), MfbrUl(QosFlowBitRate), MfbrDl(QosFlowBitRate), AveragingWindow(u16), EpsBearerId(EpsBearerId), Unknown { param_id, contents } });
 #[cfg(feature = "tree")]
 crate::common::readable::serde_by_readable!(QosFlowParameter);
 
@@ -5663,7 +5429,7 @@ impl QosFlowParameter {
     fn encoded_contents(&self) -> Vec<u8> {
         match self {
             Self::FiveQi(value) => vec![*value],
-            Self::EpsBearerId(value) => vec![(*value & 0x0F) << 4],
+            Self::EpsBearerId(EpsBearerId(value)) => vec![(*value & 0x0F) << 4],
             Self::GfbrUl(rate) | Self::GfbrDl(rate) | Self::MfbrUl(rate) | Self::MfbrDl(rate) => {
                 let mut out = Vec::with_capacity(3);
                 out.push(rate.unit);
@@ -5697,13 +5463,38 @@ crate::common::readable::readable!(struct QosFlowDescription { qfi, op_code, e_f
 crate::common::readable::serde_by_readable!(QosFlowDescription);
 
 impl QosFlowDescription {
-    /// Creates the value from its members.
-    pub fn new(
-        qfi: u8,
-        op_code: QosFlowOpCode,
-        e_flag: bool,
-        params: Vec<QosFlowParameter>,
-    ) -> Self {
+    /// Describes a new QoS flow. It needs a parameter.
+    ///
+    /// ```
+    /// use oxirush_nas::nas_5gs::{QosFlowDescription, QosFlowDescriptions, QosFlowParameter};
+    ///
+    /// // The flow of the QFI 1 has the 5QI 9
+    /// let flow = QosFlowDescription::create(1, vec![QosFlowParameter::FiveQi(9)]);
+    /// let descriptions = QosFlowDescriptions::from_descriptions(&[flow])?;
+    /// assert_eq!(descriptions.value, [0x01, 0x20, 0x41, 0x01, 0x01, 0x09]);
+    /// # Ok::<(), oxirush_nas::Error>(())
+    /// ```
+    pub fn create(qfi: u8, params: Vec<QosFlowParameter>) -> Self {
+        Self::of(qfi, QosFlowOpCode::Create, true, params)
+    }
+
+    /// Replaces all the parameters of a QoS flow by `params`.
+    pub fn replace(qfi: u8, params: Vec<QosFlowParameter>) -> Self {
+        Self::of(qfi, QosFlowOpCode::Modify, true, params)
+    }
+
+    /// Adds `params` to the parameters of a QoS flow. A parameter that the flow
+    /// has already gets the new value.
+    pub fn extend(qfi: u8, params: Vec<QosFlowParameter>) -> Self {
+        Self::of(qfi, QosFlowOpCode::Modify, false, params)
+    }
+
+    /// Deletes the description of a QoS flow.
+    pub fn delete(qfi: u8) -> Self {
+        Self::of(qfi, QosFlowOpCode::Delete, false, Vec::new())
+    }
+
+    fn of(qfi: u8, op_code: QosFlowOpCode, e_flag: bool, params: Vec<QosFlowParameter>) -> Self {
         Self {
             qfi,
             op_code,
@@ -5800,7 +5591,7 @@ fn parse_qos_flow_description(
             }
             // Bits 1 to 4 of the EPS bearer identity are spare.
             (Some(QosFlowParamId::EpsBearerId), &[identity]) => {
-                QosFlowParameter::EpsBearerId(identity >> 4)
+                QosFlowParameter::EpsBearerId(EpsBearerId(identity >> 4))
             }
             (Some(_), _) => {
                 valid = false;
@@ -5837,11 +5628,23 @@ fn mfbr_is_zero_in_both_directions(params: &[QosFlowParameter]) -> bool {
 }
 
 impl QosFlowDescriptions<'_> {
-    /// Returns the descriptions, or `None` if the IE is empty or a description
-    /// has an error.
+    /// Returns the descriptions.
     ///
-    /// [`Self::parse_descriptions`] returns the errors.
-    pub fn try_descriptions(&self) -> Option<Vec<QosFlowDescription>> {
+    /// [`Self::parse_descriptions`] returns the error of each description.
+    ///
+    /// # Errors
+    ///
+    /// The octets of the IE are malformed.
+    pub fn try_descriptions(&self) -> crate::common::Result<Vec<QosFlowDescription>> {
+        crate::common::whole(
+            self.parsed(),
+            "QoS flow descriptions",
+            "one complete description or more",
+            &self.value,
+        )
+    }
+
+    pub(crate) fn parsed(&self) -> Option<Vec<QosFlowDescription>> {
         if self.value.is_empty() {
             return None;
         }
@@ -5914,7 +5717,7 @@ impl QosFlowDescriptions<'_> {
                         }
                     }
                     QosFlowParameter::AveragingWindow(_) => {}
-                    QosFlowParameter::EpsBearerId(value) => {
+                    QosFlowParameter::EpsBearerId(EpsBearerId(value)) => {
                         within("eps-bearer-identity", *value, 5, 15).map_err(at)?;
                     }
                     QosFlowParameter::Unknown { .. } => {
@@ -5950,7 +5753,7 @@ impl QosFlowDescriptions<'_> {
 
     /// Returns whether a description has an EPS bearer identity.
     pub fn contains_eps_bearer_identity(&self) -> bool {
-        self.try_descriptions().is_some_and(|descriptions| {
+        self.parsed().is_some_and(|descriptions| {
             descriptions.iter().any(|description| {
                 description
                     .params
@@ -5965,7 +5768,7 @@ impl QosFlowDescriptions<'_> {
         "complete QoS flow descriptions with the parameters that their operation codes allow";
     /// Returns whether a sender may send this value.
     pub fn is_well_formed(&self) -> bool {
-        let Some(descriptions) = self.try_descriptions() else {
+        let Some(descriptions) = self.parsed() else {
             return false;
         };
         Self::from_descriptions(&descriptions).is_ok_and(|rebuilt| rebuilt.value == self.value)
@@ -6134,14 +5937,9 @@ impl core::fmt::Debug for ServiceLevelAaParameter {
 }
 
 impl ServiceLevelAaContainer<'_> {
-    /// Decodes the parameters of the container. It is [`Self::try_parameters`].
-    pub fn parameters(&self) -> Result<Vec<ServiceLevelAaParameter>> {
-        self.try_parameters()
-    }
-
     /// Decodes the parameters of the container. It returns an error if one of
     /// them is malformed.
-    pub fn try_parameters(&self) -> Result<Vec<ServiceLevelAaParameter>> {
+    pub fn parameters(&self) -> Result<Vec<ServiceLevelAaParameter>> {
         let data = &self.value;
         let mut out = Vec::new();
         let mut pos = 0;
@@ -6293,7 +6091,7 @@ impl ServiceLevelAaContainer<'_> {
     /// Checks the rules for a sender: the spare bits, a payload type for each
     /// payload, and the length of each known parameter.
     pub fn validate_strict(&self) -> Result<()> {
-        self.try_parameters()?;
+        self.parameters()?;
 
         let data = &self.value;
         let mut pos = 0usize;
@@ -6983,8 +6781,21 @@ impl SorTransparentContainer<'_> {
         Some(&self.value[20..20 + length])
     }
 
-    /// Decodes the contents, or returns `None` if they are malformed.
-    pub fn parse(&self) -> Option<SorTransparentContainerContents> {
+    /// Decodes the contents.
+    ///
+    /// # Errors
+    ///
+    /// The octets of the IE are malformed.
+    pub fn parse(&self) -> crate::common::Result<SorTransparentContainerContents> {
+        crate::common::whole(
+            self.parsed(),
+            "SOR transparent container",
+            "its list type and complete lists",
+            &self.value,
+        )
+    }
+
+    pub(crate) fn parsed(&self) -> Option<SorTransparentContainerContents> {
         if !self.receiver_syntax_is_valid() {
             return None;
         }
@@ -7263,7 +7074,7 @@ impl MappedEpsBearerParam {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MappedEpsBearerContext {
     /// The EPS bearer identity.
-    pub eps_bearer_id: u8,
+    pub eps_bearer_id: EpsBearerId,
     /// The code of the operation. [`Self::operation`] gives its name.
     pub op_code: u8,
     /// The E flag. In a modification, `true` means that these parameters
@@ -7286,30 +7097,64 @@ impl MappedEpsBearerContext {
             .filter(|operation| *operation != MappedEpsBearerOpCode::Reserved)
     }
 
-    /// Creates a context from an operation and its parameters.
-    pub fn new(
-        eps_bearer_id: u8,
+    /// Describes a new EPS bearer. It needs a parameter.
+    ///
+    /// ```
+    /// use oxirush_nas::identity::EpsBearerId;
+    /// use oxirush_nas::nas_5gs::{
+    ///     MappedEpsBearerContext, MappedEpsBearerContexts, MappedEpsBearerParam,
+    /// };
+    /// use oxirush_nas::nas_eps::EpsQos;
+    ///
+    /// // In 4G, the session has the EPS bearer 5 with the QCI 9
+    /// let qos = MappedEpsBearerParam::from_eps_qos(EpsQos::new(9))?;
+    /// let bearer = MappedEpsBearerContext::create(EpsBearerId(5), vec![qos]);
+    /// let contexts = MappedEpsBearerContexts::from_contexts(&[bearer])?;
+    /// assert_eq!(contexts.value, [0x50, 0x00, 0x04, 0x51, 0x01, 0x01, 0x09]);
+    /// # Ok::<(), oxirush_nas::ValueError>(())
+    /// ```
+    pub fn create(eps_bearer_id: EpsBearerId, params: Vec<MappedEpsBearerParam>) -> Self {
+        Self::of(eps_bearer_id, MappedEpsBearerOpCode::Create, true, params)
+    }
+
+    /// Replaces all the parameters of an EPS bearer by `params`.
+    pub fn replace(eps_bearer_id: EpsBearerId, params: Vec<MappedEpsBearerParam>) -> Self {
+        Self::of(eps_bearer_id, MappedEpsBearerOpCode::Modify, true, params)
+    }
+
+    /// Adds `params` to the parameters of an EPS bearer. A parameter that the
+    /// bearer has already gets the new value.
+    pub fn extend(eps_bearer_id: EpsBearerId, params: Vec<MappedEpsBearerParam>) -> Self {
+        Self::of(eps_bearer_id, MappedEpsBearerOpCode::Modify, false, params)
+    }
+
+    /// Deletes an EPS bearer.
+    pub fn delete(eps_bearer_id: EpsBearerId) -> Self {
+        Self::of(
+            eps_bearer_id,
+            MappedEpsBearerOpCode::Delete,
+            false,
+            Vec::new(),
+        )
+    }
+
+    fn of(
+        eps_bearer_id: EpsBearerId,
         operation: MappedEpsBearerOpCode,
         e_flag: bool,
         params: Vec<MappedEpsBearerParam>,
-    ) -> core::result::Result<Self, ValueError> {
-        let context = Self {
+    ) -> Self {
+        Self {
             eps_bearer_id,
             op_code: u8::from(operation),
             e_flag,
             params,
-        };
-        if !context.is_well_formed() {
-            let rule = "an EPS bearer identity from 5 to 15, at most 15 parameters, each at most \
-                        once, and the E bit and the parameters of its operation";
-            return Err(ValueError::combination("mapped-eps-bearer-context", rule));
         }
-        Ok(context)
     }
 
     /// Returns whether a sender may send this context (§9.11.4.8).
     pub fn is_well_formed(&self) -> bool {
-        if !(5..=15).contains(&self.eps_bearer_id)
+        if !(5..=15).contains(&self.eps_bearer_id.0)
             || self.params.len() > 15
             || self
                 .params
@@ -7334,11 +7179,22 @@ impl MappedEpsBearerContext {
 }
 
 impl MappedEpsBearerContexts<'_> {
-    /// Returns the mapped EPS bearer contexts, or `None` if a length or a count
-    /// is wrong.
+    /// Returns the mapped EPS bearer contexts. It keeps the parameters with an
+    /// unknown identifier.
     ///
-    /// It keeps the parameters with an unknown identifier.
-    pub fn contexts(&self) -> Option<Vec<MappedEpsBearerContext>> {
+    /// # Errors
+    ///
+    /// The octets of the IE are malformed.
+    pub fn contexts(&self) -> crate::common::Result<Vec<MappedEpsBearerContext>> {
+        crate::common::whole(
+            self.parsed(),
+            "mapped EPS bearer contexts",
+            "complete contexts with the parameters that they count",
+            &self.value,
+        )
+    }
+
+    pub(crate) fn parsed(&self) -> Option<Vec<MappedEpsBearerContext>> {
         let data = &self.value;
         let mut out = Vec::new();
         let mut pos = 0;
@@ -7379,7 +7235,7 @@ impl MappedEpsBearerContexts<'_> {
                 return None;
             }
             out.push(MappedEpsBearerContext {
-                eps_bearer_id,
+                eps_bearer_id: EpsBearerId(eps_bearer_id),
                 op_code,
                 e_flag,
                 params,
@@ -7406,7 +7262,7 @@ impl MappedEpsBearerContexts<'_> {
                     rule,
                 )));
             }
-            let identity = context.eps_bearer_id;
+            let identity = context.eps_bearer_id.0;
             if core::mem::replace(&mut identities[usize::from(identity)], true) {
                 return Err(at(ValueError::repeated("eps-bearer-identity", identity)));
             }
@@ -7423,7 +7279,7 @@ impl MappedEpsBearerContexts<'_> {
                 body.push(octets as u8);
                 body.extend_from_slice(&parameter.contents);
             }
-            value.push(context.eps_bearer_id << 4);
+            value.push(identity << 4);
             value.extend_from_slice(&(body.len() as u16).to_be_bytes());
             value.extend_from_slice(&body);
         }
@@ -7442,14 +7298,14 @@ impl MappedEpsBearerContexts<'_> {
          codes allow";
     /// Returns whether a sender may send this value.
     pub fn is_well_formed(&self) -> bool {
-        self.contexts().is_some_and(|contexts| {
+        self.parsed().is_some_and(|contexts| {
             Self::from_contexts(&contexts).is_ok_and(|canonical| canonical.value == self.value)
         })
     }
 
     /// Returns whether a receiver can read every context and parameter.
     pub fn receiver_syntax_is_valid(&self) -> bool {
-        self.contexts().is_some()
+        self.parsed().is_some()
     }
 }
 
@@ -7838,9 +7694,21 @@ fn encode_mbs_nr_cgis(
 }
 
 impl ReceivedMbsContainer<'_> {
-    /// Returns the sessions, or `None` if one is malformed. A reserved code is
-    /// read as the table says.
-    pub fn try_sessions(&self) -> Option<Vec<ReceivedMbsSession>> {
+    /// Returns the sessions. A reserved code is read as the table says.
+    ///
+    /// # Errors
+    ///
+    /// The octets of the IE are malformed.
+    pub fn try_sessions(&self) -> crate::common::Result<Vec<ReceivedMbsSession>> {
+        crate::common::whole(
+            self.parsed(),
+            "received MBS container",
+            "complete sessions",
+            &self.value,
+        )
+    }
+
+    pub(crate) fn parsed(&self) -> Option<Vec<ReceivedMbsSession>> {
         if self.value.len() < 6 {
             return None;
         }
@@ -7964,9 +7832,7 @@ impl ReceivedMbsContainer<'_> {
 
     /// Creates the IE from sessions. It returns an error for one that a sender
     /// may not send.
-    pub fn try_from_sessions(
-        records: &[ReceivedMbsSession],
-    ) -> core::result::Result<Self, ValueError> {
+    pub fn from_sessions(records: &[ReceivedMbsSession]) -> core::result::Result<Self, ValueError> {
         counted("mbs-sessions", records.len(), 1, usize::MAX)?;
         let mut value = Vec::new();
         for (at, record) in records.iter().enumerate() {
@@ -8087,16 +7953,29 @@ impl ReceivedMbsContainer<'_> {
         "at least one complete MBS session, the spare bits clear";
     /// Returns whether a sender may send this value.
     pub fn is_well_formed(&self) -> bool {
-        let Some(records) = self.try_sessions() else {
+        let Some(records) = self.parsed() else {
             return false;
         };
-        Self::try_from_sessions(&records).is_ok_and(|rebuilt| rebuilt.value == self.value)
+        Self::from_sessions(&records).is_ok_and(|rebuilt| rebuilt.value == self.value)
     }
 }
 
 impl RequestedMbsContainer<'_> {
-    /// Returns the sessions, or `None` if one is malformed.
-    pub fn try_sessions(&self) -> Option<Vec<RequestedMbsSession>> {
+    /// Returns the sessions.
+    ///
+    /// # Errors
+    ///
+    /// The octets of the IE are malformed.
+    pub fn try_sessions(&self) -> crate::common::Result<Vec<RequestedMbsSession>> {
+        crate::common::whole(
+            self.parsed(),
+            "requested MBS container",
+            "complete sessions to join or to leave",
+            &self.value,
+        )
+    }
+
+    pub(crate) fn parsed(&self) -> Option<Vec<RequestedMbsSession>> {
         if self.value.len() < 5 {
             return None;
         }
@@ -8151,7 +8030,7 @@ impl RequestedMbsContainer<'_> {
 
     /// Creates the IE from sessions. It returns an error for one that a sender
     /// may not send.
-    pub fn try_from_sessions(
+    pub fn from_sessions(
         records: &[RequestedMbsSession],
     ) -> core::result::Result<Self, ValueError> {
         counted("mbs-sessions", records.len(), 1, usize::MAX)?;
@@ -8191,10 +8070,10 @@ impl RequestedMbsContainer<'_> {
         "at least one complete MBS session, the spare bits clear";
     /// Returns whether a sender may send this value.
     pub fn is_well_formed(&self) -> bool {
-        let Some(records) = self.try_sessions() else {
+        let Some(records) = self.parsed() else {
             return false;
         };
-        Self::try_from_sessions(&records).is_ok_and(|rebuilt| rebuilt.value == self.value)
+        Self::from_sessions(&records).is_ok_and(|rebuilt| rebuilt.value == self.value)
     }
 }
 
@@ -8234,7 +8113,7 @@ impl ExtendedRejectedSNssai {
 
     /// Returns the parts of the S-NSSAI.
     pub fn parsed_s_nssai(&self) -> Option<SNssaiContents> {
-        SNssai::new(&self.s_nssai).parse()
+        SNssai::new(&self.s_nssai).parsed()
     }
 }
 
@@ -8305,7 +8184,7 @@ impl ExtendedRejectedNssai<'_> {
                 pos += 1;
                 let end = pos.checked_add(nssai_len)?;
                 let s_nssai = data.get(pos..end)?.to_vec();
-                SNssai::new(&s_nssai).parse()?;
+                SNssai::new(&s_nssai).parsed()?;
                 rejected.push(ExtendedRejectedSNssai { cause, s_nssai });
                 total += 1;
                 pos = end;
@@ -8414,7 +8293,7 @@ fn snssai_list_is_well_formed(value: &[u8], maximum: usize) -> bool {
         let Some(end) = pos.checked_add(length) else {
             return false;
         };
-        if end > value.len() || SNssai::new(&value[pos..end]).parse().is_none() {
+        if end > value.len() || SNssai::new(&value[pos..end]).parsed().is_none() {
             return false;
         }
         count += 1;
@@ -8603,7 +8482,7 @@ impl NssrgInformation<'_> {
                 break;
             }
             let s_nssai = self.value[pos..snssai_end].to_vec();
-            if SNssai::new(&s_nssai).parse().is_none() {
+            if SNssai::new(&s_nssai).parsed().is_none() {
                 break;
             }
             let nssrg_values = self.value[snssai_end..end]
@@ -8626,7 +8505,7 @@ impl NssrgInformation<'_> {
         let mut value = Vec::new();
         for (at, entry) in entries.iter().enumerate() {
             let at = |error: ValueError| error.at(at);
-            if SNssai::new(&entry.s_nssai).parse().is_none() {
+            if SNssai::new(&entry.s_nssai).parsed().is_none() {
                 return Err(at(ValueError::combination(
                     "s-nssai",
                     "1, 2, 4, 5 or 8 octets",
@@ -8725,8 +8604,21 @@ impl OperatorAccessCategoryDefinition {
 }
 
 impl OperatorDefinedAccessCategoryDefinitions<'_> {
-    /// Returns the definitions, or `None` if one is malformed.
-    pub fn try_definitions(&self) -> Option<Vec<OperatorAccessCategoryDefinition>> {
+    /// Returns the definitions.
+    ///
+    /// # Errors
+    ///
+    /// The octets of the IE are malformed.
+    pub fn try_definitions(&self) -> crate::common::Result<Vec<OperatorAccessCategoryDefinition>> {
+        crate::common::whole(
+            self.parsed(),
+            "operator-defined access category definitions",
+            "32 complete definitions at most",
+            &self.value,
+        )
+    }
+
+    pub(crate) fn parsed(&self) -> Option<Vec<OperatorAccessCategoryDefinition>> {
         let data = &self.value;
         let mut definitions = Vec::new();
         let mut pos = 0usize;
@@ -8947,7 +8839,7 @@ impl OperatorDefinedAccessCategoryDefinitions<'_> {
     pub(crate) const SENDER_RULE: &'static str = "complete definitions with valid criteria";
     /// Returns whether a sender may send this value.
     pub fn is_well_formed(&self) -> bool {
-        self.try_definitions().is_some_and(|definitions| {
+        self.parsed().is_some_and(|definitions| {
             Self::from_definitions(&definitions)
                 .is_ok_and(|canonical| canonical.value == self.value)
         })
@@ -9722,7 +9614,7 @@ impl PduSessionPairId<'_> {
 impl PduSessionReactivationResultErrorCause<'_> {
     /// Returns the sessions and their causes. It leaves out an unknown cause,
     /// which [`Self::entries_raw`] returns.
-    pub fn entries(&self) -> Vec<(u8, GmmCauseValue)> {
+    pub fn entries(&self) -> Vec<(PduSessionId, GmmCauseValue)> {
         self.entries_raw()
             .into_iter()
             .filter_map(|(psi, cause)| GmmCauseValue::named(cause).map(|cause| (psi, cause)))
@@ -9731,18 +9623,20 @@ impl PduSessionReactivationResultErrorCause<'_> {
 
     /// Returns the sessions and their cause values. It leaves out a pair with a
     /// reserved PDU session identity (§9.4).
-    pub fn entries_raw(&self) -> Vec<(u8, u8)> {
+    pub fn entries_raw(&self) -> Vec<(PduSessionId, u8)> {
         self.value
             .as_chunks::<2>()
             .0
             .iter()
             .filter(|pair| (1..=15).contains(&pair[0]))
-            .map(|pair| (pair[0], pair[1]))
+            .map(|pair| (PduSessionId(pair[0]), pair[1]))
             .collect()
     }
 
     /// Creates the IE from 1 to 15 pairs of a PDU session identity and a cause.
-    pub fn from_entries(entries: &[(u8, GmmCauseValue)]) -> core::result::Result<Self, ValueError> {
+    pub fn from_entries(
+        entries: &[(PduSessionId, GmmCauseValue)],
+    ) -> core::result::Result<Self, ValueError> {
         let raw = entries
             .iter()
             .map(|(psi, cause)| (*psi, u8::from(*cause)))
@@ -9752,11 +9646,13 @@ impl PduSessionReactivationResultErrorCause<'_> {
 
     /// Creates the IE from 1 to 15 pairs of a PDU session identity and a cause
     /// value. Each session can be there once.
-    pub fn from_entries_raw(entries: &[(u8, u8)]) -> core::result::Result<Self, ValueError> {
+    pub fn from_entries_raw(
+        entries: &[(PduSessionId, u8)],
+    ) -> core::result::Result<Self, ValueError> {
         counted("pdu-sessions", entries.len(), 1, 15)?;
         let mut seen = [false; 16];
         let mut value = Vec::with_capacity(entries.len() * 2);
-        for (at, &(psi, cause)) in entries.iter().enumerate() {
+        for (at, &(PduSessionId(psi), cause)) in entries.iter().enumerate() {
             within("pdu-session-identity", psi, 1, 15).map_err(|error| error.at(at))?;
             if core::mem::replace(&mut seen[usize::from(psi)], true) {
                 return Err(ValueError::repeated("pdu-session-identity", psi).at(at));
@@ -9810,7 +9706,7 @@ crate::common::ts24301::paging_restriction_ie!(
     },
     unrestricted_psis,
     "unrestricted-psis",
-    "pdu-session-identity"
+    PduSessionId "pdu-session-identity"
 );
 
 // ── Header Compression IEs ──────────────────────────────────────────────────
@@ -9834,12 +9730,7 @@ oxirush_utils::bits! {
 }
 crate::common::field_table::table_ie!(EthernetHeaderCompressionConfiguration, octets, 1..=1, receives 1, name);
 
-impl EthernetHeaderCompressionConfiguration<'_> {
-    /// Creates the IE from the length of the CID.
-    pub fn from_cid_length(cid: EthHdrCompCidLen) -> core::result::Result<Self, ValueError> {
-        coded("cid-length", cid, 2).map(|octet| Self::new([octet]))
-    }
-}
+crate::common::from_value!(EthHdrCompCidLen => EthernetHeaderCompressionConfiguration<'_>, 2);
 
 // ── Additional / Misc TLV IEs ───────────────────────────────────────────────
 
@@ -10314,12 +10205,7 @@ oxirush_utils::bits! {
 }
 crate::common::field_table::table_ie!(NbN1ModeDrxParameters, octets, 1..=1, receives 1, name);
 
-impl NbN1ModeDrxParameters<'_> {
-    /// Creates the IE from the length of the DRX cycle.
-    pub fn from_drx_value(drx: NbN1DrxValue) -> core::result::Result<Self, ValueError> {
-        coded("drx-value", drx, 4).map(|octet| Self::new([octet]))
-    }
-}
+crate::common::from_value!(NbN1DrxValue => NbN1ModeDrxParameters<'_>, 4);
 
 impl Nid<'_> {
     /// Returns the assignment mode of the NID (octet 1, bits 4 to 1).
@@ -10400,7 +10286,7 @@ impl Truncated5gSTmsiConfiguration<'_> {
     /// Creates the IE from the length of the AMF Set ID, 1 to 10 bits, and of
     /// the AMF Pointer, 1 to 6 bits. Together they have at least 8 bits (TS
     /// 23.003 §2.12).
-    pub fn try_from_lengths(
+    pub fn from_lengths(
         set_id_length: u8,
         pointer_length: u8,
     ) -> core::result::Result<Self, ValueError> {
@@ -10453,7 +10339,7 @@ impl Truncated5gSTmsiConfiguration<'_> {
     /// and TS 23.003 allow.
     pub fn is_well_formed(&self) -> bool {
         self.value.len() == 1
-            && Self::try_from_lengths(
+            && Self::from_lengths(
                 self.truncated_amf_set_id_length(),
                 self.truncated_amf_pointer_length(),
             )
@@ -10517,14 +10403,9 @@ impl UeDsTtResidenceTime<'_> {
             .is_some_and(DsTtCorrectionField::is_overflow)
     }
 
-    /// Creates the IE from a correctionField.
-    pub fn from_correction_field(value: DsTtCorrectionField) -> Self {
-        Self::new(value.wire_bytes())
-    }
-
     /// Creates the IE that says that the time does not fit.
     pub fn overflow() -> Self {
-        Self::from_correction_field(DsTtCorrectionField::OVERFLOW)
+        Self::from(DsTtCorrectionField::OVERFLOW)
     }
 
     /// The sender rule that [`Self::is_well_formed`] checks, as `check()` says it.
@@ -10532,6 +10413,13 @@ impl UeDsTtResidenceTime<'_> {
     /// Returns whether a sender may send this value: 8 octets.
     pub fn is_well_formed(&self) -> bool {
         self.value.len() == 8
+    }
+}
+
+impl From<DsTtCorrectionField> for UeDsTtResidenceTime<'_> {
+    /// Creates the IE from a correctionField.
+    fn from(value: DsTtCorrectionField) -> Self {
+        Self::new(value.wire_bytes())
     }
 }
 
@@ -10930,8 +10818,21 @@ impl UeParametersUpdateTransparentContainer<'_> {
             .then_some(self.header_octet()? & 0x02 != 0)
     }
 
-    /// Decodes the contents, or returns `None` if they are malformed.
-    pub fn parse(&self) -> Option<UeParametersUpdateTransparentContainerContents> {
+    /// Decodes the contents.
+    ///
+    /// # Errors
+    ///
+    /// The octets of the IE are malformed.
+    pub fn parse(&self) -> crate::common::Result<UeParametersUpdateTransparentContainerContents> {
+        crate::common::whole(
+            self.parsed(),
+            "UE parameters update transparent container",
+            "a data type that exists and complete data sets",
+            &self.value,
+        )
+    }
+
+    pub(crate) fn parsed(&self) -> Option<UeParametersUpdateTransparentContainerContents> {
         let header = self.header_octet()?;
         match self.data_type()? {
             UeParametersUpdateDataType::Other(_) => None,
@@ -10966,7 +10867,7 @@ impl UeParametersUpdateTransparentContainer<'_> {
                         }
                         UeParametersUpdateDataSetType::DefaultConfiguredNssaiUpdateData => {
                             let nssai = Nssai::new(contents);
-                            nssai.try_parse_all()?;
+                            nssai.parsed()?;
                             UeParametersUpdateDataSet::DefaultConfiguredNssaiUpdateData(
                                 nssai.into_owned(),
                             )
@@ -11071,9 +10972,7 @@ impl UeParametersUpdateTransparentContainer<'_> {
                         }
                         UeParametersUpdateDataSet::DefaultConfiguredNssaiUpdateData(nssai) => {
                             if nssai.value.len() > 144
-                                || nssai
-                                    .try_parse_all()
-                                    .is_none_or(|entries| entries.len() > 16)
+                                || nssai.parsed().is_none_or(|entries| entries.len() > 16)
                             {
                                 let rule = "at most 16 S-NSSAIs in at most 144 octets";
                                 return Err(ValueError::combination(
@@ -11690,11 +11589,19 @@ impl N3Qai<'_> {
             .collect()
     }
 
-    /// Returns the entries, or `None` if a length or a count is wrong.
+    /// Returns the entries.
     ///
     /// It accepts a spare QFI and an unknown parameter.
     /// [`Self::is_well_formed`] refuses them.
-    pub fn try_entries(&self) -> Option<Vec<N3QaiEntry>> {
+    ///
+    /// # Errors
+    ///
+    /// The octets of the IE are malformed.
+    pub fn try_entries(&self) -> crate::common::Result<Vec<N3QaiEntry>> {
+        crate::common::whole(self.parsed(), "N3QAI", "complete entries", &self.value)
+    }
+
+    pub(crate) fn parsed(&self) -> Option<Vec<N3QaiEntry>> {
         let data = &self.value;
         if data.len() < 6 {
             return None;
@@ -11783,7 +11690,7 @@ impl N3Qai<'_> {
         "complete entries, each with QFIs and different parameters";
     /// Returns whether a sender may send this value.
     pub fn is_well_formed(&self) -> bool {
-        self.try_entries().is_some_and(|entries| {
+        self.parsed().is_some_and(|entries| {
             Self::from_entries(&entries).is_ok_and(|rebuilt| rebuilt.value == self.value)
         })
     }
@@ -12624,8 +12531,21 @@ impl RemoteUeContext {
 }
 
 impl RemoteUeContextList<'_> {
-    /// Returns the remote UEs, or `None` if one is malformed.
-    pub fn contexts(&self) -> Option<Vec<RemoteUeContext>> {
+    /// Returns the remote UEs.
+    ///
+    /// # Errors
+    ///
+    /// The octets of the IE are malformed.
+    pub fn contexts(&self) -> crate::common::Result<Vec<RemoteUeContext>> {
+        crate::common::whole(
+            self.parsed(),
+            "remote UE context list",
+            "the complete contexts that it counts",
+            &self.value,
+        )
+    }
+
+    pub(crate) fn parsed(&self) -> Option<Vec<RemoteUeContext>> {
         let data = &self.value;
         let &context_count = data.first()?;
         let mut contexts = Vec::with_capacity(context_count as usize);
@@ -13592,7 +13512,7 @@ pub enum CiotSmallDataContainerContents {
         /// Whether the UE expects data after these.
         downlink_data_expected: CiotSmallDataDownlinkDataExpected,
         /// The PDU session identity, 1 to 7, or 0 for none.
-        pdu_session_id: u8,
+        pdu_session_id: PduSessionId,
         /// The data.
         data: Vec<u8>,
     },
@@ -13626,8 +13546,21 @@ crate::common::readable::readable!(enum CiotSmallDataContainerContents { Control
 crate::common::readable::serde_by_readable!(CiotSmallDataContainerContents);
 
 impl CiotSmallDataContainer<'_> {
-    /// Decodes the contents, or returns `None` if they are malformed.
-    pub fn parse(&self) -> Option<CiotSmallDataContainerContents> {
+    /// Decodes the contents.
+    ///
+    /// # Errors
+    ///
+    /// The octets of the IE are malformed.
+    pub fn parse(&self) -> crate::common::Result<CiotSmallDataContainerContents> {
+        crate::common::whole(
+            self.parsed(),
+            "CIoT small data container",
+            "a data type that exists and its complete contents",
+            &self.value,
+        )
+    }
+
+    pub(crate) fn parsed(&self) -> Option<CiotSmallDataContainerContents> {
         if self.value.len() > 255 {
             return None;
         }
@@ -13641,7 +13574,7 @@ impl CiotSmallDataContainer<'_> {
                             (first >> 3) & 0x03,
                         )
                         .effective(),
-                        pdu_session_id: first & 0x07,
+                        pdu_session_id: PduSessionId(first & 0x07),
                         data: self.value[1..].to_vec(),
                     }
                 }
@@ -13691,11 +13624,11 @@ impl CiotSmallDataContainer<'_> {
                 if ddx > 2 {
                     return Err(ValueError::combination("ddx", reserved));
                 }
-                within("pdu-session-id", *pdu_session_id, 0, 7)?;
+                within("pdu-session-id", pdu_session_id.0, 0, 7)?;
                 value.push(
                     ((u8::from(CiotSmallDataContainerType::ControlPlaneUserData)) << 5)
                         | (ddx << 3)
-                        | pdu_session_id,
+                        | pdu_session_id.0,
                 );
                 value.extend_from_slice(data);
             }
@@ -13789,7 +13722,7 @@ impl CiotSmallDataContainer<'_> {
                 }
             }
         }
-        self.parse().ok_or_else(|| {
+        self.parsed().ok_or_else(|| {
             Error::DecodingError(
                 "invalid CIoT small data container: expected complete contents".into(),
             )
@@ -13897,7 +13830,7 @@ impl ExtendedLadnInformation<'_> {
                 return false;
             };
             if !Dnn::new(dnn).receiver_syntax_is_valid()
-                || SNssai::new(slice).parse().is_none()
+                || SNssai::new(slice).parsed().is_none()
                 || !tai_list_value_is_received(tai)
             {
                 return false;
@@ -14201,7 +14134,7 @@ impl SNssaiLocationValidityInformation<'_> {
             let Some(slice) = take_nested_lv(entry, &mut cursor) else {
                 return false;
             };
-            if SNssai::new(slice).parse().is_none() {
+            if SNssai::new(slice).parsed().is_none() {
                 return false;
             }
             let Some(cgi_count) = entry.get(cursor..cursor + 2) else {
@@ -14592,27 +14525,29 @@ impl N3iwfIdentifier<'_> {
             N3iwfIdentifierType::Fqdn => Some(N3iwfAddress::Fqdn(body.to_vec())),
         }
     }
+}
 
+impl From<N3iwfAddress> for N3iwfIdentifier<'_> {
     /// Creates the IE from an address or a name.
-    pub fn from_address(addr: &N3iwfAddress) -> Self {
+    fn from(address: N3iwfAddress) -> Self {
         let mut value = Vec::new();
-        match addr {
+        match address {
             N3iwfAddress::Ipv4(ip) => {
                 value.push(u8::from(N3iwfIdentifierType::Ipv4));
-                value.extend_from_slice(ip);
+                value.extend_from_slice(&ip);
             }
             N3iwfAddress::Ipv6(ip) => {
                 value.push(u8::from(N3iwfIdentifierType::Ipv6));
-                value.extend_from_slice(ip);
+                value.extend_from_slice(&ip);
             }
             N3iwfAddress::Ipv4v6 { ipv4, ipv6 } => {
                 value.push(u8::from(N3iwfIdentifierType::Ipv4v6));
-                value.extend_from_slice(ipv4);
-                value.extend_from_slice(ipv6);
+                value.extend_from_slice(&ipv4);
+                value.extend_from_slice(&ipv6);
             }
             N3iwfAddress::Fqdn(bytes) => {
                 value.push(u8::from(N3iwfIdentifierType::Fqdn));
-                value.extend_from_slice(bytes);
+                value.extend_from_slice(&bytes);
             }
         }
         Self::new(value)
@@ -14836,19 +14771,11 @@ oxirush_utils::bits! {
 }
 crate::common::field_table::table_ie!(FeatureAuthorizationIndication, octets, 1..=1, receives 1);
 
-impl FeatureAuthorizationIndication<'_> {
-    /// Creates the IE from the HPASE bit and the MBSRAI.
-    ///
-    /// HPASE is `true` if service area restrictions also apply to a UE with
-    /// high priority access.
-    pub fn from_flags(
-        hpase: bool,
-        mbsrai: FeatureAuthMbsraiValue,
-    ) -> core::result::Result<Self, ValueError> {
-        let mbsrai = coded("mbsrai", mbsrai, 2)?;
-        Ok(Self::new([mbsrai | u8::from(hpase) << 2]))
-    }
-}
+crate::common::no_flag!(
+    /// The IE with each field zero. HPASE means that service area restrictions
+    /// also apply to a UE with high priority access.
+    FeatureAuthorizationIndication<'_>
+);
 
 // ── 9.11.3.106 Payload container information ───────────────────────────────
 
@@ -14988,7 +14915,7 @@ impl OnDemandNssai<'_> {
         counted("entries", entries.len(), 0, 16)?;
         let mut value = Vec::new();
         for (at, e) in entries.iter().enumerate() {
-            if SNssai::new(e.s_nssai.as_slice()).parse().is_none() {
+            if SNssai::new(e.s_nssai.as_slice()).parsed().is_none() {
                 return Err(ValueError::combination("s-nssai", S_NSSAI_LENGTHS).at(at));
             }
             // An S-NSSAI has 8 octets at most: the length fits its octet.
@@ -15185,7 +15112,7 @@ impl PartialNssai<'_> {
             let Some(tai) = take_nested_lv(&self.value, &mut pos) else {
                 return false;
             };
-            if SNssai::new(slice).parse().is_none()
+            if SNssai::new(slice).parsed().is_none()
                 || (!tai.is_empty() && !tai_list_value_is_received(tai))
             {
                 return false;
@@ -15235,7 +15162,7 @@ impl PartialNssai<'_> {
         counted("entries", entries.len(), 0, 7)?;
         let mut value = Vec::new();
         for (at, e) in entries.iter().enumerate() {
-            if SNssai::new(e.s_nssai.as_slice()).parse().is_none() {
+            if SNssai::new(e.s_nssai.as_slice()).parsed().is_none() {
                 return Err(ValueError::combination("s-nssai", S_NSSAI_LENGTHS).at(at));
             }
             sized("tai-list", "octets", e.tai_list.len(), 0, 255).map_err(|error| error.at(at))?;
@@ -15344,7 +15271,7 @@ impl AlternativeNssai<'_> {
         let mut value = Vec::new();
         for (at, e) in entries.iter().enumerate() {
             for (member, s_nssai) in [("replaced", &e.replaced), ("alternative", &e.alternative)] {
-                if SNssai::new(s_nssai.as_slice()).parse().is_none() {
+                if SNssai::new(s_nssai.as_slice()).parsed().is_none() {
                     return Err(ValueError::combination(member, S_NSSAI_LENGTHS).at(at));
                 }
             }
@@ -15440,8 +15367,21 @@ impl RelayKeyRequestParametersValue {
 }
 
 impl RelayKeyRequestParameters<'_> {
-    /// Decodes the contents, or returns `None` if they are malformed.
-    pub fn parse(&self) -> Option<RelayKeyRequestParametersValue> {
+    /// Decodes the contents.
+    ///
+    /// # Errors
+    ///
+    /// The octets of the IE are malformed.
+    pub fn parse(&self) -> crate::common::Result<RelayKeyRequestParametersValue> {
+        crate::common::whole(
+            self.parsed(),
+            "relay key request parameters",
+            "at least 20 octets",
+            &self.value,
+        )
+    }
+
+    pub(crate) fn parsed(&self) -> Option<RelayKeyRequestParametersValue> {
         let data = &self.value;
         if data.len() < 20 {
             return None;
@@ -15517,8 +15457,21 @@ impl RelayKeyResponseParametersValue {
 }
 
 impl RelayKeyResponseParameters<'_> {
-    /// Decodes the contents, or returns `None` if they are malformed.
-    pub fn parse(&self) -> Option<RelayKeyResponseParametersValue> {
+    /// Decodes the contents.
+    ///
+    /// # Errors
+    ///
+    /// The octets of the IE are malformed.
+    pub fn parse(&self) -> crate::common::Result<RelayKeyResponseParametersValue> {
+        crate::common::whole(
+            self.parsed(),
+            "relay key response parameters",
+            "at least 49 octets",
+            &self.value,
+        )
+    }
+
+    pub(crate) fn parsed(&self) -> Option<RelayKeyResponseParametersValue> {
         let data = &self.value;
         if data.len() < 49 {
             return None;
@@ -15557,13 +15510,8 @@ impl<'a> EcnMarkingForL4sIndication<'a> {
         &self.value
     }
 
-    /// Creates the IE from the identifiers of QoS rules.
-    pub fn from_qri_values(qris: &'a [u8]) -> Self {
-        Self::new(qris)
-    }
-
-    /// Creates the IE from QRI values of 1 to 255: 0 is none.
-    pub fn try_from_qri_values(qris: &'a [u8]) -> core::result::Result<Self, ValueError> {
+    /// Creates the IE from the identifiers of QoS rules, 1 to 255.
+    pub fn from_qri_values(qris: &'a [u8]) -> core::result::Result<Self, ValueError> {
         for (at, qri) in qris.iter().enumerate() {
             within("qri", *qri, 1, 255).map_err(|error| error.at(at))?;
         }
@@ -15585,7 +15533,7 @@ impl<'a> EcnMarkingForL4sIndication<'a> {
 /// is only its length. An identity is whole, as the service based interfaces
 /// write it.
 mod shown {
-    use crate::common::display;
+    use crate::common::{display, has_algorithm};
     use crate::nas_5gs::*;
     use crate::prelude::*;
     use core::fmt;
@@ -15642,13 +15590,13 @@ mod shown {
     /// `+`.
     impl fmt::Display for UeSecurityCapability<'_> {
         fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-            let ea = |number| self.supports_ea(number);
-            let ia = |number| self.supports_ia(number);
+            let ea = |number| has_algorithm(self.ea_byte(), number);
+            let ia = |number| has_algorithm(self.ia_byte(), number);
             display::algorithms(f, ("EA", "IA"), ea, ia)?;
             if self.eea_byte() | self.eia_byte() != 0 {
                 f.write_str(" + ")?;
-                let eea = |number| self.supports_eea(number);
-                let eia = |number| self.supports_eia(number);
+                let eea = |number| has_algorithm(self.eea_byte(), number);
+                let eia = |number| has_algorithm(self.eia_byte(), number);
                 display::algorithms(f, ("EEA", "EIA"), eea, eia)?;
             }
             Ok(())
@@ -15739,7 +15687,7 @@ mod shown {
     /// An S-NSSAI: `1/0000ff`.
     impl fmt::Display for SNssai<'_> {
         fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-            match self.parse() {
+            match self.parsed() {
                 Some(s_nssai) => s_nssai.fmt(f),
                 None => display::Octets(&self.value).fmt(f),
             }
@@ -15749,7 +15697,7 @@ mod shown {
     /// An NSSAI: `[1, 1/000001]`.
     impl fmt::Display for Nssai<'_> {
         fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-            match self.try_parse_all() {
+            match self.parsed() {
                 Some(s_nssais) => display::List(&s_nssais).fmt(f),
                 None => display::Octets(&self.value).fmt(f),
             }
@@ -15887,7 +15835,7 @@ mod shown {
     impl fmt::Display for PayloadContainer<'_> {
         fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
             // A 5GSM message has no container of another message
-            match self.decode_as_n1_sm_message() {
+            match crate::nas_5gs::Message::decode(&self.value) {
                 Ok(message @ crate::nas_5gs::Message::Gsm(..)) => message.fmt(f),
                 _ => display::Hidden(self.value.len()).fmt(f),
             }
@@ -16026,7 +15974,10 @@ mod tests {
         encodes(&PortManagementInformationContainer::new(vec![1, 2, 3]));
         let kind = PagingRestrictionType::AllRestrictedExceptSpecifiedPduSessions;
         encodes(&PagingRestriction::from_restriction(kind, &[]).unwrap());
-        encodes(&PagingRestriction::from_restriction(kind, &[1, 5]).unwrap());
+        encodes(
+            &PagingRestriction::from_restriction(kind, &[PduSessionId(1), PduSessionId(5)])
+                .unwrap(),
+        );
         let all = PagingRestrictionType::AllRestricted;
         encodes(&PagingRestriction::from_restriction(all, &[]).unwrap());
         let mut requested = AdditionalInformationRequested::new(vec![]);
@@ -16090,7 +16041,7 @@ mod tests {
         let plmn = Plmn::from_digits([2, 0, 8], &[9, 3]).unwrap();
         // The AMF set ID has 10 bits and the AMF pointer 6
         let guti = Guti5g::new(plmn, 0x02, 0x40, 0x00, 0xC00002DF).unwrap();
-        let identity = MobileIdentity::from_guti(guti);
+        let identity = MobileIdentity::from(guti);
         assert_eq!(identity.identity_type(), Some(MobileIdentityType5gs::Guti));
         assert_eq!(identity.as_guti(), Some(guti));
         // A receiver reads a spare bit that is set, and not the octets after
@@ -16104,7 +16055,7 @@ mod tests {
     #[test]
     fn test_s_tmsi_roundtrip() {
         let s_tmsi = STmsi5g::new(0x40, 0x00, 0xDEADBEEF).unwrap();
-        let identity = MobileIdentity::from_s_tmsi(s_tmsi);
+        let identity = MobileIdentity::from(s_tmsi);
         assert_eq!(identity.identity_type(), Some(MobileIdentityType5gs::STmsi));
         assert_eq!(identity.as_s_tmsi(), Some(s_tmsi));
         assert_eq!(identity.tmsi(), Some(0xDEADBEEF));
@@ -16125,12 +16076,18 @@ mod tests {
         // are reserved". A reserved code is not a null algorithm.
         let reserved = SecurityAlgorithms::new(0x88);
         assert_eq!((reserved.ciphering_raw(), reserved.integrity_raw()), (8, 8));
-        assert_eq!(reserved.ciphering(), Err(8));
-        assert_eq!(reserved.integrity(), Err(8));
+        assert_eq!(
+            reserved.ciphering().unwrap_err().to_string(),
+            "cannot decode: invalid ciphering algorithm: expected 0 to 3, found 8"
+        );
+        assert!(reserved.integrity().is_err());
         assert!(!reserved.is_well_formed());
         let reserved = SecurityAlgorithms::new(0x9a);
-        assert_eq!(reserved.ciphering(), Err(9));
-        assert_eq!(reserved.integrity(), Err(10));
+        assert_eq!(
+            (reserved.ciphering_raw(), reserved.integrity_raw()),
+            (9, 10)
+        );
+        assert!(reserved.ciphering().is_err() && reserved.integrity().is_err());
         let mut algorithms = SecurityAlgorithms::new(0x88);
         algorithms.set_ciphering(Algorithm::Aes);
         assert_eq!(algorithms.value, 0x28);
@@ -16141,9 +16098,9 @@ mod tests {
 
     #[test]
     fn test_security_algorithms_reserved_codes_roundtrip() {
-        // A reserved code is read as its number, and written back as it came
+        // A reserved code is written back as it came
         let mut sa = SecurityAlgorithms::new(0x76);
-        assert_eq!((sa.ciphering(), sa.integrity()), (Err(7), Err(6)));
+        assert_eq!((sa.ciphering_raw(), sa.integrity_raw()), (7, 6));
         sa.set_integrity(Algorithm::Aes);
         assert_eq!(sa.value, 0x72);
     }
@@ -16161,9 +16118,7 @@ mod tests {
         );
         assert!(rt.follow_on_request());
 
-        let standalone =
-            RegistrationType::from_registration_type(RegistrationTypeValue::EmergencyRegistration)
-                .unwrap();
+        let standalone = RegistrationType::from(RegistrationTypeValue::EmergencyRegistration);
         assert_eq!(standalone.value, 0x04);
         assert_eq!(
             standalone.registration_type(),
@@ -16197,7 +16152,7 @@ mod tests {
 
     #[test]
     fn test_gmm_cause() {
-        let cause = GmmCause::from_cause(GmmCauseValue::IllegalUe);
+        let cause = GmmCause::from(GmmCauseValue::IllegalUe);
         assert_eq!(cause.value, 0x03);
         assert_eq!(cause.cause().effective(), GmmCauseValue::IllegalUe);
         assert_eq!(cause.description(), "Illegal UE");
@@ -16205,7 +16160,7 @@ mod tests {
 
     #[test]
     fn test_gsm_cause() {
-        let cause = GsmCause::from_cause(GsmCauseValue::RegularDeactivation);
+        let cause = GsmCause::from(GsmCauseValue::RegularDeactivation);
         assert_eq!(cause.value, 0x24);
         assert_eq!(
             cause.cause().effective(),
@@ -16224,7 +16179,7 @@ mod tests {
 
     #[test]
     fn mapped_eps_bearer_parameters_use_the_eps_grammars() {
-        use crate::nas_eps::{ApnAmbrValue, EpsBitRate, TftOperation};
+        use crate::nas_eps::{EpsBitRate, TftOperation};
         // TS 24.501 §9.11.4.8 codes the parameter contents
         // as the EPS QoS, TFT, and APN-AMBR values of TS 24.301.
         let qos = MappedEpsBearerParam {
@@ -16238,13 +16193,13 @@ mod tests {
             contents: vec![0xfe, 0x01, 0x10, 0x00],
         };
         assert_eq!(
-            ambr.apn_ambr().and_then(|ambr| Some(ApnAmbrValue {
-                dl_kbps: ambr.downlink_kbps()?,
-                ul_kbps: ambr.uplink_kbps()?,
+            ambr.apn_ambr().and_then(|ambr| Some(Rates {
+                uplink: ambr.uplink_kbps()?,
+                downlink: ambr.downlink_kbps()?
             })),
-            Some(ApnAmbrValue {
-                dl_kbps: 10_200,
-                ul_kbps: 1
+            Some(Rates {
+                uplink: 1,
+                downlink: 10_200
             })
         );
         let tft = MappedEpsBearerParam {
@@ -16362,27 +16317,33 @@ mod tests {
 
     #[test]
     fn test_ue_security_capability() {
-        // EA0=1, EA1=1, EA2=1; IA0=1, IA1=1, IA2=1
-        let cap = UeSecurityCapability::from_capabilities(0xE0, 0xE0);
-        assert!(cap.supports_ea(0)); // EA0
-        assert!(cap.supports_ea(1)); // EA1
-        assert!(cap.supports_ea(2)); // EA2
-        assert!(!cap.supports_ea(3));
-        assert!(cap.supports_ia(0));
-        assert!(cap.supports_ia(1));
-        assert!(cap.supports_ia(2));
-        assert!(!cap.supports_ia(3));
+        use Algorithm::{Aes, Null, Snow3g, Zuc};
+        let cap = UeSecurityCapability::from_algorithms(&[Null, Snow3g, Aes], &[Aes, Snow3g, Null]);
+        assert_eq!(cap.value, [0xe0, 0xe0]);
+        let eps = cap.clone().with_eps_algorithms(&[Null], &[Zuc]);
+        assert_eq!(eps.value, [0xe0, 0xe0, 0x80, 0x10]);
+        assert!(eps.supports_eea(Null) && eps.supports_eia(Zuc) && !eps.supports_eia(Null));
+        assert!(cap.supports_ea(Algorithm::Null)); // EA0
+        assert!(cap.supports_ea(Algorithm::Snow3g)); // EA1
+        assert!(cap.supports_ea(Algorithm::Aes)); // EA2
+        assert!(!cap.supports_ea(Algorithm::Zuc));
+        assert!(cap.supports_ia(Algorithm::Null));
+        assert!(cap.supports_ia(Algorithm::Snow3g));
+        assert!(cap.supports_ia(Algorithm::Aes));
+        assert!(!cap.supports_ia(Algorithm::Zuc));
     }
 
     #[test]
     fn test_pdu_session_status() {
-        let status = PduSessionStatus::from_sessions(&[1, 5, 10]).unwrap();
-        assert!(status.is_active(1));
-        assert!(!status.is_active(2));
-        assert!(status.is_active(5));
-        assert!(status.is_active(10));
-        assert!(!status.is_active(0));
-        assert_eq!(status.active_sessions(), vec![1, 5, 10]);
+        let status =
+            PduSessionStatus::from_sessions(&[PduSessionId(1), PduSessionId(5), PduSessionId(10)])
+                .unwrap();
+        assert!(status.is_active(PduSessionId(1)));
+        assert!(!status.is_active(PduSessionId(2)));
+        assert!(status.is_active(PduSessionId(5)));
+        assert!(status.is_active(PduSessionId(10)));
+        assert!(!status.is_active(PduSessionId(0)));
+        assert_eq!(status.active_sessions(), [1, 5, 10].map(PduSessionId));
     }
 
     #[test]
@@ -16536,8 +16497,8 @@ mod tests {
     #[test]
     fn test_tracking_area_identity() {
         let plmn = Plmn::from_digits([2, 0, 8], &[9, 3]).unwrap();
-        let tai = TrackingAreaIdentity::from_plmn_tac(&plmn, 1);
-        let parsed = tai.unwrap().tai().unwrap();
+        let tai = TrackingAreaIdentity::from(Tai5gs::new(plmn, 1).unwrap());
+        let parsed = tai.tai().unwrap();
         assert_eq!(parsed.plmn().mcc(), "208");
         assert_eq!(parsed.plmn().mnc(), "93");
         assert_eq!(parsed.tac(), 1);
@@ -16556,7 +16517,6 @@ mod tests {
         let deleted = TrackingAreaIdentity::from_deleted(&plmn);
         assert!(deleted.is_deleted());
         assert_eq!(deleted.value, hex::decode("02f839fffffe").unwrap());
-        assert!(TrackingAreaIdentity::from_plmn_tac(&plmn, 0).is_err());
     }
 
     #[test]
@@ -16586,12 +16546,17 @@ mod tests {
 
     #[test]
     fn test_allowed_pdu_session_status() {
-        let status = AllowedPduSessionStatus::from_sessions(&[1, 3, 8]).unwrap();
-        assert!(status.is_allowed(1));
-        assert!(!status.is_allowed(2));
-        assert!(status.is_allowed(3));
-        assert!(status.is_allowed(8));
-        assert_eq!(status.allowed_sessions(), vec![1, 3, 8]);
+        let status = AllowedPduSessionStatus::from_sessions(&[
+            PduSessionId(1),
+            PduSessionId(3),
+            PduSessionId(8),
+        ])
+        .unwrap();
+        assert!(status.is_allowed(PduSessionId(1)));
+        assert!(!status.is_allowed(PduSessionId(2)));
+        assert!(status.is_allowed(PduSessionId(3)));
+        assert!(status.is_allowed(PduSessionId(8)));
+        assert_eq!(status.allowed_sessions(), [1, 3, 8].map(PduSessionId));
     }
 
     #[test]
@@ -16604,13 +16569,23 @@ mod tests {
         assert_eq!(ambr.downlink_value(), 100);
         assert_eq!(ambr.uplink_unit().effective(), SessionAmbrUnit::Mbps1);
         assert_eq!(ambr.uplink_value(), 50);
-        assert_eq!(parsed.dl_kbps, 100_000);
-        assert_eq!(parsed.ul_kbps, 50_000);
+        assert_eq!(parsed.downlink, 100_000);
+        assert_eq!(parsed.uplink, 50_000);
         assert_eq!(
-            SessionAmbr::from_kbps(100_000, 50_000).map(|encoded| encoded.parse()),
-            Ok(Some(parsed))
+            SessionAmbr::from_kbps(Rates {
+                uplink: 50_000,
+                downlink: 100_000
+            })
+            .map(|encoded| encoded.parse()),
+            Ok(Ok(parsed))
         );
-        assert!(SessionAmbr::from_kbps(u64::MAX, 1).is_err());
+        assert!(
+            SessionAmbr::from_kbps(Rates {
+                uplink: 1,
+                downlink: u64::MAX
+            })
+            .is_err()
+        );
         assert!(QosFlowBitRate::from_kbps(u64::MAX).is_err());
     }
 
@@ -16791,12 +16766,16 @@ mod tests {
             0x80,
             0xFF,
         ]);
-        assert_eq!(ie.unrestricted_psis(), Some(vec![15]));
+        assert_eq!(ie.unrestricted_psis(), Some(vec![PduSessionId(15)]));
     }
 
     #[test]
     fn eps_parity_sender_checks_cover_shared_and_corresponding_ies() {
-        assert!(ReAttemptIndicator::from_flags(true, false).is_well_formed());
+        assert!(
+            ReAttemptIndicator::default()
+                .with_eplmnc_not_allowed(true)
+                .is_well_formed()
+        );
         assert!(!ReAttemptIndicator::new(vec![0x80]).is_well_formed());
         let mut retry = ReAttemptIndicator::new(vec![]);
         retry.set_ratc_not_allowed(true);
@@ -16822,7 +16801,7 @@ mod tests {
         assert!(
             PagingRestriction::from_restriction(
                 PagingRestrictionType::AllRestrictedExceptSpecifiedPduSessions,
-                &[1, 15]
+                &[PduSessionId(1), PduSessionId(15)]
             )
             .unwrap()
             .is_well_formed()
@@ -16857,7 +16836,7 @@ mod tests {
         assert!(information.is_well_formed_for(SorTransparentContainerDirection::NetworkToUe));
         assert!(matches!(
             information.parse(),
-            Some(SorTransparentContainerContents::Information {
+            Ok(SorTransparentContainerContents::Information {
                 list_indication: true,
                 list_type: SorListType::PlmnAccessTechnologyList,
                 acknowledgement_requested: true,
@@ -16934,11 +16913,8 @@ mod tests {
         assert_eq!(ie.truncated_amf_set_id_length(), 6);
         assert_eq!(ie.truncated_amf_pointer_length(), 4);
         assert!(ie.is_well_formed());
-        assert_eq!(
-            Truncated5gSTmsiConfiguration::try_from_lengths(6, 4),
-            Ok(ie)
-        );
-        assert!(Truncated5gSTmsiConfiguration::try_from_lengths(4, 3).is_err());
+        assert_eq!(Truncated5gSTmsiConfiguration::from_lengths(6, 4), Ok(ie));
+        assert!(Truncated5gSTmsiConfiguration::from_lengths(4, 3).is_err());
     }
 
     #[test]
@@ -16962,9 +16938,7 @@ mod tests {
             UeRequestTypeValue::RejectionOfPaging
         );
         assert!(!ie.is_well_formed());
-        let ie =
-            UeRequestType::from_request_type(UeRequestTypeValue::NasSignallingConnectionRelease)
-                .unwrap();
+        let ie = UeRequestType::from(UeRequestTypeValue::NasSignallingConnectionRelease);
         assert_eq!(ie.value.as_slice(), &[0x01]);
     }
 
@@ -17174,7 +17148,10 @@ mod tests {
         assert_eq!(
             crate::nas_5gs::Message::decode(&pdu).unwrap_err(),
             Error::InvalidMandatoryIe {
-                ie: IeName::of("fgs_mobile_identity"),
+                ie: &IeName {
+                    message: "RegistrationRequest",
+                    field: "fgs_mobile_identity"
+                },
                 fault: crate::common::IeFault::Syntax,
                 reason: Some(Box::new(
                     "invalid home-network-public-key-identifier: expected 1 to 254 for a scheme \
@@ -17383,7 +17360,7 @@ mod tests {
     fn test_pdu_address_builders() {
         let addr = PduAddress::from_ipv4([10, 0, 0, 1]);
         assert_eq!(addr.session_type(), Some(PduSessionTypeValue::Ipv4));
-        assert_eq!(addr.ipv4(), Some([10, 0, 0, 1]));
+        assert_eq!(addr.ipv4(), Some(Ipv4Addr::new(10, 0, 0, 1)));
 
         let addr6 = PduAddress::from_ipv6_iid([0; 8]);
         assert_eq!(addr6.session_type(), Some(PduSessionTypeValue::Ipv6));
@@ -17391,7 +17368,7 @@ mod tests {
 
         let addr46 = PduAddress::from_ipv4v6([1; 8], [192, 168, 1, 1]);
         assert_eq!(addr46.session_type(), Some(PduSessionTypeValue::Ipv4v6));
-        assert_eq!(addr46.ipv4(), Some([192, 168, 1, 1]));
+        assert_eq!(addr46.ipv4(), Some(Ipv4Addr::new(192, 168, 1, 1)));
         assert!(addr46.is_well_formed());
         assert!(addr46.receiver_syntax_is_valid());
         let short_ipv6 = PduAddress::new(vec![0x02, 0, 0, 0, 0]);
@@ -17404,10 +17381,10 @@ mod tests {
             PduAddress::from_ipv4_with_smf_ipv6_link_local_address([192, 0, 2, 1], [0xFE; 16]);
         assert!(ipv4_with_lla.receiver_syntax_is_valid());
         assert!(ipv4_with_lla.is_well_formed());
-        assert_eq!(ipv4_with_lla.ipv4(), Some([192, 0, 2, 1]));
+        assert_eq!(ipv4_with_lla.ipv4(), Some(Ipv4Addr::new(192, 0, 2, 1)));
         assert_eq!(
             ipv4_with_lla.smf_ipv6_link_local_address(),
-            Some([0xFE; 16])
+            Some([0xFE; 16].into())
         );
         assert!(addr46.ipv6_interface_id().is_some());
     }
@@ -17440,7 +17417,7 @@ mod tests {
 
     #[test]
     fn test_fgmm_capability_builder() {
-        let cap = GmmCapability::from_flags(true, false, false, false, false, false, false, true);
+        let cap = GmmCapability::default().with_sgc(true).with_s1_mode(true);
         assert!(cap.sgc());
         assert!(!cap.iphc_cp_ciot());
         assert!(cap.s1_mode());
@@ -17448,17 +17425,10 @@ mod tests {
 
     #[test]
     fn test_network_feature_support_full() {
-        let nfs = NetworkFeatureSupport::from_features(
-            true,
-            false,
-            EmergencyServiceSupport::NotSupported,
-            EmergencyFallbackSupport::NotSupported,
-            false,
-            false,
-            true,
-            true,
-        )
-        .unwrap();
+        let nfs = NetworkFeatureSupport::default()
+            .with_ims_vops_3gpp(true)
+            .with_mcsi(true)
+            .with_emcn3(true);
         assert!(nfs.ims_vops_3gpp());
         assert!(nfs.mcsi());
         assert!(nfs.emcn3());
@@ -17468,7 +17438,7 @@ mod tests {
     fn test_mobile_identity_receiver_prefix_and_checked_builders() {
         let plmn = Plmn::from_digits([2, 0, 8], &[9, 3]).unwrap();
         let guti = Guti5g::new(plmn, 1, 0x03ff, 0x3f, 1).unwrap();
-        let mut raw = MobileIdentity::from_guti(guti).value;
+        let mut raw = MobileIdentity::from(guti).value;
         raw.push(0xaa);
         assert_eq!(MobileIdentity::new(raw).as_guti(), Some(guti));
         // The AMF set ID has 10 bits and the AMF pointer 6
@@ -17482,7 +17452,7 @@ mod tests {
         );
 
         let s_tmsi = STmsi5g::new(0x03ff, 0x3f, 2).unwrap();
-        let mut raw = MobileIdentity::from_s_tmsi(s_tmsi).value;
+        let mut raw = MobileIdentity::from(s_tmsi).value;
         raw.push(0xaa);
         assert_eq!(MobileIdentity::new(raw).as_s_tmsi(), Some(s_tmsi));
         assert!(STmsi5g::new(0x0400, 0x3f, 2).is_err());
@@ -17554,12 +17524,12 @@ mod tests {
 
     #[test]
     fn test_nssai_and_qos_flow_checked_parsers() {
-        assert!(Nssai::new(vec![0]).try_parse_all().is_none());
+        assert!(Nssai::new(vec![0]).try_parse_all().is_err());
         assert!(Nssai::from_snssais(&[]).is_err());
         assert!(Nssai::from_snssais(&[SNssai::new(Vec::new())]).is_err());
 
         let malformed = QosFlowDescriptions::new(hex::decode("01204101020900").unwrap());
-        assert!(malformed.try_descriptions().is_none());
+        assert!(malformed.try_descriptions().is_err());
 
         let invalid_five_qi = [QosFlowDescription {
             qfi: 1,
@@ -17573,7 +17543,7 @@ mod tests {
             qfi: 1,
             op_code: QosFlowOpCode::Create,
             e_flag: true,
-            params: vec![QosFlowParameter::EpsBearerId(0)],
+            params: vec![QosFlowParameter::EpsBearerId(EpsBearerId(0))],
         }];
         assert!(QosFlowDescriptions::from_descriptions(&invalid_ebi).is_err());
     }
@@ -17584,7 +17554,7 @@ mod tests {
         let ie = RequestedMbsContainer::new(wire.clone());
         assert_eq!(
             ie.try_sessions(),
-            Some(vec![RequestedMbsSession {
+            Ok(vec![RequestedMbsSession {
                 operation: RequestedMbsOperation::Join,
                 session_id: RequestedMbsSessionId::Ipv4 {
                     source: [192, 0, 2, 1],
@@ -17593,7 +17563,7 @@ mod tests {
             }])
         );
         assert_eq!(
-            RequestedMbsContainer::try_from_sessions(&ie.sessions())
+            RequestedMbsContainer::from_sessions(&ie.sessions())
                 .unwrap()
                 .value,
             wire
@@ -17616,8 +17586,8 @@ mod tests {
                 },
             },
         ];
-        let encoded = RequestedMbsContainer::try_from_sessions(&records).unwrap();
-        assert_eq!(encoded.try_sessions(), Some(records));
+        let encoded = RequestedMbsContainer::from_sessions(&records).unwrap();
+        assert_eq!(encoded.try_sessions(), Ok(records));
         assert!(encoded.is_well_formed());
     }
 
@@ -17626,7 +17596,7 @@ mod tests {
         let simple = ReceivedMbsContainer::new(vec![0x02, 0x00, 0x03, 1, 2, 3]);
         assert_eq!(
             simple.try_sessions(),
-            Some(vec![ReceivedMbsSession {
+            Ok(vec![ReceivedMbsSession {
                 decision: MbsDecision::JoinAccepted,
                 rejection_cause: None,
                 tmgi: MbsTmgi {
@@ -17677,8 +17647,8 @@ mod tests {
                 encrypted_mtk: Some([11; 16]),
             }],
         }];
-        let encoded = ReceivedMbsContainer::try_from_sessions(&records).unwrap();
-        assert_eq!(encoded.try_sessions(), Some(records));
+        let encoded = ReceivedMbsContainer::from_sessions(&records).unwrap();
+        assert_eq!(encoded.try_sessions(), Ok(records));
         assert!(encoded.is_well_formed());
     }
 
@@ -17690,7 +17660,7 @@ mod tests {
         assert_eq!(UeDsTtResidenceTime::overflow().value, ie.value);
 
         let field = DsTtCorrectionField::from_wire_bytes([1, 2, 3, 4, 5, 6, 7, 8]);
-        let ie = UeDsTtResidenceTime::from_correction_field(field);
+        let ie = UeDsTtResidenceTime::from(field);
         assert_eq!(ie.correction_field(), Some(field));
         assert!(ie.is_well_formed());
 
@@ -17704,16 +17674,19 @@ mod tests {
 
     #[test]
     fn test_uplink_data_status_skips_spare_psi_zero() {
-        assert!(UplinkDataStatus::from_sessions(&[0, 1, 15]).is_err());
-        let status = UplinkDataStatus::from_sessions(&[1, 15]).unwrap();
-        assert!(!status.has_data(0));
-        assert!(status.has_data(1));
-        assert!(status.has_data(15));
-        assert_eq!(status.sessions_with_data(), vec![1, 15]);
+        assert!(
+            UplinkDataStatus::from_sessions(&[PduSessionId(0), PduSessionId(1), PduSessionId(15)])
+                .is_err()
+        );
+        let status = UplinkDataStatus::from_sessions(&[PduSessionId(1), PduSessionId(15)]).unwrap();
+        assert!(!status.has_data(PduSessionId(0)));
+        assert!(status.has_data(PduSessionId(1)));
+        assert!(status.has_data(PduSessionId(15)));
+        assert_eq!(status.sessions_with_data(), [1, 15].map(PduSessionId));
         assert_eq!(status.value[0] & 0x01, 0);
 
         let received = UplinkDataStatus::new(vec![0x01, 0x00]);
-        assert!(!received.has_data(0));
+        assert!(!received.has_data(PduSessionId(0)));
     }
 
     #[test]
@@ -17725,7 +17698,7 @@ mod tests {
         let mut eight: Vec<u8> = (1..=8).flat_map(sst).collect();
         eight.push(0xff);
         let nssai = Nssai::new(eight.clone());
-        assert!(nssai.try_parse_all().is_none());
+        assert!(nssai.try_parse_all().is_err());
         assert!(nssai.receiver_syntax_is_valid());
         assert!(nssai.receiver_syntax_is_valid_for_field("allowed_nssai"));
         assert!(!nssai.receiver_syntax_is_valid_for_field("configured_nssai"));
@@ -17762,11 +17735,11 @@ mod tests {
         assert_eq!(
             received.entries(),
             [(
-                7,
+                PduSessionId(7),
                 GmmCauseValue::InsufficientResourcesForSpecificSliceAndDnn
             )]
         );
-        assert_eq!(received.entries_raw(), [(7, 0x43)]);
+        assert_eq!(received.entries_raw(), [(PduSessionId(7), 0x43)]);
         assert!(!received.is_well_formed());
         assert!(
             !PduSessionReactivationResultErrorCause::new(vec![0x07]).receiver_syntax_is_valid()
@@ -17786,18 +17759,29 @@ mod tests {
             .pdu_session_reactivation_result_error_cause
             .as_ref()
             .expect("error cause kept");
-        assert_eq!(cause.entries_raw(), [(7, 0x43)]);
+        assert_eq!(cause.entries_raw(), [(PduSessionId(7), 0x43)]);
         assert_eq!(message.encode().unwrap(), wire);
     }
 
     #[test]
     fn test_pdu_session_reactivation_result_skips_psi_zero() {
-        assert!(PduSessionReactivationResult::from_failed_sessions(&[0, 8, 15]).is_err());
-        let result = PduSessionReactivationResult::from_failed_sessions(&[8, 15]).unwrap();
-        assert!(!result.reactivation_failed(0));
-        assert!(result.reactivation_failed(8));
-        assert!(result.reactivation_failed(15));
-        assert_eq!(result.failed_sessions(), vec![8, 15]);
+        assert!(
+            PduSessionReactivationResult::from_failed_sessions(&[
+                PduSessionId(0),
+                PduSessionId(8),
+                PduSessionId(15)
+            ])
+            .is_err()
+        );
+        let result = PduSessionReactivationResult::from_failed_sessions(&[
+            PduSessionId(8),
+            PduSessionId(15),
+        ])
+        .unwrap();
+        assert!(!result.reactivation_failed(PduSessionId(0)));
+        assert!(result.reactivation_failed(PduSessionId(8)));
+        assert!(result.reactivation_failed(PduSessionId(15)));
+        assert_eq!(result.failed_sessions(), [8, 15].map(PduSessionId));
     }
 
     #[test]
@@ -18258,7 +18242,7 @@ mod tests {
 
     #[test]
     fn test_n3iwf_identifier_ipv4_roundtrip() {
-        let id = N3iwfIdentifier::from_address(&N3iwfAddress::Ipv4([10, 0, 0, 1]));
+        let id = N3iwfIdentifier::from(N3iwfAddress::Ipv4([10, 0, 0, 1]));
         assert_eq!(id.id_type(), Some(N3iwfIdentifierType::Ipv4));
         match id.address() {
             Some(N3iwfAddress::Ipv4(ip)) => assert_eq!(ip, [10, 0, 0, 1]),
@@ -18270,7 +18254,7 @@ mod tests {
     fn test_n3iwf_identifier_ipv4v6_roundtrip() {
         let ipv4 = [192, 168, 1, 1];
         let ipv6 = [0x20, 0x01, 0x0d, 0xb8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1];
-        let id = N3iwfIdentifier::from_address(&N3iwfAddress::Ipv4v6 { ipv4, ipv6 });
+        let id = N3iwfIdentifier::from(N3iwfAddress::Ipv4v6 { ipv4, ipv6 });
         match id.address() {
             Some(N3iwfAddress::Ipv4v6 { ipv4: a, ipv6: b }) => {
                 assert_eq!(a, ipv4);
@@ -18283,7 +18267,7 @@ mod tests {
     #[test]
     fn test_n3iwf_identifier_fqdn() {
         let bytes = b"\x07example\x03com\x00".to_vec();
-        let id = N3iwfIdentifier::from_address(&N3iwfAddress::Fqdn(bytes.clone()));
+        let id = N3iwfIdentifier::from(N3iwfAddress::Fqdn(bytes.clone()));
         assert_eq!(id.id_type(), Some(N3iwfIdentifierType::Fqdn));
         match id.address() {
             Some(N3iwfAddress::Fqdn(b)) => assert_eq!(b, bytes),
@@ -18337,7 +18321,7 @@ mod tests {
     fn test_operator_access_category_rejects_reserved_criterion() {
         let reserved =
             OperatorDefinedAccessCategoryDefinitions::new(vec![0x04, 0x01, 0x03, 0x01, 0x07]);
-        assert!(reserved.try_definitions().is_none());
+        assert!(reserved.try_definitions().is_err());
 
         let dnn = crate::common::encode_labels("dnn", "internet", 100).unwrap();
         let definition = OperatorAccessCategoryDefinition {
@@ -18394,11 +18378,9 @@ mod tests {
 
     #[test]
     fn test_feature_authorization_indication() {
-        let ie = FeatureAuthorizationIndication::from_flags(
-            true,
-            FeatureAuthMbsraiValue::AuthorizedAsMbsr,
-        )
-        .unwrap();
+        let mut ie = FeatureAuthorizationIndication::default().with_hpase(true);
+        ie.set_mbsrai(FeatureAuthMbsraiValue::AuthorizedAsMbsr)
+            .unwrap();
         assert!(ie.hpase());
         assert_eq!(ie.value, [0x06], "the HPASE bit is the bit 3");
         assert_eq!(ie.mbsrai(), FeatureAuthMbsraiValue::AuthorizedAsMbsr);
@@ -18678,7 +18660,7 @@ mod tests {
     fn test_deregistration_request_ue_originating_shares_an_octet_with_its_ngksi() {
         let msg = crate::nas_5gs::DeregistrationRequestUeOriginating::new(
             DeRegistrationType::new(0x09),
-            KeySetIdentifier::from_key_set_identifier(KeySetIdentifierValue::Mapped(3)).unwrap(),
+            KeySetIdentifier::from(KeySetIdentifierValue::Mapped(3)),
             MobileIdentity::new(vec![0x01, 0x02, 0xf8, 0x39, 0xf0, 0xff, 0, 0, 0x21, 0x43]),
         );
         use crate::nas_5gs::{GmmMessage, Message};
@@ -18706,7 +18688,7 @@ mod tests {
             ue_id: vec![0x01, 0x02, 0x03, 0x04],
         };
         let ie = RelayKeyRequestParameters::from_parsed(&p).unwrap();
-        assert_eq!(ie.parse(), Some(p));
+        assert_eq!(ie.parse(), Ok(p));
     }
 
     #[test]
@@ -18717,7 +18699,7 @@ mod tests {
             cp_pruk_id: vec![0x10, 0x20, 0x30],
         };
         let ie = RelayKeyResponseParameters::from_parsed(&p).unwrap();
-        assert_eq!(ie.parse(), Some(p.clone()));
+        assert_eq!(ie.parse(), Ok(p.clone()));
 
         // What is built is read back: a CP-PRUK ID without octets makes an
         // IE of 48 octets, which has 49 at least (§9.11.3.90) and no value.
@@ -18736,11 +18718,9 @@ mod tests {
     #[test]
     fn test_ecn_marking_l4s_indication() {
         let qris = [0x05u8, 0x07, 0x09];
-        let ie = EcnMarkingForL4sIndication::from_qri_values(&qris);
+        let ie = EcnMarkingForL4sIndication::from_qri_values(&qris).unwrap();
         assert_eq!(ie.qri_values(), &qris);
-        let ie = EcnMarkingForL4sIndication::try_from_qri_values(&qris).unwrap();
-        assert_eq!(ie.qri_values(), &qris);
-        assert!(EcnMarkingForL4sIndication::try_from_qri_values(&[0]).is_err());
+        assert!(EcnMarkingForL4sIndication::from_qri_values(&[0]).is_err());
     }
 
     #[test]
@@ -18756,12 +18736,12 @@ mod tests {
                     value: 10,
                 }),
                 QosFlowParameter::AveragingWindow(32),
-                QosFlowParameter::EpsBearerId(5),
+                QosFlowParameter::EpsBearerId(EpsBearerId(5)),
             ],
         }];
 
         let ie = QosFlowDescriptions::from_descriptions(&descriptions);
-        assert_eq!(ie.unwrap().try_descriptions(), Some(descriptions));
+        assert_eq!(ie.unwrap().try_descriptions(), Ok(descriptions));
     }
 
     #[test]
@@ -18788,7 +18768,7 @@ mod tests {
             QosFlowParameter::MfbrDl(rate(10)),
         ]);
         let ie = QosFlowDescriptions::from_descriptions(core::slice::from_ref(&one_zero)).unwrap();
-        assert_eq!(ie.try_descriptions(), Some(vec![one_zero]));
+        assert_eq!(ie.try_descriptions(), Ok(vec![one_zero]));
 
         let both_zero = description(vec![
             QosFlowParameter::FiveQi(1),
@@ -18804,7 +18784,11 @@ mod tests {
             )
             .unwrap(),
         );
-        assert_eq!(received.try_descriptions(), None);
+        assert_eq!(
+            received.try_descriptions().unwrap_err().to_string(),
+            "cannot decode: invalid QoS flow descriptions: expected one complete description or \
+             more, found 26 octets"
+        );
     }
 
     #[test]
@@ -18830,7 +18814,7 @@ mod tests {
         };
         assert_eq!(
             descriptions.try_descriptions(),
-            Some(vec![description.clone()])
+            Ok(vec![description.clone()])
         );
         assert_eq!(
             QosFlowDescriptions::from_descriptions(&[description])
@@ -18909,7 +18893,7 @@ mod tests {
             panic!("expected PDU SESSION ESTABLISHMENT ACCEPT");
         };
         let address = accept.pdu_address.unwrap();
-        assert_eq!(address.ipv4(), Some([10, 0, 0, 1]));
+        assert_eq!(address.ipv4(), Some(Ipv4Addr::new(10, 0, 0, 1)));
         assert!(!address.is_well_formed());
     }
 
@@ -19229,7 +19213,7 @@ mod tests {
         for hex in ["b1100141", "710002aabb100141"] {
             let container = ServiceLevelAaContainer::new(hex::decode(hex).unwrap());
             assert_eq!(
-                container.try_parameters().unwrap(),
+                container.parameters().unwrap(),
                 [ServiceLevelAaParameter::DeviceId("A".into())],
                 "{hex}"
             );
@@ -19404,11 +19388,11 @@ mod tests {
         let control_plane = CiotSmallDataContainerContents::ControlPlaneUserData {
             downlink_data_expected:
                 CiotSmallDataDownlinkDataExpected::SingleDownlinkNoFurtherUplink,
-            pdu_session_id: 3,
+            pdu_session_id: PduSessionId(3),
             data: vec![0xAA, 0xBB],
         };
         let ie = CiotSmallDataContainer::from_parsed(&control_plane).unwrap();
-        assert_eq!(ie.parse(), Some(control_plane));
+        assert_eq!(ie.parse(), Ok(control_plane));
 
         let lcs = CiotSmallDataContainerContents::LocationServicesMessageContainer {
             downlink_data_expected: CiotSmallDataDownlinkDataExpected::NoFurtherUplinkOrDownlink,
@@ -19416,7 +19400,7 @@ mod tests {
             data: vec![0x33, 0x44],
         };
         let ie = CiotSmallDataContainer::from_parsed(&lcs).unwrap();
-        assert_eq!(ie.parse(), Some(lcs));
+        assert_eq!(ie.parse(), Ok(lcs));
         assert!(ie.validate_strict().is_ok());
 
         let reserved_dde = CiotSmallDataContainer::new(vec![0x18]);
@@ -19607,8 +19591,7 @@ mod tests {
     #[test]
     fn test_fgsm_capability_octet_3_bits_correct() {
         // TPMIC=0x80, RQoS=0x01 per TS 24.501 §9.11.4.1.
-        let no_atsss = AtsssSteeringFunctionality::named(0).unwrap();
-        let cap = GsmCapability::from_flags(true, no_atsss, false, false, true).unwrap();
+        let cap = GsmCapability::default().with_tpmic(true).with_rqos(true);
         assert!(cap.tpmic());
         assert!(cap.rqos());
         assert!(!cap.ept_s1());
@@ -19659,12 +19642,6 @@ mod tests {
                 let mut capability = GsmCapability::new(vec![0]);
                 capability.set_atsss_st(value).unwrap();
                 assert_eq!(capability.value, [octet]);
-                assert_eq!(
-                    GsmCapability::from_flags(false, value, false, false, false)
-                        .unwrap()
-                        .value,
-                    [octet]
-                );
                 assert!(GsmCapability::from_octets(vec![octet]).is_ok());
             }
         }
@@ -19689,10 +19666,8 @@ mod tests {
     #[test]
     fn test_control_plane_service_request_roundtrip() {
         use crate::nas_5gs::*;
-        let standalone = ControlPlaneServiceType::from_service_type(
-            ControlPlaneServiceTypeValue::EmergencyServices,
-        )
-        .unwrap();
+        let standalone =
+            ControlPlaneServiceType::from(ControlPlaneServiceTypeValue::EmergencyServices);
         assert_eq!(standalone.value, 0x02);
 
         let mut service = ControlPlaneServiceType::default();
@@ -19701,7 +19676,7 @@ mod tests {
             .unwrap();
         let msg = ControlPlaneServiceRequest::new(
             service,
-            KeySetIdentifier::from_key_set_identifier(KeySetIdentifierValue::Mapped(3)).unwrap(),
+            KeySetIdentifier::from(KeySetIdentifierValue::Mapped(3)),
         );
         let mut buf = Vec::new();
         msg.encode_into(&mut buf).unwrap();
@@ -19733,9 +19708,9 @@ mod tests {
             KeySetIdentifier::default(),
         )
         .with_ciot_small_data_container(ciot)
-        .with_release_assistance_indication(
-            ReleaseAssistanceIndication::from_ddx(DownlinkDataExpected::NoFurtherData).unwrap(),
-        );
+        .with_release_assistance_indication(ReleaseAssistanceIndication::from(
+            DownlinkDataExpected::NoFurtherData,
+        ));
         assert!(!msg.ciot_small_data_container_is_exclusive());
     }
 
@@ -20104,14 +20079,14 @@ mod tests {
             hplmn_id: Some(Plmn::from_digits([2, 0, 8], &[9, 3]).unwrap()),
         }];
         let ie = RemoteUeContextList::from_contexts(&contexts).unwrap();
-        assert_eq!(ie.contexts(), Some(contexts));
+        assert_eq!(ie.contexts(), Ok(contexts));
     }
 
     #[test]
     fn release_19_remaining_scalar_ie_wire_values() {
         let plmn = Plmn::from_digits([2, 0, 8], &[9, 3]).unwrap();
 
-        let drx = DrxParameters::from_drx_value(DrxValue::Cycle128).unwrap();
+        let drx = DrxParameters::from(DrxValue::Cycle128);
         assert_eq!(drx.value, [0x03]);
         assert_eq!(drx.drx_value().effective(), DrxValue::Cycle128);
 
@@ -20119,7 +20094,9 @@ mod tests {
         assert_eq!(identity.identity_type_strict(), None);
         assert_eq!(identity.identity_type(), Some(MobileIdentityType5gs::Suci));
 
-        let security = Additional5gSecurityInformation::from_flags(true, true);
+        let security = Additional5gSecurityInformation::default()
+            .with_rinmr(true)
+            .with_hdp(true);
         assert_eq!(security.value, [0x03]);
         assert!(security.rinmr() && security.hdp());
 
@@ -20128,30 +20105,32 @@ mod tests {
         let res = AuthenticationResponseParameter::from_res_star([0xa5; 16]);
         assert_eq!(res.res_star(), Some(&[0xa5; 16]));
 
-        let update = ConfigurationUpdateIndication::from_flags(true, true);
+        let update = ConfigurationUpdateIndication::default()
+            .with_ack(true)
+            .with_red(true);
         assert_eq!(update.value, 0x03);
         assert!(update.ack() && update.red());
-        let daylight =
-            DaylightSavingTime::from_adjustment(DaylightSavingAdjustment::PlusOneHour).unwrap();
+        let daylight = DaylightSavingTime::from(DaylightSavingAdjustment::PlusOneHour);
         assert_eq!(daylight.value, [0x01]);
         assert_eq!(
             daylight.adjustment().effective(),
             DaylightSavingAdjustment::PlusOneHour
         );
 
-        let mico = MicoIndication::from_flags(true, true);
+        let mico = MicoIndication::default().with_raai(true).with_sprti(true);
         assert_eq!(mico.value, 0x03);
         assert!(mico.raai() && mico.sprti());
-        let ma = MaPduSessionInformation::from_info(MaPduSessionInfoValue::NetworkUpgradeAllowed)
-            .unwrap();
+        let ma = MaPduSessionInformation::from(MaPduSessionInfoValue::NetworkUpgradeAllowed);
         assert_eq!(ma.value, 0x01);
         assert_eq!(
             ma.info().effective(),
             MaPduSessionInfoValue::NetworkUpgradeAllowed
         );
-        let slicing = NetworkSlicingIndication::from_flags(true, true);
+        let slicing = NetworkSlicingIndication::default()
+            .with_dcni(true)
+            .with_nssci(true);
         assert_eq!(slicing.value, 0x03);
-        let mode = NssaiInclusionMode::from_mode(NssaiInclusionModeValue::D).unwrap();
+        let mode = NssaiInclusionMode::from(NssaiInclusionModeValue::D);
         assert_eq!(mode.value, 0x03);
         assert_eq!(mode.mode(), NssaiInclusionModeValue::D);
 
@@ -20172,13 +20151,13 @@ mod tests {
         let usage = UeUsageSetting::from_data_centric(true);
         assert_eq!(usage.value, [0x01]);
         assert!(usage.data_centric());
-        let status = UeStatus::from_status(true, false);
+        let status = UeStatus::default().with_n1_mode_reg(true);
         assert_eq!(status.value, [0x02]);
         assert!(status.n1_mode_reg() && !status.s1_mode_reg());
         let n5gc = N5gcIndication::from_n5gc(true);
         assert_eq!(n5gc.value, 0x01);
         assert!(n5gc.n5gc());
-        let nb_drx = NbN1ModeDrxParameters::from_drx_value(NbN1DrxValue::T1024).unwrap();
+        let nb_drx = NbN1ModeDrxParameters::from(NbN1DrxValue::T1024);
         assert_eq!(nb_drx.value, [0x07]);
         assert_eq!(nb_drx.drx_value().effective(), NbN1DrxValue::T1024);
         let config = AdditionalConfigurationIndication::from_scmr(true);
@@ -20193,7 +20172,7 @@ mod tests {
             request.paging_restriction_decision(),
             Some(PagingRestrictionDecision::PagingRestrictionIsAccepted)
         );
-        let priority = PriorityIndicator::from_flags(true, true);
+        let priority = PriorityIndicator::default().with_mpsi(true).with_mcsi(true);
         assert_eq!(priority.value, 0x03);
         assert!(priority.access_identity_1_valid() && priority.access_identity_2_valid());
 
@@ -20203,27 +20182,29 @@ mod tests {
         let always_requested = AlwaysOnPduSessionRequested::from_apsr(true);
         assert_eq!(always_requested.value, 0x01);
         assert!(always_requested.apsr());
-        let ssc = AllowedSscMode::from_modes(true, false, true);
+        let ssc = AllowedSscMode::default().with_ssc1(true).with_ssc3(true);
         assert_eq!(ssc.value, 0x05);
         assert!(ssc.ssc1() && !ssc.ssc2() && ssc.ssc3());
 
         let dn = SmPduDnRequestContainer::from_str("sensor-1@example.net");
         assert_eq!(dn.as_utf8_str(), Some("sensor-1@example.net"));
-        let feature = GsmNetworkFeatureSupport::from_flags(true, true);
+        let feature = GsmNetworkFeatureSupport::default()
+            .with_ept_s1(true)
+            .with_naps(true);
         assert_eq!(feature.value, [0x03]);
         assert!(feature.ept_s1() && feature.naps());
-        let congestion = GsmCongestionReAttemptIndicator::from_flags(true, true);
+        let congestion = GsmCongestionReAttemptIndicator::default()
+            .with_abo(true)
+            .with_catbo(true);
         assert_eq!(congestion.value, [0x03]);
         assert!(congestion.abo() && congestion.catbo());
-        let ethernet =
-            EthernetHeaderCompressionConfiguration::from_cid_length(EthHdrCompCidLen::FifteenBits)
-                .unwrap();
+        let ethernet = EthernetHeaderCompressionConfiguration::from(EthHdrCompCidLen::FifteenBits);
         assert_eq!(ethernet.value, [0x02]);
         assert_eq!(
             ethernet.cid_length().effective(),
             EthHdrCompCidLen::FifteenBits
         );
-        let rsn = Rsn::from_rsn(RsnValue::V2);
+        let rsn = Rsn::from(RsnValue::V2);
         assert_eq!(rsn.value, [0x01]);
         assert_eq!(rsn.rsn(), Some(RsnValue::V2));
     }
@@ -20335,7 +20316,7 @@ mod tests {
         assert!(inner.decode_as_nas_message().is_ok());
 
         let error_causes = PduSessionReactivationResultErrorCause::from_entries(&[(
-            7,
+            PduSessionId(7),
             GmmCauseValue::InsufficientResourcesForSpecificSliceAndDnn,
         )])
         .unwrap();
@@ -20343,7 +20324,7 @@ mod tests {
         assert_eq!(
             error_causes.entries(),
             [(
-                7,
+                PduSessionId(7),
                 GmmCauseValue::InsufficientResourcesForSpecificSliceAndDnn
             )]
         );
@@ -20367,7 +20348,7 @@ mod tests {
         assert_eq!(nsag.entries(), [nsag_entry]);
 
         let mapped_context = MappedEpsBearerContext {
-            eps_bearer_id: 5,
+            eps_bearer_id: EpsBearerId(5),
             op_code: u8::from(MappedEpsBearerOpCode::Create),
             e_flag: true,
             params: vec![MappedEpsBearerParam {
@@ -20381,13 +20362,13 @@ mod tests {
             contexts.value,
             [0x50, 0x00, 0x07, 0x51, 0x04, 0x04, 0xfe, 0x01, 0x10, 0x00]
         );
-        assert_eq!(contexts.contexts(), Some(vec![mapped_context]));
+        assert_eq!(contexts.contexts(), Ok(vec![mapped_context]));
 
         assert!(MappedNssai::from_snssais(&[]).is_err());
         assert!(RejectedNssai::from_entries_raw(&[(3, &mapped_slice)]).is_err());
         assert!(
             PduSessionReactivationResultErrorCause::from_entries(&[(
-                0,
+                PduSessionId(0),
                 GmmCauseValue::InsufficientResourcesForSpecificSliceAndDnn,
             )])
             .is_err()
@@ -20395,7 +20376,7 @@ mod tests {
         assert!(
             MappedEpsBearerContexts::new(vec![0x50, 0x00, 0x02, 0x51])
                 .contexts()
-                .is_none()
+                .is_err()
         );
     }
 }

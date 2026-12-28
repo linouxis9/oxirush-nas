@@ -21,14 +21,15 @@ use crate::common::message_tree::{self, TreeMessage, Visit};
 use crate::common::readable::{from_value, same_name};
 use crate::common::refusal::Refusal;
 use crate::common::{Direction, Encode, Error, Result};
-use crate::nas_eps::{EmmMessageType, EsmMessage, EsmMessageType, Message};
+use crate::nas_eps::{EmmMessage, EmmMessageType, EsmMessage, EsmMessageType, Message};
 use crate::nas_eps::{EmmTransport, ServiceRequest};
 use crate::prelude::*;
 use alloc::borrow::Cow;
+use oxirush_utils::tree::Error as Tree;
 
 /// Who sends an ESM message, where its type says so (TS 24.301 §8.3): the
 /// units of its protocol configuration options are read by it.
-fn sent(message: &EsmMessage) -> Option<PcoDirection> {
+fn sent(message: &EsmMessage) -> Option<Direction> {
     use EsmMessage as M;
     match message {
         M::ActivateDedicatedEpsBearerContextAccept(_)
@@ -43,7 +44,7 @@ fn sent(message: &EsmMessage) -> Option<PcoDirection> {
         | M::ModifyEpsBearerContextReject(_)
         | M::PdnConnectivityRequest(_)
         | M::PdnDisconnectRequest(_)
-        | M::RemoteUeReport(_) => Some(PcoDirection::Uplink),
+        | M::RemoteUeReport(_) => Some(Direction::Uplink),
         M::ActivateDedicatedEpsBearerContextRequest(_)
         | M::ActivateDefaultEpsBearerContextRequest(_)
         | M::BearerResourceAllocationReject(_)
@@ -54,7 +55,7 @@ fn sent(message: &EsmMessage) -> Option<PcoDirection> {
         | M::Notification(_)
         | M::PdnConnectivityReject(_)
         | M::PdnDisconnectReject(_)
-        | M::RemoteUeReportResponse(_) => Some(PcoDirection::Downlink),
+        | M::RemoteUeReportResponse(_) => Some(Direction::Downlink),
         // Sent by either.
         M::EsmDummyMessage(_) | M::EsmStatus(_) | M::EsmDataTransport(_) => None,
     }
@@ -67,22 +68,22 @@ impl TreeMessage for Message<'_> {
             _ => None,
         });
         match self {
-            Self::Emm(_, message) => message.body().ies(scope, visit),
-            Self::Esm(_, message) => message.body().ies(scope, visit),
+            Self::Emm(_, message) => message.any_body().ies(scope, visit),
+            Self::Esm(_, message) => message.any_body().ies(scope, visit),
             Self::SecurityProtected(_, inner) => inner.ies(scope, visit),
             Self::ServiceRequest(_) | Self::EmmTransport(_) | Self::Opaque(_) => {}
         }
     }
 
-    fn body(&self) -> Option<&dyn crate::common::MessageBody> {
-        Self::body(self)
+    fn any_body(&self) -> Option<&dyn crate::common::AnyBody> {
+        Self::any_body(self)
     }
 
-    fn body_mut(&mut self) -> Option<&mut dyn crate::common::MessageBody> {
+    fn any_body_mut(&mut self) -> Option<&mut dyn crate::common::AnyBody> {
         match self {
-            Self::Emm(_, message) => Some(message.body_mut()),
-            Self::Esm(_, message) => Some(message.body_mut()),
-            Self::SecurityProtected(_, inner) => inner.body_mut(),
+            Self::Emm(_, message) => Some(message.any_body_mut()),
+            Self::Esm(_, message) => Some(message.any_body_mut()),
+            Self::SecurityProtected(_, inner) => inner.any_body_mut(),
             Self::ServiceRequest(_) | Self::EmmTransport(_) | Self::Opaque(_) => None,
         }
     }
@@ -122,7 +123,7 @@ impl TreeMessage for Message<'_> {
             "Esm" => {
                 let message = EsmMessage::blank_named(kind)?;
                 Some(Self::Esm(
-                    EsmHeader::new(message.message_type(), 0, 0),
+                    EsmHeader::new(message.message_type(), EpsBearerId(0), Pti(0)),
                     message,
                 ))
             }
@@ -214,7 +215,7 @@ impl TreeMessage for Message<'_> {
             Self::Esm(header, _) => discriminator(header.protocol_discriminator, "an ESM", 2)
                 .or_else(|| {
                     let bearer = header.eps_bearer_identity;
-                    (bearer > 15).then(|| {
+                    (bearer.0 > 15).then(|| {
                         Refusal::from(format!("expected 0 to 15, found {bearer}"))
                             .at("eps-bearer-identity")
                     })
@@ -353,10 +354,11 @@ impl Message<'_> {
     /// // its TAI list
     /// let t3412 = tree!({"octets": "21"});
     /// let tree = tree!({"message-type": "attach-accept", "eps-attach-result": "eps-only", "t3412-value": t3412});
-    /// let octets = Message::write_incomplete(tree).unwrap();
+    /// let octets = Message::write_incomplete(tree)?;
     /// assert_eq!(octets, [0x07, 0x42, 0x01, 0x21]);
-    /// let read = Message::read_incomplete(&octets, DecodeOptions::STRICT).unwrap();
+    /// let read = Message::read_incomplete(&octets, DecodeOptions::STRICT).ok_or("not incomplete")?;
     /// assert_eq!(read.tree["t3412-value"], tree!(60));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     ///
     /// # Errors
@@ -737,10 +739,13 @@ impl Message<'_> {
     ///
     /// // ATTACH REJECT with a T3346 value of twelve minutes, counted in minutes
     /// // and in units of six minutes
-    /// let decode = |octets: &str| Message::decode_owned(&hex::decode(octets).unwrap()).unwrap();
-    /// let (minutes, decihours) = (decode("0744165f012c"), decode("0744165f0142"));
+    /// let minutes = Message::decode(&[0x07, 0x44, 0x16, 0x5f, 0x01, 0x2c])?;
+    /// let decihours = Message::decode(&[0x07, 0x44, 0x16, 0x5f, 0x01, 0x42])?;
     /// assert!(minutes != decihours && minutes.means_the_same(&decihours));
-    /// assert!(!minutes.means_the_same(&decode("0744165f012b")));
+    ///
+    /// let eleven = Message::decode(&[0x07, 0x44, 0x16, 0x5f, 0x01, 0x2b])?;
+    /// assert!(!minutes.means_the_same(&eleven));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     pub fn means_the_same(&self, other: &Self) -> bool {
         message_tree::meant(self, message_tree::Scope::NONE)
@@ -759,10 +764,11 @@ impl Message<'_> {
     /// use oxirush_nas::tree;
     ///
     /// // ATTACH REJECT with cause #22.
-    /// let reject = Message::decode(&[0x07, 0x44, 0x16]).unwrap();
+    /// let reject = Message::decode(&[0x07, 0x44, 0x16])?;
     /// let tree = tree!({"message-type": "attach-reject", "emm-cause": "congestion"});
     /// assert_eq!(reject.to_tree(), tree);
-    /// assert_eq!(Message::from_tree(tree).unwrap(), reject);
+    /// assert_eq!(Message::from_tree(tree)?, reject);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     ///
     /// - An IE without a readable value is `{"octets": "…"}`. So is one with
@@ -864,10 +870,10 @@ impl Message<'_> {
     /// use oxirush_nas::tree;
     ///
     /// // ATTACH REJECT with EMM cause #3
-    /// let reject = Message::decode(&[0x07, 0x44, 0x03]).unwrap();
+    /// let reject = Message::decode(&[0x07, 0x44, 0x03])?;
     /// assert_eq!(reject.select("/nas/emm-cause")?, [tree!("illegal-ue")]);
     /// assert_eq!(reject.select("/nas/emm-cause/octets")?, [tree!("03")]);
-    /// # Ok::<(), tree::Error>(())
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     ///
     /// # Errors
@@ -891,11 +897,11 @@ impl Message<'_> {
     /// use oxirush_nas::tree;
     ///
     /// // ATTACH REJECT with EMM cause #3
-    /// let reject = Message::decode(&[0x07, 0x44, 0x03]).unwrap();
+    /// let reject = Message::decode(&[0x07, 0x44, 0x03])?;
     /// let tree = reject.to_tree();
     /// assert_eq!(reject.select_in(&tree, "/nas/emm-cause")?, [tree!("illegal-ue")]);
     /// assert_eq!(reject.select_in(&tree, "/nas/emm-cause/octets")?, [tree!("03")]);
-    /// # Ok::<(), tree::Error>(())
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     ///
     /// # Errors
@@ -920,11 +926,11 @@ impl Message<'_> {
     /// use oxirush_nas::tree;
     ///
     /// // ATTACH REJECT with EMM cause #3
-    /// let reject = Message::decode(&[0x07, 0x44, 0x03]).unwrap();
+    /// let reject = Message::decode(&[0x07, 0x44, 0x03])?;
     /// let cause = tree::Path::new("/nas/emm-cause")?;
     /// assert_eq!(reject.select_at(&cause)?, reject.select("/nas/emm-cause")?);
     /// assert_eq!(reject.select_at(&cause)?, [tree!("illegal-ue")]);
-    /// # Ok::<(), tree::Error>(())
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     ///
     /// # Errors
@@ -958,11 +964,12 @@ impl Message<'_> {
     /// use oxirush_nas::tree;
     ///
     /// // ATTACH REJECT with EMM cause #3
-    /// let reject = Message::decode(&[0x07, 0x44, 0x03]).unwrap();
+    /// let reject = Message::decode(&[0x07, 0x44, 0x03])?;
     /// let mut tree = reject.to_tree();
     /// tree["emm-cause"] = tree!("congestion");
-    /// let edited = reject.with_tree(tree).unwrap();
-    /// assert_eq!(edited.encode().unwrap(), [0x07, 0x44, 0x16]);
+    /// let edited = reject.with_tree(tree)?;
+    /// assert_eq!(edited.encode()?, [0x07, 0x44, 0x16]);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     ///
     /// # Errors
@@ -1015,9 +1022,10 @@ impl Message<'_> {
     /// use oxirush_nas::tree;
     ///
     /// // ATTACH REJECT with EMM cause #3
-    /// let mut reject = Message::decode(&[0x07, 0x44, 0x03]).unwrap();
-    /// reject.set_ie("emm-cause", Some(tree!("congestion"))).unwrap();
-    /// assert_eq!(reject.encode().unwrap(), [0x07, 0x44, 0x16]);
+    /// let mut reject = Message::decode(&[0x07, 0x44, 0x03])?;
+    /// reject.set_ie("emm-cause", Some(tree!("congestion")))?;
+    /// assert_eq!(reject.encode()?, [0x07, 0x44, 0x16]);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     ///
     /// # Errors
@@ -1072,6 +1080,80 @@ fn sendable(message: Message) -> Result<Message> {
             Ok(message)
         }
     }
+}
+
+/// The tables of the messages with the name `message`.
+fn tables(message: &str) -> crate::paths::Tables {
+    // The type of a DETACH REQUEST is two messages, and a SERVICE REQUEST and an
+    // EMM TRANSPORT have no table
+    let of = |name| EmmMessage::ies_named(name).map(|rows| (&EMM_HEADER[..], rows));
+    match message {
+        _ if same_name(message, "DetachRequest") => {
+            let both = ["DetachRequestUeOriginating", "DetachRequestUeTerminated"];
+            both.into_iter().filter_map(of).collect()
+        }
+        _ if same_name(message, "ServiceRequest") => vec![(&SERVICE_REQUEST, &[])],
+        _ if same_name(message, "EmmTransport") => {
+            vec![(&["security-header", EmmTransport::DATA_CONTAINER], &[])]
+        }
+        _ => {
+            let esm = EsmMessage::ies_named(message).map(|rows| (&ESM_HEADER[..], rows));
+            of(message).into_iter().chain(esm).collect()
+        }
+    }
+}
+
+/// Checks that `path` can select a value in a message of this type.
+///
+/// Use it to check a path before there is a message. `message` is the name of
+/// the message, such as `AttachReject`. Only letters and digits are compared,
+/// without case.
+///
+/// Two things are not checked: a path into the message of a container, and
+/// whether a list is long enough for a position.
+///
+/// # Errors
+///
+/// - There is no message of this name.
+/// - The message cannot have the IE, or its value cannot have the member.
+///
+/// ```
+/// use oxirush_nas::nas_eps::check_path;
+///
+/// check_path("AttachReject", "/nas/emm-cause")?;
+///
+/// let error = check_path("AttachReject", "/nas/tai-list").unwrap_err();
+/// assert_eq!(
+///     error.to_string(),
+///     "a message `AttachReject` has no IE `tai-list` at /nas/tai-list"
+/// );
+/// # Ok::<(), oxirush_nas::tree::Error>(())
+/// ```
+pub fn check_path(message: &str, path: &str) -> core::result::Result<(), Tree> {
+    crate::paths::selectable(&tables(message), message, path).map(|_| ())
+}
+
+/// Returns the names that the value at `path` can have.
+///
+/// Returns `None` for a value without names, such as an identity.
+///
+/// # Errors
+///
+/// Those of [`check_path`].
+///
+/// ```
+/// use oxirush_nas::nas_eps::enumerated_at;
+///
+/// let causes = enumerated_at("AttachReject", "/nas/emm-cause")?.unwrap_or_default();
+/// assert!(causes.contains(&"illegal-ue"));
+/// # Ok::<(), oxirush_nas::tree::Error>(())
+/// ```
+pub fn enumerated_at(
+    message: &str,
+    path: &str,
+) -> core::result::Result<Option<&'static [&'static str]>, Tree> {
+    let places = crate::paths::selectable(&tables(message), message, path)?;
+    Ok(crate::paths::enumerated(&places))
 }
 
 impl EmmMessageType {
@@ -1149,13 +1231,13 @@ impl EsmMessageType {
 // by the matching constructor or setters.
 
 use crate::common::message_tree::{
-    Code, built_ie, code_ie, configuration_options_ie, container_ie, decoded_ie, fields_ie,
-    named_ie, numbers, octets, shared_ies, timer_ie, write_code,
+    Code, RatesForm, built_ie, code_ie, configuration_options_ie, container_ie, decoded_ie,
+    fields_ie, named_ie, shared_ies, supported, timer_ie, write_code,
 };
-use crate::common::ts24008::PcoDirection;
 use crate::common::ts24301::KeySetIdentifierValue;
 use crate::nas_eps::*;
 use core::net::IpAddr;
+use oxirush_utils::identity::{EpsBearerId, Pti};
 
 // The IEs that TS 24.501 and TS 24.301 have alike.
 shared_ies!();
@@ -1174,11 +1256,6 @@ message_tree::octets_alone!(
     UeCoarseLocationInformation<'_>,
     UserDataContainer<'_>,
 );
-
-/// The EPS bearer identities that an IE has the bits of: 1 to 15.
-fn ebis(bearers: &[u16]) -> core::result::Result<Vec<u8>, ValueError> {
-    octets("eps-bearer-identity", bearers, 1, 15)
-}
 
 // The units of the protocol configuration options, by the direction of the
 // message.
@@ -1244,7 +1321,7 @@ named_ie!(
     NotificationIndicator<'_>,
     NotificationIndicatorValue,
     |ie| ie.indicator(),
-    |name| Ok(NotificationIndicator::from_indicator(name))
+    |name| Ok(NotificationIndicator::from(name))
 );
 
 // The fields of an octet.
@@ -1297,73 +1374,56 @@ built_ie!(TransactionIdentifier<'_>, Self::from_ti, {
 // The unit of the extended T3412 value says whether the IE counts at all,
 // so it reads with the count and not as seconds.
 
-/// The algorithms an octet of a capability has the bits of, by number.
-fn supported<T>(ie: &T, supports: fn(&T, u8) -> bool, algorithms: u8) -> Vec<u16> {
-    (0..algorithms)
-        .filter(|algorithm| supports(ie, *algorithm))
-        .map(u16::from)
-        .collect()
+/// The lists of algorithms that the two capabilities have, and those of `$more`.
+macro_rules! capability_ie {
+    ($name:ident { $($more:tt)* }) => {
+        fields_ie!($name<'_> {
+            "eea": |ie| supported(&[ie.eea_byte()]), |ie, algorithms: Vec<u16>| {
+                (0..8).for_each(|algorithm: u8| {
+                    ie.set_algorithm_bit(0, algorithm, algorithms.contains(&algorithm.into()));
+                });
+                Ok(())
+            };
+            "eia": |ie| supported(&[ie.eia_byte() & 0xfe]), |ie, algorithms: Vec<u16>| {
+                (0..7).for_each(|algorithm: u8| {
+                    ie.set_algorithm_bit(1, algorithm, algorithms.contains(&algorithm.into()));
+                });
+                Ok(())
+            };
+            "uea": |ie| supported(&[ie.uea_byte().unwrap_or(0)]), |ie, algorithms: Vec<u16>| {
+                (0..8).try_for_each(|algorithm| {
+                    ie.set_uea(algorithm, algorithms.contains(&algorithm.into())).map(|_| ())
+                })
+            };
+            "uia": |ie| supported(&[ie.uia_byte().unwrap_or(0)]), |ie, algorithms: Vec<u16>| {
+                (1..8).try_for_each(|algorithm| {
+                    ie.set_uia(algorithm, algorithms.contains(&algorithm.into())).map(|_| ())
+                })
+            };
+            $($more)*
+        } flags);
+    };
 }
-
-fields_ie!(UeNetworkCapability<'_> {
-    "eea": |ie| supported(ie, Self::supports_eea, 8), |ie, algorithms: Vec<u16>| {
-        (0..8).try_for_each(|algorithm| {
-            ie.set_eea(algorithm, algorithms.contains(&algorithm.into())).map(|_| ())
-        })
-    };
-    "eia": |ie| supported(ie, Self::supports_eia, 8), |ie, algorithms: Vec<u16>| {
-        (0..7).try_for_each(|algorithm| {
-            ie.set_eia(algorithm, algorithms.contains(&algorithm.into())).map(|_| ())
-        })
-    };
-    "uea": |ie| supported(ie, Self::supports_uea, 8), |ie, algorithms: Vec<u16>| {
-        (0..8).try_for_each(|algorithm| {
-            ie.set_uea(algorithm, algorithms.contains(&algorithm.into())).map(|_| ())
-        })
-    };
-    "uia": |ie| supported(ie, Self::supports_uia, 8), |ie, algorithms: Vec<u16>| {
-        (1..8).try_for_each(|algorithm| {
-            ie.set_uia(algorithm, algorithms.contains(&algorithm.into())).map(|_| ())
-        })
-    };
-} flags);
-fields_ie!(UeSecurityCapability<'_> {
-    "eea": |ie| supported(ie, Self::supports_eea, 8), |ie, algorithms: Vec<u16>| {
-        (0..8).try_for_each(|algorithm| {
-            ie.set_eea(algorithm, algorithms.contains(&algorithm.into())).map(|_| ())
-        })
-    };
-    "eia": |ie| supported(ie, Self::supports_eia, 8), |ie, algorithms: Vec<u16>| {
-        (0..7).try_for_each(|algorithm| {
-            ie.set_eia(algorithm, algorithms.contains(&algorithm.into())).map(|_| ())
-        })
-    };
-    "uea": |ie| supported(ie, Self::supports_uea, 8), |ie, algorithms: Vec<u16>| {
-        (0..8).try_for_each(|algorithm| {
-            ie.set_uea(algorithm, algorithms.contains(&algorithm.into())).map(|_| ())
-        })
-    };
-    "uia": |ie| supported(ie, Self::supports_uia, 8), |ie, algorithms: Vec<u16>| {
-        (1..8).try_for_each(|algorithm| {
-            ie.set_uia(algorithm, algorithms.contains(&algorithm.into())).map(|_| ())
-        })
-    };
-    "gea": |ie| supported(ie, Self::supports_gea, 8), |ie, algorithms: Vec<u16>| {
+capability_ie!(UeNetworkCapability {});
+capability_ie!(UeSecurityCapability {
+    "gea": |ie| supported(&[ie.gea_byte().unwrap_or(0)]), |ie, algorithms: Vec<u16>| {
         (1..8).try_for_each(|algorithm| {
             ie.set_gea(algorithm, algorithms.contains(&algorithm.into())).map(|_| ())
         })
     };
-} flags);
+});
 fields_ie!(UeAdditionalSecurityCapability<'_> {
-    "ea": |ie| supported(ie, Self::supports_ea, 16), |ie, algorithms: Vec<u16>| {
-        (0..16).try_for_each(|algorithm| {
-            ie.set_ea(algorithm, algorithms.contains(&algorithm.into())).map(|_| ())
-        })
+    "ea": |ie| supported(&ie.ea_bits().unwrap_or(0).to_be_bytes()), |ie, algorithms: Vec<u16>| {
+        (0..16).for_each(|algorithm: u16| {
+            ie.set_bit(algorithm.into(), algorithms.contains(&algorithm));
+        });
+        Ok(())
     };
-    "ia": |ie| supported(ie, Self::supports_ia, 16), |ie, algorithms: Vec<u16>| {
-        (0..16).try_for_each(|algorithm| {
-            ie.set_ia(algorithm, algorithms.contains(&algorithm.into())).map(|_| ())
-        })
+    "ia": |ie| supported(&ie.ia_bits().unwrap_or(0).to_be_bytes()), |ie, algorithms: Vec<u16>| {
+        (0..16).for_each(|algorithm: u16| {
+            ie.set_bit(usize::from(algorithm) + 16, algorithms.contains(&algorithm));
+        });
+        Ok(())
     };
 });
 
@@ -1415,7 +1475,7 @@ decoded_ie!(
     |_, identity| match identity {
         EpsMobileIdentityForm::Imsi(imsi) => EpsMobileIdentity::from_imsi(&imsi),
         EpsMobileIdentityForm::Imei(imei) => EpsMobileIdentity::from_imei(&imei),
-        EpsMobileIdentityForm::Guti(guti) => Ok(EpsMobileIdentity::from_guti(GutiEps::new(
+        EpsMobileIdentityForm::Guti(guti) => Ok(EpsMobileIdentity::from(GutiEps::new(
             guti.plmn,
             guti.mme_group_id,
             guti.mme_code,
@@ -1474,12 +1534,12 @@ decoded_ie!(
 decoded_ie!(
     TrackingAreaIdentity<'_>: message_tree::TaiForm<TaiEps>,
     |ie| ie.tai().map(message_tree::TaiForm),
-    |_, tai| Ok(TrackingAreaIdentity::from_tai(tai.0))
+    |_, tai| Ok(TrackingAreaIdentity::from(tai.0))
 );
 decoded_ie!(
     LocationAreaIdentification<'_>: Lai,
     |ie| ie.lai(),
-    |_, lai| Ok(LocationAreaIdentification::from_lai(lai))
+    |_, lai| Ok(LocationAreaIdentification::from(lai))
 );
 
 // Timers, names and numbers.
@@ -1502,9 +1562,12 @@ decoded_ie!(
     |_, signature| PTmsiSignature::from_p_tmsi_signature(signature)
 );
 decoded_ie!(
-    LinkedEpsBearerIdentity: u8,
-    |ie| Some(ie.bearer_identity()),
-    |_, identity| LinkedEpsBearerIdentity::from_bearer_identity(identity)
+    LinkedEpsBearerIdentity: EpsBearerId,
+    |ie| Some(EpsBearerId(ie.value & 0x0f)),
+    |_, identity| {
+        crate::common::within("linked-eps-bearer-identity", identity.0, 1, 15)?;
+        Ok(LinkedEpsBearerIdentity::from(identity))
+    }
 );
 decoded_ie!(
     ImsiOffset<'_>: u16,
@@ -1531,45 +1594,45 @@ decoded_ie!(
 decoded_ie!(
     PkmfAddress<'_>: IpAddr,
     |ie| ie.address(),
-    |_, address| Ok(PkmfAddress::from_address(address))
+    |_, address| Ok(PkmfAddress::from(address))
 );
 
 // Bearers: the identities a status has the bits of, and what a bearer has.
 decoded_ie!(
-    HeaderCompressionConfigurationStatus<'_>: Vec<u16>,
-    |ie| ie.is_well_formed().then(|| numbers(&ie.not_used_ebis())),
-    |_, bearers| HeaderCompressionConfigurationStatus::from_not_used_ebis(&ebis(&bearers)?)
+    HeaderCompressionConfigurationStatus<'_>: Vec<EpsBearerId>,
+    |ie| ie.is_well_formed().then(|| ie.not_used_ebis()),
+    |_, bearers| HeaderCompressionConfigurationStatus::from_not_used_ebis(&bearers)
 );
 decoded_ie!(
     PdnAddress<'_>: PdnAddressValue,
     |ie| ie.pdn_address(),
-    |_, address| Ok(PdnAddress::from_pdn_address(address))
+    |_, address| Ok(PdnAddress::from(address))
 );
 decoded_ie!(
-    ApnAggregateMaximumBitRate<'_>: ApnAmbrValue,
-    |ie| ie.parse(),
-    |_, ambr| ApnAggregateMaximumBitRate::from_kbps(ambr.dl_kbps, ambr.ul_kbps)
+    ApnAggregateMaximumBitRate<'_>: RatesForm,
+    |ie| ie.parsed().map(RatesForm::from),
+    |_, rates| ApnAggregateMaximumBitRate::from_kbps(rates.into())
 );
 decoded_ie!(
     ExtendedApnAggregateMaximumBitRate<'_>: ExtendedApnAmbr,
-    |ie| ie.ambr(),
-    |_, ambr| Ok(ExtendedApnAggregateMaximumBitRate::from_ambr(ambr))
+    |ie| ie.parsed_ambr(),
+    |_, ambr| Ok(ExtendedApnAggregateMaximumBitRate::from(ambr))
 );
 macro_rules! eps_qos_view {
     ($($ie:ty),+) => {$(
-        decoded_ie!($ie: EpsQos, |ie| ie.qos(), |_, qos| <$ie>::from_qos(qos));
+        decoded_ie!($ie: EpsQos, |ie| ie.parsed(), |_, qos| <$ie>::from_qos(qos));
     )+};
 }
 eps_qos_view!(EpsQualityOfService<'_>);
 decoded_ie!(
     ExtendedQualityOfService<'_>: ExtendedEpsQos,
-    |ie| ie.qos(),
-    |_, qos| Ok(ExtendedQualityOfService::from_qos(qos))
+    |ie| ie.parsed(),
+    |_, qos| Ok(ExtendedQualityOfService::from(qos))
 );
-decoded_ie!(TrafficFlowTemplate<'_>: Tft, |ie| ie.tft(), |_, tft| TrafficFlowTemplate::from_tft(&tft));
+decoded_ie!(TrafficFlowTemplate<'_>: Tft, |ie| ie.tft().ok(), |_, tft| TrafficFlowTemplate::from_tft(&tft));
 decoded_ie!(
     TrafficFlowAggregateDescription<'_>: Tft,
-    |ie| ie.tft(),
+    |ie| ie.tft().ok(),
     |_, tft| TrafficFlowAggregateDescription::from_tft(&tft)
 );
 
@@ -1604,12 +1667,12 @@ built_ie!(
 );
 built_ie!(
     PagingRestriction<'_>,
-    |restriction_type, bearers: Vec<u16>| Self::from_restriction(restriction_type, &ebis(&bearers)?),
+    |restriction_type, bearers: Vec<EpsBearerId>| Self::from_restriction(restriction_type, &bearers),
     {
         restriction_type: PagingRestrictionType =
             |ie| ie.restriction_type().filter(|_| ie.is_well_formed()),
-        unrestricted_ebis: Vec<u16> =
-            |ie| Some(numbers(&ie.unrestricted_ebis().unwrap_or_default())),
+        unrestricted_ebis: Vec<EpsBearerId> =
+            |ie| Some(ie.unrestricted_ebis().unwrap_or_default()),
     }
 );
 built_ie!(
@@ -1681,7 +1744,7 @@ decoded_ie!(
 // the IE does not then have is refused.
 decoded_ie!(
     NbifomContainer<'_>: Vec<NbifomParameter>,
-    |ie| ie.parameters(),
+    |ie| ie.parsed(),
     |_, parameters| NbifomContainer::from_parameters(&parameters)
 );
 decoded_ie!(
@@ -1691,7 +1754,7 @@ decoded_ie!(
 );
 decoded_ie!(
     RemoteUeContextList<'_>: Vec<RemoteUeContext>,
-    |ie| ie.contexts(),
+    |ie| ie.parsed(),
     |_, contexts| RemoteUeContextList::from_contexts(&contexts)
 );
 
@@ -1854,7 +1917,7 @@ mod tests {
         ]));
         // Create new TFT: one uplink packet filter matching protocol 17.
         exercise(TrafficFlowTemplate::new(vec![0x21, 0x21, 0, 2, 0x30, 17]));
-        exercise(NetworkName::from_name("Open5GS", false));
+        exercise(NetworkName::from_name("Open5GS"));
         exercise(TimeZone::new(0x40));
         exercise(EmergencyNumberList::new(vec![3, 0x1f, 0x11, 0xf2]));
         exercise(PkmfAddress::new(vec![1, 10, 0, 0, 1]));

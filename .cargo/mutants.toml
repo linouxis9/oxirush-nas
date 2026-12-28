@@ -74,7 +74,7 @@ exclude_re = [
     # the segregation bit, and the indicators and the fields of a PCP/DEI component
     # (§9.11.4.13); the C2AR and the SLAR of a service-level-AA response, and the IEI
     # and the SLAPI of the pending indication, which is written set (§9.11.2.10).
-    'src/nas_5gs/ie\.rs:.*: replace \| with \^ in (RegistrationType::(with|set)_registration_type|RegistrationResult::(with|set)_result_value|DeRegistrationType::(with|set)_(deregistration_)?access_type|ControlPlaneServiceType::(with|set)_service_type|IdentityType::set_identity_type|PayloadContainerType::set_kind|MaPduSessionInformation::set_info|NssaiInclusionMode::set_mode|UpdateType::(with|set)_(sms_requested|ng_ran_rcu)|UpdateType::set_(eps_)?pnb_ciot|GsmCapability::set_atsss_(st|ll)_value|NetworkFeatureSupport::write_two_bits|IntraN1ModeNasTransparentContainer::set_(k_amf_change_flag|key_set_identifier)|S1ModeToN1ModeNasTransparentContainer::set_(ncc|key_set_identifier)|PriorityIndicator::from_flags|IntegrityProtectionMaximumDataRate::from_rates|MaximumNumberOfSupportedPacketFilters::max_filters|RejectedNssai::from_entries_raw|QosRules::from_rules|encode_qos_packet_filter_component|ServiceLevelAaContainer::from_parameters)$',
+    'src/nas_5gs/ie\.rs:.*: replace \| with \^ in (RegistrationType::(with|set)_registration_type|RegistrationResult::(with|set)_result_value|DeRegistrationType::(with|set)_(deregistration_)?access_type|ControlPlaneServiceType::(with|set)_service_type|IdentityType::set_identity_type|PayloadContainerType::set_kind|MaPduSessionInformation::set_info|NssaiInclusionMode::set_mode|UpdateType::(with|set)_(sms_requested|ng_ran_rcu)|UpdateType::set_(eps_)?pnb_ciot|GsmCapability::set_atsss_(st|ll)_value|NetworkFeatureSupport::write_two_bits|IntraN1ModeNasTransparentContainer::set_(k_amf_change_flag|key_set_identifier)|S1ModeToN1ModeNasTransparentContainer::set_(ncc|key_set_identifier)|IntegrityProtectionMaximumDataRate::with_(ul|dl)|MaximumNumberOfSupportedPacketFilters::max_filters|RejectedNssai::from_entries_raw|QosRules::from_rules|encode_qos_packet_filter_component|ServiceLevelAaContainer::from_parameters)$',
     # Growing a value to the length that it has already changes nothing: the session
     # AMBR of six octets, and the 5GSM capability of two.
     'src/nas_5gs/ie\.rs:(\d+:29: replace < with <= in SessionAmbr::ensure_len|\d+:29: replace < with <= in GsmCapability::set_atsss_ll_value)$',
@@ -110,7 +110,7 @@ exclude_re = [
     # parameter; the type and the format of a remote UE ID, the protocol and its flags;
     # the direction and the identifier of a packet filter of a delay budget; and the
     # three octets of a relay service code.
-    'src/nas_5gs/ie\.rs:.*: replace \| with \^ in (ReceivedMbsContainer::try_from_sessions|RequestedMbsContainer::try_from_sessions|MappedEpsBearerContexts::from_contexts|ExtendedRejectedNssai::from_partial_lists|ServiceAreaList::from_entries|Nid::(from_nid_value|set_assignment_mode_raw)|Truncated5gSTmsiConfiguration::set_(set_id|pointer)_length|PeipsAssistanceInformationEntry::to_validated_byte|RemoteUeContextList::from_contexts|encode_qos_match_packet_filters|RelayKeyRequestParameters::parse)$',
+    'src/nas_5gs/ie\.rs:.*: replace \| with \^ in (ReceivedMbsContainer::from_sessions|RequestedMbsContainer::from_sessions|MappedEpsBearerContexts::from_contexts|ExtendedRejectedNssai::from_partial_lists|ServiceAreaList::from_entries|Nid::(from_nid_value|set_assignment_mode_raw)|Truncated5gSTmsiConfiguration::set_(set_id|pointer)_length|PeipsAssistanceInformationEntry::to_validated_byte|RemoteUeContextList::from_contexts|encode_qos_match_packet_filters|RelayKeyRequestParameters::parse)$',
     # A code that the default arm reads the same: the CID length 01 of Ethernet header
     # compression, the DRX value 0000 of NB-N1 mode, and the AUN3 device security key
     # type 00. The data type of control plane user data is 0, which shifts to 0 either
@@ -194,9 +194,8 @@ exclude_re = [
     # for each GPRS algorithm; the PCP and the DEI of a packet filter (TS 24.008 Table
     # 10.5.162); the CS-LCS of the EPS network feature support (§9.9.3.12A); octet 3 and
     # octet 3a of a CLI (TS 24.008 §10.5.4.9); the flags of the additional update type
-    # (§9.9.3.0B), of the WLAN offload acceptability (TS 24.008 §10.5.6.20) and of the
-    # extended EMM cause (§9.9.3.26A).
-    'src/nas_eps/ie\.rs:.*: replace \| with \^ in (N1UeNetworkCapability::set_pnb_ciot|NetworkResourceIdentifierContainer::nri|RemoteUeContext::to_bytes|ControlPlaneServiceType::(from_service_type|set_service_type|set_active)|EpsUpdateType::(set_update_type|set_active)|DetachType::from_ue_detach_kind|UeSecurityCapability::with_gea_of|TftPacketFilterComponent::to_bytes|EpsNetworkFeatureSupport::set_cs_lcs|Cli::from_number|AdditionalUpdateType::from_fields|WlanOffloadAcceptability::from_acceptability|ExtendedEmmCause::from_flags)$',
+    # (§9.9.3.0B).
+    'src/nas_eps/ie\.rs:.*: replace \| with \^ in (N1UeNetworkCapability::set_pnb_ciot|NetworkResourceIdentifierContainer::nri|RemoteUeContext::to_bytes|ControlPlaneServiceType::(set_service_type|set_active)|EpsUpdateType::(set_update_type|set_active)|UeSecurityCapability::with_gea_of|TftPacketFilterComponent::to_bytes|EpsNetworkFeatureSupport::set_cs_lcs|Cli::from_number|AdditionalUpdateType::from_fields)$',
     # A user identity of a remote UE is well formed when it is the identity that
     # `from_digits` writes of its digits. That builder refuses an IMEI or an IMEISV of
     # another number of digits, or of the last digits that the type check refuses, and

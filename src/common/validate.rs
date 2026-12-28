@@ -113,6 +113,36 @@ pub(crate) fn octet_range(least: usize, most: usize) -> String {
     }
 }
 
+/// Whether `errors` has a finding on `field`. An IE that breaks a rule of its type has that
+/// one finding, not another one for the rule of its message.
+pub(crate) fn has_finding(errors: &[ValidationError], field: &str) -> bool {
+    errors.iter().any(|error| error.field == field)
+}
+
+/// The finding of an IE that its `validate_strict()` refuses.
+#[cold]
+pub(crate) fn refused(field: &'static str, error: &crate::Error) -> ValidationError {
+    ValidationError {
+        severity: Severity::Error,
+        field,
+        message: error.to_string(),
+    }
+}
+
+/// The finding of `found`, which is not one of `values`: a pattern such as `1..=3 | 6`.
+pub(crate) fn other_value(field: &'static str, values: &str, found: u8) -> ValidationError {
+    let values = values.replace("..=", " to ").replace(" | ", ", ");
+    let values = match values.rsplit_once(", ") {
+        Some((first, last)) => format!("{first} or {last}"),
+        None => values,
+    };
+    ValidationError {
+        severity: Severity::Error,
+        field,
+        message: format!("expected {values}, found {found}"),
+    }
+}
+
 /// The findings of `first`, then those of `second`.
 pub(crate) fn joined(
     mut first: Vec<ValidationError>,
@@ -225,7 +255,8 @@ pub(crate) trait IeRules {
 /// - `lengths(least, most)`: the octets of the value that its clause gives;
 /// - `sender`: what `is_well_formed()` checks, which `SENDER_RULE` says;
 ///   `sender(pattern)`: the values that a sender sets; `sender_own`: the
-///   type's own `sender_check()` and `sender_rule()`; `sender_apn`: the
+///   type's own `sender_check()` and `sender_rule()`; `sender_reason`: what
+///   `validate_strict()` checks, with its reason; `sender_apn`: the
 ///   network name rules of TS 23.003; `sender_table`: the
 ///   spare bits of the type's table of fields are zero;
 /// - `receiver`: the grammar of its [`ReceiverSyntaxCheck`];
@@ -296,8 +327,22 @@ macro_rules! ie_rules {
         }
 
         fn sender_finding(&self, field: &'static str) -> Option<$crate::common::ValidationError> {
-            let rule = concat!("a value that a sender sets: ", stringify!($values));
-            (!matches!(self.value, $values)).then(|| $crate::common::invalid_ie(field, rule))
+            (!matches!(self.value, $values))
+                .then(|| $crate::common::other_value(field, stringify!($values), self.value))
+        }
+    };
+    (@sender_reason) => {
+        #[cfg(feature = "tree")]
+        fn sender_ok(&self) -> bool {
+            self.validate_strict().is_ok()
+        }
+
+        #[inline]
+        fn sender_finding(&self, field: &'static str) -> Option<$crate::common::ValidationError> {
+            match self.validate_strict() {
+                Ok(()) => None,
+                Err(error) => Some($crate::common::refused(field, &error)),
+            }
         }
     };
     (@sender_apn) => {

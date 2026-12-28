@@ -46,7 +46,7 @@ fn the_list_of_the_additional_parameters_has_a_length_of_one_octet() {
     let container = information(true, "0a 02f8394000 1300148000  00");
     let list = octets("02f8394000 1300148000");
     assert_eq!(container.plmn_list_payload(), Some(&list[..]));
-    let Some(SorTransparentContainerContents::Information { body, .. }) = container.parse() else {
+    let Ok(SorTransparentContainerContents::Information { body, .. }) = container.parse() else {
         panic!("{:?}", container.parse());
     };
     assert_eq!(body, octets("0a 02f8394000 1300148000  00"));

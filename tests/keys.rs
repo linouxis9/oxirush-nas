@@ -104,7 +104,7 @@ fn debug_of_the_ciphering_keys_of_positioning_shows_their_length()
         "{printed}"
     );
     let data = CipheringKeyData::from_data_sets(&[set])?;
-    let result = RegistrationResult::from_result(RegistrationResultValue::ThreeGppAccess).unwrap();
+    let result = RegistrationResult::from(RegistrationResultValue::ThreeGppAccess);
     let accept = Message::new_5gmm(RegistrationAccept::new(result).with_ciphering_key_data(data));
     let octets = accept.encode()?;
     assert!(hex::encode(&octets).contains(&"5a".repeat(16)));

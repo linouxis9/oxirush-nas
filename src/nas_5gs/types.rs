@@ -78,7 +78,7 @@ nas_ie_v!(
     /// ```
     /// use oxirush_nas::nas_5gs::{GmmCauseValue, GmmCause};
     ///
-    /// let cause = GmmCause::from_cause(GmmCauseValue::Congestion);
+    /// let cause = GmmCause::from(GmmCauseValue::Congestion);
     /// assert_eq!((cause.value, cause.cause()), (22, GmmCauseValue::Congestion));
     /// assert_eq!(cause.to_string(), "#22 (Congestion)");
     ///
@@ -122,8 +122,7 @@ nas_ie_v!(
     /// use oxirush_nas::nas_5gs::{KeySetIdentifierValue, KeySetIdentifier};
     ///
     /// // The ngKSI of a native security context, and the one of "no key"
-    /// let ngksi = KeySetIdentifier::from_key_set_identifier(KeySetIdentifierValue::Native(2));
-    /// let ngksi = ngksi.unwrap();
+    /// let ngksi = KeySetIdentifier::from(KeySetIdentifierValue::Native(2));
     /// assert_eq!((ngksi.value, ngksi.to_string()), (0x02, "2".to_string()));
     /// assert_eq!(KeySetIdentifier::new(0x07).key_set_identifier(), KeySetIdentifierValue::NoKey);
     /// ```
@@ -180,12 +179,12 @@ nas_ie_lv!(
     /// UE Security Capability (TS 24.501 §9.11.3.54). LV format.
     ///
     /// ```
+    /// use oxirush_nas::identity::Algorithm::{Aes, Null, Snow3g};
     /// use oxirush_nas::nas_5gs::UeSecurityCapability;
     ///
-    /// // 5G-EA0 and 128-5G-EA2, and 128-5G-IA2: a bit for each, from the left
-    /// let capability = UeSecurityCapability::new(vec![0xa0, 0x20]);
-    /// assert!(capability.supports_ea(2) && !capability.supports_ea(1));
-    /// assert!(capability.supports_ia(2));
+    /// let capability = UeSecurityCapability::from_algorithms(&[Null, Aes], &[Aes]);
+    /// assert!(capability.supports_ea(Aes) && !capability.supports_ea(Snow3g));
+    /// assert_eq!(*capability.value, [0xa0, 0x20]);
     /// assert_eq!(capability.to_string(), "EA0 EA2 / IA2");
     /// ```
     UeSecurityCapability
@@ -204,12 +203,13 @@ nas_ie_lve!(
     /// use oxirush_nas::identity::{Guti5g, MobileIdentityType5gs, Plmn};
     /// use oxirush_nas::nas_5gs::MobileIdentity;
     ///
-    /// let guti = Guti5g::new(Plmn::new("208", "93").unwrap(), 0xca, 0x3fe, 0, 0x1122_3344).unwrap();
-    /// let identity = MobileIdentity::from_guti(guti);
+    /// let guti = Guti5g::new(Plmn::new("208", "93")?, 0xca, 0x3fe, 0, 0x1122_3344)?;
+    /// let identity = MobileIdentity::from(guti);
     /// assert_eq!(hex::encode(&identity.value), "f202f839caff8011223344");
     /// assert_eq!(identity.identity_type(), Some(MobileIdentityType5gs::Guti));
     /// assert_eq!(identity.as_guti(), Some(guti));
     /// assert_eq!(identity.to_string(), "5g-guti-20893caff8011223344");
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     MobileIdentity
 );
@@ -464,7 +464,7 @@ nas_ie_lv!(
     /// use oxirush_nas::tree;
     /// use oxirush_nas::tree::Tree;
     ///
-    /// let octets = hex::decode("0102030422290000").unwrap();
+    /// let octets = hex::decode("0102030422290000")?;
     /// let nasc = S1ModeToN1ModeNasTransparentContainer::new(octets);
     /// let fields = tree!({
     ///     "message-authentication-code": 0x0102_0304,
@@ -473,9 +473,10 @@ nas_ie_lv!(
     ///     "ngksi": {"mapped": 1},
     /// });
     /// assert_eq!(nasc.to_tree(), fields);
-    /// let written: S1ModeToN1ModeNasTransparentContainer = tree::from_value(&fields).unwrap();
+    /// let written: S1ModeToN1ModeNasTransparentContainer = tree::from_value(&fields)?;
     /// assert_eq!(written, nasc);
     /// # }
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     S1ModeToN1ModeNasTransparentContainer
 );

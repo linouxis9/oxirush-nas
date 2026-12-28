@@ -269,18 +269,19 @@ impl TryFrom<AccessTypeValue> for NasConnection {
 /// // The AMF and the UE, with the KAMF of their authentication
 /// let kamf = KAmf::new(&[0x11; 32]);
 /// let (nia, nea) = (Algorithm::Aes, Algorithm::Snow3g);
-/// let mut amf = SecurityContext::from_fresh_kamf(&kamf, nia, nea).unwrap();
-/// let mut ue = SecurityContext::from_fresh_kamf(&kamf, nia, nea).unwrap();
+/// let mut amf = SecurityContext::from_fresh_kamf(&kamf, nia, nea)?;
+/// let mut ue = SecurityContext::from_fresh_kamf(&kamf, nia, nea)?;
 ///
 /// // Each message takes the next NAS COUNT of its direction
-/// let status = Message::decode(&[0x7e, 0x00, 0x64, 0x16]).unwrap();
+/// let status = Message::decode(&[0x7e, 0x00, 0x64, 0x16])?;
 /// let header = SecurityHeaderType::IntegrityProtectedAndCiphered;
 /// let access = NasConnection::ThreeGpp;
-/// let octets = amf.protect(&status, header, Direction::Downlink, access).unwrap();
-/// let received = ue.unprotect(&octets, Direction::Downlink, access).unwrap();
+/// let octets = amf.protect(&status, header, Direction::Downlink, access)?;
+/// let received = ue.unprotect(&octets, Direction::Downlink, access)?;
 /// assert_eq!((received.message, received.count.get()), (status, 0));
 /// let next = ue.nas_count(Direction::Downlink, access);
-/// assert_eq!(next, Some(NasCount::new(1).unwrap()));
+/// assert_eq!(next, Some(NasCount::new(1)?));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 #[cfg_attr(test, derive(Clone))]
 pub struct SecurityContext {
@@ -379,13 +380,14 @@ impl SecurityContext {
     /// // After the authentication: each direction starts at NAS COUNT 0
     /// let kamf = KAmf::new(&[0x11; 32]);
     /// let (nia, nea) = (Algorithm::Aes, Algorithm::Snow3g);
-    /// let amf = SecurityContext::from_fresh_kamf(&kamf, nia, nea).unwrap();
+    /// let amf = SecurityContext::from_fresh_kamf(&kamf, nia, nea)?;
     /// let count = amf.nas_count(Direction::Downlink, NasConnection::ThreeGpp);
     /// assert_eq!(count, Some(NasCount::ZERO));
     ///
     /// // The null integrity algorithm goes with the null cipher alone
     /// let refused = SecurityContext::from_fresh_kamf(&kamf, Algorithm::Null, nea);
     /// assert!(refused.is_err());
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     pub fn from_fresh_kamf(
         kamf: &KAmf,
@@ -438,10 +440,11 @@ impl SecurityContext {
     /// use oxirush_nas::{Direction, NasCount};
     ///
     /// let kamf = KAmf::new(&[0x11; 32]);
-    /// let mut ue = SecurityContext::from_fresh_kamf(&kamf, Algorithm::Aes, Algorithm::Aes).unwrap();
+    /// let mut ue = SecurityContext::from_fresh_kamf(&kamf, Algorithm::Aes, Algorithm::Aes)?;
     /// let (uplink, access) = (Direction::Uplink, NasConnection::ThreeGpp);
-    /// ue.set_nas_count(uplink, access, Some(NasCount::new(7).unwrap()));
+    /// ue.set_nas_count(uplink, access, Some(NasCount::new(7)?));
     /// assert_eq!(ue.nas_count(uplink, access), NasCount::new(7).ok());
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     pub fn set_nas_count(
         &mut self,
@@ -481,23 +484,24 @@ impl SecurityContext {
     ///
     /// let kamf = KAmf::new(&[0x11; 32]);
     /// let (nia, nea) = (Algorithm::Aes, Algorithm::Snow3g);
-    /// let mut amf = SecurityContext::from_fresh_kamf(&kamf, nia, nea).unwrap();
-    /// let mut ue = SecurityContext::from_fresh_kamf(&kamf, nia, nea).unwrap();
-    /// ue.set_replay_window(32).unwrap();
+    /// let mut amf = SecurityContext::from_fresh_kamf(&kamf, nia, nea)?;
+    /// let mut ue = SecurityContext::from_fresh_kamf(&kamf, nia, nea)?;
+    /// ue.set_replay_window(32)?;
     ///
     /// // Two messages, of COUNT 0 and 1, which come in the other order
-    /// let status = Message::decode(&[0x7e, 0x00, 0x64, 0x16]).unwrap();
+    /// let status = Message::decode(&[0x7e, 0x00, 0x64, 0x16])?;
     /// let header = SecurityHeaderType::IntegrityProtectedAndCiphered;
     /// let access = NasConnection::ThreeGpp;
-    /// let first = amf.protect(&status, header, Direction::Downlink, access).unwrap();
-    /// let second = amf.protect(&status, header, Direction::Downlink, access).unwrap();
-    /// assert_eq!(ue.unprotect(&second, Direction::Downlink, access).unwrap().count.get(), 1);
-    /// assert_eq!(ue.unprotect(&first, Direction::Downlink, access).unwrap().count.get(), 0);
+    /// let first = amf.protect(&status, header, Direction::Downlink, access)?;
+    /// let second = amf.protect(&status, header, Direction::Downlink, access)?;
+    /// assert_eq!(ue.unprotect(&second, Direction::Downlink, access)?.count.get(), 1);
+    /// assert_eq!(ue.unprotect(&first, Direction::Downlink, access)?.count.get(), 0);
     ///
     /// // Each once, and the next COUNT is the one after the highest
     /// assert!(ue.unprotect(&first, Direction::Downlink, access).is_err());
     /// let next = ue.nas_count(Direction::Downlink, access);
-    /// assert_eq!(next, Some(NasCount::new(2).unwrap()));
+    /// assert_eq!(next, Some(NasCount::new(2)?));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     pub fn set_replay_window(&mut self, size: u8) -> Result<()> {
         self.core.set_window(size)
@@ -530,10 +534,11 @@ impl SecurityContext {
     /// // them before a restart
     /// let kamf = KAmf::new(&[0x11; 32]);
     /// let (nia, nea) = (Algorithm::Aes, Algorithm::Snow3g);
-    /// let three_gpp = (Some(NasCount::new(2).unwrap()), Some(NasCount::new(3).unwrap()));
+    /// let three_gpp = (Some(NasCount::new(2)?), Some(NasCount::new(3)?));
     /// let amf = SecurityContext::restore_from_kamf(&kamf, nia, nea, three_gpp, (None, None));
-    /// let next = amf.unwrap().nas_count(Direction::Downlink, NasConnection::ThreeGpp);
-    /// assert_eq!(next, Some(NasCount::new(3).unwrap()));
+    /// let next = amf?.nas_count(Direction::Downlink, NasConnection::ThreeGpp);
+    /// assert_eq!(next, Some(NasCount::new(3)?));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     pub fn restore_from_kamf(
         kamf: &KAmf,
@@ -573,22 +578,23 @@ impl SecurityContext {
     /// // Both ends protect with 128-NIA2 and 128-NEA2
     /// let kamf = KAmf::new(&[0x11; 32]);
     /// let (nia2, nea2) = (Algorithm::Aes, Algorithm::Aes);
-    /// let mut amf = SecurityContext::from_fresh_kamf(&kamf, nia2, nea2).unwrap();
-    /// let mut ue = SecurityContext::from_fresh_kamf(&kamf, nia2, nea2).unwrap();
-    /// let status = Message::decode(&[0x7e, 0x00, 0x64, 0x16]).unwrap();
+    /// let mut amf = SecurityContext::from_fresh_kamf(&kamf, nia2, nea2)?;
+    /// let mut ue = SecurityContext::from_fresh_kamf(&kamf, nia2, nea2)?;
+    /// let status = Message::decode(&[0x7e, 0x00, 0x64, 0x16])?;
     /// let header = SecurityHeaderType::IntegrityProtectedAndCiphered;
     /// let access = NasConnection::ThreeGpp;
-    /// let first = amf.protect(&status, header, Direction::Downlink, access).unwrap();
-    /// ue.unprotect(&first, Direction::Downlink, access).unwrap();
+    /// let first = amf.protect(&status, header, Direction::Downlink, access)?;
+    /// ue.unprotect(&first, Direction::Downlink, access)?;
     ///
     /// // A SECURITY MODE COMMAND selects 128-NIA1 and 128-NEA3: each end takes
     /// // the keys of the new algorithms, and its NAS COUNTs go on
     /// let (nia1, nea3) = (Algorithm::Snow3g, Algorithm::Zuc);
-    /// amf.reselect_algorithms(&kamf, nia1, nea3).unwrap();
-    /// ue.reselect_algorithms(&kamf, nia1, nea3).unwrap();
-    /// let second = amf.protect(&status, header, Direction::Downlink, access).unwrap();
-    /// let received = ue.unprotect(&second, Direction::Downlink, access).unwrap();
+    /// amf.reselect_algorithms(&kamf, nia1, nea3)?;
+    /// ue.reselect_algorithms(&kamf, nia1, nea3)?;
+    /// let second = amf.protect(&status, header, Direction::Downlink, access)?;
+    /// let received = ue.unprotect(&second, Direction::Downlink, access)?;
     /// assert_eq!((received.message, received.count.get()), (status, 1));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     pub fn reselect_algorithms(
         &mut self,
@@ -666,17 +672,18 @@ impl SecurityContext {
     /// // The two ends of a link, with the same KAMF and the same algorithms
     /// let kamf = KAmf::new(&[0x11; 32]);
     /// let (nia, nea) = (Algorithm::Aes, Algorithm::Snow3g);
-    /// let mut amf = SecurityContext::from_fresh_kamf(&kamf, nia, nea).unwrap();
-    /// let mut ue = SecurityContext::from_fresh_kamf(&kamf, nia, nea).unwrap();
+    /// let mut amf = SecurityContext::from_fresh_kamf(&kamf, nia, nea)?;
+    /// let mut ue = SecurityContext::from_fresh_kamf(&kamf, nia, nea)?;
     ///
     /// // A REGISTRATION ACCEPT, integrity protected and ciphered
-    /// let result = RegistrationResult::from_result(RegistrationResultValue::ThreeGppAccess).unwrap();
+    /// let result = RegistrationResult::from(RegistrationResultValue::ThreeGppAccess);
     /// let accept = Message::new_5gmm(RegistrationAccept::new(result));
     /// let header = SecurityHeaderType::IntegrityProtectedAndCiphered;
     /// let access = NasConnection::ThreeGpp;
-    /// let sent = amf.protect(&accept, header, Direction::Downlink, access).unwrap();
+    /// let sent = amf.protect(&accept, header, Direction::Downlink, access)?;
     /// assert_eq!(sent[..2], [0x7e, 0x02]);
-    /// assert_eq!(ue.unprotect(&sent, Direction::Downlink, access).unwrap().message, accept);
+    /// assert_eq!(ue.unprotect(&sent, Direction::Downlink, access)?.message, accept);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     pub fn protect(
         &mut self,
@@ -703,8 +710,8 @@ impl SecurityContext {
     ///
     /// let kamf = KAmf::new(&[0x11; 32]);
     /// let (nia, nea) = (Algorithm::Aes, Algorithm::Snow3g);
-    /// let mut amf = SecurityContext::from_fresh_kamf(&kamf, nia, nea).unwrap();
-    /// let mut ue = SecurityContext::from_fresh_kamf(&kamf, nia, nea).unwrap();
+    /// let mut amf = SecurityContext::from_fresh_kamf(&kamf, nia, nea)?;
+    /// let mut ue = SecurityContext::from_fresh_kamf(&kamf, nia, nea)?;
     ///
     /// // One buffer for the downlink messages of a UE
     /// let header = SecurityHeaderType::IntegrityProtectedAndCiphered;
@@ -712,10 +719,11 @@ impl SecurityContext {
     /// let mut buffer = Vec::with_capacity(1500);
     /// for cause in [GmmCauseValue::Congestion, GmmCauseValue::PlmnNotAllowed] {
     ///     buffer.clear();
-    ///     let status = Message::new_5gmm(GmmStatus::new(GmmCause::from_cause(cause)));
-    ///     amf.protect_into(&status, header, Direction::Downlink, access, &mut buffer).unwrap();
-    ///     assert_eq!(ue.unprotect(&buffer, Direction::Downlink, access).unwrap().message, status);
+    ///     let status = Message::new_5gmm(GmmStatus::new(GmmCause::from(cause)));
+    ///     amf.protect_into(&status, header, Direction::Downlink, access, &mut buffer)?;
+    ///     assert_eq!(ue.unprotect(&buffer, Direction::Downlink, access)?.message, status);
     /// }
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     pub fn protect_into(
         &mut self,
@@ -762,39 +770,29 @@ impl SecurityContext {
     ///
     /// let kamf = KAmf::new(&[0x11; 32]);
     /// let (nia, nea) = (Algorithm::Aes, Algorithm::Snow3g);
-    /// let mut ue = SecurityContext::from_fresh_kamf(&kamf, nia, nea).unwrap();
-    /// let mut amf = SecurityContext::from_fresh_kamf(&kamf, nia, nea).unwrap();
+    /// let mut ue = SecurityContext::from_fresh_kamf(&kamf, nia, nea)?;
+    /// let mut amf = SecurityContext::from_fresh_kamf(&kamf, nia, nea)?;
     ///
     /// // A mobility registration update with a requested NSSAI
-    /// let guti = Guti5g::new(Plmn::new("208", "93").unwrap(), 1, 1, 0, 0xc000_0001).unwrap();
+    /// let guti = Guti5g::new(Plmn::new("208", "93")?, 1, 1, 0, 0xc000_0001)?;
     /// let kind = RegistrationTypeValue::MobilityRegistrationUpdating;
-    /// let nssai = Nssai::from_snssais(&[SNssai::from_sst_sd(1, None)]).unwrap();
-    /// let ngksi = KeySetIdentifier::from_key_set_identifier(KeySetIdentifierValue::Native(0));
-    /// let request = RegistrationRequest::new(
-    ///     RegistrationType::from_registration_type(kind).unwrap(),
-    ///     ngksi.unwrap(),
-    ///     MobileIdentity::from_guti(guti),
-    /// )
-    /// .with_requested_nssai(nssai);
+    /// let nssai = Nssai::from_snssais(&[SNssai::from_sst_sd(1, None)])?;
+    /// let request = RegistrationRequest::new(kind, KeySetIdentifierValue::Native(0), guti)
+    ///     .with_requested_nssai(nssai);
     /// let request = Message::new_5gmm(request);
     /// let access = NasConnection::ThreeGpp;
-    /// let sent = ue.protect_initial(&request, access).unwrap();
+    /// let sent = ue.protect_initial(&request, access)?;
     ///
     /// // On the way, the NSSAI is in no IE that is read without the key
-    /// let Message::SecurityProtected(_, cleartext) = Message::decode(&sent).unwrap()
-    /// else {
-    ///     unreachable!()
-    /// };
-    /// let Message::Gmm(_, GmmMessage::RegistrationRequest(cleartext)) = *cleartext
-    /// else {
-    ///     unreachable!()
-    /// };
+    /// let on_the_way = Message::decode(&sent)?;
+    /// let cleartext = on_the_way.innermost().body::<RegistrationRequest>()?;
     /// assert!(cleartext.requested_nssai.is_none() && cleartext.nas_message_container.is_some());
     ///
     /// // The AMF acts on the complete message
-    /// let verified = amf.unprotect(&sent, Direction::Uplink, access).unwrap();
+    /// let verified = amf.unprotect(&sent, Direction::Uplink, access)?;
     /// assert_eq!(verified.message, request);
     /// assert!(verified.sent.is_some());
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     pub fn protect_initial(
         &mut self,
@@ -936,23 +934,24 @@ impl SecurityContext {
     ///
     /// let kamf = KAmf::new(&[0x11; 32]);
     /// let (nia, nea) = (Algorithm::Aes, Algorithm::Snow3g);
-    /// let mut amf = SecurityContext::from_fresh_kamf(&kamf, nia, nea).unwrap();
-    /// let mut ue = SecurityContext::from_fresh_kamf(&kamf, nia, nea).unwrap();
+    /// let mut amf = SecurityContext::from_fresh_kamf(&kamf, nia, nea)?;
+    /// let mut ue = SecurityContext::from_fresh_kamf(&kamf, nia, nea)?;
     ///
     /// // A negative test: a 5GMM STATUS without its cause, which `protect`
     /// // would refuse, under a MAC that is right
     /// let header = SecurityHeaderType::IntegrityProtectedAndCiphered;
     /// let cut = vec![0x7e, 0x00, 0x64];
     /// let access = NasConnection::ThreeGpp;
-    /// let octets = amf.protect_opaque_payload(cut, header, Direction::Downlink, access).unwrap();
+    /// let octets = amf.protect_opaque_payload(cut, header, Direction::Downlink, access)?;
     ///
     /// // The MAC is right, and the UE refuses the message. The error has the
     /// // plain octets, so that the UE can answer
     /// let refused = ue.unprotect(&octets, Direction::Downlink, access).unwrap_err();
-    /// let Error::AuthenticMessageRefused { plain, .. } = refused else {
-    ///     unreachable!()
-    /// };
-    /// assert_eq!(plain[..], [0x7e, 0x00, 0x64]);
+    /// assert!(matches!(
+    ///     refused,
+    ///     Error::AuthenticMessageRefused { plain, .. } if plain[..] == [0x7e, 0x00, 0x64]
+    /// ));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     pub fn protect_opaque_payload(
         &mut self,
@@ -1053,32 +1052,30 @@ impl SecurityContext {
     /// // The AMF selects the algorithms and sends the command
     /// let kamf = KAmf::new(&[0x11; 32]);
     /// let (nia, nea) = (Algorithm::Aes, Algorithm::Snow3g);
-    /// let mut amf = SecurityContext::from_fresh_kamf(&kamf, nia, nea).unwrap();
-    /// let ngksi = KeySetIdentifier::from_key_set_identifier(KeySetIdentifierValue::Native(0));
+    /// let mut amf = SecurityContext::from_fresh_kamf(&kamf, nia, nea)?;
+    /// let ngksi = KeySetIdentifierValue::Native(0);
     /// let capability = UeSecurityCapability::new(vec![0xe0, 0x60]);
-    /// let command =
-    ///     SecurityModeCommand::new(amf.selected_algorithms(), ngksi.unwrap(), capability.clone());
+    /// let command = SecurityModeCommand::new(amf.selected_algorithms(), ngksi, capability.clone());
     /// let command = Message::new_5gmm(command);
     /// let header = SecurityHeaderType::IntegrityProtectedWithNewFiveGNasSecurityContext;
     /// let (downlink, access) = (Direction::Downlink, NasConnection::ThreeGpp);
-    /// let received = amf.protect(&command, header, downlink, access).unwrap();
+    /// let received = amf.protect(&command, header, downlink, access)?;
     ///
     /// // The UE reads the algorithms in the command, which it cannot trust yet
-    /// let unverified = Message::decode(&received).unwrap();
-    /// let Message::Gmm(_, GmmMessage::SecurityModeCommand(read)) = unverified.innermost() else {
-    ///     unreachable!()
-    /// };
+    /// let unverified = Message::decode(&received)?;
+    /// let read = unverified.innermost().body::<SecurityModeCommand>()?;
     /// let algorithms = &read.selected_nas_security_algorithms;
-    /// // A reserved algorithm is an error, with its number
-    /// let (nia, nea) = (algorithms.integrity().unwrap(), algorithms.ciphering().unwrap());
+    /// // A reserved algorithm is an error
+    /// let (nia, nea) = (algorithms.integrity()?, algorithms.ciphering()?);
     ///
     /// // It creates its context with them, and verifies the command
-    /// let mut ue = SecurityContext::from_fresh_kamf(&kamf, nia, nea).unwrap();
-    /// let verified = ue.unprotect(&received, downlink, access).unwrap();
+    /// let mut ue = SecurityContext::from_fresh_kamf(&kamf, nia, nea)?;
+    /// let verified = ue.unprotect(&received, downlink, access)?;
     /// assert_eq!(verified.message, command);
     ///
     /// // The command repeats the capability that the UE sent: another one is an attack
     /// assert_eq!(read.replayed_ue_security_capabilities, capability);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     ///
     /// If the KAMF was used before, the UE creates the context with
@@ -1094,23 +1091,24 @@ impl SecurityContext {
     /// // The two ends of a link, with the same KAMF and the same algorithms
     /// let kamf = KAmf::new(&[0x11; 32]);
     /// let (nia, nea) = (Algorithm::Aes, Algorithm::Snow3g);
-    /// let mut amf = SecurityContext::from_fresh_kamf(&kamf, nia, nea).unwrap();
-    /// let mut ue = SecurityContext::from_fresh_kamf(&kamf, nia, nea).unwrap();
+    /// let mut amf = SecurityContext::from_fresh_kamf(&kamf, nia, nea)?;
+    /// let mut ue = SecurityContext::from_fresh_kamf(&kamf, nia, nea)?;
     ///
     /// // A 5GMM STATUS, then the same octets again: a replay
-    /// let status = Message::decode(&[0x7e, 0x00, 0x64, 0x16]).unwrap();
+    /// let status = Message::decode(&[0x7e, 0x00, 0x64, 0x16])?;
     /// let header = SecurityHeaderType::IntegrityProtectedAndCiphered;
     /// let access = NasConnection::ThreeGpp;
-    /// let sent = ue.protect(&status, header, Direction::Uplink, access).unwrap();
-    /// let verified = amf.unprotect(&sent, Direction::Uplink, access).unwrap();
+    /// let sent = ue.protect(&status, header, Direction::Uplink, access)?;
+    /// let verified = amf.unprotect(&sent, Direction::Uplink, access)?;
     /// assert_eq!(verified.message, status);
     /// assert_eq!(verified.count, NasCount::ZERO);
     /// assert!(amf.unprotect(&sent, Direction::Uplink, access).is_err());
     ///
     /// // A changed octet fails the MAC
-    /// let mut forged = ue.protect(&status, header, Direction::Uplink, access).unwrap();
+    /// let mut forged = ue.protect(&status, header, Direction::Uplink, access)?;
     /// forged[7] ^= 1;
     /// assert!(amf.unprotect(&forged, Direction::Uplink, access).is_err());
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     pub fn unprotect(
         &mut self,
@@ -1148,16 +1146,17 @@ impl SecurityContext {
     ///
     /// let kamf = KAmf::new(&[0x11; 32]);
     /// let (nia, nea) = (Algorithm::Aes, Algorithm::Snow3g);
-    /// let mut amf = SecurityContext::from_fresh_kamf(&kamf, nia, nea).unwrap();
-    /// let mut ue = SecurityContext::from_fresh_kamf(&kamf, nia, nea).unwrap();
-    /// let status = Message::decode(&[0x7e, 0x00, 0x64, 0x16]).unwrap();
+    /// let mut amf = SecurityContext::from_fresh_kamf(&kamf, nia, nea)?;
+    /// let mut ue = SecurityContext::from_fresh_kamf(&kamf, nia, nea)?;
+    /// let status = Message::decode(&[0x7e, 0x00, 0x64, 0x16])?;
     /// let header = SecurityHeaderType::IntegrityProtectedAndCiphered;
     /// let access = NasConnection::ThreeGpp;
-    /// let mut buffer = ue.protect(&status, header, Direction::Uplink, access).unwrap();
+    /// let mut buffer = ue.protect(&status, header, Direction::Uplink, access)?;
     ///
-    /// let verified = amf.unprotect_in_place(&mut buffer, Direction::Uplink, access).unwrap();
+    /// let verified = amf.unprotect_in_place(&mut buffer, Direction::Uplink, access)?;
     /// assert_eq!(verified.message, status);
     /// assert_eq!(verified.plain, [0x7e, 0x00, 0x64, 0x16]);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     pub fn unprotect_in_place<'a>(
         &mut self,
@@ -1347,16 +1346,17 @@ impl SecurityContext {
     ///
     /// let kamf = KAmf::new(&[0x11; 32]);
     /// let (nia, nea) = (Algorithm::Aes, Algorithm::Snow3g);
-    /// let mut amf = SecurityContext::from_fresh_kamf(&kamf, nia, nea).unwrap();
-    /// let mut ue = SecurityContext::from_fresh_kamf(&kamf, nia, nea).unwrap();
+    /// let mut amf = SecurityContext::from_fresh_kamf(&kamf, nia, nea)?;
+    /// let mut ue = SecurityContext::from_fresh_kamf(&kamf, nia, nea)?;
     ///
     /// // The AMF derives KASME' with the COUNT of the container, and the UE
     /// // finds the same COUNT from its sequence number
-    /// let (container, count) = amf.n1_to_s1_container().unwrap();
+    /// let (container, count) = amf.n1_to_s1_container()?;
     /// assert_eq!((container.sequence_number(), count), (0, NasCount::ZERO));
     /// assert_eq!(ue.verify_n1_to_s1_container(&container), Ok(count));
     /// let next = amf.nas_count(Direction::Downlink, NasConnection::ThreeGpp);
-    /// assert_eq!(next, Some(NasCount::new(1).unwrap()));
+    /// assert_eq!(next, Some(NasCount::new(1)?));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     pub fn n1_to_s1_container(
         &mut self,
@@ -1410,15 +1410,16 @@ impl SecurityContext {
     /// // UE derive the same mapped context
     /// let (kasme, nh) = (KAsme::new(&[0x11; 32]), Nh::new(&[0x22; 32]));
     /// let (nia, nea) = (Algorithm::Aes, Algorithm::Snow3g);
-    /// let mut amf = SecurityContext::from_mapped_kamf_handover(&kasme, &nh, nia, nea).unwrap();
-    /// let ngksi = KeySetIdentifier::from_key_set_identifier(KeySetIdentifierValue::Mapped(1));
-    /// let container = amf.s1_to_n1_container(2, ngksi.unwrap()).unwrap();
+    /// let mut amf = SecurityContext::from_mapped_kamf_handover(&kasme, &nh, nia, nea)?;
+    /// let ngksi = KeySetIdentifierValue::Mapped(1).into();
+    /// let container = amf.s1_to_n1_container(2, ngksi)?;
     ///
     /// // The UE derives its context with the algorithms of the container
-    /// let algorithms = container.security_algorithms().unwrap();
-    /// let (nia, nea) = (algorithms.integrity().unwrap(), algorithms.ciphering().unwrap());
-    /// let mut ue = SecurityContext::from_mapped_kamf_handover(&kasme, &nh, nia, nea).unwrap();
-    /// ue.verify_s1_to_n1_container(&container).unwrap();
+    /// let algorithms = container.security_algorithms().ok_or("the container is cut short")?;
+    /// let (nia, nea) = (algorithms.integrity()?, algorithms.ciphering()?);
+    /// let mut ue = SecurityContext::from_mapped_kamf_handover(&kasme, &nh, nia, nea)?;
+    /// ue.verify_s1_to_n1_container(&container)?;
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     pub fn s1_to_n1_container(
         &mut self,
@@ -1523,6 +1524,7 @@ mod tests {
     use super::*;
     use oxirush_security::nas_5gs::{nas_cipher, nas_mac};
     use oxirush_utils::identity::Algorithm;
+    use oxirush_utils::identity::{PduSessionId, Pti};
 
     /// A NAS COUNT of a message.
     fn count(count: u32) -> NasCount {
@@ -1542,7 +1544,7 @@ mod tests {
         .unwrap();
         let (downlink, access) = (Direction::Downlink, NasConnection::ThreeGpp);
         let sht = SecurityHeaderType::IntegrityProtectedAndCiphered;
-        let cause = crate::nas_5gs::GmmCause::from_cause(crate::nas_5gs::GmmCauseValue::Congestion);
+        let cause = crate::nas_5gs::GmmCause::from(crate::nas_5gs::GmmCauseValue::Congestion);
         let message = Message::new_5gmm(crate::nas_5gs::GmmStatus::new(cause));
         let expected = (context.clone()).protect(&message, sht, downlink, access);
         let mut buffer = vec![1, 2, 3];
@@ -3082,13 +3084,10 @@ mod tests {
 
         let inner = Message::new_5gsm(
             crate::nas_5gs::PduSessionEstablishmentRequest::new(
-                crate::nas_5gs::IntegrityProtectionMaximumDataRate::from_rates(
-                    crate::nas_5gs::MaxDataRate::FullRate,
-                    crate::nas_5gs::MaxDataRate::FullRate,
-                ),
+                crate::nas_5gs::IntegrityProtectionMaximumDataRate::default(),
             ),
-            1,
-            1,
+            PduSessionId(1),
+            Pti(1),
         );
 
         assert!(

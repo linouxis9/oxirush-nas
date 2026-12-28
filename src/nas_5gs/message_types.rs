@@ -28,10 +28,11 @@ use core::convert::TryFrom;
 /// use oxirush_nas::nas_5gs::SecurityHeaderType;
 ///
 /// // The second octet of a 5GMM message: 2 is integrity protected and ciphered
-/// let header = SecurityHeaderType::try_from(0x02).unwrap();
+/// let header = SecurityHeaderType::try_from(0x02)?;
 /// assert_eq!(header, SecurityHeaderType::IntegrityProtectedAndCiphered);
 /// assert_eq!(header as u8, 2);
 /// assert!(SecurityHeaderType::try_from(0x05).is_err());
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 #[non_exhaustive]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]

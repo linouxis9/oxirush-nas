@@ -22,8 +22,8 @@ use oxirush_nas::{nas_eps::Message, paths, tree};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     // EPS attach with an IMSI of PLMN 208-93 and a PDN CONNECTIVITY REQUEST.
-    let bytes = hex::decode("07410108298039000000001002e0e000040201d031").expect("hex");
-    let message = Message::decode(&bytes).expect("decode failed");
+    let bytes = hex::decode("07410108298039000000001002e0e000040201d031")?;
+    let message = Message::decode(&bytes)?;
 
     // The message to its tree, and each value with the path that selects it.
     let mut tree = message.to_tree();
@@ -61,10 +61,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     // And back to octets: each IE that changed is encoded from what was
     // written, and the others keep their octets.
-    let edited = message
-        .with_tree(tree.clone())
-        .expect("the tree is a message");
-    let edited_bytes = edited.encode().expect("encode failed");
+    let edited = message.with_tree(tree.clone())?;
+    let edited_bytes = edited.encode()?;
 
     // The octets before and after.
     println!("\n{}\n{}", hex::encode(&bytes), hex::encode(&edited_bytes));

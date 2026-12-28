@@ -17,16 +17,15 @@
 
 //! Build an EPS NAS Attach Reject from scratch and encode it to wire format.
 
-use oxirush_nas::nas_eps::{AttachReject, EmmCause, EmmCauseValue, Message};
+use oxirush_nas::nas_eps::{AttachReject, EmmCauseValue, Message};
 
-fn main() {
+fn main() -> Result<(), Box<dyn std::error::Error>> {
     // Build an AttachReject with cause "Illegal UE"
-    let cause = EmmCause::from_cause(EmmCauseValue::IllegalUe);
-    let reject = AttachReject::new(cause);
+    let reject = AttachReject::new(EmmCauseValue::IllegalUe);
     let msg = Message::new_emm(reject);
 
     // Encode it to wire format
-    let wire_bytes = msg.encode().expect("encode failed");
+    let wire_bytes = msg.encode()?;
     println!(
         "AttachReject ({} bytes): {}",
         wire_bytes.len(),
@@ -34,6 +33,8 @@ fn main() {
     );
 
     // Verify we can decode it back
-    let decoded = Message::decode(&wire_bytes).expect("decode failed");
+    let decoded = Message::decode(&wire_bytes)?;
     println!("Decoded: {decoded}");
+
+    Ok(())
 }

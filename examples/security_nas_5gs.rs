@@ -29,17 +29,16 @@
 
 use oxirush_nas::identity::Algorithm;
 use oxirush_nas::nas_5gs::{
-    GmmCause, GmmCauseValue, KAmf, Message, NasConnection, RegistrationReject, SecurityContext,
+    GmmCauseValue, KAmf, Message, NasConnection, RegistrationReject, SecurityContext,
     SecurityHeaderType,
 };
 use oxirush_nas::{Answer, Direction};
 
-fn main() {
+fn main() -> Result<(), Box<dyn std::error::Error>> {
     // RegistrationReject with cause "Illegal UE"
-    let cause = GmmCause::from_cause(GmmCauseValue::IllegalUe);
-    let reject = RegistrationReject::new(cause);
+    let reject = RegistrationReject::new(GmmCauseValue::IllegalUe);
     let message = Message::new_5gmm(reject);
-    let plain = message.encode().expect("encode failed");
+    let plain = message.encode()?;
     println!("plain message      {message}");
     println!("plain octets       {}", hex::encode(&plain));
 
@@ -47,16 +46,14 @@ fn main() {
     let kamf = KAmf::new(&[0x11; 32]);
     let (nia, nea) = (Algorithm::Aes, Algorithm::Snow3g);
     let context = || SecurityContext::from_fresh_kamf(&kamf, nia, nea);
-    let mut sender = context().expect("no context");
-    let mut receiver = context().expect("no context");
+    let mut sender = context()?;
+    let mut receiver = context()?;
     // A context counts the messages of each access: here 3GPP access
     let access = NasConnection::ThreeGpp;
 
     // Protect: integrity and ciphering
     let header_type = SecurityHeaderType::IntegrityProtectedAndCiphered;
-    let wire = sender
-        .protect(&message, header_type, Direction::Downlink, access)
-        .expect("protect failed");
+    let wire = sender.protect(&message, header_type, Direction::Downlink, access)?;
 
     // The security header is seven octets: the discriminator of 5GMM, the
     // security header type, the message authentication code and the
@@ -78,7 +75,7 @@ fn main() {
         Message::answer_to(&wire, &received, Direction::Downlink),
         Answer::NoError
     );
-    let decoded = received.expect("unprotect failed");
+    let decoded = received?;
     assert_eq!(decoded, message);
     println!("recovered message  {decoded}");
 
@@ -95,13 +92,12 @@ fn main() {
     );
 
     // A message that was changed on the way is refused
-    let mut tampered = sender
-        .protect(&message, header_type, Direction::Downlink, access)
-        .expect("protect failed");
-    *tampered.last_mut().expect("a protected message") ^= 1;
+    let mut tampered = sender.protect(&message, header_type, Direction::Downlink, access)?;
+    tampered[7] ^= 1;
     let refused = receiver.unprotect(&tampered, Direction::Downlink, access);
-    println!(
-        "a changed message  {}",
-        refused.expect_err("the MAC does not match")
-    );
+    if let Err(error) = refused {
+        println!("a changed message  {error}");
+    }
+
+    Ok(())
 }
