@@ -810,6 +810,7 @@ fn an_esm_header_at_fault_is_answered_first() {
         ("7.4", Network, "020101", "0201e861"),
         ("7.4", Ue, "520101", "5201e861"),
         ("7.5.3", Network, "0201d0", "0201d160"),
+        ("7.5.3", Ue, "0201d1", "0201e860"),
         ("7.5.3", Ue, "5201c1", "5200c360"),
         ("7.5.3", Ue, "5201cd", "5200ce"),
     ] {
@@ -1044,6 +1045,46 @@ fn a_message_without_an_error_is_not_ignored() {
     assert_eq!(eps(&[0x07]), Answer::Ignore);
     // An ESM INFORMATION REQUEST without a PTI
     assert_eq!(eps(&[0x02, 0, 0xd9]), Answer::Ignore);
+}
+
+/// The fixtures have a sound message of each type of both systems.
+#[test]
+fn a_sound_message_of_each_type_has_no_error() {
+    use oxirush_nas::Direction::{Downlink, Uplink};
+    use oxirush_nas::{Answer, DecodeOptions};
+    let fixtures = [
+        include_str!("fixtures/nas-5gs.tsv"),
+        include_str!("fixtures/nas-eps.tsv"),
+    ];
+    let lines = fixtures.iter().flat_map(|fixture| fixture.lines());
+    for line in lines.filter(|line| !line.starts_with('#')) {
+        let (name, octets) = line.split_once('\t').unwrap();
+        let octets = hex::decode(octets).unwrap();
+        let is_defined_in = |direction| match octets[0] {
+            0x7e => f::GmmMessageType::from(octets[2]).is_defined_in(direction),
+            0x2e => f::GsmMessageType::from(octets[3]).is_defined_in(direction),
+            // The two forms of the DETACH REQUEST have one message type
+            0x07 if name.starts_with("DetachRequestUeOriginating") => direction == Uplink,
+            0x07 if name.starts_with("DetachRequestUeTerminated") => direction == Downlink,
+            0x07 => e::EmmMessageType::from(octets[1]).is_defined_in(direction),
+            _ => e::EsmMessageType::from(octets[2]).is_defined_in(direction),
+        };
+        for direction in [Uplink, Downlink]
+            .into_iter()
+            .filter(|way| is_defined_in(*way))
+        {
+            let options = DecodeOptions::STRICT.with_direction(direction);
+            if matches!(octets[0], 0x7e | 0x2e) {
+                let received = f::Message::decode_with(&octets, options);
+                let answer = f::Message::answer_to(&octets, &received, direction);
+                assert_eq!(answer, Answer::NoError, "{name}, {direction:?}");
+            } else {
+                let received = e::Message::decode_with(&octets, options);
+                let answer = e::Message::answer_to(&octets, &received, direction);
+                assert_eq!(answer, Answer::NoError, "{name}, {direction:?}");
+            }
+        }
+    }
 }
 
 /// The third octet of a protected message is a part of its MAC, not a message type.

@@ -2839,6 +2839,16 @@ fn unforeseen(
             _ => Answer::NoError,
         },
         _ if pti == 255 => Answer::Ignore,
+        // A message of a transaction has no EPS bearer identity (§6.3.2)
+        (
+            Downlink,
+            Type::PdnConnectivityReject
+            | Type::PdnDisconnectReject
+            | Type::BearerResourceAllocationReject
+            | Type::BearerResourceModificationReject
+            | Type::EsmInformationRequest
+            | Type::EsmDummyMessage,
+        ) => Answer::NoError,
         (Downlink, Type::EsmDataTransport) => Answer::NoError,
         (Downlink, _) if identity == 0 => Answer::Ignore,
         _ => Answer::NoError,
