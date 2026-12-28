@@ -362,7 +362,8 @@ pub fn change(value: &mut Value, walk: &[u16], leaf: Value) {
 
 /// What holds of a message that was received, whatever octets it came as, and that is
 /// changed: the receiver of the new message reads the IE that was set, or none where it
-/// was taken out, and each other IE as it was.
+/// was taken out, and each other IE as it was. It refuses the message only for a value that
+/// `check()` finds wrong.
 ///
 /// `number` picks an IE that the message can have and the value of the fixtures that it is
 /// given. The IE is taken out, then set.
@@ -380,8 +381,17 @@ pub fn changed<M: Message>(received: &M, number: u16) {
                 continue;
             }
             let octets = message.encode().unwrap();
-            let read = message.decode_as(&octets).unwrap();
-            assert!(read.to_tree() == message.to_tree(), "edited IE {name}");
+            match message.decode_as(&octets) {
+                Ok(read) => assert!(read.to_tree() == message.to_tree(), "edited IE {name}"),
+                // A value of another message can have a length that this one does not allow
+                Err(error) => assert!(
+                    message.check().iter().any(|finding| {
+                        finding.severity == Severity::Error
+                            && finding.field == name.replace('-', "_")
+                    }),
+                    "edited IE {name}: {error}"
+                ),
+            }
         }
     }
 }
