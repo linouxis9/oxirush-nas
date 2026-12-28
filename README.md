@@ -483,13 +483,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 ## Answer a faulty message
 
-`answer_to()` returns a candidate plain reply under chapter 7 of the specification.
-The direction, message type and procedure determine the reply.
-Your application decides whether to send it and applies the required protection.
+`answer_to()` returns what chapter 7 of the specification has a receiver do: process
+the message, ignore it, or send a plain answer. Your program protects the answer and
+sends it.
 
 ```rust
 use oxirush_nas::nas_5gs::*;
-use oxirush_nas::Direction;
+use oxirush_nas::{Answer, Direction};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     // REGISTRATION REQUEST whose 5G-GUTI is one octet short
@@ -503,7 +503,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     );
 
     // A possible plain reply from the network is 5GMM STATUS with cause #96.
-    let answer = Message::answer_to(&octets, &received, Direction::Uplink).ok_or("no answer")?;
+    let answer = Message::answer_to(&octets, &received, Direction::Uplink);
+    let answer = answer.into_message().ok_or("no answer")?;
     assert_eq!(
         answer.to_string(),
         "5GMM GmmStatus (5gmm-cause: #96 (Invalid mandatory information))"
@@ -521,10 +522,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
          ue-security-capability: EA0 EA2 / IA2)"
     );
 
-    // A message that is too short is ignored: no answer
+    // A receiver ignores a message that is too short
     let short = [0x7e, 0x00];
     let received = Message::decode(&short);
-    assert!(Message::answer_to(&short, &received, Direction::Uplink).is_none());
+    let answer = Message::answer_to(&short, &received, Direction::Uplink);
+    assert_eq!(answer, Answer::Ignore);
     Ok(())
 }
 ```

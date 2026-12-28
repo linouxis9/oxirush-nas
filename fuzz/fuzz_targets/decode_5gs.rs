@@ -100,7 +100,7 @@ fn receive(octets: &[u8], decoded: &Result<Message, Error>) {
         }
     }
     for direction in [Direction::Uplink, Direction::Downlink] {
-        let Some(answer) = Message::answer_to(octets, decoded, direction) else {
+        let Some(answer) = Message::answer_to(octets, decoded, direction).into_message() else {
             continue;
         };
         assert!(

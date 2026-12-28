@@ -874,7 +874,11 @@ impl Validate for BearerResourceAllocationRequest<'_> {
     fn validate(&self) -> Vec<ValidationError> {
         let mut errors = self.sender_check_findings();
         check_esm_options!(errors, self, Uplink, UeToNetwork);
-        check_extended_eps_qos(&mut errors, &self.extended_eps_qos, Some(&self.required_traffic_flow_qos));
+        check_extended_eps_qos(
+            &mut errors,
+            &self.extended_eps_qos,
+            Some(&self.required_traffic_flow_qos),
+        );
         errors
     }
 }
@@ -900,7 +904,11 @@ impl Validate for BearerResourceModificationRequest<'_> {
     fn validate(&self) -> Vec<ValidationError> {
         let mut errors = self.sender_check_findings();
         check_esm_options!(errors, self, Uplink, UeToNetwork);
-        check_extended_eps_qos(&mut errors, &self.extended_eps_qos, self.required_traffic_flow_qos.as_ref());
+        check_extended_eps_qos(
+            &mut errors,
+            &self.extended_eps_qos,
+            self.required_traffic_flow_qos.as_ref(),
+        );
         errors
     }
 }
@@ -959,7 +967,11 @@ impl Validate for ModifyEpsBearerContextRequest<'_> {
         if let Some(ie) = &self.new_eps_qos {
             check_network_eps_qos(&mut errors, "new_eps_qos", ie);
         }
-        check_extended_eps_qos(&mut errors, &self.extended_eps_qos, self.new_eps_qos.as_ref());
+        check_extended_eps_qos(
+            &mut errors,
+            &self.extended_eps_qos,
+            self.new_eps_qos.as_ref(),
+        );
         check_extended_apn_ambr(&mut errors, &self.extended_apn_ambr, &self.apn_ambr);
         errors
     }
@@ -977,8 +989,10 @@ impl Validate for PdnConnectivityReject<'_> {
             errors.push(ValidationError {
                 severity: Severity::Error,
                 field: "re_attempt_indicator",
-                message: "not allowed with the ESM cause 26, nor with this ESM cause without a back-off \
-                          timer value".into(),
+                message:
+                    "not allowed with the ESM cause 26, nor with this ESM cause without a back-off \
+                          timer value"
+                        .into(),
             });
         }
         if self.back_off_timer_value.is_some()

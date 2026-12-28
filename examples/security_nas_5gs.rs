@@ -27,12 +27,12 @@
 //! cargo run --example security_nas_5gs --features security
 //! ```
 
-use oxirush_nas::Direction;
 use oxirush_nas::identity::Algorithm;
 use oxirush_nas::nas_5gs::{
     GmmCause, GmmCauseValue, KAmf, Message, NasConnection, RegistrationReject, SecurityContext,
     SecurityHeaderType,
 };
+use oxirush_nas::{Answer, Direction};
 
 fn main() {
     // RegistrationReject with cause "Illegal UE"
@@ -74,7 +74,10 @@ fn main() {
     let received = receiver
         .unprotect(&wire, Direction::Downlink, access)
         .map(|verified| verified.message);
-    assert!(Message::answer_to(&wire, &received, Direction::Downlink).is_none());
+    assert_eq!(
+        Message::answer_to(&wire, &received, Direction::Downlink),
+        Answer::NoError
+    );
     let decoded = received.expect("unprotect failed");
     assert_eq!(decoded, message);
     println!("recovered message  {decoded}");

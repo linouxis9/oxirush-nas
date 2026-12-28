@@ -20,7 +20,7 @@
 
 pub(crate) use crate::common::UnknownIes;
 use crate::common::display::Hidden;
-use crate::common::{Decode, Direction, Encode, Error, Octets, Reader, Result, Writer};
+use crate::common::{Answer, Decode, Direction, Encode, Error, Octets, Reader, Result, Writer};
 use crate::common::{nas_message, nas_message_impl_default};
 use crate::nas_eps::*;
 use crate::prelude::*;
@@ -2731,6 +2731,179 @@ impl Message<'_> {
     }
 }
 
+/// The header of a plain message, by which clause 7 chooses the answer.
+enum Head {
+    Emm(EmmMessageType),
+    Esm(u8, u8, EsmMessageType),
+}
+
+impl Head {
+    /// Reads the header of the plain message `octets`.
+    fn read(octets: &[u8]) -> Option<Self> {
+        match *octets {
+            [EPS_EMM_PROTOCOL_DISCRIMINATOR, kind, ..] => Some(Self::Emm(kind.into())),
+            [first, pti, kind, ..] if first & 0x0f == EPS_ESM_PROTOCOL_DISCRIMINATOR => {
+                Some(Self::Esm(first >> 4, pti, kind.into()))
+            }
+            _ => None,
+        }
+    }
+
+    fn of(message: &Message) -> Option<Self> {
+        match message {
+            Message::Emm(header, _) => Some(Self::Emm(header.message_type)),
+            Message::Esm(header, _) => Some(Self::Esm(
+                header.eps_bearer_identity,
+                header.procedure_transaction_identity,
+                header.message_type,
+            )),
+            _ => None,
+        }
+    }
+
+    /// The answer to the identities (§7.3), then to the message type (§7.4), then to
+    /// a faulty mandatory IE if `faulty` (§7.5).
+    fn answer(self, direction: Direction, faulty: bool) -> Answer<OwnedMessage> {
+        use crate::nas_eps::{EmmCauseValue, EsmCauseValue};
+        match self {
+            Self::Emm(kind) => {
+                let cause = match kind.is_defined_in(direction) {
+                    false => EmmCauseValue::MessageTypeNonExistentOrNotImplemented,
+                    true if faulty => EmmCauseValue::InvalidMandatoryInformation,
+                    true => return Answer::NoError,
+                };
+                let status = EmmStatus::new(EmmCause::from_cause(cause));
+                Answer::Send(OwnedMessage::new_emm(status))
+            }
+            Self::Esm(identity, pti, kind) => {
+                match unforeseen(identity, pti, kind, direction) {
+                    Answer::NoError => {}
+                    answer => return answer,
+                }
+                let cause = match kind.is_defined_in(direction) {
+                    false => EsmCauseValue::MessageTypeNonExistentOrNotImplemented,
+                    true if faulty => EsmCauseValue::InvalidMandatoryInformation,
+                    true => return Answer::NoError,
+                };
+                Answer::Send(refusal(identity, pti, kind, cause, direction))
+            }
+        }
+    }
+}
+
+/// The answer to an ESM message whose header has a PTI or an EPS bearer
+/// identity that its type does not have (§7.3), whatever the state of the
+/// receiver. [`Answer::NoError`] where the identities are no fault, or where the state decides.
+fn unforeseen(
+    identity: u8,
+    pti: u8,
+    kind: EsmMessageType,
+    direction: Direction,
+) -> Answer<OwnedMessage> {
+    use crate::nas_eps::EsmCauseValue;
+    use Direction::{Downlink, Uplink};
+    use EsmMessageType as Type;
+    let refused = |cause| Answer::Send(refusal(identity, pti, kind, cause, direction));
+    // TS 24.007 §11.2.3.1a: 0 is no PTI, and 255 is a reserved one. An EPS
+    // bearer identity of 0 is none, and §11.2.3.1.5 reserves no other.
+    let no_pti = matches!(pti, 0 | 255);
+    match (direction, kind) {
+        (
+            Uplink,
+            Type::PdnConnectivityRequest
+            | Type::PdnDisconnectRequest
+            | Type::BearerResourceAllocationRequest
+            | Type::BearerResourceModificationRequest,
+        ) => match identity {
+            _ if no_pti => refused(EsmCauseValue::InvalidPtiValue),
+            0 => Answer::NoError,
+            _ => refused(EsmCauseValue::InvalidEpsBearerIdentity),
+        },
+        (Uplink, Type::EsmInformationResponse)
+        | (
+            Downlink,
+            Type::PdnConnectivityReject
+            | Type::PdnDisconnectReject
+            | Type::BearerResourceAllocationReject
+            | Type::BearerResourceModificationReject,
+        ) if no_pti || identity != 0 => Answer::Ignore,
+        (Downlink, Type::EsmInformationRequest) if no_pti => Answer::Ignore,
+        (Downlink, Type::ActivateDefaultEpsBearerContextRequest) if no_pti => {
+            refused(EsmCauseValue::InvalidPtiValue)
+        }
+        (
+            Downlink,
+            Type::ActivateDedicatedEpsBearerContextRequest
+            | Type::ModifyEpsBearerContextRequest
+            | Type::Notification,
+        ) if pti == 255 => refused(EsmCauseValue::InvalidPtiValue),
+        // A reserved PTI matches none in use
+        (Downlink, Type::DeactivateEpsBearerContextRequest) if pti == 255 => {
+            let status = EsmStatus::new(EsmCause::from_cause(EsmCauseValue::PtiMismatch));
+            Answer::Send(OwnedMessage::new_esm(status, identity, pti))
+        }
+        (
+            Downlink,
+            Type::ActivateDefaultEpsBearerContextRequest
+            | Type::ActivateDedicatedEpsBearerContextRequest
+            | Type::ModifyEpsBearerContextRequest
+            | Type::DeactivateEpsBearerContextRequest
+            | Type::Notification,
+        ) => match (pti, identity) {
+            (0, 0) => refused(EsmCauseValue::InvalidEpsBearerIdentity),
+            // Whether the PTI is in use comes before the identity
+            _ => Answer::NoError,
+        },
+        _ if pti == 255 => Answer::Ignore,
+        (Downlink, Type::EsmDataTransport) => Answer::NoError,
+        (Downlink, _) if identity == 0 => Answer::Ignore,
+        _ => Answer::NoError,
+    }
+}
+
+/// The answer that refuses an ESM message for `cause`: the message that
+/// §7.3 and §7.5.3 name for its type, or ESM STATUS.
+fn refusal(
+    identity: u8,
+    pti: u8,
+    kind: EsmMessageType,
+    cause: crate::nas_eps::EsmCauseValue,
+    direction: Direction,
+) -> OwnedMessage {
+    use Direction::{Downlink, Uplink};
+    use EsmMessageType as Type;
+    let cause = EsmCause::from_cause(cause);
+    // §6.3.2: the reject of a transaction has no EPS bearer identity, and
+    // the answer to a request of an EPS bearer context no PTI
+    let transaction = |answer: OwnedEsmMessage| OwnedMessage::new_esm(answer, 0, pti);
+    let bearer = |answer: OwnedEsmMessage| OwnedMessage::new_esm(answer, identity, 0);
+    match (direction, kind) {
+        (Uplink, Type::PdnConnectivityRequest) => {
+            transaction(PdnConnectivityReject::new(cause).into())
+        }
+        (Uplink, Type::PdnDisconnectRequest) => transaction(PdnDisconnectReject::new(cause).into()),
+        (Uplink, Type::BearerResourceAllocationRequest) => {
+            transaction(BearerResourceAllocationReject::new(cause).into())
+        }
+        (Uplink, Type::BearerResourceModificationRequest) => {
+            transaction(BearerResourceModificationReject::new(cause).into())
+        }
+        (Downlink, Type::ActivateDefaultEpsBearerContextRequest) => {
+            bearer(ActivateDefaultEpsBearerContextReject::new(cause).into())
+        }
+        (Downlink, Type::ActivateDedicatedEpsBearerContextRequest) => {
+            bearer(ActivateDedicatedEpsBearerContextReject::new(cause).into())
+        }
+        (Downlink, Type::ModifyEpsBearerContextRequest) => {
+            bearer(ModifyEpsBearerContextReject::new(cause).into())
+        }
+        (Downlink, Type::DeactivateEpsBearerContextRequest) => {
+            bearer(DeactivateEpsBearerContextAccept::new().into())
+        }
+        _ => OwnedMessage::new_esm(EsmStatus::new(cause), identity, pti),
+    }
+}
+
 impl Encode for Message<'_> {
     fn encoded_len(&self) -> usize {
         match self {
@@ -3178,20 +3351,14 @@ impl<'a> Message<'a> {
         if !authentic && !faulty && !unknown {
             return None;
         }
-        if let &[first, pti, kind, ..] = plain
-            && first & 0x0f == EPS_ESM_PROTOCOL_DISCRIMINATOR
-            && let Some(answer) = Self::unforeseen(first >> 4, pti, kind.into(), direction)
-        {
-            return answer;
-        }
-        match Self::undefined_in(plain, direction) {
-            None if faulty => Self::invalid_mandatory(plain, direction),
-            answer => answer,
-        }
+        (Head::read(plain)?.answer(direction, faulty)).into_message()
     }
 
-    /// Returns the answer to a received message with an error (clause 7), or
-    /// `None` if there is none.
+    /// Returns what the receiver of a message does with it (clause 7).
+    ///
+    /// The result is [`Answer::NoError`] for a message without an error,
+    /// [`Answer::Ignore`] for one that the receiver ignores, and
+    /// [`Answer::Send`] with the plain answer to any other.
     ///
     /// Pass the result of decoding `octets`. For a protected message, call
     /// `unprotect` once and use `.map(|verified| verified.message)` on its
@@ -3209,7 +3376,7 @@ impl<'a> Message<'a> {
     /// let octets = [0x07, 0x43, 0x00, 0x03, 0x52, 0x01, 0xc2, 0x05, 0x01, 0x00];
     /// let received = Message::decode(&octets);
     /// assert!(received.is_ok());
-    /// let answer = Message::answer_to(&octets, &received, Direction::Uplink).unwrap();
+    /// let answer = Message::answer_to(&octets, &received, Direction::Uplink).into_message().unwrap();
     /// // EMM STATUS, cause #96
     /// assert_eq!(answer.encode().unwrap(), [0x07, 0x60, 0x60]);
     /// ```
@@ -3246,11 +3413,11 @@ impl<'a> Message<'a> {
     /// | both | any other | reserved PTI | none |
     /// | UE | any other but ESM DATA TRANSPORT | no EPS bearer identity | none |
     ///
-    /// `answer_to` returns `None` for the faults that depend on the state of your
+    /// `answer_to` returns [`Answer::NoError`] for the faults that depend on the state of your
     /// program. Check them yourself: a PTI that is not in use, then an EPS bearer
     /// that does not exist.
     ///
-    /// It also returns `None` for these messages to a UE, because the answer
+    /// It also returns `NoError` for these messages to a UE, because the answer
     /// depends on whether the PTI is in use:
     ///
     /// | Message with a PTI | Fault | Answer if the PTI is in use |
@@ -3276,49 +3443,28 @@ impl<'a> Message<'a> {
         octets: &[u8],
         received: &Result<Self>,
         direction: Direction,
-    ) -> Option<OwnedMessage> {
+    ) -> Answer<OwnedMessage> {
         let message = match received {
-            Err(error) => return Self::answer_to_refused(octets, error, direction),
+            Err(error) => {
+                let answer = Self::answer_to_refused(octets, error, direction);
+                return answer.map_or(Answer::Ignore, Answer::Send);
+            }
             Ok(message) => message,
         };
         let required = (message.unknown_ies().iter()).any(|ie| ie.is_comprehension_required());
-        // The plain message, whose header the answer to an ESM message has
+        // The plain message, whose header the answer to a session message has
         let plain = match message {
             Self::SecurityProtected(_, inner) => inner.as_ref(),
             plain => plain,
         };
-        if let Self::Esm(header, _) = plain {
-            let (identity, pti) = (
-                header.eps_bearer_identity,
-                header.procedure_transaction_identity,
-            );
-            if let Some(answer) = Self::unforeseen(identity, pti, header.message_type, direction) {
-                return answer;
+        let Some(head) = Head::of(plain) else {
+            return Answer::NoError;
+        };
+        match head.answer(direction, required) {
+            Answer::NoError if plain.has_conditional_ie_error() => {
+                Answer::Send(Self::conditional_ie_error())
             }
-        }
-        // The octets of the message are needed for an answer alone.
-        let octets = || plain.encode().ok();
-        if !plain.is_defined_in(direction) {
-            Self::undefined_in(&octets()?, direction)
-        } else if required {
-            Self::invalid_mandatory(&octets()?, direction)
-        } else if plain.has_conditional_ie_error() {
-            Some(Self::conditional_ie_error())
-        } else {
-            None
-        }
-    }
-
-    /// Whether the message type of a plain message is defined in
-    /// `direction`. A SERVICE REQUEST and an EMM TRANSPORT have none.
-    fn is_defined_in(&self, direction: Direction) -> bool {
-        match self {
-            Self::Emm(header, _) => header.message_type.is_defined_in(direction),
-            Self::Esm(header, _) => header.message_type.is_defined_in(direction),
-            Self::SecurityProtected(..)
-            | Self::ServiceRequest(_)
-            | Self::EmmTransport(_)
-            | Self::Opaque(_) => true,
+            answer => answer,
         }
     }
 
@@ -3340,166 +3486,6 @@ impl<'a> Message<'a> {
     fn conditional_ie_error() -> OwnedMessage {
         let cause = EmmCause::from_cause(crate::nas_eps::EmmCauseValue::ConditionalIeError);
         OwnedMessage::new_emm(EmmStatus::new(cause))
-    }
-
-    /// The answer to an ESM message whose header has a PTI or an EPS bearer
-    /// identity that its type does not have (§7.3), whatever the state of the
-    /// receiver: `Some(None)` where the message is ignored, and `None` where
-    /// the identities are no fault, or where the state decides.
-    fn unforeseen(
-        identity: u8,
-        pti: u8,
-        kind: EsmMessageType,
-        direction: Direction,
-    ) -> Option<Option<OwnedMessage>> {
-        use crate::nas_eps::EsmCauseValue;
-        use Direction::{Downlink, Uplink};
-        use EsmMessageType as Type;
-        let refused = |cause| Some(Some(Self::refusal(identity, pti, kind, cause, direction)));
-        // TS 24.007 §11.2.3.1a: 0 is no PTI, and 255 is a reserved one. An EPS
-        // bearer identity of 0 is none, and §11.2.3.1.5 reserves no other.
-        let no_pti = matches!(pti, 0 | 255);
-        match (direction, kind) {
-            (
-                Uplink,
-                Type::PdnConnectivityRequest
-                | Type::PdnDisconnectRequest
-                | Type::BearerResourceAllocationRequest
-                | Type::BearerResourceModificationRequest,
-            ) => match identity {
-                _ if no_pti => refused(EsmCauseValue::InvalidPtiValue),
-                0 => None,
-                _ => refused(EsmCauseValue::InvalidEpsBearerIdentity),
-            },
-            (Uplink, Type::EsmInformationResponse)
-            | (
-                Downlink,
-                Type::PdnConnectivityReject
-                | Type::PdnDisconnectReject
-                | Type::BearerResourceAllocationReject
-                | Type::BearerResourceModificationReject,
-            ) => (no_pti || identity != 0).then_some(None),
-            (Downlink, Type::EsmInformationRequest) => no_pti.then_some(None),
-            (Downlink, Type::ActivateDefaultEpsBearerContextRequest) if no_pti => {
-                refused(EsmCauseValue::InvalidPtiValue)
-            }
-            (
-                Downlink,
-                Type::ActivateDedicatedEpsBearerContextRequest
-                | Type::ModifyEpsBearerContextRequest
-                | Type::Notification,
-            ) if pti == 255 => refused(EsmCauseValue::InvalidPtiValue),
-            // A reserved PTI matches none in use
-            (Downlink, Type::DeactivateEpsBearerContextRequest) if pti == 255 => {
-                let status = EsmStatus::new(EsmCause::from_cause(EsmCauseValue::PtiMismatch));
-                Some(Some(OwnedMessage::new_esm(status, identity, pti)))
-            }
-            (
-                Downlink,
-                Type::ActivateDefaultEpsBearerContextRequest
-                | Type::ActivateDedicatedEpsBearerContextRequest
-                | Type::ModifyEpsBearerContextRequest
-                | Type::DeactivateEpsBearerContextRequest
-                | Type::Notification,
-            ) => match (pti, identity) {
-                (0, 0) => refused(EsmCauseValue::InvalidEpsBearerIdentity),
-                // Whether the PTI is in use comes before the identity
-                _ => None,
-            },
-            _ if pti == 255 => Some(None),
-            (Downlink, Type::EsmDataTransport) => None,
-            (Downlink, _) if identity == 0 => Some(None),
-            _ => None,
-        }
-    }
-
-    /// The answer that refuses an ESM message for `cause`: the message that
-    /// §7.3 and §7.5.3 name for its type, or ESM STATUS.
-    fn refusal(
-        identity: u8,
-        pti: u8,
-        kind: EsmMessageType,
-        cause: crate::nas_eps::EsmCauseValue,
-        direction: Direction,
-    ) -> OwnedMessage {
-        use Direction::{Downlink, Uplink};
-        use EsmMessageType as Type;
-        let cause = EsmCause::from_cause(cause);
-        // §6.3.2: the reject of a transaction has no EPS bearer identity, and
-        // the answer to a request of an EPS bearer context no PTI
-        let transaction = |answer: OwnedEsmMessage| OwnedMessage::new_esm(answer, 0, pti);
-        let bearer = |answer: OwnedEsmMessage| OwnedMessage::new_esm(answer, identity, 0);
-        match (direction, kind) {
-            (Uplink, Type::PdnConnectivityRequest) => {
-                transaction(PdnConnectivityReject::new(cause).into())
-            }
-            (Uplink, Type::PdnDisconnectRequest) => {
-                transaction(PdnDisconnectReject::new(cause).into())
-            }
-            (Uplink, Type::BearerResourceAllocationRequest) => {
-                transaction(BearerResourceAllocationReject::new(cause).into())
-            }
-            (Uplink, Type::BearerResourceModificationRequest) => {
-                transaction(BearerResourceModificationReject::new(cause).into())
-            }
-            (Downlink, Type::ActivateDefaultEpsBearerContextRequest) => {
-                bearer(ActivateDefaultEpsBearerContextReject::new(cause).into())
-            }
-            (Downlink, Type::ActivateDedicatedEpsBearerContextRequest) => {
-                bearer(ActivateDedicatedEpsBearerContextReject::new(cause).into())
-            }
-            (Downlink, Type::ModifyEpsBearerContextRequest) => {
-                bearer(ModifyEpsBearerContextReject::new(cause).into())
-            }
-            (Downlink, Type::DeactivateEpsBearerContextRequest) => {
-                bearer(DeactivateEpsBearerContextAccept::new().into())
-            }
-            _ => OwnedMessage::new_esm(EsmStatus::new(cause), identity, pti),
-        }
-    }
-
-    /// The answer of cause #97 to the plain message `plain`, where its type
-    /// is not defined in `direction` (§7.4).
-    fn undefined_in(plain: &[u8], direction: Direction) -> Option<OwnedMessage> {
-        use crate::nas_eps::{EmmCauseValue, EsmCauseValue};
-        let first = *plain.first()?;
-        match (first & 0x0f, plain) {
-            (EPS_EMM_PROTOCOL_DISCRIMINATOR, &[_, kind, ..])
-                if first >> 4 == 0 && !EmmMessageType::from(kind).is_defined_in(direction) =>
-            {
-                let cause = EmmCauseValue::MessageTypeNonExistentOrNotImplemented;
-                let status = EmmStatus::new(EmmCause::from_cause(cause));
-                Some(OwnedMessage::new_emm(status))
-            }
-            (EPS_ESM_PROTOCOL_DISCRIMINATOR, &[_, pti, kind, ..])
-                if !EsmMessageType::from(kind).is_defined_in(direction) =>
-            {
-                let cause = EsmCauseValue::MessageTypeNonExistentOrNotImplemented;
-                let status = EsmStatus::new(EsmCause::from_cause(cause));
-                Some(OwnedMessage::new_esm(status, first >> 4, pti))
-            }
-            _ => None,
-        }
-    }
-
-    /// The answer of cause #96 "invalid mandatory information" to the plain
-    /// message `plain` (TS 24.301 §7.5): EMM STATUS for an EMM message, and
-    /// for an ESM message the answer of §7.5.3 where it names one, ESM STATUS
-    /// otherwise.
-    fn invalid_mandatory(plain: &[u8], direction: Direction) -> Option<OwnedMessage> {
-        use crate::nas_eps::{EmmCauseValue, EsmCauseValue};
-        match (plain.first()? & 0x0f, plain) {
-            (EPS_EMM_PROTOCOL_DISCRIMINATOR, _) => {
-                let cause = EmmCause::from_cause(EmmCauseValue::InvalidMandatoryInformation);
-                Some(OwnedMessage::new_emm(EmmStatus::new(cause)))
-            }
-            (EPS_ESM_PROTOCOL_DISCRIMINATOR, &[first, pti, kind, ..]) => {
-                let cause = EsmCauseValue::InvalidMandatoryInformation;
-                let kind = kind.into();
-                Some(Self::refusal(first >> 4, pti, kind, cause, direction))
-            }
-            _ => None,
-        }
     }
 
     /// Decodes a message, and keeps a mandatory IE that is too short or

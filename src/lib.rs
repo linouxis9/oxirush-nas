@@ -172,7 +172,7 @@
 //! # #[cfg(feature = "security")] {
 //! use oxirush_nas::identity::Algorithm;
 //! use oxirush_nas::nas_5gs::{KAmf, Message, NasConnection, SecurityHeaderType, SecurityContext};
-//! use oxirush_nas::Direction;
+//! use oxirush_nas::{Answer, Direction};
 //!
 //! // The two ends of a link have the same KAMF, the key that the UE and
 //! // the network share after authentication, and the same algorithms
@@ -191,7 +191,7 @@
 //!
 //! // The UE checks the MAC, deciphers and decodes
 //! let received = ue.unprotect(&octets, downlink, access).map(|verified| verified.message);
-//! assert!(Message::answer_to(&octets, &received, downlink).is_none());
+//! assert_eq!(Message::answer_to(&octets, &received, downlink), Answer::NoError);
 //! assert_eq!(received.unwrap(), status);
 //! # }
 //! ```
@@ -226,7 +226,7 @@
 //! # Errors
 //!
 //! [`nas_5gs::Message::answer_to`] and [`nas_eps::Message::answer_to`] return
-//! a candidate plain answer to an error. Pass the receiving direction and the
+//! an [`Answer`]: process the message, ignore it, or send a plain answer. Pass the receiving direction and the
 //! original result, including any decoding error. Protect the reply when required.
 //!
 //! The answer depends on the procedure. For example, when a mandatory IE is
@@ -351,7 +351,7 @@ struct Readme;
 // What the two systems share. What belongs to one of them is in its module:
 // `nas_5gs::SecurityContext` and `nas_eps::SecurityContext`.
 pub use common::{
-    Decode, DecodeOptions, Direction, Encode, Error, IeFault, IeName, IgnoredIeReason,
+    Answer, Decode, DecodeOptions, Direction, Encode, Error, IeFault, IeName, IgnoredIeReason,
     MAX_IE_VALUE_LENGTH, Octets, Result, Severity, UnknownIe, UnknownIes, UnknownIesIter, Validate,
     ValidationError, ValueError, ValueFault,
 };

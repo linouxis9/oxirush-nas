@@ -17,6 +17,7 @@
 
 //! Shared wire format, message macros, and validation interfaces for 5GS and EPS NAS.
 
+mod answer;
 mod codec;
 mod direction;
 pub(crate) mod display;
@@ -50,6 +51,7 @@ mod unknown_ie;
 mod validate;
 mod value;
 
+pub use answer::Answer;
 pub use codec::{
     Decode, DecodeOptions, Encode, Error, IeFault, IeName, MAX_IE_VALUE_LENGTH, Result,
 };

@@ -2,7 +2,7 @@
 //! specification open.
 #[cfg(feature = "security")]
 use oxirush_nas::identity::Algorithm;
-use oxirush_nas::{Decode, Error, IeFault, IeName};
+use oxirush_nas::{Decode, Direction, Error, IeFault, IeName};
 use oxirush_nas::{nas_5gs as f, nas_eps as e};
 
 fn text<T: std::fmt::Debug>(result: Result<T, Error>) -> String {
@@ -614,7 +614,7 @@ fn a_received_message_is_answered_whatever_was_wrong() {
     let fgs = |octets: &str, direction| {
         let octets = hex::decode(octets).unwrap();
         let received = f::Message::decode(&octets);
-        let answer = f::Message::answer_to(&octets, &received, direction);
+        let answer = f::Message::answer_to(&octets, &received, direction).into_message();
         answer.map(|answer| hex::encode(answer.encode().unwrap()))
     };
     // REGISTRATION COMPLETE with an unknown IE 0x03, comprehension required
@@ -642,7 +642,7 @@ fn a_received_message_is_answered_whatever_was_wrong() {
             &octets,
             oxirush_nas::DecodeOptions::STRICT.with_direction(Uplink),
         );
-        let answer = e::Message::answer_to(&octets, &received, Uplink);
+        let answer = e::Message::answer_to(&octets, &received, Uplink).into_message();
         answer.map(|answer| hex::encode(answer.encode().unwrap()))
     };
     // ATTACH COMPLETE with an unknown IE 0x05, comprehension required, and
@@ -662,7 +662,7 @@ fn a_type_of_the_other_direction_is_answered_as_an_unknown_type() {
     let fgs = |octets: &str, direction| {
         let octets = hex::decode(octets).unwrap();
         let received = f::Message::decode(&octets);
-        let answer = f::Message::answer_to(&octets, &received, direction);
+        let answer = f::Message::answer_to(&octets, &received, direction).into_message();
         answer.map(|answer| hex::encode(answer.encode().unwrap()))
     };
     // REGISTRATION COMPLETE; REGISTRATION REQUEST without its IEs
@@ -688,7 +688,7 @@ fn a_type_of_the_other_direction_is_answered_as_an_unknown_type() {
         let octets = hex::decode(octets).unwrap();
         let options = oxirush_nas::DecodeOptions::STRICT.with_direction(direction);
         let received = e::Message::decode_with(&octets, options);
-        let answer = e::Message::answer_to(&octets, &received, direction);
+        let answer = e::Message::answer_to(&octets, &received, direction).into_message();
         answer.map(|answer| hex::encode(answer.encode().unwrap()))
     };
     // ATTACH REJECT, whole and without its cause
@@ -749,7 +749,7 @@ fn a_5gsm_header_at_fault_is_answered_first() {
     ] {
         let octets = hex::decode(octets).unwrap();
         let received = f::Message::decode(&octets);
-        let answered = f::Message::answer_to(&octets, &received, receiver);
+        let answered = f::Message::answer_to(&octets, &received, receiver).into_message();
         let answered = answered.map(|answered| hex::encode(answered.encode().unwrap()));
         let answered = answered.unwrap_or_default();
         assert_eq!(answered, answer, "{} ({clause})", hex::encode(&octets));
@@ -816,7 +816,7 @@ fn an_esm_header_at_fault_is_answered_first() {
     ] {
         let octets = hex::decode(octets).unwrap();
         let received = e::Message::decode(&octets);
-        let answered = e::Message::answer_to(&octets, &received, receiver);
+        let answered = e::Message::answer_to(&octets, &received, receiver).into_message();
         let answered = answered.map(|answered| hex::encode(answered.encode().unwrap()));
         let answered = answered.unwrap_or_default();
         assert_eq!(answered, answer, "{} ({clause})", hex::encode(&octets));
@@ -862,7 +862,7 @@ fn a_conditional_ie_error_is_answered_with_its_cause() {
         let octets = hex::decode(octets).unwrap();
         let received = f::Message::decode(&octets);
         assert!(received.is_ok(), "{received:?}");
-        let answer = f::Message::answer_to(&octets, &received, direction);
+        let answer = f::Message::answer_to(&octets, &received, direction).into_message();
         answer.map(|answer| hex::encode(answer.encode().unwrap()))
     };
     // A NAS TRANSPORT of N1 SM information, with and without its PDU session
@@ -884,7 +884,7 @@ fn a_conditional_ie_error_is_answered_with_its_cause() {
         let octets = hex::decode(octets).unwrap();
         let received = e::Message::decode(&octets);
         assert!(received.is_ok(), "{received:?}");
-        let answer = e::Message::answer_to(&octets, &received, direction);
+        let answer = e::Message::answer_to(&octets, &received, direction).into_message();
         answer.map(|answer| hex::encode(answer.encode().unwrap()))
     };
     // SERVICE REJECT #39, without and with its T3442 value, and one of
@@ -998,7 +998,7 @@ fn an_authentic_message_of_the_other_direction_is_answered() {
         let received = ue.unprotect(&sent, Downlink, access);
         let received = received.map(|verified| verified.message);
         assert_eq!(received.is_ok(), answer.is_none(), "{inner}");
-        let answered = f::Message::answer_to(&sent, &received, Downlink);
+        let answered = f::Message::answer_to(&sent, &received, Downlink).into_message();
         let answered = answered.map(|answer| hex::encode(answer.encode().unwrap()));
         assert_eq!(answered.as_deref(), answer, "{inner}");
     }
@@ -1023,10 +1023,43 @@ fn an_authentic_message_of_the_other_direction_is_answered() {
         let received = ue
             .unprotect(&sent, Downlink)
             .map(|verified| verified.message);
-        let answered = e::Message::answer_to(&sent, &received, Downlink);
+        let answered = e::Message::answer_to(&sent, &received, Downlink).into_message();
         let answered = answered.map(|answer| hex::encode(answer.encode().unwrap()));
         assert_eq!(answered.as_deref(), answer, "{inner}");
     }
+}
+
+/// A receiver processes a message without an error, and ignores one whose error has no
+/// answer.
+#[test]
+fn a_message_without_an_error_is_not_ignored() {
+    use oxirush_nas::{Answer, Direction::Downlink};
+    let fgs = |octets: &[u8]| f::Message::answer_to(octets, &f::Message::decode(octets), Downlink);
+    assert_eq!(fgs(&[0x7e, 0, 0x54]), Answer::NoError);
+    // Too short; a reserved PTI; a 5GSM message without a PDU session identity
+    assert_eq!(fgs(&[0x7e, 0]), Answer::Ignore);
+    assert_eq!(fgs(&[0x2e, 1, 0xff, 0xd3]), Answer::Ignore);
+    assert_eq!(fgs(&[0x2e, 0, 1, 0xd3]), Answer::Ignore);
+    let eps = |octets: &[u8]| e::Message::answer_to(octets, &e::Message::decode(octets), Downlink);
+    assert_eq!(eps(&[0x07, 0x54]), Answer::NoError);
+    assert_eq!(eps(&[0x07]), Answer::Ignore);
+    // An ESM INFORMATION REQUEST without a PTI
+    assert_eq!(eps(&[0x02, 0, 0xd9]), Answer::Ignore);
+}
+
+/// The third octet of a protected message is a part of its MAC, not a message type.
+#[test]
+fn a_protected_message_inside_another_has_no_answer() {
+    let error = |plain: &[u8]| Error::AuthenticMessageRefused {
+        error: Box::new(Error::DecodingError("a protected message".into())),
+        plain: plain.into(),
+    };
+    let twice = [0x7e, 2, 1, 2, 3, 4, 0, 0x7e, 0, 0x43];
+    let answer = f::Message::answer_to_refused(&twice, &error(&twice), Direction::Uplink);
+    assert_eq!(answer, None);
+    let twice = [0x27, 1, 2, 3, 4, 0, 0x07, 0x43];
+    let answer = e::Message::answer_to_refused(&twice, &error(&twice), Direction::Uplink);
+    assert_eq!(answer, None);
 }
 
 /// The typed constructor of a registration result.
@@ -1142,10 +1175,10 @@ fn a_mandatory_ie_too_short_for_its_table_has_no_other_reason() {
 fn an_answer_outlives_the_octets_that_it_answers() {
     use oxirush_nas::Direction::Uplink;
     fn fgs(octets: &[u8]) -> Option<f::OwnedMessage> {
-        f::Message::answer_to(octets, &f::Message::decode(octets), Uplink)
+        f::Message::answer_to(octets, &f::Message::decode(octets), Uplink).into_message()
     }
     fn eps(octets: &[u8]) -> Option<e::OwnedMessage> {
-        e::Message::answer_to(octets, &e::Message::decode(octets), Uplink)
+        e::Message::answer_to(octets, &e::Message::decode(octets), Uplink).into_message()
     }
     // An UL NAS TRANSPORT that ends early, and a REGISTRATION COMPLETE with an unknown IE
     // of comprehension required
@@ -1155,7 +1188,9 @@ fn an_answer_outlives_the_octets_that_it_answers() {
     ] {
         let mut buffer = octets.to_vec();
         let received = f::Message::decode(&buffer);
-        let answer = f::Message::answer_to(&buffer, &received, Uplink).unwrap();
+        let answer = f::Message::answer_to(&buffer, &received, Uplink)
+            .into_message()
+            .unwrap();
         buffer.clear();
         assert_eq!(answer.encode().unwrap(), [0x7e, 0x00, 0x64, 0x60]);
         assert_eq!(fgs(octets), Some(answer));
@@ -1214,7 +1249,7 @@ fn the_5gsm_sender_checks_the_pti_of_each_procedure() {
                 pti == 255 || assigned && pti == 0 || authentication && pti != 0,
                 "{name}, PTI {pti}"
             );
-            let reply = f::Message::answer_to(&wire, &decoded, direction);
+            let reply = f::Message::answer_to(&wire, &decoded, direction).into_message();
             if authentication && matches!(pti, 1..=254) {
                 assert_eq!(
                     reply.unwrap().encode().unwrap(),
@@ -1251,7 +1286,7 @@ fn the_esm_sender_checks_the_pti_of_bearer_requests() {
                 pti == 255 || pti == 0 && wire[2] == 0xc1,
                 "{encoded}, PTI {pti}"
             );
-            let reply = e::Message::answer_to(&wire, &decoded, Direction::Downlink);
+            let reply = e::Message::answer_to(&wire, &decoded, Direction::Downlink).into_message();
             if refused {
                 assert_eq!(
                     reply.unwrap().encode().unwrap(),
@@ -1286,7 +1321,7 @@ fn the_first_required_conditional_ie_must_be_syntactically_correct() {
         let wire = hex::decode(wire).unwrap();
         let received = f::Message::decode(&wire);
         assert_eq!(received.as_ref().unwrap().encode().unwrap(), wire);
-        let reply = f::Message::answer_to(&wire, &received, Downlink);
+        let reply = f::Message::answer_to(&wire, &received, Downlink).into_message();
         assert_eq!(
             reply
                 .map(|reply| hex::encode(reply.encode().unwrap()))
@@ -1304,7 +1339,7 @@ fn the_first_required_conditional_ie_must_be_syntactically_correct() {
         let wire = hex::decode(wire).unwrap();
         let received = e::Message::decode(&wire);
         assert_eq!(received.as_ref().unwrap().encode().unwrap(), wire);
-        let reply = e::Message::answer_to(&wire, &received, Downlink);
+        let reply = e::Message::answer_to(&wire, &received, Downlink).into_message();
         assert_eq!(
             reply
                 .map(|reply| hex::encode(reply.encode().unwrap()))
@@ -1361,7 +1396,7 @@ fn conditional_uplink_syntax_respects_the_message_procedure() {
     ] {
         let wire = hex::decode(wire).unwrap();
         let received = f::Message::decode(&wire);
-        let reply = f::Message::answer_to(&wire, &received, Uplink);
+        let reply = f::Message::answer_to(&wire, &received, Uplink).into_message();
         assert!(received.is_ok());
         assert_eq!(
             reply
@@ -1379,7 +1414,7 @@ fn conditional_uplink_syntax_respects_the_message_procedure() {
     ] {
         let wire = hex::decode(format!("074c0105f412345678{response}")).unwrap();
         let received = e::Message::decode(&wire);
-        let reply = e::Message::answer_to(&wire, &received, Uplink);
+        let reply = e::Message::answer_to(&wire, &received, Uplink).into_message();
         assert!(received.is_ok());
         assert_eq!(
             reply
@@ -1693,7 +1728,9 @@ fn the_network_can_return_an_unforwarded_uplink_with_its_original_identity() {
         let message = received.as_ref().unwrap();
         assert_eq!(message.encode().unwrap(), wire);
         assert!(
-            f::Message::answer_to(&wire, &received, Downlink).is_none(),
+            f::Message::answer_to(&wire, &received, Downlink)
+                .into_message()
+                .is_none(),
             "ID {id}"
         );
         let findings = message.validate();
@@ -1723,7 +1760,7 @@ fn the_network_can_return_an_unforwarded_uplink_with_its_original_identity() {
         let received = f::Message::decode(&octets);
         let findings = received.as_ref().unwrap().validate();
         assert!(findings.is_empty(), "{wire}: {findings:?}");
-        let reply = f::Message::answer_to(&octets, &received, Downlink);
+        let reply = f::Message::answer_to(&octets, &received, Downlink).into_message();
         assert!(reply.is_none(), "{wire}");
     }
 
@@ -1744,7 +1781,9 @@ fn the_network_can_return_an_unforwarded_uplink_with_its_original_identity() {
                 .any(|e| e.field == "pdu_session_id"),
             "{wire}"
         );
-        let reply = f::Message::answer_to(&octets, &received, Downlink).expect(wire);
+        let reply = f::Message::answer_to(&octets, &received, Downlink)
+            .into_message()
+            .expect(wire);
         assert_eq!(reply.encode().unwrap(), [0x7e, 0, 0x64, 100], "{wire}");
     }
 }

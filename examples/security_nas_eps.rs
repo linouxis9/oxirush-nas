@@ -27,11 +27,11 @@
 //! cargo run --example security_nas_eps --features security
 //! ```
 
-use oxirush_nas::Direction;
 use oxirush_nas::identity::Algorithm;
 use oxirush_nas::nas_eps::{
     AttachReject, EmmCause, EmmCauseValue, KAsme, Message, SecurityContext, SecurityHeaderType,
 };
+use oxirush_nas::{Answer, Direction};
 
 fn main() {
     // AttachReject with cause "Illegal UE"
@@ -71,7 +71,10 @@ fn main() {
     let received = receiver
         .unprotect(&wire, Direction::Downlink)
         .map(|verified| verified.message);
-    assert!(Message::answer_to(&wire, &received, Direction::Downlink).is_none());
+    assert_eq!(
+        Message::answer_to(&wire, &received, Direction::Downlink),
+        Answer::NoError
+    );
     let decoded = received.expect("unprotect failed");
     assert_eq!(decoded, message);
     println!("recovered message  {decoded}");
