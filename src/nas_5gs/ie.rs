@@ -8603,7 +8603,7 @@ impl NssrgInformation<'_> {
                 break;
             }
             let s_nssai = self.value[pos..snssai_end].to_vec();
-            if SNssai::new(s_nssai.clone()).parse().is_none() {
+            if SNssai::new(&s_nssai).parse().is_none() {
                 break;
             }
             let nssrg_values = self.value[snssai_end..end]
@@ -8626,7 +8626,7 @@ impl NssrgInformation<'_> {
         let mut value = Vec::new();
         for (at, entry) in entries.iter().enumerate() {
             let at = |error: ValueError| error.at(at);
-            if SNssai::new(entry.s_nssai.clone()).parse().is_none() {
+            if SNssai::new(&entry.s_nssai).parse().is_none() {
                 return Err(at(ValueError::combination(
                     "s-nssai",
                     "1, 2, 4, 5 or 8 octets",
