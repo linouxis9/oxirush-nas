@@ -4052,7 +4052,7 @@ fn a_value_that_holds_an_ie_shows_it_as_the_tree_of_that_ie() {
     assert_eq!(filter["direction"], tree!("bidirectional"));
     assert_eq!(
         filter["components"],
-        tree!([{"protocol-identifier-next-header": 17}])
+        tree!([{"protocol-identifier-or-next-header": 17}])
     );
 }
 

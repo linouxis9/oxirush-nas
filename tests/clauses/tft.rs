@@ -41,14 +41,14 @@ fn the_ipv4_components_have_addresses_masks_ports_and_the_type_of_service() {
             address: [192, 168, 1, 2],
             mask: [255, 255, 0, 0],
         },
-        Component::ProtocolIdentifierNextHeader(17),
+        Component::ProtocolIdentifierOrNextHeader(17),
         Component::SingleLocalPort(5060),
         Component::RemotePortRange {
             low: 1000,
             high: 2000,
         },
         Component::SecurityParameterIndex(0x0102_0304),
-        Component::TypeOfServiceTrafficClass {
+        Component::TypeOfServiceOrTrafficClass {
             value: 0xb8,
             mask: 0xfc,
         },
@@ -103,7 +103,7 @@ fn the_ethernet_components_have_addresses_tags_and_the_ethertype() {
     for ethertype in [0x0800, 0x86dd] {
         let components = [
             Component::Ethertype(ethertype),
-            Component::ProtocolIdentifierNextHeader(6),
+            Component::ProtocolIdentifierOrNextHeader(6),
         ];
         assert_coded(&components, &format!("87 {ethertype:04x}  30 06"));
     }
@@ -163,7 +163,7 @@ fn a_packet_filter_has_components_that_go_together() {
         ("no component", vec![]),
         (
             "two protocols",
-            vec![Component::ProtocolIdentifierNextHeader(6); 2],
+            vec![Component::ProtocolIdentifierOrNextHeader(6); 2],
         ),
         ("an IPv4 and an IPv6 remote address", vec![v4, v6]),
         (
@@ -217,7 +217,7 @@ fn a_packet_filter_has_components_that_go_together() {
         16,
         TftPacketFilterDirection::Uplink,
         10,
-        &[Component::ProtocolIdentifierNextHeader(6)],
+        &[Component::ProtocolIdentifierOrNextHeader(6)],
     );
     assert!(identifier.is_err());
     // Received contents of a reserved type, cut short, or with a component

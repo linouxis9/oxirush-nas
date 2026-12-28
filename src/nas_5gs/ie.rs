@@ -4217,8 +4217,8 @@ pub enum QosPacketFilterComponent {
         /// The mask of the value.
         mask: u8,
     },
-    /// The flow label of IPv6.
-    FlowLabel([u8; 3]),
+    /// The flow label of IPv6, 20 bits.
+    FlowLabel(u32),
     /// The destination MAC address.
     DestinationMacAddress([u8; 6]),
     /// The source MAC address.
@@ -4303,7 +4303,7 @@ pub enum QosPacketFilterComponent {
 }
 
 #[cfg(feature = "tree")]
-crate::common::readable::readable!(enum QosPacketFilterComponent { MatchAll, Ipv4RemoteAddress { address, mask }, Ipv4LocalAddress { address, mask }, Ipv6RemoteAddressPrefix { address, prefix_length }, Ipv6LocalAddressPrefix { address, prefix_length }, ProtocolIdentifierOrNextHeader(u8), SingleLocalPort(u16), LocalPortRange { low, high }, SingleRemotePort(u16), RemotePortRange { low, high }, SecurityParameterIndex(u32), TypeOfServiceOrTrafficClass { value, mask }, FlowLabel([u8; 3]), DestinationMacAddress([u8; 6]), SourceMacAddress([u8; 6]), CTagVid(u16), STagVid(u16), CTagPcpDei { pcp_present, dei_present, pcp, dei }, STagPcpDei { pcp_present, dei_present, pcp, dei }, ExtendedCTagPcpDei { pcp_present, dei_present, pcp, dei }, ExtendedSTagPcpDei { pcp_present, dei_present, pcp, dei }, Ethertype(u16), DestinationMacAddressRange { low, high }, SourceMacAddressRange { low, high }, SrtpMultiplexedMediaIdentificationInformation { entries }, Unknown { component_type, contents } });
+crate::common::readable::readable!(enum QosPacketFilterComponent { MatchAll, Ipv4RemoteAddress { address, mask }, Ipv4LocalAddress { address, mask }, Ipv6RemoteAddressPrefix { address, prefix_length }, Ipv6LocalAddressPrefix { address, prefix_length }, ProtocolIdentifierOrNextHeader(u8), SingleLocalPort(u16), LocalPortRange { low, high }, SingleRemotePort(u16), RemotePortRange { low, high }, SecurityParameterIndex(u32), TypeOfServiceOrTrafficClass { value, mask }, FlowLabel(u32), DestinationMacAddress([u8; 6]), SourceMacAddress([u8; 6]), CTagVid(u16), STagVid(u16), CTagPcpDei { pcp_present, dei_present, pcp, dei }, STagPcpDei { pcp_present, dei_present, pcp, dei }, ExtendedCTagPcpDei { pcp_present, dei_present, pcp, dei }, ExtendedSTagPcpDei { pcp_present, dei_present, pcp, dei }, Ethertype(u16), DestinationMacAddressRange { low, high }, SourceMacAddressRange { low, high }, SrtpMultiplexedMediaIdentificationInformation { entries }, Unknown { component_type, contents } });
 #[cfg(feature = "tree")]
 crate::common::readable::serde_by_readable!(QosPacketFilterComponent);
 
@@ -4447,7 +4447,7 @@ fn qos_packet_filter_components_are_semantically_valid(
                 tos = true;
             }
             QosPacketFilterComponent::FlowLabel(value) => {
-                if flow_label || value[0] & 0xF0 != 0 {
+                if flow_label || *value > 0x000f_ffff {
                     return false;
                 }
                 flow_label = true;
@@ -4974,11 +4974,11 @@ fn parse_qos_packet_filter_components(data: &[u8]) -> Option<Vec<QosPacketFilter
                 QosPacketFilterComponent::TypeOfServiceOrTrafficClass { value, mask }
             }
             0x80 => {
-                let mut value = copy_array::<3>(&data[pos..])?;
+                let [first, second, third] = copy_array::<3>(&data[pos..])?;
                 pos += 3;
                 // Bits 8 to 5 of the first octet are spare.
-                value[0] &= 0x0F;
-                QosPacketFilterComponent::FlowLabel(value)
+                let label = u32::from_be_bytes([0, first & 0x0F, second, third]);
+                QosPacketFilterComponent::FlowLabel(label)
             }
             0x81 => {
                 let value = copy_array::<6>(&data[pos..])?;
@@ -5154,11 +5154,11 @@ fn encode_qos_packet_filter_component(
             out.push(*mask);
         }
         QosPacketFilterComponent::FlowLabel(value) => {
-            if value[0] > 0x0f {
+            if *value > 0x000f_ffff {
                 return None;
             }
             out.push(0x80);
-            out.extend_from_slice(value);
+            out.extend_from_slice(&value.to_be_bytes()[1..]);
         }
         QosPacketFilterComponent::DestinationMacAddress(value) => {
             out.push(0x81);

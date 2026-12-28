@@ -637,8 +637,8 @@ fn a_number_that_is_wider_than_its_field_is_refused() {
         (1, Component::CTagVid(0x0fff), true),
         (1, Component::CTagVid(0x1000), false),
         (1, Component::STagVid(0x1000), false),
-        (1, Component::FlowLabel([0x0f, 0xff, 0xff]), true),
-        (1, Component::FlowLabel([0x10, 0, 0]), false),
+        (1, Component::FlowLabel(0xfffff), true),
+        (1, Component::FlowLabel(0x100000), false),
     ] {
         let filter = filter(identifier, component);
         assert_eq!(rules(filter.clone()).is_ok(), holds, "{filter:?}");

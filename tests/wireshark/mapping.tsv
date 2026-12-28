@@ -900,13 +900,13 @@ field	eps	Traffic Flow Template	packet-filters/*/components/*/ipv4-remote-addres
 field	eps	Traffic Flow Template	packet-filters/*/components/*/ipv6-remote-address|ipv6-remote-address-prefix|ipv6-local-address-prefix/address	str:gsm_a.gm.sm.ip6_address	
 field	eps	Traffic Flow Template	packet-filters/*/components/*/ipv6-remote-address/mask	str:gsm_a.gm.sm.ip6_mask	
 field	eps	Traffic Flow Template	packet-filters/*/components/*/ipv6-remote-address-prefix|ipv6-local-address-prefix/prefix-length	int:gsm_a.gm.sm.ip6_prefix_length	
-field	eps	Traffic Flow Template	packet-filters/*/components/*/protocol-identifier-next-header	int:gsm_a.gm.sm.tft.protocol_header	
+field	eps	Traffic Flow Template	packet-filters/*/components/*/protocol-identifier-or-next-header	int:gsm_a.gm.sm.tft.protocol_header	
 field	eps	Traffic Flow Template	packet-filters/*/components/*/single-local-port|single-remote-port	int:gsm_a.gm.sm.tft.port	
 field	eps	Traffic Flow Template	packet-filters/*/components/*/local-port-range|remote-port-range/low	int:gsm_a.gm.sm.tft.port_low	
 field	eps	Traffic Flow Template	packet-filters/*/components/*/local-port-range|remote-port-range/high	int:gsm_a.gm.sm.tft.port_high	
 field	eps	Traffic Flow Template	packet-filters/*/components/*/security-parameter-index	int:gsm_a.gm.sm.tft.security	
-field	eps	Traffic Flow Template	packet-filters/*/components/*/type-of-service-traffic-class/value	int:gsm_a.gm.sm.tft.traffic_class	
-field	eps	Traffic Flow Template	packet-filters/*/components/*/type-of-service-traffic-class/mask	int:gsm_a.gm.sm.tft.traffic_mask	
+field	eps	Traffic Flow Template	packet-filters/*/components/*/type-of-service-or-traffic-class/value	int:gsm_a.gm.sm.tft.traffic_class	
+field	eps	Traffic Flow Template	packet-filters/*/components/*/type-of-service-or-traffic-class/mask	int:gsm_a.gm.sm.tft.traffic_mask	
 field	eps	Traffic Flow Template	packet-filters/*/components/*/flow-label	int:gsm_a.gm.sm.tft.flow_label_type	
 field	eps	Traffic Flow Template	parameters/*	key:gsm_a.gm.sm.tft.param_id	
 field	eps	Traffic Flow Template	parameters/*/authorization-token	hex:gsm_a.gm.sm.tft.authorization_token_value	
@@ -1360,12 +1360,12 @@ value	eps	gsm_a.gm.sm.tft.packet_filter_component_type_id=IPv6 local address/pre
 value	eps	gsm_a.gm.sm.tft.packet_filter_component_type_id=IPv6 remote address type	ipv6-remote-address
 value	eps	gsm_a.gm.sm.tft.packet_filter_component_type_id=IPv6 remote address/prefix length type	ipv6-remote-address-prefix
 value	eps	gsm_a.gm.sm.tft.packet_filter_component_type_id=Local port range type	local-port-range
-value	eps	gsm_a.gm.sm.tft.packet_filter_component_type_id=Protocol identifier/Next header type	protocol-identifier-next-header
+value	eps	gsm_a.gm.sm.tft.packet_filter_component_type_id=Protocol identifier/Next header type	protocol-identifier-or-next-header
 value	eps	gsm_a.gm.sm.tft.packet_filter_component_type_id=Remote port range type	remote-port-range
 value	eps	gsm_a.gm.sm.tft.packet_filter_component_type_id=Security parameter index type	security-parameter-index
 value	eps	gsm_a.gm.sm.tft.packet_filter_component_type_id=Single local port type	single-local-port
 value	eps	gsm_a.gm.sm.tft.packet_filter_component_type_id=Single remote port type	single-remote-port
-value	eps	gsm_a.gm.sm.tft.packet_filter_component_type_id=Type of service/Traffic class type	type-of-service-traffic-class
+value	eps	gsm_a.gm.sm.tft.packet_filter_component_type_id=Type of service/Traffic class type	type-of-service-or-traffic-class
 value	eps	gsm_a.gm.sm.tft.pkt_flt_dir=Downlink only	downlink
 value	eps	gsm_a.gm.sm.tft.pkt_flt_dir=Uplink only	uplink
 value	eps	gsm_a.ie.mobileid.type=TMSI/P-TMSI/M-TMSI	tmsi

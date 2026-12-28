@@ -98,7 +98,7 @@ fn the_ipv6_components_have_prefixes_ports_and_the_flow_label() {
         Component::LocalPortRange { low: 10, high: 20 },
         Component::SingleRemotePort(443),
         // The bits 8 to 5 of the first octet are spare
-        Component::FlowLabel([0x0a, 0xbc, 0xde]),
+        Component::FlowLabel(0xabcde),
     ];
     let contents = "21 20010db8000000000000000000000001 40  \
                     23 fe800000000000000000000000000002 80  \
@@ -340,10 +340,10 @@ fn a_packet_filter_has_components_that_go_together() {
             "two types of service",
             vec![Component::TypeOfServiceOrTrafficClass { value: 1, mask: 1 }; 2],
         ),
-        ("two flow labels", vec![Component::FlowLabel([0, 0, 1]); 2]),
+        ("two flow labels", vec![Component::FlowLabel(0x1); 2]),
         (
             "a flow label with its spare bits",
-            vec![Component::FlowLabel([0x10, 0, 1])],
+            vec![Component::FlowLabel(0x100001)],
         ),
         (
             "a destination MAC address and a range",
@@ -423,7 +423,7 @@ fn a_packet_filter_has_components_that_go_together() {
         ),
         (
             "a flow label of 20 bits",
-            vec![Component::FlowLabel([0x0f, 0xff, 0xff])],
+            vec![Component::FlowLabel(0xfffff)],
         ),
         ("a destination MAC address range alone", vec![mac_range]),
         (
@@ -543,7 +543,7 @@ fn an_ethertype_other_than_ip_has_no_ip_component_and_srtp_information_has_one()
         Component::RemotePortRange { low: 1, high: 2 },
         Component::SecurityParameterIndex(1),
         Component::TypeOfServiceOrTrafficClass { value: 1, mask: 1 },
-        Component::FlowLabel([0, 0, 1]),
+        Component::FlowLabel(0x1),
     ];
     for ip in &ip_components {
         let refused = rule_with(vec![Component::Ethertype(0x88f7), ip.clone()]);

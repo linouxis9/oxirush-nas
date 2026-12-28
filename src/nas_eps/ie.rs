@@ -3105,7 +3105,7 @@ pub enum TftPacketFilterComponent {
         prefix_length: u8,
     },
     /// The protocol of IPv4, or the next header of IPv6.
-    ProtocolIdentifierNextHeader(u8),
+    ProtocolIdentifierOrNextHeader(u8),
     /// The port of the UE.
     SingleLocalPort(u16),
     /// The ports of the UE.
@@ -3127,7 +3127,7 @@ pub enum TftPacketFilterComponent {
     /// The security parameter index of IPsec.
     SecurityParameterIndex(u32),
     /// The type of service of IPv4, or the traffic class of IPv6.
-    TypeOfServiceTrafficClass {
+    TypeOfServiceOrTrafficClass {
         /// The value.
         value: u8,
         /// The mask of the value.
@@ -3162,7 +3162,7 @@ pub enum TftPacketFilterComponent {
 }
 
 #[cfg(feature = "tree")]
-crate::common::readable::readable!(enum TftPacketFilterComponent { Ipv4RemoteAddress { address, mask }, Ipv4LocalAddress { address, mask }, Ipv6RemoteAddress { address, mask }, Ipv6RemoteAddressPrefix { address, prefix_length }, Ipv6LocalAddressPrefix { address, prefix_length }, ProtocolIdentifierNextHeader(u8), SingleLocalPort(u16), LocalPortRange { low, high }, SingleRemotePort(u16), RemotePortRange { low, high }, SecurityParameterIndex(u32), TypeOfServiceTrafficClass { value, mask }, FlowLabel(u32), DestinationMacAddress([u8; 6]), SourceMacAddress([u8; 6]), CTagVid(u16), STagVid(u16), CTagPcpDei { pcp, dei }, STagPcpDei { pcp, dei }, Ethertype(u16) });
+crate::common::readable::readable!(enum TftPacketFilterComponent { Ipv4RemoteAddress { address, mask }, Ipv4LocalAddress { address, mask }, Ipv6RemoteAddress { address, mask }, Ipv6RemoteAddressPrefix { address, prefix_length }, Ipv6LocalAddressPrefix { address, prefix_length }, ProtocolIdentifierOrNextHeader(u8), SingleLocalPort(u16), LocalPortRange { low, high }, SingleRemotePort(u16), RemotePortRange { low, high }, SecurityParameterIndex(u32), TypeOfServiceOrTrafficClass { value, mask }, FlowLabel(u32), DestinationMacAddress([u8; 6]), SourceMacAddress([u8; 6]), CTagVid(u16), STagVid(u16), CTagPcpDei { pcp, dei }, STagPcpDei { pcp, dei }, Ethertype(u16) });
 #[cfg(feature = "tree")]
 crate::common::readable::serde_by_readable!(TftPacketFilterComponent);
 
@@ -3211,7 +3211,7 @@ impl TftPacketFilterComponent {
                 address: array(0..16)?.try_into().ok()?,
                 prefix_length: value[16],
             },
-            0x30 => Self::ProtocolIdentifierNextHeader(value[0]),
+            0x30 => Self::ProtocolIdentifierOrNextHeader(value[0]),
             0x40 => Self::SingleLocalPort(word(0)),
             0x41 => Self::LocalPortRange {
                 low: word(0),
@@ -3223,7 +3223,7 @@ impl TftPacketFilterComponent {
                 high: word(2),
             },
             0x60 => Self::SecurityParameterIndex(u32::from_be_bytes(array(0..4)?.try_into().ok()?)),
-            0x70 => Self::TypeOfServiceTrafficClass {
+            0x70 => Self::TypeOfServiceOrTrafficClass {
                 value: value[0],
                 mask: value[1],
             },
@@ -3253,13 +3253,13 @@ impl TftPacketFilterComponent {
             Self::Ipv6RemoteAddress { .. } => 0x20,
             Self::Ipv6RemoteAddressPrefix { .. } => 0x21,
             Self::Ipv6LocalAddressPrefix { .. } => 0x23,
-            Self::ProtocolIdentifierNextHeader(_) => 0x30,
+            Self::ProtocolIdentifierOrNextHeader(_) => 0x30,
             Self::SingleLocalPort(_) => 0x40,
             Self::LocalPortRange { .. } => 0x41,
             Self::SingleRemotePort(_) => 0x50,
             Self::RemotePortRange { .. } => 0x51,
             Self::SecurityParameterIndex(_) => 0x60,
-            Self::TypeOfServiceTrafficClass { .. } => 0x70,
+            Self::TypeOfServiceOrTrafficClass { .. } => 0x70,
             Self::FlowLabel(_) => 0x80,
             Self::DestinationMacAddress(_) => 0x81,
             Self::SourceMacAddress(_) => 0x82,
@@ -3296,7 +3296,7 @@ impl TftPacketFilterComponent {
                 octets.extend_from_slice(&address);
                 octets.push(prefix_length);
             }
-            Self::ProtocolIdentifierNextHeader(value) => octets.push(value),
+            Self::ProtocolIdentifierOrNextHeader(value) => octets.push(value),
             Self::SingleLocalPort(port) | Self::SingleRemotePort(port) | Self::Ethertype(port) => {
                 octets.extend_from_slice(&port.to_be_bytes())
             }
@@ -3305,7 +3305,7 @@ impl TftPacketFilterComponent {
                 octets.extend_from_slice(&high.to_be_bytes());
             }
             Self::SecurityParameterIndex(spi) => octets.extend_from_slice(&spi.to_be_bytes()),
-            Self::TypeOfServiceTrafficClass { value, mask } => {
+            Self::TypeOfServiceOrTrafficClass { value, mask } => {
                 octets.extend_from_slice(&[value, mask])
             }
             Self::FlowLabel(label) => {
