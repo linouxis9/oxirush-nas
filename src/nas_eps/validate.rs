@@ -289,6 +289,36 @@ fn check_network_eps_qos(
     }
 }
 
+/// An extended EPS QoS follows an EPS QoS that has its extended-2 octets.
+fn check_extended_eps_qos(
+    errors: &mut Vec<ValidationError>,
+    extended: &Option<ExtendedQualityOfService>,
+    qos: Option<&EpsQualityOfService>,
+) {
+    if extended.is_some() && qos.is_none_or(|ie| ie.value.len() < 13) {
+        errors.push(ValidationError {
+            severity: Severity::Warning,
+            field: "extended_eps_qos",
+            message: "needs an EPS QoS at its maximum rate, with its extended-2 octets".into(),
+        });
+    }
+}
+
+/// An extended APN-AMBR follows an APN-AMBR that has its extended-2 octets.
+fn check_extended_apn_ambr(
+    errors: &mut Vec<ValidationError>,
+    extended: &Option<ExtendedApnAggregateMaximumBitRate>,
+    ambr: &Option<ApnAggregateMaximumBitRate>,
+) {
+    if extended.is_some() && ambr.as_ref().is_none_or(|ie| ie.value.len() < 6) {
+        errors.push(ValidationError {
+            severity: Severity::Warning,
+            field: "extended_apn_ambr",
+            message: "needs an APN-AMBR at its maximum rate, with its extended-2 octets".into(),
+        });
+    }
+}
+
 // BEGIN TS24301 VALIDATE
 // TS 24.301 V19.8.0 chapter 8/9 table definitions.
 
@@ -363,7 +393,7 @@ impl Validate for AttachRequest<'_> {
             errors.push(ValidationError {
                 severity: Severity::Warning,
                 field: "t3412_extended_value",
-                message: "expected a T3324 value with it".into(),
+                message: "needs a T3324 value".into(),
             });
         }
         if self.ue_determined_plmn_with_disaster_condition.is_some()
@@ -372,7 +402,7 @@ impl Validate for AttachRequest<'_> {
             errors.push(ValidationError {
                 severity: Severity::Error,
                 field: "ue_determined_plmn_with_disaster_condition",
-                message: "expected the attach type of disaster roaming with it".into(),
+                message: "needs the attach type \"disaster roaming attach\"".into(),
             });
         }
         if self.eps_mobile_identity.identity_type() == Some(MobileIdentityTypeEps::Guti)
@@ -450,8 +480,7 @@ impl Validate for ExtendedServiceRequest<'_> {
             errors.push(ValidationError {
                 severity: Severity::Error,
                 field: "csfb_response",
-                message: "expected it with the service type \"mobile terminating CS fallback\", \
-                          and only with it"
+                message: "allowed only with the service type \"mobile terminating CS fallback\""
                     .into(),
             });
         }
@@ -464,7 +493,7 @@ impl Validate for ExtendedServiceRequest<'_> {
             errors.push(ValidationError {
                 severity: Severity::Error,
                 field: "paging_restriction",
-                message: "expected a UE request type with it (8.2.15.6, 8.2.33.7)".into(),
+                message: "needs a UE request type (8.2.15.6, 8.2.33.7)".into(),
             });
         }
         errors
@@ -641,7 +670,7 @@ impl Validate for TrackingAreaUpdateRequest<'_> {
             errors.push(ValidationError {
                 severity: Severity::Warning,
                 field: "t3412_extended_value",
-                message: "expected a T3324 value with it".into(),
+                message: "needs a T3324 value".into(),
             });
         }
         if self.ue_determined_plmn_with_disaster_condition.is_some()
@@ -650,7 +679,7 @@ impl Validate for TrackingAreaUpdateRequest<'_> {
             errors.push(ValidationError {
                 severity: Severity::Error,
                 field: "ue_determined_plmn_with_disaster_condition",
-                message: "expected the update type of disaster roaming with it".into(),
+                message: "needs the update type \"disaster roaming\"".into(),
             });
         }
         if self.ue_request_type.as_ref().is_some_and(|ie| {
@@ -678,7 +707,7 @@ impl Validate for TrackingAreaUpdateRequest<'_> {
             errors.push(ValidationError {
                 severity: Severity::Warning,
                 field: "drx_parameter_in_nb_s1_mode",
-                message: "expected none in a periodic update (8.2.29.32)".into(),
+                message: "not allowed in a periodic update (8.2.29.32)".into(),
             });
         }
         errors
@@ -700,7 +729,7 @@ impl Validate for ControlPlaneServiceRequest<'_> {
             errors.push(ValidationError {
                 severity: Severity::Error,
                 field: "paging_restriction",
-                message: "expected a UE request type with it (8.2.15.6, 8.2.33.7)".into(),
+                message: "needs a UE request type (8.2.15.6, 8.2.33.7)".into(),
             });
         }
         errors
@@ -786,13 +815,7 @@ impl Validate for ActivateDedicatedEpsBearerContextRequest<'_> {
         let mut errors = self.sender_check_findings();
         check_esm_options!(errors, self, Downlink, NetworkToUe);
         check_network_eps_qos(&mut errors, "eps_qos", &self.eps_qos);
-        if self.extended_eps_qos.is_some() && self.eps_qos.value.len() < 13 {
-            errors.push(ValidationError {
-                severity: Severity::Warning,
-                field: "extended_eps_qos",
-                message: "expected an EPS QoS at its maximum with it, with its extension 2".into(),
-            });
-        }
+        check_extended_eps_qos(&mut errors, &self.extended_eps_qos, Some(&self.eps_qos));
         errors
     }
 }
@@ -818,15 +841,7 @@ impl Validate for ActivateDefaultEpsBearerContextRequest<'_> {
         let mut errors = self.sender_check_findings();
         check_esm_options!(errors, self, Downlink, NetworkToUe);
         check_network_eps_qos(&mut errors, "eps_qos", &self.eps_qos);
-        if self.extended_apn_ambr.is_some()
-            && self.apn_ambr.as_ref().is_none_or(|ie| ie.value.len() < 6)
-        {
-            errors.push(ValidationError {
-                severity: Severity::Warning,
-                field: "extended_apn_ambr",
-                message: "expected an APN-AMBR at its maximum with it, with its extension 2".into(),
-            });
-        }
+        check_extended_apn_ambr(&mut errors, &self.extended_apn_ambr, &self.apn_ambr);
         errors
     }
 }
@@ -841,14 +856,14 @@ impl Validate for BearerResourceAllocationReject<'_> {
             errors.push(ValidationError {
                 severity: Severity::Error,
                 field: "re_attempt_indicator",
-                message: "expected none with this ESM cause and back-off timer".into(),
+                message: "needs a back-off timer value, and an ESM cause other than 26".into(),
             });
         }
         if self.back_off_timer_value.is_some() && self.esm_cause.value == 65 {
             errors.push(ValidationError {
                 severity: Severity::Warning,
                 field: "back_off_timer_value",
-                message: "expected none with the ESM cause 65 (8.3.7.3)".into(),
+                message: "not allowed with the ESM cause 65 (8.3.7.3)".into(),
             });
         }
         errors
@@ -859,13 +874,7 @@ impl Validate for BearerResourceAllocationRequest<'_> {
     fn validate(&self) -> Vec<ValidationError> {
         let mut errors = self.sender_check_findings();
         check_esm_options!(errors, self, Uplink, UeToNetwork);
-        if self.extended_eps_qos.is_some() && self.required_traffic_flow_qos.value.len() < 13 {
-            errors.push(ValidationError {
-                severity: Severity::Warning,
-                field: "extended_eps_qos",
-                message: "expected an EPS QoS at its maximum with it, with its extension 2".into(),
-            });
-        }
+        check_extended_eps_qos(&mut errors, &self.extended_eps_qos, Some(&self.required_traffic_flow_qos));
         errors
     }
 }
@@ -880,7 +889,7 @@ impl Validate for BearerResourceModificationReject<'_> {
             errors.push(ValidationError {
                 severity: Severity::Error,
                 field: "re_attempt_indicator",
-                message: "expected none with this ESM cause and back-off timer".into(),
+                message: "needs a back-off timer value, and an ESM cause other than 26".into(),
             });
         }
         errors
@@ -891,18 +900,7 @@ impl Validate for BearerResourceModificationRequest<'_> {
     fn validate(&self) -> Vec<ValidationError> {
         let mut errors = self.sender_check_findings();
         check_esm_options!(errors, self, Uplink, UeToNetwork);
-        if self.extended_eps_qos.is_some()
-            && self
-                .required_traffic_flow_qos
-                .as_ref()
-                .is_none_or(|ie| ie.value.len() < 13)
-        {
-            errors.push(ValidationError {
-                severity: Severity::Warning,
-                field: "extended_eps_qos",
-                message: "expected an EPS QoS at its maximum with it, with its extension 2".into(),
-            });
-        }
+        check_extended_eps_qos(&mut errors, &self.extended_eps_qos, self.required_traffic_flow_qos.as_ref());
         errors
     }
 }
@@ -923,7 +921,7 @@ impl Validate for DeactivateEpsBearerContextRequest<'_> {
             errors.push(ValidationError {
                 severity: Severity::Warning,
                 field: "t3396_value",
-                message: "expected none with another ESM cause than 26 (8.3.12.3)".into(),
+                message: "allowed only with the ESM cause 26 (8.3.12.3)".into(),
             });
         }
         errors
@@ -961,27 +959,8 @@ impl Validate for ModifyEpsBearerContextRequest<'_> {
         if let Some(ie) = &self.new_eps_qos {
             check_network_eps_qos(&mut errors, "new_eps_qos", ie);
         }
-        if self.extended_eps_qos.is_some()
-            && self
-                .new_eps_qos
-                .as_ref()
-                .is_none_or(|ie| ie.value.len() < 13)
-        {
-            errors.push(ValidationError {
-                severity: Severity::Warning,
-                field: "extended_eps_qos",
-                message: "expected an EPS QoS at its maximum with it, with its extension 2".into(),
-            });
-        }
-        if self.extended_apn_ambr.is_some()
-            && self.apn_ambr.as_ref().is_none_or(|ie| ie.value.len() < 6)
-        {
-            errors.push(ValidationError {
-                severity: Severity::Warning,
-                field: "extended_apn_ambr",
-                message: "expected an APN-AMBR at its maximum with it, with its extension 2".into(),
-            });
-        }
+        check_extended_eps_qos(&mut errors, &self.extended_eps_qos, self.new_eps_qos.as_ref());
+        check_extended_apn_ambr(&mut errors, &self.extended_apn_ambr, &self.apn_ambr);
         errors
     }
 }
@@ -998,7 +977,8 @@ impl Validate for PdnConnectivityReject<'_> {
             errors.push(ValidationError {
                 severity: Severity::Error,
                 field: "re_attempt_indicator",
-                message: "expected none with this ESM cause and back-off timer".into(),
+                message: "not allowed with the ESM cause 26, nor with this ESM cause without a back-off \
+                          timer value".into(),
             });
         }
         if self.back_off_timer_value.is_some()
@@ -1007,7 +987,7 @@ impl Validate for PdnConnectivityReject<'_> {
             errors.push(ValidationError {
                 severity: Severity::Warning,
                 field: "back_off_timer_value",
-                message: "expected none with this ESM cause (8.3.19.3)".into(),
+                message: "not allowed with this ESM cause (8.3.19.3)".into(),
             });
         }
         errors
@@ -1022,7 +1002,7 @@ impl Validate for PdnConnectivityRequest<'_> {
             errors.push(ValidationError {
                 severity: Severity::Error,
                 field: "access_point_name",
-                message: "expected none in an RLOS or emergency request".into(),
+                message: "not allowed in an RLOS or emergency request".into(),
             });
         }
         errors

@@ -3444,7 +3444,7 @@ impl MappedNssai<'_> {
 
     /// The sender rule that [`Self::is_well_formed`] checks, as `validate()` says it.
     pub(crate) const SENDER_RULE: &'static str =
-        "at most eight mapped S-NSSAIs, as `from_snssais` writes them";
+        "1 to 8 S-NSSAIs, each an SST, or an SST and an SD";
     /// Returns whether a sender may send this value.
     pub fn is_well_formed(&self) -> bool {
         snssai_list_is_well_formed(&self.value, 8)
@@ -5995,7 +5995,7 @@ impl QosFlowDescriptions<'_> {
 
     /// The sender rule that [`Self::is_well_formed`] checks, as `validate()` says it.
     pub(crate) const SENDER_RULE: &'static str =
-        "complete QoS flow descriptions, as `from_descriptions` writes them";
+        "complete QoS flow descriptions with the parameters that their operation codes allow";
     /// Returns whether a sender may send this value.
     pub fn is_well_formed(&self) -> bool {
         let Some(descriptions) = self.try_descriptions() else {
@@ -6603,8 +6603,7 @@ impl ServiceLevelAaContainer<'_> {
         )?;
         let result = Self::new(value);
         if result.validate_strict().is_err() {
-            let rule = "parameters that `validate_strict()` accepts: each at most once, with its \
-                        own length";
+            let rule = "defined values, each parameter at most once, and a payload right after its type";
             return Err(ValueError::combination("service-level-aa-container", rule));
         }
         Ok(result)
@@ -7472,7 +7471,8 @@ impl MappedEpsBearerContexts<'_> {
 
     /// The sender rule that [`Self::is_well_formed`] checks, as `validate()` says it.
     pub(crate) const SENDER_RULE: &'static str =
-        "complete EPS bearer contexts, as `from_contexts` writes them";
+        "complete contexts of different EPS bearers, with the parameters that their operation \
+         codes allow";
     /// Returns whether a sender may send this value.
     pub fn is_well_formed(&self) -> bool {
         self.contexts().is_some_and(|contexts| {
@@ -8117,7 +8117,7 @@ impl ReceivedMbsContainer<'_> {
 
     /// The sender rule that [`Self::is_well_formed`] checks, as `validate()` says it.
     pub(crate) const SENDER_RULE: &'static str =
-        "complete MBS sessions, as `try_from_sessions` writes them";
+        "at least one complete MBS session, the spare bits clear";
     /// Returns whether a sender may send this value.
     pub fn is_well_formed(&self) -> bool {
         let Some(records) = self.try_sessions() else {
@@ -8221,7 +8221,7 @@ impl RequestedMbsContainer<'_> {
 
     /// The sender rule that [`Self::is_well_formed`] checks, as `validate()` says it.
     pub(crate) const SENDER_RULE: &'static str =
-        "complete MBS sessions, as `try_from_sessions` writes them";
+        "at least one complete MBS session, the spare bits clear";
     /// Returns whether a sender may send this value.
     pub fn is_well_formed(&self) -> bool {
         let Some(records) = self.try_sessions() else {
@@ -8407,7 +8407,7 @@ impl ExtendedRejectedNssai<'_> {
 
     /// The sender rule that [`Self::is_well_formed`] checks, as `validate()` says it.
     pub(crate) const SENDER_RULE: &'static str =
-        "complete partial lists, as `from_partial_lists` writes them";
+        "complete partial lists with 1 to 8 S-NSSAIs in all and defined causes";
     /// Returns whether a sender may send this value.
     pub fn is_well_formed(&self) -> bool {
         self.try_partial_lists().is_some_and(|lists| {
@@ -8588,7 +8588,7 @@ impl NsagInformation<'_> {
 
     /// The sender rule that [`Self::is_well_formed`] checks, as `validate()` says it.
     pub(crate) const SENDER_RULE: &'static str =
-        "complete NSAG entries, as `from_entries` writes them";
+        "1 to 32 complete entries, at most 4 of them with a TAI list";
     /// Returns whether a sender may send this value: complete entries, whose
     /// number is allowed.
     pub fn is_well_formed(&self) -> bool {
@@ -8678,7 +8678,7 @@ impl NssrgInformation<'_> {
 
     /// The sender rule that [`Self::is_well_formed`] checks, as `validate()` says it.
     pub(crate) const SENDER_RULE: &'static str =
-        "complete NSSRG entries, as `from_entries` writes them";
+        "1 to 16 S-NSSAIs, each with 1 to 16 NSSRG values";
     /// Returns whether a sender may send this value: complete entries with
     /// valid S-NSSAIs, whose number is allowed.
     pub fn is_well_formed(&self) -> bool {
@@ -8982,7 +8982,7 @@ impl OperatorDefinedAccessCategoryDefinitions<'_> {
 
     /// The sender rule that [`Self::is_well_formed`] checks, as `validate()` says it.
     pub(crate) const SENDER_RULE: &'static str =
-        "complete definitions, as `from_definitions` writes them";
+        "complete definitions with valid criteria";
     /// Returns whether a sender may send this value.
     pub fn is_well_formed(&self) -> bool {
         self.try_definitions().is_some_and(|definitions| {
@@ -9033,7 +9033,7 @@ impl LadnIndication<'_> {
     }
 
     /// The sender rule that [`Self::is_well_formed`] checks, as `validate()` says it.
-    pub(crate) const SENDER_RULE: &'static str = "complete DNNs, as `from_dnn_values` writes them";
+    pub(crate) const SENDER_RULE: &'static str = "at most 8 complete DNNs";
     /// Returns whether a sender may send this value: complete entries with
     /// valid DNNs, whose number is allowed.
     pub fn is_well_formed(&self) -> bool {
@@ -9122,7 +9122,7 @@ impl LadnInformation<'_> {
 
     /// The sender rule that [`Self::is_well_formed`] checks, as `validate()` says it.
     pub(crate) const SENDER_RULE: &'static str =
-        "nothing, or complete LADNs, as `from_entries` writes them";
+        "nothing, or 1 to 8 DNNs, each with its TAI list";
     /// Returns whether a sender may send this value. An empty value deletes the
     /// LADN information (§9.11.3.30).
     pub fn is_well_formed(&self) -> bool {
@@ -9734,7 +9734,7 @@ impl CipheringKeyData<'_> {
 
     /// The sender rule that [`Self::is_well_formed`] checks, as `validate()` says it.
     pub(crate) const SENDER_RULE: &'static str =
-        "complete ciphering data sets, as `from_data_sets` writes them";
+        "1 to 16 complete data sets with valid times, bitmaps and TAI lists";
     /// Returns whether a sender may send this value: 1 to 16 complete data sets
     /// with valid times, bitmaps and TAI lists.
     pub fn is_well_formed(&self) -> bool {
@@ -9814,7 +9814,7 @@ impl PduSessionReactivationResultErrorCause<'_> {
 
     /// The sender rule that [`Self::is_well_formed`] checks, as `validate()` says it.
     pub(crate) const SENDER_RULE: &'static str =
-        "1 to 15 entries with defined 5GMM causes, as `from_entries_raw` writes them";
+        "1 to 15 different PDU session identities, each with a defined 5GMM cause";
     /// Returns whether a sender may send this value: different identities, and
     /// known causes.
     pub fn is_well_formed(&self) -> bool {
@@ -11805,7 +11805,7 @@ impl N3Qai<'_> {
                     return Err(at(ValueError::repeated("parameter-identifier", identifier)));
                 }
                 if !parameter.sender_is_valid() {
-                    let rule = "contents that `N3QaiParameter::from_value` builds";
+                    let rule = "contents that the type of the parameter allows";
                     return Err(at(ValueError::combination("parameters", rule)));
                 }
                 seen.push(identifier);
@@ -11818,7 +11818,7 @@ impl N3Qai<'_> {
     }
 
     /// The sender rule that [`Self::is_well_formed`] checks, as `validate()` says it.
-    pub(crate) const SENDER_RULE: &'static str = "complete entries, as `from_entries` writes them";
+    pub(crate) const SENDER_RULE: &'static str = "complete entries, each with QFIs and different parameters";
     /// Returns whether a sender may send this value.
     pub fn is_well_formed(&self) -> bool {
         self.try_entries().is_some_and(|entries| {
@@ -13596,7 +13596,7 @@ impl ProtocolDescription<'_> {
 
     /// The sender rule that [`Self::is_well_formed`] checks, as `validate()` says it.
     pub(crate) const SENDER_RULE: &'static str =
-        "at least one complete entry, as `from_entries` writes them";
+        "at least one complete protocol description";
     /// Returns whether a sender may send this value.
     pub fn is_well_formed(&self) -> bool {
         let entries = self.entries();
@@ -14205,7 +14205,7 @@ impl Type6IeContainer<'_> {
     }
 
     /// The sender rule that [`Self::is_well_formed`] checks, as `validate()` says it.
-    pub(crate) const SENDER_RULE: &'static str = "complete IEs, as `from_entries` writes them";
+    pub(crate) const SENDER_RULE: &'static str = "1 to 4 different IEs with valid contents, in the order of their IEIs";
     /// Returns whether a sender may send this value: IEs that are not repeated.
     pub fn is_well_formed(&self) -> bool {
         let entries = self.entries();
@@ -14403,7 +14403,7 @@ impl SNssaiLocationValidityInformation<'_> {
     }
 
     /// The sender rule that [`Self::is_well_formed`] checks, as `validate()` says it.
-    pub(crate) const SENDER_RULE: &'static str = "complete entries, as `from_entries` writes them";
+    pub(crate) const SENDER_RULE: &'static str = "1 to 16 S-NSSAIs, each with 1 to 300 NR CGIs";
     /// Returns whether a sender may send this value.
     pub fn is_well_formed(&self) -> bool {
         let entries = self.entries();
