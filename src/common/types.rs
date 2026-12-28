@@ -49,7 +49,8 @@ nas_ie_v_fixed!(
     /// assert_eq!(rand.rand(), Some(&[0x23; 16]));
     /// assert_eq!(rand.to_string(), "23".repeat(16));
     /// ```
-    AuthenticationParameterRand, 16
+    AuthenticationParameterRand,
+    16
 );
 nas_ie_lv!(
     /// Daylight saving time (TS 24.008 §10.5.3.12; TS 24.501 §9.11.3.19, TS 24.301 §9.9.3.6).
@@ -70,7 +71,8 @@ nas_ie_lve!(
     /// Extended protocol configuration options (TS 24.008 §10.5.6.3A;
     /// TS 24.501 §9.11.4.6, TS 24.301 §9.9.4.26).
     /// LV-E format.
-    ExtendedProtocolConfigurationOptions, secret
+    ExtendedProtocolConfigurationOptions,
+    secret
 );
 nas_ie_v!(
     /// GPRS timer (TS 24.008 §10.5.7.3; TS 24.501 §9.11.2.3, TS 24.301 §9.9.3.16).
@@ -122,7 +124,8 @@ nas_ie_v!(
 nas_ie_v_fixed!(
     /// Time zone and time (TS 24.008 §10.5.3.9; TS 24.501 §9.11.3.53, TS 24.301 §9.9.3.30).
     /// V format (7 octets: Y/M/D/H/M/S/TZ).
-    TimeZoneAndTime, 7
+    TimeZoneAndTime,
+    7
 );
 crate::common::ts24008::gprs_timer_ie!(GprsTimer, false);
 
@@ -157,7 +160,8 @@ nas_ie_lv!(
     ///     "AuthenticationResponseParameter { value: hidden (16 octets) }"
     /// );
     /// ```
-    AuthenticationResponseParameter, secret
+    AuthenticationResponseParameter,
+    secret
 );
 /// A key by its length alone: `hidden (16 octets)`.
 impl core::fmt::Display for AuthenticationResponseParameter<'_> {

@@ -158,7 +158,8 @@ nas_ie_v_u16!(
 nas_ie_v_fixed!(
     /// Maximum number of supported packet filters (TS 24.501 §9.11.4.9). V
     /// format (2 octets).
-    MaximumNumberOfSupportedPacketFilters, 2
+    MaximumNumberOfSupportedPacketFilters,
+    2
 );
 
 // ── LV format (variable-length) ──────────────────────────────────────────────
@@ -214,7 +215,8 @@ nas_ie_lve!(
 );
 nas_ie_lve!(
     /// Payload Container (TS 24.501 §9.11.3.39). LV-E format.
-    PayloadContainer, secret
+    PayloadContainer,
+    secret
 );
 nas_ie_lve!(
     /// QoS Rules (TS 24.501 §9.11.4.13). LV-E format.
@@ -315,7 +317,8 @@ nas_ie_v!(
 
 nas_ie_v_fixed!(
     /// 5GS Tracking Area Identity (TS 24.501 §9.11.3.8). V format (6 octets: PLMN + TAC).
-    TrackingAreaIdentity, 6
+    TrackingAreaIdentity,
+    6
 );
 
 // ── LV format (variable-length) ──────────────────────────────────────────────
@@ -535,7 +538,8 @@ nas_ie_lve!(
     /// Ciphering key data (TS 24.501 §9.11.3.18C). LV-E format.
     ///
     /// It contains keys: `Debug` prints only the length.
-    CipheringKeyData, secret
+    CipheringKeyData,
+    secret
 );
 /// A key by its length alone: `hidden (16 octets)`.
 impl core::fmt::Display for CipheringKeyData<'_> {
@@ -548,11 +552,13 @@ nas_ie_lve!(
     ///
     /// `Debug` prints the header of the EAP packet and its length. It hides the
     /// attributes, which can contain RES or a key.
-    EapMessage, own_debug
+    EapMessage,
+    own_debug
 );
 nas_ie_lve!(
     /// EPS NAS Message Container (TS 24.501 §9.11.3.24). LV-E format.
-    EpsNasMessageContainer, secret
+    EpsNasMessageContainer,
+    secret
 );
 nas_ie_lve!(
     /// Extended CAG Information List (TS 24.501 §9.11.3.86). LV-E format.
@@ -572,7 +578,8 @@ nas_ie_lve!(
 );
 nas_ie_lve!(
     /// NAS Message Container (TS 24.501 §9.11.3.33). LV-E format.
-    MessageContainer, secret
+    MessageContainer,
+    secret
 );
 nas_ie_lve!(
     /// NSAG Information (TS 24.501 §9.11.3.87). LV-E format.
@@ -602,7 +609,8 @@ nas_ie_lve!(
     /// Received MBS container (TS 24.501 §9.11.4.31). LV-E format.
     ///
     /// It contains keys: `Debug` prints only the length.
-    ReceivedMbsContainer, secret
+    ReceivedMbsContainer,
+    secret
 );
 /// A key by its length alone: `hidden (16 octets)`.
 impl core::fmt::Display for ReceivedMbsContainer<'_> {
@@ -616,7 +624,8 @@ nas_ie_lve!(
 );
 nas_ie_lve!(
     /// Service-level-AA Container (TS 24.501 §9.11.2.10). LV-E format.
-    ServiceLevelAaContainer, secret
+    ServiceLevelAaContainer,
+    secret
 );
 nas_ie_lve!(
     /// SOR Transparent Container (TS 24.501 §9.11.3.51). LV-E format.
@@ -645,7 +654,8 @@ nas_ie_lv!(
     /// AUN3 device security key (TS 24.501 §9.11.3.107). LV format.
     ///
     /// `Debug` and `Display` print only the length.
-    Aun3DeviceSecurityKey, secret
+    Aun3DeviceSecurityKey,
+    secret
 );
 /// A key by its length alone: `hidden (16 octets)`.
 impl core::fmt::Display for Aun3DeviceSecurityKey<'_> {
@@ -705,7 +715,8 @@ nas_ie_lve!(
     /// Relay key response parameters (TS 24.501 §9.11.3.90). LV-E format.
     ///
     /// They contain K_NR_ProSe: `Debug` prints only the length.
-    RelayKeyResponseParameters, secret
+    RelayKeyResponseParameters,
+    secret
 );
 /// A key by its length alone: `hidden (16 octets)`.
 impl core::fmt::Display for RelayKeyResponseParameters<'_> {

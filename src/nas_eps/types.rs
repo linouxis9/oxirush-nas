@@ -92,7 +92,8 @@ nas_ie_lve!(
     /// Ciphering key data (TS 24.301 §9.9.3.56). LV-E format.
     ///
     /// It contains keys: `Debug` prints only the length.
-    CipheringKeyData, secret
+    CipheringKeyData,
+    secret
 );
 /// A key by its length alone: `hidden (16 octets)`.
 impl core::fmt::Display for CipheringKeyData<'_> {
@@ -138,7 +139,8 @@ nas_ie_v!(
 );
 nas_ie_v_fixed!(
     /// DRX parameter (TS 24.301 §9.9.3.8). V format.
-    DrxParameter, 2
+    DrxParameter,
+    2
 );
 nas_ie_lv!(
     /// NB-S1 DRX parameter (TS 24.301 §9.9.3.63). LV format.
@@ -190,7 +192,8 @@ nas_ie_v!(
 );
 nas_ie_lve!(
     /// ESM message container (TS 24.301 §9.9.3.15). LV-E format.
-    EsmMessageContainer, secret
+    EsmMessageContainer,
+    secret
 );
 nas_ie_lv!(
     /// Extended APN aggregate maximum bit rate (TS 24.301 §9.9.4.29). LV format.
@@ -242,7 +245,8 @@ nas_ie_v!(
 );
 nas_ie_v_fixed!(
     /// Tracking area identity (TS 24.301 §9.9.3.32). V format.
-    TrackingAreaIdentity, 5
+    TrackingAreaIdentity,
+    5
 );
 nas_ie_lv!(
     /// LCS client identity (TS 24.301 §9.9.3.41). LV format.
@@ -258,7 +262,8 @@ nas_ie_v!(
 );
 nas_ie_v_fixed!(
     /// Location area identification (TS 24.301 §9.9.2.2). V format.
-    LocationAreaIdentification, 5
+    LocationAreaIdentification,
+    5
 );
 nas_ie_lv!(
     /// NAS message container (TS 24.301 §9.9.3.22). LV format.
@@ -318,7 +323,8 @@ nas_ie_v!(
 );
 nas_ie_v_fixed!(
     /// Nonce (TS 24.301 §9.9.3.25). V format.
-    Nonce, 4
+    Nonce,
+    4
 );
 nas_ie_lv!(
     /// Notification indicator (TS 24.301 §9.9.4.7A). LV format.
@@ -330,7 +336,8 @@ nas_ie_v!(
 );
 nas_ie_v_fixed!(
     /// P-TMSI signature (TS 24.301 §9.9.3.26). V format.
-    PTmsiSignature, 3
+    PTmsiSignature,
+    3
 );
 nas_ie_lv!(
     /// Packet flow Identifier (TS 24.301 §9.9.4.8). LV format.
@@ -358,7 +365,8 @@ nas_ie_lv!(
 );
 nas_ie_lv!(
     /// Protocol configuration options (TS 24.301 §9.9.4.11). LV format.
-    ProtocolConfigurationOptions, secret
+    ProtocolConfigurationOptions,
+    secret
 );
 nas_ie_v!(
     /// Radio priority (TS 24.301 §9.9.4.13). Half octet.
@@ -374,7 +382,8 @@ nas_ie_lve!(
 );
 nas_ie_lve!(
     /// Replayed NAS message container (TS 24.301 §9.9.3.51). LV-E format.
-    ReplayedNasMessageContainer, secret
+    ReplayedNasMessageContainer,
+    secret
 );
 nas_ie_lv!(
     /// UE security capability (TS 24.301 §9.9.3.36). LV format.
