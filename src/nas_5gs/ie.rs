@@ -5083,38 +5083,6 @@ fn parse_qos_packet_filter_components(data: &[u8]) -> Option<Vec<QosPacketFilter
     Some(components)
 }
 
-fn qos_packet_filter_component_len(component: &QosPacketFilterComponent) -> Option<usize> {
-    Some(match component {
-        QosPacketFilterComponent::MatchAll => 1,
-        QosPacketFilterComponent::Ipv4RemoteAddress { .. }
-        | QosPacketFilterComponent::Ipv4LocalAddress { .. } => 1 + 8,
-        QosPacketFilterComponent::Ipv6RemoteAddressPrefix { .. }
-        | QosPacketFilterComponent::Ipv6LocalAddressPrefix { .. } => 1 + 17,
-        QosPacketFilterComponent::ProtocolIdentifierOrNextHeader(_) => 1 + 1,
-        QosPacketFilterComponent::SingleLocalPort(_)
-        | QosPacketFilterComponent::SingleRemotePort(_) => 1 + 2,
-        QosPacketFilterComponent::LocalPortRange { .. }
-        | QosPacketFilterComponent::RemotePortRange { .. } => 1 + 4,
-        QosPacketFilterComponent::SecurityParameterIndex(_) => 1 + 4,
-        QosPacketFilterComponent::TypeOfServiceOrTrafficClass { .. } => 1 + 2,
-        QosPacketFilterComponent::FlowLabel(_) => 1 + 3,
-        QosPacketFilterComponent::DestinationMacAddress(_)
-        | QosPacketFilterComponent::SourceMacAddress(_) => 1 + 6,
-        QosPacketFilterComponent::CTagVid(_) | QosPacketFilterComponent::STagVid(_) => 1 + 2,
-        QosPacketFilterComponent::CTagPcpDei { .. }
-        | QosPacketFilterComponent::STagPcpDei { .. }
-        | QosPacketFilterComponent::ExtendedCTagPcpDei { .. }
-        | QosPacketFilterComponent::ExtendedSTagPcpDei { .. } => 1 + 1,
-        QosPacketFilterComponent::Ethertype(_) => 1 + 2,
-        QosPacketFilterComponent::DestinationMacAddressRange { .. }
-        | QosPacketFilterComponent::SourceMacAddressRange { .. } => 1 + 12,
-        QosPacketFilterComponent::SrtpMultiplexedMediaIdentificationInformation { entries } => {
-            1 + encode_qos_srtp_entries(entries)?.len()
-        }
-        QosPacketFilterComponent::Unknown { contents, .. } => 1 + contents.len(),
-    })
-}
-
 /// The bits 2 to 4 of a PCP and DEI component. `None` if the PCP has more
 /// than three bits.
 fn pcp_bits(pcp: u8) -> Option<u8> {
@@ -5509,17 +5477,16 @@ impl QosRules<'_> {
                     } => {
                         let widths = "values with the widths of TS 24.501 Table 9.11.4.13.1";
                         let refused = || at(ValueError::combination("components", widths));
-                        let pf_len = components.iter().try_fold(0usize, |len, component| {
-                            len.checked_add(qos_packet_filter_component_len(component)?)
-                        });
-                        let pf_len = pf_len.ok_or_else(refused)?;
-                        sized("components", "octets", pf_len, 0, 255).map_err(at)?;
                         body.push(((u8::from(*direction)) << 4) | (identifier & 0x0F));
-                        body.push(pf_len as u8);
+                        body.push(0);
+                        let start = body.len();
                         for component in components {
                             encode_qos_packet_filter_component(&mut body, component)
                                 .ok_or_else(refused)?;
                         }
+                        let length = body.len() - start;
+                        sized("components", "octets", length, 0, 255).map_err(at)?;
+                        body[start - 1] = length as u8;
                     }
                 }
             }
@@ -13105,12 +13072,6 @@ fn encode_qos_match_packet_filters(packet_filters: &[QosPacketFilter]) -> Option
             return None;
         };
         let mut contents = Vec::new();
-        let contents_len = components.iter().try_fold(0usize, |total, component| {
-            Some(total + qos_packet_filter_component_len(component)?)
-        })?;
-        if contents_len > u8::MAX as usize {
-            return None;
-        }
         for component in components {
             encode_qos_packet_filter_component(&mut contents, component)?;
         }
@@ -13956,47 +13917,18 @@ impl ExtendedLadnInformation<'_> {
     }
     /// Returns the entries before the first malformed one.
     pub fn entries(&self) -> Vec<ExtendedLadnInformationEntry> {
-        let data = &self.value;
         let mut out = Vec::new();
         let mut pos = 0;
-        while pos < data.len() {
-            let dnn_len = match data.get(pos) {
-                Some(length) => *length as usize,
-                None => break,
-            };
-            pos += 1;
-            if pos + dnn_len > data.len() {
+        while let (Some(dnn), Some(s_nssai), Some(tai_list)) = (
+            take_nested_lv(&self.value, &mut pos),
+            take_nested_lv(&self.value, &mut pos),
+            take_nested_lv(&self.value, &mut pos),
+        ) {
+            let Ok(s_nssai) = SNssai::from_value(s_nssai.to_vec()) else {
                 break;
-            }
-            let dnn = Dnn::new(&data[pos..pos + dnn_len]).into_owned();
-            pos += dnn_len;
-
-            let s_nssai_len = match data.get(pos) {
-                Some(length) => *length as usize,
-                None => break,
             };
-            pos += 1;
-            if pos + s_nssai_len > data.len() {
-                break;
-            }
-            let s_nssai = match SNssai::from_value(data[pos..pos + s_nssai_len].to_vec()) {
-                Ok(s_nssai) => s_nssai,
-                Err(_) => break,
-            };
-            pos += s_nssai_len;
-
-            let tai_list_len = match data.get(pos) {
-                Some(length) => *length as usize,
-                None => break,
-            };
-            pos += 1;
-            if pos + tai_list_len > data.len() {
-                break;
-            }
-            let tai_list =
-                TrackingAreaIdentityList::new(&data[pos..pos + tai_list_len]).into_owned();
-            pos += tai_list_len;
-
+            let dnn = Dnn::new(dnn).into_owned();
+            let tai_list = TrackingAreaIdentityList::new(tai_list).into_owned();
             out.push(ExtendedLadnInformationEntry {
                 dnn,
                 s_nssai,
@@ -14489,83 +14421,44 @@ impl SNssaiTimeValidityEntry {
     }
 }
 
+impl SNssaiTimeWindow {
+    /// Reads the window at `pos`. `None` if it is malformed.
+    fn read(windows: &[u8], pos: &mut usize) -> Option<Self> {
+        let window = take_nested_lv(windows, pos)?;
+        if !matches!(window.len(), 16 | 17 | 25) {
+            return None;
+        }
+        let recurrence_pattern = match window.get(16) {
+            Some(octet) => Some(SNssaiTimeWindowRecurrencePattern::named(octet & 0x0F)?),
+            None => None,
+        };
+        Some(Self {
+            start_time: copy_array(window)?,
+            stop_time: copy_array(&window[8..])?,
+            recurrence_pattern,
+            recurrence_end_time: window.get(17..).and_then(copy_array),
+        })
+    }
+}
+
 impl SNssaiTimeValidityInformation<'_> {
     /// Returns the entries before the first malformed one.
     pub fn entries(&self) -> Vec<SNssaiTimeValidityEntry> {
-        let data = &self.value;
         let mut out = Vec::new();
         let mut pos = 0;
-        while pos + 2 <= data.len() {
-            let entry_len = data[pos] as usize;
-            pos += 1;
-            if entry_len == 0 || pos + entry_len > data.len() {
+        while let Some(entry) = take_nested_lv(&self.value, &mut pos) {
+            let mut at = 0;
+            let (Some(s_nssai), Some(windows)) = (
+                take_nested_lv(entry, &mut at),
+                take_nested_lv(entry, &mut at),
+            ) else {
                 break;
-            }
-            let entry_end = pos + entry_len;
-            let s_nssai_len = data[pos] as usize;
-            pos += 1;
-            if pos + s_nssai_len > entry_end {
-                break;
-            }
-            let s_nssai = SNssai::new(&data[pos..pos + s_nssai_len]).into_owned();
-            pos += s_nssai_len;
-            let time_info_len = match data.get(pos) {
-                Some(length) => *length as usize,
-                None => break,
             };
-            pos += 1;
-            if pos + time_info_len > entry_end {
-                break;
-            }
-            let time_info_end = pos + time_info_len;
-            let mut time_windows = Vec::new();
-            while pos < time_info_end {
-                let time_window_len = match data.get(pos) {
-                    Some(length) => *length as usize,
-                    None => break,
-                };
-                pos += 1;
-                if !matches!(time_window_len, 16 | 17 | 25) || pos + time_window_len > time_info_end
-                {
-                    break;
-                }
-                let time_window_end = pos + time_window_len;
-                let (Some(start_time), Some(stop_time)) = (
-                    copy_array::<8>(&data[pos..]),
-                    data.get(pos + 8..).and_then(copy_array::<8>),
-                ) else {
-                    break;
-                };
-                pos += 16;
-
-                let recurrence_pattern = if time_window_len >= 17 {
-                    let pattern = SNssaiTimeWindowRecurrencePattern::named(data[pos] & 0x0F);
-                    pos += 1;
-                    match pattern {
-                        Some(pattern) => Some(pattern),
-                        None => break,
-                    }
-                } else {
-                    None
-                };
-
-                let recurrence_end_time = match time_window_len {
-                    25 => copy_array::<8>(&data[pos..]),
-                    _ => None,
-                };
-
-                time_windows.push(SNssaiTimeWindow {
-                    start_time,
-                    stop_time,
-                    recurrence_pattern,
-                    recurrence_end_time,
-                });
-                pos = time_window_end;
-            }
-            pos = entry_end;
+            let mut at = 0;
+            let windows = core::iter::from_fn(|| SNssaiTimeWindow::read(windows, &mut at));
             out.push(SNssaiTimeValidityEntry {
-                s_nssai,
-                time_windows,
+                s_nssai: SNssai::new(s_nssai).into_owned(),
+                time_windows: windows.collect(),
             });
         }
         out
