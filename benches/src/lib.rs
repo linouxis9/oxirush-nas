@@ -171,17 +171,6 @@ fn fixture(name: &str) -> Vec<u8> {
         .unwrap()
 }
 
-/// The octets of the 5GS messages of an input, by its name: what `measure` times.
-pub fn octets_5gs(name: &str) -> Vec<Vec<u8>> {
-    let input = inputs().into_iter().find(|input| input.name == name);
-    match input.map(|input| input.messages) {
-        Some(Messages::FiveGs(messages)) => {
-            messages.into_iter().map(|(octets, _)| octets).collect()
-        }
-        _ => panic!("no 5GS input {name}"),
-    }
-}
-
 /// Octets written in hexadecimal, with spaces between the IEs.
 fn octets(hexadecimal: &str) -> Vec<u8> {
     hex::decode(hexadecimal.replace(' ', "")).unwrap()
@@ -558,6 +547,11 @@ impl Input {
                         done(decode_5gs(octets(at)).into_owned())
                     }),
                     operation("encode", count, move |at| done(encode_5gs(message(at)))),
+                    operation("encode-into", count, move |at| {
+                        let mut out = Vec::with_capacity(octets(at).len());
+                        message(at).encode_into(&mut out).unwrap();
+                        done(out)
+                    }),
                     operation("validate", count, move |at| done(message(at).validate())),
                     operation("display", count, move |at| done(message(at).to_string())),
                     operation("clone", count, move |at| done(message(at).clone())),
@@ -594,6 +588,11 @@ impl Input {
                         done(decode_eps(octets(at), messages[at].1).into_owned())
                     }),
                     operation("encode", count, move |at| done(encode_eps(message(at)))),
+                    operation("encode-into", count, move |at| {
+                        let mut out = Vec::with_capacity(octets(at).len());
+                        message(at).encode_into(&mut out).unwrap();
+                        done(out)
+                    }),
                     operation("validate", count, move |at| done(message(at).validate())),
                     operation("display", count, move |at| done(message(at).to_string())),
                     operation("clone", count, move |at| done(message(at).clone())),

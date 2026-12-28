@@ -23,13 +23,6 @@ cargo bench --bench codec -- 5gs-eap
 `delete-t3346-encode` removes a repeated timer and encodes the result, preserving an
 unrelated IE. Path parsing and cloning take place before timing.
 
-`measure` runs one operation on one input, to compare two builds in turns:
-
-```sh
-cargo build --release
-taskset -c 1 target/release/measure decode registration-request 1000000
-```
-
 ## Compared with other implementations
 
 Version 0.8 of this crate, commit 626037a, on 2026-11-15:
