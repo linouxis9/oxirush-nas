@@ -260,7 +260,7 @@ impl fmt::Display for Error {
                 if *octets == 1 { "" } else { "s" }
             ),
             Self::NasCountExhausted => {
-                f.write_str("no NAS COUNT is left for these keys in this direction")
+                f.write_str("no NAS COUNT that is certainly unused is left for these keys")
             }
             Self::AuthenticMessageRefused { error, .. } => {
                 write!(f, "the message is authentic, but it is refused: {error}")

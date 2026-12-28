@@ -484,9 +484,9 @@ impl SecurityContext {
     /// COUNTs come from another program, add one to that of the receiving
     /// direction.
     ///
-    /// Restore the algorithms in use when you saved the COUNTs. With EIA0,
-    /// saved COUNTs cannot show whether a counter wrapped. The restored
-    /// context permits only EIA0 until the UE authenticates again.
+    /// Give the algorithms in use when you saved the COUNTs. If the context ever
+    /// used EIA0, its COUNTs may have wrapped: use EIA0 here, or get a new KASME
+    /// from an authentication.
     ///
     /// # Errors
     ///

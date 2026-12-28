@@ -203,7 +203,7 @@ fn an_error_is_four_words() {
     let exhausted = Error::NasCountExhausted;
     assert_eq!(
         exhausted.to_string(),
-        "no NAS COUNT is left for these keys in this direction"
+        "no NAS COUNT that is certainly unused is left for these keys"
     );
     let refused = Error::AuthenticMessageRefused {
         error: Box::new(Error::UnknownMessageType(0xff)),

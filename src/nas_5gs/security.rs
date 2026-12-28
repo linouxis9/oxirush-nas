@@ -513,9 +513,9 @@ impl SecurityContext {
     /// COUNTs come from another program, add one to those of the receiving
     /// direction.
     ///
-    /// Restore the algorithms in use when you saved the COUNTs. With NIA0,
-    /// saved COUNTs cannot show whether a counter wrapped. The restored
-    /// context permits only NIA0 until the UE authenticates again.
+    /// Give the algorithms in use when you saved the COUNTs. If the context ever
+    /// used NIA0, its COUNTs may have wrapped: use NIA0 here, or get a new KAMF
+    /// from an authentication.
     ///
     /// # Errors
     ///
@@ -1082,7 +1082,7 @@ impl SecurityContext {
     /// ```
     ///
     /// If the KAMF was used before, the UE creates the context with
-    /// [`Self::restore_from_kamf`] and its COUNTs.
+    /// [`Self::restore_from_kamf`] and its COUNTs. After NIA0, it needs a new KAMF.
     ///
     /// A replay and a forged message are refused:
     ///
