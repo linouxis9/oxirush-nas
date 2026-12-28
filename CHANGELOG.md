@@ -15,7 +15,8 @@ A decoded message now borrows the received octets, so decoding copies less. See
   were enough in 0.5.0 and 28 kilobytes in 0.8.0, on a thread with a stack of 2 MiB. The sender
   needs no keys. Upgrade if you log received messages.
 - `Debug` (0.1.1 to 0.8.0) and `Display` (0.6.0 to 0.8.0) printed the PAP password in the
-  protocol configuration options. They now print the length: `hidden (13 octets)`. If you
+  protocol configuration options. They now print the length of a unit that can have a
+  password: `0xc023: hidden (9 octets)`. If you
   logged messages with one of these versions, look for passwords in the log.
 - `Debug` also prints only the length of octets that can be a whole message, such as
   `Message::Opaque`, `Verified::plain` and a payload container. It does the same for the
@@ -30,6 +31,7 @@ A decoded message now borrows the received octets, so decoding copies less. See
 - EPS `Message::from_tree_with_direction` selects one form of DETACH REQUEST
   and reports only the errors in that direction.
 
+- `Message::encode_into()` encodes at the end of a buffer.
 - `Message::ignored_ies()` pairs each skipped IE with its reason in wire order.
 
 - `OwnedMessage::decode_owned()` and `decode_owned_with()`: decode a message to keep.
@@ -61,15 +63,29 @@ A decoded message now borrows the received octets, so decoding copies less. See
 
 ### Changed
 
-- Tree operations return `Error::Tree` with the error kind, member, path and reason.
-  `TreeErrorKind` also distinguishes an expected object, list or variant.
-
+- **Breaking:** `Error::Tree` holds a `tree::Error`, with `kind()`, `at()`, `member()` and
+  `reason()`. The path functions return the same type.
+- **Breaking:** `check()` replaces `validate()`. It is a method of `Message` and of each
+  message, and needs no `use oxirush_nas::Validate`.
+- **Breaking:** `answer_to()` returns an `Answer`: `NoError`, `Ignore` or `Send(message)`. It
+  returned `None` for the first two. Write `.into_message()` for the message alone.
+- **Breaking:** a constructor that takes a code of fewer than 8 bits returns a `Result`, such as
+  `RegistrationType::from_registration_type`, `ServiceType::from_service_type` and
+  `PduSessionType::from_session_type`. It returns a `ValueError` for a code that is too large.
+  It cut such a code, or wrote it into the next field.
+- **Breaking:** `Direction` is the type of oxirush-utils. A value needs no conversion for
+  oxirush-security.
+- **Breaking:** an EPS packet filter has the names of a 5GS one:
+  `ProtocolIdentifierOrNextHeader` and `TypeOfServiceOrTrafficClass`. A flow label of a QoS
+  rule is a `u32`.
+- **Breaking:** a path with `/value` after an IE has the error of an unknown name. Write
+  `/nas/5g-guti/guti/tmsi`.
 - **Breaking:** messages, and IEs that hold octets, have a lifetime: `Message<'a>`,
   `RegistrationRequest<'a>`, `Dnn<'a>`. Use the `Owned` alias in your own structs.
 - **Breaking:** `X::new(&slice)` and `Octets::from(&slice)` borrow the slice. They copied it
   before. Write `X::new(slice.to_vec())` to copy.
-- **Breaking:** `unprotect()` returns a `Verified<OwnedMessage>`, and `answer_to()` and
-  `answer_to_refused()` an `Option<OwnedMessage>`.
+- **Breaking:** `unprotect()` returns a `Verified<OwnedMessage>`, and `answer_to_refused()`
+  an `Option<OwnedMessage>`.
 - **Breaking:** `Message::Opaque` and the fields of `EmmTransport` hold `Octets`, not a
   `Vec<u8>`. Write `vec.into()`, and `octets.into_vec()` for the other way.
 - **Breaking:** `Octets` is the type of oxirush-utils 0.6. `Octets::new()` is now
@@ -113,20 +129,23 @@ A decoded message now borrows the received octets, so decoding copies less. See
   `ignored: [0x5f repeated, 0x04 unknown]`.
 - `Display` of a payload container shows only a 5GSM message. A NAS message container inside
   another container shows its length.
-- `decode()`, `encode()`, `validate()` and `from_tree()` run fewer instructions:
+- `decode()`, `encode()` and `from_tree()` run fewer instructions:
   [figures](benches/README.md#instructions).
-- `decode()`, `encode()` and `protect()` allocate once for most messages, and `validate()`
-  allocates nothing for most valid ones.
+- `decode()`, `encode()` and `protect()` allocate once for most messages.
 
 ### Fixed
 
-- A DL NAS TRANSPORT returning an unforwarded uplink 5GSM message with cause
-  #90 may repeat its unassigned or reserved PDU session ID.
+- A DL NAS TRANSPORT with cause #90 returns an uplink payload that was not forwarded. Its
+  payload can have any PDU session identity, and any octets.
+- `answer_to_refused()` read an octet of the MAC as a message type, for a protected 5G
+  message inside another.
+- `unprotect()` said that a SERVICE REQUEST of 4 octets was too short. It names
+  `unprotect_service_request()`.
 
 - `select_at()` handles EPS SERVICE REQUEST and EMM TRANSPORT. Selecting a top-level
   IE's octets no longer builds the tree of its value or converts the result twice.
 
-- `validate()` checks the EAP packet shape and the codes allowed in its NAS message.
+- `check()` checks the EAP packet shape and the codes allowed in its NAS message.
   Malformed packets remain available as octets for inspection.
 
 - `answer_to()` reports cause #100 for a reserved conditional PDU session ID in
@@ -138,12 +157,12 @@ A decoded message now borrows the received octets, so decoding copies less. See
 - APN and DNN builders and sender checks reject reserved network identifiers and
   enforce their 63-octet encoded limit. Decoding still accepts complete labels.
 
-- `validate()` checks the PTI of 5GSM authentication, replies to UE requests,
+- `check()` checks the PTI of 5GSM authentication, replies to UE requests,
   remote UE reports and EPS default bearer activation.
 
 - A repeated IE stays ignored after a tree or JSON round trip. Deleting a timer also
   removes repetitions that would otherwise become effective.
-- `validate()` reports known IEIs appended through `unknown_ies`. A tree rejects raw
+- `check()` reports known IEIs appended through `unknown_ies`. A tree rejects raw
   entries that would set a named field or change the IE boundaries.
 
 - Tree edits no longer reuse the MAC after changing the sequence number or any protected
@@ -161,8 +180,8 @@ A decoded message now borrows the received octets, so decoding copies less. See
 - `answer_to_refused()` gave no answer to a protected message of the other direction.
 - `rules()` of the QoS rules returned rules that a UE refuses, such as a new rule without a
   precedence. It now returns the rules that `parse_rules()` accepts.
-- `validate()` accepted a PDU session identity of 0 or above 15 in a NAS TRANSPORT.
-- `validate()` accepted the forbidden TAIs of a REGISTRATION REJECT under the IEI 3B of an
+- `check()` accepted a PDU session identity of 0 or above 15 in a NAS TRANSPORT.
+- `check()` accepted the forbidden TAIs of a REGISTRATION REJECT under the IEI 3B of an
   earlier version of the specification.
 - With a replay window, `unprotect()` could accept a message again. This needed a context that
   used NIA0 or EIA0 for a time, and then took its earlier algorithms again.
@@ -188,6 +207,9 @@ A decoded message now borrows the received octets, so decoding copies less. See
 | `X::new(&slice)`, kept after `slice` | `X::new(slice.to_vec())` |
 | `Message::Opaque(vec)`, `data_container: Some(vec)` | `Message::Opaque(vec.into())`, `data_container: Some(vec.into())` |
 | `Octets::new()` | `Octets::EMPTY` |
+| `message.validate()` | `message.check()` |
+| `Message::answer_to(..)` | `Message::answer_to(..).into_message()` |
+| `RegistrationType::from_registration_type(..)` | `RegistrationType::from_registration_type(..)?` |
 | `tree["tft"]["parameters"][0]["contents"]`, `"01"` | `tree["tft"]["parameters"][0]["packet-filter-identifiers"]`, `[1]` |
 | `context.unprotect_raw(&octets, ..)?.plain` | `context.unprotect_raw(&octets, ..)?.message` |
 | `DetachType::from_ue_detach_kind(..)`, `DetachType::from_network_detach_kind(..)` | `UeDetachType::from_ue_detach_kind(..)`, `NetworkDetachType::from_network_detach_kind(..)` |

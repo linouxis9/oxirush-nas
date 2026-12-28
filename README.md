@@ -52,7 +52,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 - The codec covers TS 24.501 and TS 24.301 Release 19, with [two exceptions](#limits).
 - Decoding borrows the input buffer and copies skipped IEs. See
   [how to reuse the buffer](#receive-messages-into-one-buffer).
-- `check()` checks sender rules. `answer_to()` returns a candidate reply to a faulty message.
+- `check()` checks a message against the rules for its sender. `answer_to()` says what a
+  receiver does with a faulty message: ignore it, or send an answer.
 - The `security` feature adds integrity protection, ciphering, counters and replay protection.
 - The `tree` feature lets you inspect and edit messages by JSON path.
 - `no_std` with an allocator, and no `unsafe`.
@@ -76,21 +77,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 ## Installation
 
-Version 0.9 is in development. These two public Git revisions work together.
-
 ```toml
 [dependencies]
-oxirush-nas = { git = "https://github.com/linouxis9/oxirush-nas", rev = "b07b3e6f01d6b3f4fddf19a790f7e2b7399c4b53", features = ["security", "tree"] }
-# The registration example also uses oxirush-security directly.
-oxirush-security = { git = "https://github.com/linouxis9/oxirush-security", rev = "10b1b276af88b826e1a52ded2c43a43c624a9489" }
+oxirush-nas = { version = "0.9", features = ["security", "tree"] }
+# For the registration example, which uses oxirush-security directly
+oxirush-security = "0.6"
 hex = "0.4"
 ```
 
-For a decoder alone, keep just the `oxirush-nas` dependency and omit its
-`features` list. Run `cargo test --all-features --doc` in the checkout
-containing this README to exercise every example. The Git revision above
-predates `ignored_ies()` and `TreeError`. For matching local documentation,
-run `cargo doc --all-features --no-deps --open`.
+For a decoder alone, omit the `features` list.
 
 | Feature | Adds | Needs |
 |---------|------|-------|
@@ -121,9 +116,8 @@ fn main() -> Result<(), oxirush_nas::identity::Error> {
 ```
 
 With `tree`, use `oxirush_nas::tree::Value` and `oxirush_nas::paths`.
-If you also depend directly on `oxirush-utils`, copy its `git` and `rev`
-from this crate's `Cargo.toml`. Omitting `rev` can create a second copy with
-distinct Rust types even at the same commit. Check with `cargo tree -d`.
+If you also depend on `oxirush-utils`, take the version that this crate takes:
+the types of two versions do not mix. `cargo tree -d` lists a crate that is there twice.
 
 ## Which function to use
 
@@ -143,9 +137,12 @@ The modules `nas_5gs` and `nas_eps` have the same shape. The names follow the sy
 | The same, inside the received buffer | `SecurityContext::unprotect_in_place` |
 | Build a 5GMM or 5GSM message | `Message::new_5gmm`, `Message::new_5gsm` |
 | Build an EMM or ESM message | `Message::new_emm`, `Message::new_esm` |
+| Check a message before you send it | `Message::check` |
 | Send a message | `Message::encode`, `SecurityContext::protect` |
+| Encode into a buffer that you use again | `Message::encode_into` |
+| Answer a faulty message | `Message::answer_to` |
 
-For a 4G attach, see [`nas_eps`](https://github.com/linouxis9/oxirush-nas/blob/b07b3e6f01d6b3f4fddf19a790f7e2b7399c4b53/src/nas_eps/mod.rs).
+For a 4G attach, see [`nas_eps`](https://docs.rs/oxirush-nas/latest/oxirush_nas/nas_eps/index.html).
 
 ## Register a UE
 
@@ -446,11 +443,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 }
 ```
 
-### Inspect ignored IEs and tree errors in this checkout
+### Read the ignored IEs
 
-The following example uses the checkout containing this README and the
-`tree` feature. Read the ignored IE and its reason from `ignored_ies()`.
-For a rejected tree, `Error::Tree` gives the kind, path and member.
+`ignored_ies()` gives each IE that the decoder skipped, with its reason. With the
+`tree` feature, the error of a refused tree gives its kind, place and member.
 
 ```rust
 use oxirush_nas::{Error, IgnoredIeReason, nas_5gs::Message, tree};
@@ -664,13 +660,14 @@ as tests. The folder [`examples/`](examples) has more programs, such as
 [CONTRIBUTING.md](CONTRIBUTING.md) has the other tests and the fuzz targets.
 [SECURITY.md](SECURITY.md) says how to report a vulnerability.
 
+## License
+
+Copyright 2025-2026 Valentin D'Emmanuele. Licensed under the Apache License,
+Version 2.0: see [LICENSE](LICENSE).
+
 ## Related crates
 
 - [oxirush-ngap](https://github.com/linouxis9/oxirush-ngap) carries 5G NAS between a gNB and an AMF.
 - [oxirush-s1ap](https://github.com/linouxis9/oxirush-s1ap) carries 4G NAS between an eNB and an MME.
 - [oxirush-security](https://github.com/linouxis9/oxirush-security) provides authentication and key derivation.
-
-## License
-
-Copyright 2025-2026 Valentin D'Emmanuele. Licensed under the Apache License,
-Version 2.0: see [LICENSE](LICENSE).
+- [oxirush-utils](https://github.com/linouxis9/oxirush-utils) provides the identities and the JSON trees.

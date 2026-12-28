@@ -225,8 +225,9 @@
 //! # Errors
 //!
 //! [`nas_5gs::Message::answer_to`] and [`nas_eps::Message::answer_to`] return
-//! an [`Answer`]: process the message, ignore it, or send a plain answer. Pass the receiving direction and the
-//! original result, including any decoding error. Protect the reply when required.
+//! an [`Answer`]: process the message, ignore it, or send a plain answer. Pass the
+//! direction of the message and the result of its decoding, also an error. Protect the
+//! answer when required.
 //!
 //! The answer depends on the procedure. For example, when a mandatory IE is
 //! missing, a UE answers as follows (TS 24.501 and TS 24.301 §7.5.3).

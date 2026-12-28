@@ -182,9 +182,11 @@ impl Protected {
                     if at == 0 {
                         operations.push(prepared("unprotect-in-place", count, move |at| {
                             let (mut context, protected) = (context_5gs(algorithm), &protected[at]);
-                            let (mut wire, direction) = (protected.wire.clone(), protected.direction);
+                            let (mut wire, direction) =
+                                (protected.wire.clone(), protected.direction);
                             move || {
-                                let made = context.unprotect_in_place(&mut wire, direction, THREE_GPP);
+                                let made =
+                                    context.unprotect_in_place(&mut wire, direction, THREE_GPP);
                                 black_box(made.is_ok());
                                 done(wire);
                             }
@@ -228,7 +230,8 @@ impl Protected {
                     if at == 0 {
                         operations.push(prepared("unprotect-in-place", count, move |at| {
                             let (mut context, protected) = (context_eps(algorithm), &protected[at]);
-                            let (mut wire, direction) = (protected.wire.clone(), protected.direction);
+                            let (mut wire, direction) =
+                                (protected.wire.clone(), protected.direction);
                             move || {
                                 let made = context.unprotect_in_place(&mut wire, direction);
                                 black_box(made.is_ok());
