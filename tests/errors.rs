@@ -1452,17 +1452,18 @@ fn the_5g_guti_tree_rejects_each_misspelled_member() {
             let Error::Tree(detail) = error else {
                 panic!("expected a tree diagnostic")
             };
-            let (kind, path) = if member == "tmsy" {
+            let (kind, path, named) = if member == "tmsy" {
                 (
-                    oxirush_nas::TreeErrorKind::UnknownMember,
+                    oxirush_nas::tree::ErrorKind::NoSuchMember,
                     "/nas/5g-guti/guti",
+                    Some(member),
                 )
             } else {
-                (oxirush_nas::TreeErrorKind::UnknownName, "/nas/5g-guti")
+                (oxirush_nas::tree::ErrorKind::Value, "/nas/5g-guti", None)
             };
             assert_eq!(detail.kind(), kind);
-            assert_eq!(detail.path(), path);
-            assert_eq!(detail.member(), Some(member));
+            assert_eq!(detail.at(), path);
+            assert_eq!(detail.member(), named);
         }
     }
     for path in [
@@ -1544,51 +1545,51 @@ fn parsed_paths_work_on_both_short_eps_message_forms() {
 #[cfg(feature = "tree")]
 #[test]
 fn tree_diagnostics_distinguish_fields_and_values_without_parsing_text() {
-    use oxirush_nas::{TreeErrorKind::*, paths, tree};
+    use oxirush_nas::{paths, tree, tree::ErrorKind::*};
     for (tree, kind, member, path) in [
         (
             tree!({"message-type":"5gmm-status"}),
-            MissingIe,
-            "5gmm-cause",
-            "/nas",
+            MissingMember,
+            Some("5gmm-cause"),
+            "/nas/5gmm-cause",
         ),
         (
             tree!({"message-type":"5gsm-status"}),
-            MissingHeader,
-            "pdu-session-identity",
-            "/nas",
+            MissingMember,
+            Some("pdu-session-identity"),
+            "/nas/pdu-session-identity",
         ),
         (
             tree!({"message-type":"5gmm-status", "cause":3}),
-            UnknownIe,
-            "cause",
+            NoSuchMember,
+            Some("cause"),
             "/nas",
         ),
         (
             tree!({"message-type":"5gmm-status", "5gmm-cause":3, "5GMM Cause":3}),
-            DuplicateMember,
-            "5gmm-cause",
+            Value,
+            Some("5gmm-cause"),
             "/nas",
         ),
         (
             tree!({"message-type":"5gmm-status", "5gmm-cause":"congestio"}),
-            UnknownName,
-            "congestio",
+            Value,
+            None,
             "/nas/5gmm-cause",
         ),
         (
             tree!({"message-type":"registration-accept", "5gs-registration-result":{"result":1}, "5g-guti":{"guti":{}}}),
             MissingMember,
-            "plmn",
-            "/nas/5g-guti/guti",
+            Some("plmn"),
+            "/nas/5g-guti/guti/plmn",
         ),
     ] {
         let Error::Tree(detail) = f::Message::from_tree(tree).unwrap_err() else {
             panic!("expected a tree diagnostic");
         };
         assert_eq!(detail.kind(), kind);
-        assert_eq!(detail.member(), Some(member));
-        assert_eq!(detail.path(), path);
+        assert_eq!(detail.member(), member);
+        assert_eq!(detail.at(), path);
         assert_eq!(detail.to_string(), format!("{} at {path}", detail.reason()));
     }
 
@@ -1597,7 +1598,7 @@ fn tree_diagnostics_distinguish_fields_and_values_without_parsing_text() {
     else {
         panic!("expected an EPS tree diagnostic");
     };
-    assert_eq!(detail.kind(), MissingIe);
+    assert_eq!(detail.kind(), MissingMember);
     assert_eq!(detail.member(), Some("emm-cause"));
 
     let mut invalid = tree!({"message-type":"5gmm-status"});
@@ -1605,8 +1606,8 @@ fn tree_diagnostics_distinguish_fields_and_values_without_parsing_text() {
     let Error::Tree(detail) = Error::from(error) else {
         panic!("expected a path diagnostic")
     };
-    assert_eq!(detail.kind(), Path(tree::ErrorKind::NoSuchMember));
-    assert_eq!(detail.path(), "/nas/no-such-ie");
+    assert_eq!(detail.kind(), NoSuchMember);
+    assert_eq!(detail.at(), "/nas/no-such-ie");
 }
 
 #[cfg(feature = "tree")]
@@ -1623,17 +1624,17 @@ fn structured_diagnostics_never_expose_unknown_sensitive_names() {
         panic!("expected a tree diagnostic")
     };
     assert!(detail.member().is_none());
-    assert_eq!(detail.path(), "/nas/eap-message");
+    assert_eq!(detail.at(), "/nas/eap-message");
 }
 
 #[cfg(feature = "tree")]
 #[test]
 fn the_expected_shape_is_part_of_a_tree_diagnostic() {
-    use oxirush_nas::{TreeErrorKind, tree};
+    use oxirush_nas::{tree, tree::ErrorKind};
     for (field, kind) in [
-        ("5gs-registration-result", TreeErrorKind::ExpectedObject),
-        ("allowed-nssai", TreeErrorKind::ExpectedList),
-        ("5g-guti", TreeErrorKind::ExpectedVariant),
+        ("5gs-registration-result", ErrorKind::Value),
+        ("allowed-nssai", ErrorKind::NotAList),
+        ("5g-guti", ErrorKind::Value),
     ] {
         let mut tree =
             tree!({"message-type":"registration-accept", "5gs-registration-result":{"result":1}});
@@ -1642,14 +1643,14 @@ fn the_expected_shape_is_part_of_a_tree_diagnostic() {
             panic!("expected a tree diagnostic")
         };
         assert_eq!(error.kind(), kind, "{field}: {error}");
-        assert_eq!(error.path(), format!("/nas/{field}"));
+        assert_eq!(error.at(), format!("/nas/{field}"));
     }
 }
 
 #[cfg(feature = "tree")]
 #[test]
 fn the_direction_selects_the_eps_detach_request_and_its_diagnostic() {
-    use oxirush_nas::{Direction::*, TreeErrorKind, tree};
+    use oxirush_nas::{Direction::*, tree, tree::ErrorKind};
     for (wire, own, other) in [
         ("074511082980391032547698", Uplink, Downlink),
         ("074501", Downlink, Uplink),
@@ -1672,7 +1673,7 @@ fn the_direction_selects_the_eps_detach_request_and_its_diagnostic() {
     assert!(
         matches!(
             error.kind(),
-            TreeErrorKind::UnknownMember | TreeErrorKind::MissingIe
+            ErrorKind::NoSuchMember | ErrorKind::MissingMember
         ),
         "{error}"
     );
@@ -1688,7 +1689,7 @@ fn the_direction_selects_the_eps_detach_request_and_its_diagnostic() {
 #[cfg(feature = "tree")]
 #[test]
 fn a_missing_pco_member_is_a_schema_name_even_in_a_sensitive_ie() {
-    use oxirush_nas::{TreeErrorKind, tree};
+    use oxirush_nas::{tree, tree::ErrorKind};
     let wire = hex::decode("5201c101090908696e7465726e657405010a000001").unwrap();
     let message = e::Message::decode(&wire).unwrap();
     for field in [
@@ -1700,16 +1701,16 @@ fn a_missing_pco_member_is_a_schema_name_even_in_a_sensitive_ie() {
         let Error::Tree(error) = e::Message::from_tree(written.clone()).unwrap_err() else {
             panic!("expected a tree diagnostic")
         };
-        assert_eq!(error.kind(), TreeErrorKind::MissingMember);
+        assert_eq!(error.kind(), ErrorKind::MissingMember);
         assert_eq!(error.member(), Some("plmn"));
-        assert_eq!(error.path(), format!("/nas/{field}/0/s-nssai"));
+        assert_eq!(error.at(), format!("/nas/{field}/0/s-nssai/plmn"));
 
         let marker = "unexpected-sensitive-value";
         written[field][0]["s-nssai"][marker] = tree!(true);
         let Error::Tree(error) = e::Message::from_tree(written).unwrap_err() else {
             panic!("expected a tree diagnostic")
         };
-        assert_eq!(error.kind(), TreeErrorKind::UnknownMember);
+        assert_eq!(error.kind(), ErrorKind::NoSuchMember);
         assert!(error.member().is_none());
         assert!(!format!("{error} {error:?}").contains(marker));
     }

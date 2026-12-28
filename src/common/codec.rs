@@ -59,7 +59,7 @@ pub enum Error {
     /// A NAS tree or a path operation failed. The error gives the kind,
     /// path and reason.
     #[cfg(feature = "tree")]
-    Tree(crate::TreeError),
+    Tree(oxirush_utils::tree::Error),
 
     /// The octets are not what was expected. The text says why.
     DecodingError(String),
@@ -330,7 +330,7 @@ impl From<crate::common::ValueError> for Error {
 #[cfg(feature = "tree")]
 impl From<oxirush_utils::tree::Error> for Error {
     fn from(error: oxirush_utils::tree::Error) -> Self {
-        Self::Tree(error.into())
+        Self::Tree(error)
     }
 }
 

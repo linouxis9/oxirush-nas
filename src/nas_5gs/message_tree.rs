@@ -333,8 +333,7 @@ impl Message<'_> {
         let (members, named) =
             message_tree::typed_members::<Self>(tree, message_tree::Scope::NONE)?;
         let named = named.ok_or_else(|| {
-            Refusal::from("expected a tree with a `message-type`")
-                .named(crate::TreeErrorKind::MissingHeader, "message-type")
+            Refusal::absent("message-type", "expected a tree with a `message-type`")
         })?;
         let (family, kind) = match message_type_place(&named) {
             Some((0, place)) => (
@@ -492,10 +491,7 @@ fn decided(
             ("spare-half-octet", tree!(0)),
         ]);
     }
-    let kind = kind.ok_or_else(|| {
-        Refusal::from("expected a `message-type`")
-            .named(crate::TreeErrorKind::MissingHeader, "message-type")
-    })?;
+    let kind = kind.ok_or_else(|| Refusal::absent("message-type", "expected a `message-type`"))?;
     let kind = &message_tree::type_named::<Message>(kind)?;
     match message_type_place(kind).map(|(family, _)| family) {
         Some(0) => Ok(vec![
@@ -528,9 +524,7 @@ fn no_message(kind: &str) -> Refusal {
             readable::none_of(kind, &kinds, "message")
         }
     };
-    Refusal::from(why)
-        .named(crate::TreeErrorKind::UnknownName, kind)
-        .at("message-type")
+    Refusal::from(why).at("message-type")
 }
 
 impl Message<'_> {
@@ -1128,7 +1122,7 @@ impl MultiplePayloads<'_> {
         let name = (members.keys())
             .find(|name| readable::same_name(name, "contents"))
             .map(str::to_owned)
-            .ok_or_else(|| Refusal::missing(crate::TreeErrorKind::MissingMember, "contents"))?;
+            .ok_or_else(|| Refusal::missing("contents"))?;
         let contents = members.shift_remove(&name).unwrap_or_default();
         members.insert("contents", Value::Array(Vec::new()));
         if !(members.keys()).any(|name| readable::same_name(name, "optional-ies")) {

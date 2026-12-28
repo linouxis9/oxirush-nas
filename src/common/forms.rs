@@ -176,10 +176,7 @@ pub(crate) mod tai {
         let plmn = match read[0] {
             Some(plmn) => super::plmn::read(plmn).map_err(|error| error.at("plmn"))?,
             None => {
-                return Err(Refusal::missing(
-                    crate::TreeErrorKind::MissingMember,
-                    "plmn",
-                ));
+                return Err(Refusal::missing("plmn"));
             }
         };
         let tac: u32 = member(read[1], "tac")?;

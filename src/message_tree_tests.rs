@@ -510,7 +510,7 @@ fn a_multiple_payloads_container_is_the_tree_of_its_entries() {
         entry.unwrap().shift_remove("contents");
     });
     assert!(
-        refused.contains("missing `contents` at /nas/payload-container/entries/1"),
+        refused.contains("missing member at /nas/payload-container/entries/1/contents"),
         "{refused}"
     );
     let refused = error(|tree| tree["payload-container"]["entry"] = tree!([]));
@@ -771,7 +771,7 @@ fn a_tree_is_read_through_a_security_header_which_it_shows() {
     assert!(
         error
             .unwrap_err()
-            .ends_with("missing `security-header` at /nas")
+            .ends_with("missing member at /nas/security-header")
     );
     // A ciphered message has its octets, and no IE to show.
     let ciphered = fgs("7e0200000000001234");
@@ -2397,7 +2397,7 @@ fn a_service_request_reads_and_writes_its_short_header() {
     paths::remove(&mut partial, "/nas/message-authentication-code").unwrap();
     let error = e::Message::from_tree(partial).unwrap_err().to_string();
     assert!(
-        error.contains("missing `message-authentication-code`"),
+        error.ends_with("missing member at /nas/message-authentication-code"),
         "{error}"
     );
     // Nothing that the tree says is ignored.
@@ -2498,7 +2498,7 @@ fn a_tree_names_its_message_by_its_name_or_by_its_number() {
     let error = e::Message::from_tree(tree!({})).unwrap_err().to_string();
     assert_eq!(
         error,
-        "cannot encode: expected a tree with a `message-type` at /nas"
+        "cannot encode: expected a tree with a `message-type` at /nas/message-type"
     );
 }
 
@@ -3375,7 +3375,13 @@ fn an_error_of_a_tree_ends_with_the_path_of_the_value() {
             let error = error(wrong).unwrap_or_default();
             // A DETACH REQUEST is refused as the one of each direction
             let of_the_ue = format!(" at {path}; to the UE: ");
-            if !error.ends_with(&format!(" at {path}")) && !error.contains(&of_the_ue) {
+            // The place of a missing member is its own
+            let missing = format!("expected a `message-type` at {path}/message-type");
+            if ![format!(" at {path}"), missing]
+                .iter()
+                .any(|end| error.ends_with(end))
+                && !error.contains(&of_the_ue)
+            {
                 misplaced.push(format!("{name} {path}: {error}"));
             }
         }
@@ -4125,9 +4131,9 @@ fn a_tft_parameter_is_shown_by_its_type() {
         ),
         (
             tree!({"flow-identifier": {"ip-flow": 2}}),
-            "missing `media-component` at /nas/flow-identifier",
+            "missing member at /nas/flow-identifier/media-component",
         ),
-        (tree!({"identifier": 4}), "missing `contents`"),
+        (tree!({"identifier": 4}), "missing member at /nas/contents"),
         (
             tree!({"identifier": 4, "authorization-token": "aa"}),
             "expected one of `authorization-token`",
@@ -4513,7 +4519,7 @@ fn an_edit_of_an_eap_message_writes_its_length() {
             .to_string()
     };
     for (tree, why) in [
-        (tree!({"code": "failure"}), "missing `identifier`"),
+        (tree!({"code": "failure"}), "missing member at /identifier"),
         (
             tree!({"code": "request", "identifier": 7}),
             "invalid type: expected one in a request and in a response",

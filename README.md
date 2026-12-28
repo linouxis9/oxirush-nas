@@ -456,7 +456,7 @@ The following example uses the checkout containing this README and the
 For a rejected tree, `Error::Tree` gives the kind, path and member.
 
 ```rust
-use oxirush_nas::{Error, IgnoredIeReason, TreeErrorKind, nas_5gs::Message, tree};
+use oxirush_nas::{Error, IgnoredIeReason, nas_5gs::Message, tree};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let bytes = hex::decode("7e0044165f012a5f012a0400")?;
@@ -474,8 +474,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let Error::Tree(error) = Message::from_tree(bad).unwrap_err() else {
         return Err("expected a tree error".into());
     };
-    assert_eq!(error.kind(), TreeErrorKind::MissingIe);
-    assert_eq!(error.path(), "/nas");
+    assert_eq!(error.kind(), tree::ErrorKind::MissingMember);
+    assert_eq!(error.at(), "/nas/5gmm-cause");
     assert_eq!(error.member(), Some("5gmm-cause"));
     Ok(())
 }

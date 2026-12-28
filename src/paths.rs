@@ -77,7 +77,7 @@
 //! let tree = tree!({"message-type": "registration-reject"});
 //! assert_eq!(
 //!     Message::from_tree(tree).unwrap_err().to_string(),
-//!     "cannot encode: missing `5gmm-cause` at /nas"
+//!     "cannot encode: missing member at /nas/5gmm-cause"
 //! );
 //!
 //! // A value that its IE cannot carry says the member and the limit

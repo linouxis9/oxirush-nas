@@ -1982,10 +1982,7 @@ fn written_entries<M: TreeMessage>(
         let header = match entries.remove(SECURITY_HEADER) {
             None => kept,
             Some(None) => {
-                return Err(Refusal::missing(
-                    crate::TreeErrorKind::MissingHeader,
-                    SECURITY_HEADER,
-                ));
+                return Err(Refusal::missing(SECURITY_HEADER));
             }
             Some(Some(written)) => match Form::of(&written) {
                 Ok(Form::Value(_)) => written,
@@ -2045,10 +2042,7 @@ fn written_entries<M: TreeMessage>(
             }
             Some(Err(error)) => refuse(&mut failure, error.at(name)),
             None if M::SPARE.contains(&name) => {}
-            None if alone => refuse(
-                &mut failure,
-                Refusal::missing(crate::TreeErrorKind::MissingHeader, name),
-            ),
+            None if alone => refuse(&mut failure, Refusal::missing(name)),
             _ => refuse(
                 &mut failure,
                 Refusal::from("expected a value, found `octets`").at(name),
@@ -2089,17 +2083,11 @@ fn written_entries<M: TreeMessage>(
             Taken::Out if optional => return cleared.push(name),
             Taken::Out if mode == Mode::Incomplete => return missing.push(name),
             Taken::Out if alone => {
-                return refuse(
-                    &mut failure,
-                    Refusal::missing(crate::TreeErrorKind::MissingIe, name),
-                );
+                return refuse(&mut failure, Refusal::missing(name));
             }
             Taken::Out => {
                 let why = format!("cannot remove the mandatory IE `{name}`");
-                return refuse(
-                    &mut failure,
-                    Refusal::from(why).named(crate::TreeErrorKind::MissingIe, name),
-                );
+                return refuse(&mut failure, Refusal::absent(name, why));
             }
         };
         // What is written of an IE that is added is written, whatever it
@@ -2170,7 +2158,7 @@ fn written_entries<M: TreeMessage>(
             refuse(
                 &mut failure,
                 Refusal::from(why)
-                    .named(crate::TreeErrorKind::OctetsOnly, name)
+                    .classified(ErrorKind::OctetsOnly)
                     .at(name),
             );
             return;
@@ -2388,7 +2376,6 @@ pub(crate) fn members(value: &Value) -> Result<&Map, Refusal> {
         Refusal::from(format!(
             "expected an object of the members of the IE, found {found}"
         ))
-        .classified(crate::TreeErrorKind::ExpectedObject)
     })
 }
 
@@ -3322,7 +3309,7 @@ macro_rules! built_ie {
                             .or_else(<$ty as $crate::common::readable::Readable>::missing)
                             .ok_or_else(|| {
                                 let name = $crate::common::names::name!(stringify!($key));
-                                $crate::common::refusal::Refusal::missing($crate::TreeErrorKind::MissingMember, name)
+                                $crate::common::refusal::Refusal::missing(name)
                             })?,
                     };
                     let name = $crate::common::names::name!(stringify!($key));
@@ -3929,7 +3916,9 @@ pub(crate) mod tests {
         let from = |tree: Value| Message::from_tree(tree);
         let error = from(tree!({"message-type": "5gmm-status"})).unwrap_err();
         assert!(
-            error.to_string().contains("missing `5gmm-cause`"),
+            error
+                .to_string()
+                .ends_with("missing member at /nas/5gmm-cause"),
             "{error}"
         );
         let tree = tree!({"message-type": "5gmm-status", "5gmm-cause": {"octets": "16"}});

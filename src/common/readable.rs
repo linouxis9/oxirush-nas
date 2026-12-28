@@ -32,8 +32,7 @@
 use crate::common::refusal::Refusal;
 use crate::prelude::*;
 use core::net::{Ipv4Addr, Ipv6Addr};
-use oxirush_utils::tree::Takes;
-use oxirush_utils::tree::{Map, Value};
+use oxirush_utils::tree::{ErrorKind, Map, Takes, Value};
 
 /// The letters and the digits of a name, in lower case: those of any way to
 /// write it.
@@ -75,15 +74,14 @@ pub(crate) fn known(
     oxirush_utils::tree::named(names, name).ok_or_else(|| unknown(name, names, what))
 }
 
-/// Keep the category and member separate from the human-readable list.
+/// The refusal of `name`, which is none of `names`. `what` is what the names are.
 #[cold]
 pub(crate) fn unknown(name: &str, names: &[&str], what: &str) -> Refusal {
-    let kind = match what {
-        "IE" => crate::TreeErrorKind::UnknownIe,
-        "member" => crate::TreeErrorKind::UnknownMember,
-        _ => crate::TreeErrorKind::UnknownName,
-    };
-    Refusal::from(none_of(name, names, what)).named(kind, name)
+    let refusal = Refusal::from(none_of(name, names, what));
+    match what {
+        "IE" | "member" => refusal.named(ErrorKind::NoSuchMember, name),
+        _ => refusal,
+    }
 }
 
 std::thread_local! {
@@ -290,7 +288,7 @@ pub(crate) fn invalid_type(value: &Value, expected: &str) -> Refusal {
 }
 
 pub(crate) fn expected_list(value: &Value) -> Refusal {
-    invalid_type(value, "a list").classified(crate::TreeErrorKind::ExpectedList)
+    invalid_type(value, "a list").classified(ErrorKind::NotAList)
 }
 
 /// Octets as the member or the variant `name` shows them.
@@ -488,8 +486,7 @@ pub(crate) fn members_into<'v>(
             }
         }
         value => {
-            return Err(invalid_type(value, &format!("an object ({name})"))
-                .classified(crate::TreeErrorKind::ExpectedObject));
+            return Err(invalid_type(value, &format!("an object ({name})")));
         }
     }
     Ok(())
@@ -499,9 +496,7 @@ pub(crate) fn members_into<'v>(
 pub(crate) fn member<T: Readable>(value: Option<&Value>, field: &str) -> Result<T, Refusal> {
     match value {
         Some(value) => T::read(value).map_err(|error| error.at(field)),
-        None => {
-            T::missing().ok_or_else(|| Refusal::missing(crate::TreeErrorKind::MissingMember, field))
-        }
+        None => T::missing().ok_or_else(|| Refusal::missing(field)),
     }
 }
 
@@ -530,8 +525,7 @@ pub(crate) fn variant<'v>(
             return Err(Refusal::from(format!(
                 "expected a name, or a name with its contents, found {}",
                 written(value)
-            ))
-            .classified(crate::TreeErrorKind::ExpectedVariant));
+            )));
         }
     };
     Ok((known(name, variants, "name")?, contents))
@@ -1127,7 +1121,7 @@ macro_rules! readable {
             Some(value) => $crate::common::forms::$form::read(value)
                 .map_err(|error| error.at($crate::common::names::name!(stringify!($member))))?,
             None => $crate::common::forms::$form::missing()
-                .ok_or_else(|| $crate::common::refusal::Refusal::missing($crate::TreeErrorKind::MissingMember, $crate::common::names::name!(stringify!($member))))?,
+                .ok_or_else(|| $crate::common::refusal::Refusal::missing($crate::common::names::name!(stringify!($member))))?,
         }
     };
     // The value of a struct of one value, or of a variant.
