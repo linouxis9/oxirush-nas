@@ -8234,7 +8234,7 @@ impl ExtendedRejectedSNssai {
 
     /// Returns the parts of the S-NSSAI.
     pub fn parsed_s_nssai(&self) -> Option<SNssaiContents> {
-        SNssai::from_value(self.s_nssai.clone()).ok()?.parse()
+        SNssai::new(&self.s_nssai).parse()
     }
 }
 
@@ -8305,7 +8305,7 @@ impl ExtendedRejectedNssai<'_> {
                 pos += 1;
                 let end = pos.checked_add(nssai_len)?;
                 let s_nssai = data.get(pos..end)?.to_vec();
-                SNssai::from_value(s_nssai.clone()).ok()?.parse()?;
+                SNssai::new(&s_nssai).parse()?;
                 rejected.push(ExtendedRejectedSNssai { cause, s_nssai });
                 total += 1;
                 pos = end;
@@ -8358,7 +8358,7 @@ impl ExtendedRejectedNssai<'_> {
                     let defined = "a defined cause";
                     return Err(at(ValueError::value("cause", rejected.cause, defined)));
                 }
-                if SNssai::from_value(rejected.s_nssai.clone()).is_err() {
+                if !SNssai::new(&rejected.s_nssai).is_well_formed() {
                     return Err(at(ValueError::combination(
                         "s-nssai",
                         "1, 2, 4, 5 or 8 octets",
@@ -8806,10 +8806,7 @@ impl OperatorDefinedAccessCategoryDefinitions<'_> {
                             let s_nssai = data.get(pos..end)?.to_vec();
                             if end > criteria_end
                                 || !matches!(length, 1 | 4)
-                                || SNssai::from_value(s_nssai.clone())
-                                    .ok()
-                                    .and_then(|value| value.parse())
-                                    .is_none()
+                                || !SNssai::new(&s_nssai).is_well_formed()
                             {
                                 return None;
                             }
@@ -8911,7 +8908,7 @@ impl OperatorDefinedAccessCategoryDefinitions<'_> {
                         criteria.extend_from_slice(&[2, snssais.len() as u8]);
                         for s_nssai in snssais {
                             if !matches!(s_nssai.len(), 1 | 4)
-                                || SNssai::from_value(s_nssai.clone()).is_err()
+                                || !SNssai::new(s_nssai).is_well_formed()
                             {
                                 let rule = "an SST, or an SST and an SD";
                                 return Err(at(ValueError::combination("s-nssai", rule)));
@@ -14473,7 +14470,9 @@ impl SNssaiTimeValidityInformation<'_> {
         for (at, entry) in entries.iter().enumerate() {
             let at = |error: ValueError| error.at(at);
             let mut body = Vec::new();
-            SNssai::from_value(entry.s_nssai.value.to_vec()).map_err(at)?;
+            if !entry.s_nssai.is_well_formed() {
+                return Err(at(ValueError::combination("s-nssai", S_NSSAI_LENGTHS)));
+            }
             body.push(entry.s_nssai.value.len() as u8);
             body.extend_from_slice(&entry.s_nssai.value);
 
@@ -14963,7 +14962,7 @@ impl OnDemandNssai<'_> {
                 break;
             }
             let s_nssai = data[pos..pos + s_nssai_len].to_vec();
-            if SNssai::from_value(s_nssai.clone()).is_err() {
+            if !SNssai::new(&s_nssai).is_well_formed() {
                 break;
             }
             pos += s_nssai_len;
@@ -15211,7 +15210,7 @@ impl PartialNssai<'_> {
                 break;
             }
             let s_nssai = data[pos..pos + s_len].to_vec();
-            if SNssai::from_value(s_nssai.clone()).is_err() {
+            if !SNssai::new(&s_nssai).is_well_formed() {
                 break;
             }
             pos += s_len;
@@ -15312,7 +15311,7 @@ impl AlternativeNssai<'_> {
                 break;
             }
             let replaced = data[pos..pos + r_len].to_vec();
-            if SNssai::from_value(replaced.clone()).is_err() {
+            if !SNssai::new(&replaced).is_well_formed() {
                 break;
             }
             pos += r_len;
@@ -15325,7 +15324,7 @@ impl AlternativeNssai<'_> {
                 break;
             }
             let alternative = data[pos..pos + a_len].to_vec();
-            if SNssai::from_value(alternative.clone()).is_err() {
+            if !SNssai::new(&alternative).is_well_formed() {
                 break;
             }
             pos += a_len;
