@@ -1,11 +1,11 @@
-//! The findings of `validate()` for the EPS messages: each rule of a message
+//! The findings of `check()` for the EPS messages: each rule of a message
 //! of TS 24.301 chapter 8, and of its IE types, with the IEs that a receiver
 //! takes or ignores.
 
 use oxirush_nas::Direction;
 use oxirush_nas::Severity;
 use oxirush_nas::nas_eps::*;
-use oxirush_nas::{Error, Validate, ValidationError};
+use oxirush_nas::{Error, ValidationError};
 
 fn octets(hex: &str) -> Vec<u8> {
     hex::decode(hex).unwrap()
@@ -91,7 +91,7 @@ fn the_esm_message_container_of_a_control_plane_service_request_is_read_by_its_l
         let value = container.map(|container| container.value.to_vec());
         assert_eq!(value, Some(octets(contents)));
         assert_eq!(message.encode().unwrap(), wire);
-        let findings = message.validate();
+        let findings = message.check();
         assert!(
             findings
                 .iter()
@@ -127,8 +127,8 @@ fn the_ms_identity_of_an_accept_is_a_tmsi_or_the_imsi() {
         // A TMSI whose spare half octet is not 1111
         (MobileIdentity::new(octets("0412345678")), false),
     ] {
-        let attach = attach.clone().with_ms_identity(identity.clone()).validate();
-        let update = update.clone().with_ms_identity(identity.clone()).validate();
+        let attach = attach.clone().with_ms_identity(identity.clone()).check();
+        let update = update.clone().with_ms_identity(identity.clone()).check();
         for errors in [attach, update] {
             assert_eq!(
                 !names(&errors, "ms_identity"),
@@ -200,12 +200,12 @@ fn a_sender_writes_the_values_that_an_ie_type_has() {
     // §9.9.4.7A: the notification indicator 0x01, "paging for CS fallback"
     let notification = Notification::new(NotificationIndicator::new(vec![2]));
     assert_eq!(
-        message(&notification.validate(), "notification_indicator"),
+        message(&notification.check(), "notification_indicator"),
         "expected the one octet 0x01, \"paging for CS fallback\""
     );
     assert!(
         Notification::new(NotificationIndicator::new(vec![1]))
-            .validate()
+            .check()
             .is_empty()
     );
     // §9.9.3.58 and §9.9.3.59: the UE radio capability ID availability and request,
@@ -213,22 +213,19 @@ fn a_sender_writes_the_values_that_an_ie_type_has() {
     let mut request = attach_request();
     request.ue_radio_capability_id_availability =
         Some(UeRadioCapabilityIdAvailability::new(vec![1]));
-    assert!(request.validate().is_empty(), "{:?}", request.validate());
+    assert!(request.check().is_empty(), "{:?}", request.check());
     request.ue_radio_capability_id_availability =
         Some(UeRadioCapabilityIdAvailability::new(vec![2]));
     assert_eq!(
-        message(&request.validate(), "ue_radio_capability_id_availability"),
+        message(&request.check(), "ue_radio_capability_id_availability"),
         "expected 0 or 1 in the first octet"
     );
     let mut command = security_mode_command(0x02);
     command.ue_radio_capability_id_request = Some(UeRadioCapabilityIdRequest::new(vec![1]));
-    assert!(!names(
-        &command.validate(),
-        "ue_radio_capability_id_request"
-    ));
+    assert!(!names(&command.check(), "ue_radio_capability_id_request"));
     command.ue_radio_capability_id_request = Some(UeRadioCapabilityIdRequest::new(vec![2]));
     assert_eq!(
-        message(&command.validate(), "ue_radio_capability_id_request"),
+        message(&command.check(), "ue_radio_capability_id_request"),
         "expected 0 or 1 in the first octet"
     );
 }
@@ -242,7 +239,7 @@ fn an_eps_qos_has_maximum_bit_rates_that_are_not_both_zero() {
             TrafficFlowAggregateDescription::new(tfa()),
             EpsQualityOfService::new(eps_qos),
         )
-        .validate()
+        .check()
     };
     assert_eq!(
         message(
@@ -269,7 +266,7 @@ fn the_eps_qos_from_the_network_has_no_reserved_bit_rate() {
             EpsQualityOfService::new(eps_qos),
             TrafficFlowTemplate::new(tft()),
         )
-        .validate()
+        .check()
     };
     assert!(!names(&request(vec![1, 0x40, 0x40, 0x40, 0x40]), "eps_qos"));
     assert!(names(&request(vec![1, 0x40, 0x00, 0x40, 0x40]), "eps_qos"));
@@ -284,31 +281,28 @@ fn a_disaster_plmn_goes_with_the_disaster_roaming_attach_alone() {
         Some(PlmnIdentity::new(vec![0x02, 0xf8, 0x39]));
     let field = "ue_determined_plmn_with_disaster_condition";
     request.eps_attach_type = EpsAttachType::new(7);
-    assert!(!names(&request.validate(), field));
+    assert!(!names(&request.check(), field));
     request.eps_attach_type = EpsAttachType::new(1);
-    assert!(names(&request.validate(), field));
+    assert!(names(&request.check(), field));
 }
 
 #[test]
 fn an_auts_goes_with_the_synch_failure_alone() {
     // §8.2.5.2: the authentication failure parameter with cause #21
     let failure = AuthenticationFailure::new(EmmCause::new(21));
-    assert!(names(
-        &failure.validate(),
-        "authentication_failure_parameter"
-    ));
+    assert!(names(&failure.check(), "authentication_failure_parameter"));
     let mut synch = failure.clone();
     synch.authentication_failure_parameter = Some(AuthenticationFailureParameter::new(vec![0; 14]));
-    assert!(synch.validate().is_empty());
+    assert!(synch.check().is_empty());
 }
 
 #[test]
 fn a_detach_type_from_the_network_has_bit_4_spare() {
     // §9.9.3.7: bit 4 is the switch off of the UE alone
     let detach = DetachRequestUeTerminated::new(NetworkDetachType::new(0x09));
-    assert!(names(&detach.validate(), "detach_type"));
+    assert!(names(&detach.check(), "detach_type"));
     let detach = DetachRequestUeTerminated::new(NetworkDetachType::new(0x01));
-    assert!(detach.validate().is_empty());
+    assert!(detach.check().is_empty());
 }
 
 #[test]
@@ -321,31 +315,25 @@ fn an_extended_service_request_has_an_m_tmsi_and_a_csfb_response_to_a_terminatin
         )
     };
     let tmsi = vec![0xf4, 1, 2, 3, 4];
-    assert!(request(0, tmsi.clone()).validate().is_empty());
+    assert!(request(0, tmsi.clone()).check().is_empty());
     // The M-TMSI as TS 24.008 §10.5.1.4 writes it, its first octet f4
-    assert!(names(
-        &request(0, vec![0x04, 1, 2, 3, 4]).validate(),
-        "m_tmsi"
-    ));
+    assert!(names(&request(0, vec![0x04, 1, 2, 3, 4]).check(), "m_tmsi"));
     // §8.2.15.2: a CSFB response answers a mobile terminating CS fallback
     let mut terminating = request(1, tmsi.clone());
     terminating.csfb_response = Some(CsfbResponse::new(1));
-    assert!(!names(&terminating.validate(), "csfb_response"));
+    assert!(!names(&terminating.check(), "csfb_response"));
     let mut originating = request(0, tmsi);
     originating.csfb_response = Some(CsfbResponse::new(1));
-    assert!(names(&originating.validate(), "csfb_response"));
+    assert!(names(&originating.check(), "csfb_response"));
 }
 
 #[test]
 fn a_guti_reallocation_command_has_a_guti() {
     let guti = EpsMobileIdentity::new(octets("f602f839800110fedcba98"));
-    assert!(GutiReallocationCommand::new(guti).validate().is_empty());
+    assert!(GutiReallocationCommand::new(guti).check().is_empty());
     // Eleven octets of the type of identity IMSI
     let imsi = EpsMobileIdentity::new(octets("f102f839800110fedcba98"));
-    assert!(names(
-        &GutiReallocationCommand::new(imsi).validate(),
-        "guti"
-    ));
+    assert!(names(&GutiReallocationCommand::new(imsi).check(), "guti"));
 }
 
 #[test]
@@ -354,7 +342,7 @@ fn the_selected_algorithms_are_those_of_ts_33_401() {
     let field = "selected_nas_security_algorithms";
     let errors = |algorithms: u8| {
         security_mode_command(algorithms)
-            .validate()
+            .check()
             .into_iter()
             .filter(|error| error.field == field)
             .map(|error| error.message)
@@ -375,10 +363,10 @@ fn the_selected_algorithms_are_those_of_ts_33_401() {
 fn a_service_reject_for_cause_39_has_t3442() {
     // §8.2.24.2: T3442 with cause #39, CS service temporarily not available
     let reject = ServiceReject::new(EmmCause::new(39));
-    assert!(names(&reject.validate(), "t3442_value"));
+    assert!(names(&reject.check(), "t3442_value"));
     let mut timed = reject.clone();
     timed.t3442_value = Some(GprsTimer::new(0x21));
-    assert!(timed.validate().is_empty());
+    assert!(timed.check().is_empty());
 }
 
 fn tracking_area_update_request(update_type: u8) -> TrackingAreaUpdateRequest<'static> {
@@ -396,11 +384,11 @@ fn a_tau_request_that_is_not_periodic_has_a_ue_network_capability() {
     // §8.2.29.7: the UE network capability is sent in a TAU that is not
     // periodic
     let field = "ue_network_capability";
-    assert!(!names(&tracking_area_update_request(3).validate(), field));
-    assert!(names(&tracking_area_update_request(0).validate(), field));
+    assert!(!names(&tracking_area_update_request(3).check(), field));
+    assert!(names(&tracking_area_update_request(0).check(), field));
     let mut request = tracking_area_update_request(0);
     request.ue_network_capability = Some(UeNetworkCapability::new(vec![0xe0, 0xe0]));
-    assert!(!names(&request.validate(), field));
+    assert!(!names(&request.check(), field));
 }
 
 #[test]
@@ -409,24 +397,24 @@ fn a_disaster_plmn_goes_with_the_disaster_roaming_update_alone() {
     let plmn = Some(PlmnIdentity::new(vec![0x02, 0xf8, 0x39]));
     let mut disaster = tracking_area_update_request(6);
     disaster.ue_determined_plmn_with_disaster_condition = plmn.clone();
-    assert!(!names(&disaster.validate(), field));
+    assert!(!names(&disaster.check(), field));
     let mut other = tracking_area_update_request(3);
     other.ue_determined_plmn_with_disaster_condition = plmn;
-    assert!(names(&other.validate(), field));
+    assert!(names(&other.check(), field));
 }
 
 #[test]
 fn an_nb_s1_drx_parameter_is_not_sent_in_a_periodic_tau() {
     // §8.2.29.32
     let field = "drx_parameter_in_nb_s1_mode";
-    assert!(!names(&tracking_area_update_request(3).validate(), field));
+    assert!(!names(&tracking_area_update_request(3).check(), field));
     let mut request = tracking_area_update_request(0);
     request.ue_network_capability = Some(UeNetworkCapability::new(vec![0xe0, 0xe0]));
     request.drx_parameter_in_nb_s1_mode = Some(NbS1DrxParameter::new(vec![0x01]));
-    assert!(!names(&request.validate(), field));
+    assert!(!names(&request.check(), field));
     let mut periodic = tracking_area_update_request(3);
     periodic.drx_parameter_in_nb_s1_mode = Some(NbS1DrxParameter::new(vec![0x01]));
-    assert!(names(&periodic.validate(), field));
+    assert!(names(&periodic.check(), field));
 }
 
 /// The findings of an ESM message `$message` that has a PCO and an ePCO, each
@@ -438,7 +426,7 @@ macro_rules! with_both_options {
             Some(ProtocolConfigurationOptions::new(vec![0x80]));
         message.extended_protocol_configuration_options =
             Some(ExtendedProtocolConfigurationOptions::new(vec![0x80]));
-        message.validate()
+        message.check()
     }};
 }
 
@@ -506,7 +494,7 @@ fn an_extended_eps_qos_follows_an_eps_qos_at_its_maximum() {
             TrafficFlowTemplate::new(tft()),
         );
         request.extended_eps_qos = if with { extended() } else { None };
-        names(&request.validate(), field)
+        names(&request.check(), field)
     };
     assert!(!dedicated(full.clone(), true));
     assert!(dedicated(vec![1], true));
@@ -518,7 +506,7 @@ fn an_extended_eps_qos_follows_an_eps_qos_at_its_maximum() {
             EpsQualityOfService::new(eps_qos),
         );
         request.extended_eps_qos = if with { extended() } else { None };
-        names(&request.validate(), field)
+        names(&request.check(), field)
     };
     assert!(!allocation(full.clone(), true));
     assert!(allocation(vec![1], true));
@@ -529,7 +517,7 @@ fn an_extended_eps_qos_follows_an_eps_qos_at_its_maximum() {
         );
         request.required_traffic_flow_qos = eps_qos.map(EpsQualityOfService::new);
         request.extended_eps_qos = if with { extended() } else { None };
-        names(&request.validate(), field)
+        names(&request.check(), field)
     };
     assert!(!modification(Some(full.clone()), true));
     assert!(modification(Some(vec![1]), true));
@@ -539,7 +527,7 @@ fn an_extended_eps_qos_follows_an_eps_qos_at_its_maximum() {
         let mut request = ModifyEpsBearerContextRequest::new();
         request.new_eps_qos = eps_qos.map(EpsQualityOfService::new);
         request.extended_eps_qos = if with { extended() } else { None };
-        names(&request.validate(), field)
+        names(&request.check(), field)
     };
     assert!(!modify(Some(full), true));
     assert!(modify(Some(vec![1]), true));
@@ -565,7 +553,7 @@ fn an_extended_apn_ambr_follows_an_apn_ambr_at_its_maximum() {
         );
         request.apn_ambr = apn_ambr.map(ApnAggregateMaximumBitRate::new);
         request.extended_apn_ambr = if with { extended() } else { None };
-        names(&request.validate(), field)
+        names(&request.check(), field)
     };
     assert!(!default(Some(full.clone()), true));
     assert!(default(Some(vec![0x40, 0x40]), true));
@@ -575,7 +563,7 @@ fn an_extended_apn_ambr_follows_an_apn_ambr_at_its_maximum() {
         let mut request = ModifyEpsBearerContextRequest::new();
         request.apn_ambr = apn_ambr.map(ApnAggregateMaximumBitRate::new);
         request.extended_apn_ambr = if with { extended() } else { None };
-        names(&request.validate(), field)
+        names(&request.check(), field)
     };
     assert!(!modify(Some(full), true));
     assert!(modify(Some(vec![0x40, 0x40]), true));
@@ -592,7 +580,7 @@ fn a_re_attempt_indicator_goes_with_a_back_off_timer_and_not_with_cause_26() {
         let mut reject = BearerResourceAllocationReject::new(EsmCause::new(cause));
         reject.re_attempt_indicator = indicator();
         reject.back_off_timer_value = timer();
-        names(&reject.validate(), field)
+        names(&reject.check(), field)
     };
     assert!(!allocation(30));
     assert!(allocation(26));
@@ -600,7 +588,7 @@ fn a_re_attempt_indicator_goes_with_a_back_off_timer_and_not_with_cause_26() {
         let mut reject = BearerResourceModificationReject::new(EsmCause::new(cause));
         reject.re_attempt_indicator = indicator();
         reject.back_off_timer_value = timer();
-        names(&reject.validate(), field)
+        names(&reject.check(), field)
     };
     assert!(!modification(30));
     assert!(modification(26));
@@ -608,7 +596,7 @@ fn a_re_attempt_indicator_goes_with_a_back_off_timer_and_not_with_cause_26() {
         let mut reject = PdnConnectivityReject::new(EsmCause::new(cause));
         reject.re_attempt_indicator = indicator();
         reject.back_off_timer_value = if with_timer { timer() } else { None };
-        names(&reject.validate(), field)
+        names(&reject.check(), field)
     };
     assert!(!connectivity(30, true));
     assert!(connectivity(26, true));
@@ -624,7 +612,7 @@ fn a_back_off_timer_is_not_sent_with_cause_65() {
     let reject = |cause: u8, with_timer: bool| {
         let mut reject = BearerResourceAllocationReject::new(EsmCause::new(cause));
         reject.back_off_timer_value = with_timer.then(|| GprsTimer3::new(vec![0x21]));
-        names(&reject.validate(), field)
+        names(&reject.check(), field)
     };
     assert!(reject(65, true));
     assert!(!reject(65, false));
@@ -638,7 +626,7 @@ fn t3396_is_sent_with_cause_26() {
     let request = |cause: u8, with_timer: bool| {
         let mut request = DeactivateEpsBearerContextRequest::new(EsmCause::new(cause));
         request.t3396_value = with_timer.then(|| GprsTimer3::new(vec![0x21]));
-        names(&request.validate(), field)
+        names(&request.check(), field)
     };
     assert!(!request(26, true));
     assert!(request(36, true));
@@ -649,15 +637,15 @@ fn t3396_is_sent_with_cause_26() {
 fn a_service_request_has_its_security_header_type_and_a_native_ksi() {
     // §8.2.25: the security header type 1100 and a KSI of 0 to 6 in bits 8
     // to 6 of octet 2
-    assert!(ServiceRequest::new(0x21, 0x1234).validate().is_empty());
-    assert!(ServiceRequest::new(0xc1, 0x1234).validate().is_empty());
+    assert!(ServiceRequest::new(0x21, 0x1234).check().is_empty());
+    assert!(ServiceRequest::new(0xc1, 0x1234).check().is_empty());
     assert_eq!(
-        fields(&ServiceRequest::new(0xe1, 0x1234).validate()),
+        fields(&ServiceRequest::new(0xe1, 0x1234).check()),
         ["nas_key_set_identifier"]
     );
     let mut other = ServiceRequest::new(0x21, 0x1234);
     other.security_header_type = 13;
-    assert_eq!(fields(&other.validate()), ["security_header_type"]);
+    assert_eq!(fields(&other.check()), ["security_header_type"]);
 }
 
 fn emm_transport(data: Option<Vec<u8>>, payload: Option<Vec<u8>>) -> EmmTransport<'static> {
@@ -671,23 +659,19 @@ fn emm_transport(data: Option<Vec<u8>>, payload: Option<Vec<u8>>) -> EmmTranspor
 fn an_emm_transport_has_one_data_container_of_two_octets_at_least() {
     // §8.2.35: control plane user data of EBI 5 and one octet
     let data = vec![0x05, 0xaa];
-    assert!(
-        emm_transport(Some(data.clone()), None)
-            .validate()
-            .is_empty()
-    );
-    assert!(emm_transport(None, Some(vec![1, 2])).validate().is_empty());
+    assert!(emm_transport(Some(data.clone()), None).check().is_empty());
+    assert!(emm_transport(None, Some(vec![1, 2])).check().is_empty());
     assert_eq!(
-        fields(&emm_transport(None, Some(vec![1])).validate()),
+        fields(&emm_transport(None, Some(vec![1])).check()),
         ["protected_payload"]
     );
     assert_eq!(
-        fields(&emm_transport(Some(data.clone()), Some(vec![1, 2])).validate()),
+        fields(&emm_transport(Some(data.clone()), Some(vec![1, 2])).check()),
         ["protected_payload"]
     );
     // An empty data container, and one of one octet
     for octets in 0..2 {
-        let short = emm_transport(Some(vec![0x05; octets]), None).validate();
+        let short = emm_transport(Some(vec![0x05; octets]), None).check();
         assert_eq!(fields(&short), ["data_container"]);
         assert_eq!(
             short[0].message,
@@ -696,24 +680,20 @@ fn an_emm_transport_has_one_data_container_of_two_octets_at_least() {
     }
     let mut other = emm_transport(Some(data), None);
     other.security_header.security_header_type = SecurityHeaderType::IntegrityProtected;
-    assert_eq!(fields(&other.validate()), ["security_header_type"]);
+    assert_eq!(fields(&other.check()), ["security_header_type"]);
 }
 
 #[test]
 fn the_ddx_bits_of_an_emm_transport_from_the_network_are_spare() {
     // Table 9.9.3.74.1: from the network, bits 5 and 4 are spare
     let uplink = emm_transport(Some(vec![0x0d, 0xaa]), None);
-    assert!(uplink.validate_with_direction(Direction::Uplink).is_empty());
+    assert!(uplink.check_with_direction(Direction::Uplink).is_empty());
     assert_eq!(
-        fields(&uplink.validate_with_direction(Direction::Downlink)),
+        fields(&uplink.check_with_direction(Direction::Downlink)),
         ["data_container"]
     );
     let plain = emm_transport(Some(vec![0x05, 0xaa]), None);
-    assert!(
-        plain
-            .validate_with_direction(Direction::Downlink)
-            .is_empty()
-    );
+    assert!(plain.check_with_direction(Direction::Downlink).is_empty());
 }
 
 #[test]
@@ -722,23 +702,20 @@ fn the_eps_bearer_identity_and_the_pti_of_an_esm_message_match_its_procedure() {
     let pti_field = "procedure_transaction_identity";
     let connectivity = || PdnConnectivityRequest::new(RequestType::new(1), PdnType::new(1));
     // §6.1.2: a transaction related procedure has a PTI and no EBI
-    assert!(Message::new_esm(connectivity(), 0, 1).validate().is_empty());
+    assert!(Message::new_esm(connectivity(), 0, 1).check().is_empty());
     assert!(names(
-        &Message::new_esm(connectivity(), 5, 1).validate(),
+        &Message::new_esm(connectivity(), 5, 1).check(),
         field
     ));
     assert!(names(
-        &Message::new_esm(connectivity(), 0, 0).validate(),
+        &Message::new_esm(connectivity(), 0, 0).check(),
         pti_field
     ));
     // A response to a bearer request has an EBI and no PTI
     let accept = || ActivateDefaultEpsBearerContextAccept::new();
-    assert!(Message::new_esm(accept(), 5, 0).validate().is_empty());
-    assert!(names(&Message::new_esm(accept(), 0, 0).validate(), field));
-    assert!(names(
-        &Message::new_esm(accept(), 5, 1).validate(),
-        pti_field
-    ));
+    assert!(Message::new_esm(accept(), 5, 0).check().is_empty());
+    assert!(names(&Message::new_esm(accept(), 0, 0).check(), field));
+    assert!(names(&Message::new_esm(accept(), 5, 1).check(), pti_field));
     // A bearer request of the network, a REMOTE UE REPORT and an ESM DATA
     // TRANSPORT have an EBI, and the latter no PTI
     let request = || {
@@ -748,20 +725,20 @@ fn the_eps_bearer_identity_and_the_pti_of_an_esm_message_match_its_procedure() {
             PdnAddress::new(vec![1, 10, 0, 0, 1]),
         )
     };
-    assert!(!names(&Message::new_esm(request(), 5, 1).validate(), field));
-    assert!(names(&Message::new_esm(request(), 0, 1).validate(), field));
+    assert!(!names(&Message::new_esm(request(), 5, 1).check(), field));
+    assert!(names(&Message::new_esm(request(), 0, 1).check(), field));
     let report = || RemoteUeReport::new();
-    assert!(!names(&Message::new_esm(report(), 5, 1).validate(), field));
-    assert!(names(&Message::new_esm(report(), 0, 1).validate(), field));
+    assert!(!names(&Message::new_esm(report(), 5, 1).check(), field));
+    assert!(names(&Message::new_esm(report(), 0, 1).check(), field));
     let data = || EsmDataTransport::new(UserDataContainer::new(vec![0xaa]));
-    assert!(Message::new_esm(data(), 5, 0).validate().is_empty());
-    assert!(names(&Message::new_esm(data(), 0, 0).validate(), field));
-    assert!(names(&Message::new_esm(data(), 5, 1).validate(), pti_field));
+    assert!(Message::new_esm(data(), 5, 0).check().is_empty());
+    assert!(names(&Message::new_esm(data(), 0, 0).check(), field));
+    assert!(names(&Message::new_esm(data(), 5, 1).check(), pti_field));
     // and a NOTIFICATION has one or the other
     let notification = || Notification::new(NotificationIndicator::new(vec![1]));
-    assert!(Message::new_esm(notification(), 5, 0).validate().is_empty());
+    assert!(Message::new_esm(notification(), 5, 0).check().is_empty());
     assert!(names(
-        &Message::new_esm(notification(), 0, 0).validate(),
+        &Message::new_esm(notification(), 0, 0).check(),
         field
     ));
 }
@@ -776,9 +753,9 @@ fn a_message_that_does_not_encode_is_a_finding() {
     );
     let message = Message::new_emm(detach);
     assert!(
-        names(&message.validate(), "EPS NAS header"),
+        names(&message.check(), "EPS NAS header"),
         "{:?}",
-        message.validate()
+        message.check()
     );
 }
 
@@ -801,7 +778,7 @@ fn an_unknown_ie_is_one_ie_of_its_format() {
     ] {
         let mut status = EmmStatus::new(EmmCause::new(0x60));
         status.unknown_ies.push(iei, &data);
-        let errors = Message::new_emm(status).validate();
+        let errors = Message::new_emm(status).check();
         let fault = names(&errors, "unknown_ies");
         assert_eq!(!fault, sound, "{iei:#04x} {data:02x?}: {errors:?}");
     }

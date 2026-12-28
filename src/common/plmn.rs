@@ -82,7 +82,7 @@ macro_rules! plmn_sequence_ie {
                 Ok(Self::new(value))
             }
 
-            /// The sender rule that [`Self::is_well_formed`] checks, as `validate()` says it.
+            /// The sender rule that [`Self::is_well_formed`] checks, as `check()` says it.
             pub(crate) const SENDER_RULE: &'static str =
                 "a whole number of decodable entries within the count range";
             /// Returns whether a sender may send this value: whole entries that

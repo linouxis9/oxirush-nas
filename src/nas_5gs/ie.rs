@@ -284,7 +284,7 @@ impl MobileIdentity<'_> {
         Self::new([0x00])
     }
 
-    /// The sender rule that [`Self::is_well_formed`] checks, as `validate()` says it.
+    /// The sender rule that [`Self::is_well_formed`] checks, as `check()` says it.
     pub(crate) const SENDER_RULE: &'static str = "an identity as TS 24.501 §9.11.3.4 codes it: \
                                                   no identity as the octet 00, or a SUCI, \
                                                   5G-GUTI, IMEI, 5G-S-TMSI, IMEISV, MAC address \
@@ -891,7 +891,7 @@ impl T3512Value<'_> {
         Self::new([(u8::from(GprsTimer3Unit::Deactivated)) << 5])
     }
 
-    /// The sender rule that [`Self::is_well_formed`] checks, as `validate()` says it.
+    /// The sender rule that [`Self::is_well_formed`] checks, as `check()` says it.
     pub(crate) const SENDER_RULE: &'static str = "exactly one value octet, of any unit";
     /// Returns whether a sender may send this value: one value octet, with any
     /// unit.
@@ -944,7 +944,7 @@ impl PayloadContainerType {
         coded("kind", kind, 4).map(Self::new)
     }
 
-    /// The sender rule that [`Self::is_well_formed`] checks, as `validate()` says it.
+    /// The sender rule that [`Self::is_well_formed`] checks, as `check()` says it.
     pub(crate) const SENDER_RULE: &'static str =
         "a defined payload container type, bits 8 to 5 clear";
     /// Returns whether a sender may send this value.
@@ -998,7 +998,7 @@ impl PduSessionType {
         coded("session-type", st, 3).map(Self::new)
     }
 
-    /// The sender rule that [`Self::is_well_formed`] checks, as `validate()` says it.
+    /// The sender rule that [`Self::is_well_formed`] checks, as `check()` says it.
     pub(crate) const SENDER_RULE: &'static str = "a defined PDU session type, bit 4 clear";
     /// Returns whether a sender may send this value: a defined type, and zero
     /// spare bits.
@@ -1034,7 +1034,7 @@ impl AccessType {
         coded("access-type", at, 2).map(Self::new)
     }
 
-    /// The sender rule that [`Self::is_well_formed`] checks, as `validate()` says it.
+    /// The sender rule that [`Self::is_well_formed`] checks, as `check()` says it.
     pub(crate) const SENDER_RULE: &'static str =
         "3GPP access or non-3GPP access, bits 4 and 3 clear";
     /// Returns whether a sender may send this value.
@@ -1373,7 +1373,7 @@ impl SNssai<'_> {
         contents.to_snssai()
     }
 
-    /// The sender rule that [`Self::is_well_formed`] checks, as `validate()` says it.
+    /// The sender rule that [`Self::is_well_formed`] checks, as `check()` says it.
     pub(crate) const SENDER_RULE: &'static str = "an SST alone, with an SD, with a mapped SST, or with a mapped SST and SD: 1, 2, 4, 5 or 8 octets";
     /// Returns whether a sender may send this value: 1, 2, 4, 5 or 8 octets.
     pub fn is_well_formed(&self) -> bool {
@@ -1449,7 +1449,7 @@ impl RegistrationResult<'_> {
 }
 
 impl RegistrationResult<'_> {
-    /// The sender rule that [`Self::is_well_formed`] checks, as `validate()` says it.
+    /// The sender rule that [`Self::is_well_formed`] checks, as `check()` says it.
     pub(crate) const SENDER_RULE: &'static str = "one octet with bit 8 clear and a defined result";
     /// Returns whether this mandatory LV has its exact sender length and
     /// defined value.
@@ -1753,7 +1753,7 @@ impl Nssai<'_> {
         Ok(Self::new(value))
     }
 
-    /// The sender rule that [`Self::is_well_formed`] checks, as `validate()` says it.
+    /// The sender rule that [`Self::is_well_formed`] checks, as `check()` says it.
     pub(crate) const SENDER_RULE: &'static str =
         "complete S-NSSAIs, each of a length that an S-NSSAI has";
     /// Returns whether a sender may send this value: every S-NSSAI is well
@@ -2060,7 +2060,7 @@ impl SessionAmbr<'_> {
         Ok(Self::from_raw_fields(dl_unit, dl_val, ul_unit, ul_val))
     }
 
-    /// The sender rule that [`Self::is_well_formed`] checks, as `validate()` says it.
+    /// The sender rule that [`Self::is_well_formed`] checks, as `check()` says it.
     pub(crate) const SENDER_RULE: &'static str =
         "six octets with a downlink and an uplink unit of 0x01 to 0x19";
     /// Returns whether a sender may send this value: assigned unit codes.
@@ -2266,7 +2266,7 @@ impl NetworkFeatureSupport<'_> {
 }
 
 impl NetworkFeatureSupport<'_> {
-    /// The sender rule that [`Self::is_well_formed`] checks, as `validate()` says it.
+    /// The sender rule that [`Self::is_well_formed`] checks, as `check()` says it.
     pub(crate) const SENDER_RULE: &'static str = "one to four value octets";
     /// Returns whether a sender may send this value: 1 to 4 octets.
     pub fn is_well_formed(&self) -> bool {
@@ -2600,7 +2600,7 @@ impl RequestType {
         coded("request-type", rt, 3).map(Self::new)
     }
 
-    /// The sender rule that [`Self::is_well_formed`] checks, as `validate()` says it.
+    /// The sender rule that [`Self::is_well_formed`] checks, as `check()` says it.
     pub(crate) const SENDER_RULE: &'static str = "a defined request type, bit 4 clear";
     /// Returns whether a sender may send this value: a defined type, and a zero
     /// spare bit.
@@ -2638,7 +2638,7 @@ impl SscMode {
         coded("mode", mode, 3).map(Self::new)
     }
 
-    /// The sender rule that [`Self::is_well_formed`] checks, as `validate()` says it.
+    /// The sender rule that [`Self::is_well_formed`] checks, as `check()` says it.
     pub(crate) const SENDER_RULE: &'static str = "a defined SSC mode, bit 4 clear";
     /// Returns whether a sender may send this value: a defined code and a zero
     /// spare bit.
@@ -2662,7 +2662,7 @@ impl PduSessionIdentity2 {
         Self::new(id)
     }
 
-    /// The sender rule that [`Self::is_well_formed`] checks, as `validate()` says it.
+    /// The sender rule that [`Self::is_well_formed`] checks, as `check()` says it.
     pub(crate) const SENDER_RULE: &'static str = "a PDU session identity from 1 to 15";
     /// Returns whether the identity is 1 to 15 (TS 24.007 table 11.2.3.1b.1).
     pub fn is_well_formed(&self) -> bool {
@@ -2701,7 +2701,7 @@ impl IntegrityProtectionMaximumDataRate {
         Self::new(((u16::from(u8::from(ul))) << 8) | (u16::from(u8::from(dl))))
     }
 
-    /// The sender rule that [`Self::is_well_formed`] checks, as `validate()` says it.
+    /// The sender rule that [`Self::is_well_formed`] checks, as `check()` says it.
     pub(crate) const SENDER_RULE: &'static str = "a defined rate for uplink and for downlink";
     /// Returns whether a sender may send this value: two defined rates.
     pub fn is_well_formed(&self) -> bool {
@@ -2755,7 +2755,7 @@ impl MaximumNumberOfSupportedPacketFilters<'_> {
         Ok(())
     }
 
-    /// The sender rule that [`Self::is_well_formed`] checks, as `validate()` says it.
+    /// The sender rule that [`Self::is_well_formed`] checks, as `check()` says it.
     pub(crate) const SENDER_RULE: &'static str =
         "two octets: 17 to 1024 packet filters, the spare bits clear (TS 24.501 §9.11.4.9)";
     /// Returns whether a sender may send this value (§9.11.4.9).
@@ -3442,7 +3442,7 @@ impl MappedNssai<'_> {
         Ok(Self::new(value))
     }
 
-    /// The sender rule that [`Self::is_well_formed`] checks, as `validate()` says it.
+    /// The sender rule that [`Self::is_well_formed`] checks, as `check()` says it.
     pub(crate) const SENDER_RULE: &'static str =
         "1 to 8 S-NSSAIs, each an SST, or an SST and an SD";
     /// Returns whether a sender may send this value.
@@ -3614,7 +3614,7 @@ impl PduAddress<'_> {
             .is_some_and(|required| self.value.len() >= required)
     }
 
-    /// The sender rule that [`Self::is_well_formed`] checks, as `validate()` says it.
+    /// The sender rule that [`Self::is_well_formed`] checks, as `check()` says it.
     pub(crate) const SENDER_RULE: &'static str =
         "an address of the length of its PDU session type, the spare bits clear";
     /// Returns whether a sender may send this value: the exact length of the
@@ -3758,7 +3758,7 @@ impl RejectedNssai<'_> {
         Ok(Self::new(value))
     }
 
-    /// The sender rule that [`Self::is_well_formed`] checks, as `validate()` says it.
+    /// The sender rule that [`Self::is_well_formed`] checks, as `check()` says it.
     pub(crate) const SENDER_RULE: &'static str =
         "at most eight rejected S-NSSAIs with defined causes";
     /// Returns whether a sender may send this value: at most eight entries.
@@ -3817,7 +3817,7 @@ impl UplinkDataStatus<'_> {
         Ok(Self::new(psi_bitmap(sessions)?))
     }
 
-    /// The sender rule that [`Self::is_well_formed`] checks, as `validate()` says it.
+    /// The sender rule that [`Self::is_well_formed`] checks, as `check()` says it.
     pub(crate) const SENDER_RULE: &'static str = "2 to 32 octets with PSI(0) clear and the octets after the second zero (TS 24.501 §9.11.3.57)";
     /// Returns whether a sender may send this value: at most 32 octets, where
     /// the bit of identity 0 and the octets after the second are zero
@@ -3852,7 +3852,7 @@ impl ReAttemptIndicator<'_> {
         Self::new([v])
     }
 
-    /// The sender rule that [`Self::is_well_formed`] checks, as `validate()` says it.
+    /// The sender rule that [`Self::is_well_formed`] checks, as `check()` says it.
     pub(crate) const SENDER_RULE: &'static str = "one octet with all six spare bits clear";
     /// Returns whether a sender may send this value: one octet with zero spare
     /// bits.
@@ -5544,7 +5544,7 @@ impl QosRules<'_> {
         Ok(())
     }
 
-    /// The sender rule that [`Self::is_well_formed`] checks, as `validate()` says it.
+    /// The sender rule that [`Self::is_well_formed`] checks, as `check()` says it.
     pub(crate) const SENDER_RULE: &'static str = "complete QoS rules whose operation codes, packet filters and precedences the clause allows";
     /// Returns whether a sender may send this value.
     pub fn is_well_formed(&self) -> bool {
@@ -5960,7 +5960,7 @@ impl QosFlowDescriptions<'_> {
         })
     }
 
-    /// The sender rule that [`Self::is_well_formed`] checks, as `validate()` says it.
+    /// The sender rule that [`Self::is_well_formed`] checks, as `check()` says it.
     pub(crate) const SENDER_RULE: &'static str =
         "complete QoS flow descriptions with the parameters that their operation codes allow";
     /// Returns whether a sender may send this value.
@@ -7034,7 +7034,7 @@ impl SorTransparentContainer<'_> {
         self.syntax_is_valid(false)
     }
 
-    /// The sender rule that [`Self::is_well_formed`] checks, as `validate()` says it.
+    /// The sender rule that [`Self::is_well_formed`] checks, as `check()` says it.
     pub(crate) const SENDER_RULE: &'static str =
         "a steering of roaming container of its type with complete lists";
     /// Returns whether a sender may send this value.
@@ -7437,7 +7437,7 @@ impl MappedEpsBearerContexts<'_> {
         Ok(Self::new(value))
     }
 
-    /// The sender rule that [`Self::is_well_formed`] checks, as `validate()` says it.
+    /// The sender rule that [`Self::is_well_formed`] checks, as `check()` says it.
     pub(crate) const SENDER_RULE: &'static str = "complete contexts of different EPS bearers, with the parameters that their operation \
          codes allow";
     /// Returns whether a sender may send this value.
@@ -8082,7 +8082,7 @@ impl ReceivedMbsContainer<'_> {
         Ok(Self::new(value))
     }
 
-    /// The sender rule that [`Self::is_well_formed`] checks, as `validate()` says it.
+    /// The sender rule that [`Self::is_well_formed`] checks, as `check()` says it.
     pub(crate) const SENDER_RULE: &'static str =
         "at least one complete MBS session, the spare bits clear";
     /// Returns whether a sender may send this value.
@@ -8186,7 +8186,7 @@ impl RequestedMbsContainer<'_> {
         Ok(Self::new(value))
     }
 
-    /// The sender rule that [`Self::is_well_formed`] checks, as `validate()` says it.
+    /// The sender rule that [`Self::is_well_formed`] checks, as `check()` says it.
     pub(crate) const SENDER_RULE: &'static str =
         "at least one complete MBS session, the spare bits clear";
     /// Returns whether a sender may send this value.
@@ -8372,7 +8372,7 @@ impl ExtendedRejectedNssai<'_> {
         Ok(Self::new(value))
     }
 
-    /// The sender rule that [`Self::is_well_formed`] checks, as `validate()` says it.
+    /// The sender rule that [`Self::is_well_formed`] checks, as `check()` says it.
     pub(crate) const SENDER_RULE: &'static str =
         "complete partial lists with 1 to 8 S-NSSAIs in all and defined causes";
     /// Returns whether a sender may send this value.
@@ -8553,7 +8553,7 @@ impl NsagInformation<'_> {
         Ok(Self::new(value))
     }
 
-    /// The sender rule that [`Self::is_well_formed`] checks, as `validate()` says it.
+    /// The sender rule that [`Self::is_well_formed`] checks, as `check()` says it.
     pub(crate) const SENDER_RULE: &'static str =
         "1 to 32 complete entries, at most 4 of them with a TAI list";
     /// Returns whether a sender may send this value: complete entries, whose
@@ -8643,7 +8643,7 @@ impl NssrgInformation<'_> {
         Ok(Self::new(value))
     }
 
-    /// The sender rule that [`Self::is_well_formed`] checks, as `validate()` says it.
+    /// The sender rule that [`Self::is_well_formed`] checks, as `check()` says it.
     pub(crate) const SENDER_RULE: &'static str = "1 to 16 S-NSSAIs, each with 1 to 16 NSSRG values";
     /// Returns whether a sender may send this value: complete entries with
     /// valid S-NSSAIs, whose number is allowed.
@@ -8946,7 +8946,7 @@ impl OperatorDefinedAccessCategoryDefinitions<'_> {
         Ok(Self::new(value))
     }
 
-    /// The sender rule that [`Self::is_well_formed`] checks, as `validate()` says it.
+    /// The sender rule that [`Self::is_well_formed`] checks, as `check()` says it.
     pub(crate) const SENDER_RULE: &'static str = "complete definitions with valid criteria";
     /// Returns whether a sender may send this value.
     pub fn is_well_formed(&self) -> bool {
@@ -8997,7 +8997,7 @@ impl LadnIndication<'_> {
         Ok(Self::new(value))
     }
 
-    /// The sender rule that [`Self::is_well_formed`] checks, as `validate()` says it.
+    /// The sender rule that [`Self::is_well_formed`] checks, as `check()` says it.
     pub(crate) const SENDER_RULE: &'static str = "at most 8 complete DNNs";
     /// Returns whether a sender may send this value: complete entries with
     /// valid DNNs, whose number is allowed.
@@ -9085,7 +9085,7 @@ impl LadnInformation<'_> {
         Ok(Self::new(value))
     }
 
-    /// The sender rule that [`Self::is_well_formed`] checks, as `validate()` says it.
+    /// The sender rule that [`Self::is_well_formed`] checks, as `check()` says it.
     pub(crate) const SENDER_RULE: &'static str = "nothing, or 1 to 8 DNNs, each with its TAI list";
     /// Returns whether a sender may send this value. An empty value deletes the
     /// LADN information (§9.11.3.30).
@@ -9445,7 +9445,7 @@ impl CagInformationList<'_> {
         Ok(Self::new(build_cag_information_list(entries, false)?))
     }
 
-    /// The sender rule that [`Self::is_well_formed`] checks, as `validate()` says it.
+    /// The sender rule that [`Self::is_well_formed`] checks, as `check()` says it.
     pub(crate) const SENDER_RULE: &'static str = "canonical lengths, PLMNs, flags and CAG-IDs";
     /// Returns whether a sender may send this value: complete entries with
     /// valid PLMNs, flags and CAG-IDs.
@@ -9465,7 +9465,7 @@ impl ExtendedCagInformationList<'_> {
         Ok(Self::new(build_cag_information_list(entries, true)?))
     }
 
-    /// The sender rule that [`Self::is_well_formed`] checks, as `validate()` says it.
+    /// The sender rule that [`Self::is_well_formed`] checks, as `check()` says it.
     pub(crate) const SENDER_RULE: &'static str =
         "canonical lengths, flags, optional lists and validity fields";
     /// Returns whether a sender may send this value: complete entries with
@@ -9696,7 +9696,7 @@ impl CipheringKeyData<'_> {
         Ok(Self::new(value))
     }
 
-    /// The sender rule that [`Self::is_well_formed`] checks, as `validate()` says it.
+    /// The sender rule that [`Self::is_well_formed`] checks, as `check()` says it.
     pub(crate) const SENDER_RULE: &'static str =
         "1 to 16 complete data sets with valid times, bitmaps and TAI lists";
     /// Returns whether a sender may send this value: 1 to 16 complete data sets
@@ -9776,7 +9776,7 @@ impl PduSessionReactivationResultErrorCause<'_> {
         self.value.len() >= 2
     }
 
-    /// The sender rule that [`Self::is_well_formed`] checks, as `validate()` says it.
+    /// The sender rule that [`Self::is_well_formed`] checks, as `check()` says it.
     pub(crate) const SENDER_RULE: &'static str =
         "1 to 15 different PDU session identities, each with a defined 5GMM cause";
     /// Returns whether a sender may send this value: different identities, and
@@ -9860,7 +9860,7 @@ impl AdditionalInformationRequested<'_> {
         Self::new([if requested { 0x01 } else { 0x00 }])
     }
 
-    /// The sender rule that [`Self::is_well_formed`] checks, as `validate()` says it.
+    /// The sender rule that [`Self::is_well_formed`] checks, as `check()` says it.
     pub(crate) const SENDER_RULE: &'static str = "one value octet with bits 8 to 2 spare and clear";
     /// Returns whether a sender may send this value: one octet, where bits 8 to
     /// 2 are zero.
@@ -10128,7 +10128,7 @@ impl ServiceAreaList<'_> {
         self.receiver_prefix_length().is_some()
     }
 
-    /// The sender rule that [`Self::is_well_formed`] checks, as `validate()` says it.
+    /// The sender rule that [`Self::is_well_formed`] checks, as `check()` says it.
     pub(crate) const SENDER_RULE: &'static str =
         "complete partial lists with assignable TACs and one allowed or non-allowed type";
     /// Returns whether the partial lists have one type and assignable TACs.
@@ -10450,7 +10450,7 @@ impl Truncated5gSTmsiConfiguration<'_> {
         Ok(self)
     }
 
-    /// The sender rule that [`Self::is_well_formed`] checks, as `validate()` says it.
+    /// The sender rule that [`Self::is_well_formed`] checks, as `check()` says it.
     pub(crate) const SENDER_RULE: &'static str = "one octet of the lengths that the clause allows";
     /// Returns whether a sender may send this value: two lengths that TS 24.501
     /// and TS 23.003 allow.
@@ -10530,7 +10530,7 @@ impl UeDsTtResidenceTime<'_> {
         Self::from_correction_field(DsTtCorrectionField::OVERFLOW)
     }
 
-    /// The sender rule that [`Self::is_well_formed`] checks, as `validate()` says it.
+    /// The sender rule that [`Self::is_well_formed`] checks, as `check()` says it.
     pub(crate) const SENDER_RULE: &'static str = "eight octets";
     /// Returns whether a sender may send this value: 8 octets.
     pub fn is_well_formed(&self) -> bool {
@@ -11781,7 +11781,7 @@ impl N3Qai<'_> {
         Ok(Self::new(value))
     }
 
-    /// The sender rule that [`Self::is_well_formed`] checks, as `validate()` says it.
+    /// The sender rule that [`Self::is_well_formed`] checks, as `check()` says it.
     pub(crate) const SENDER_RULE: &'static str =
         "complete entries, each with QFIs and different parameters";
     /// Returns whether a sender may send this value.
@@ -13553,7 +13553,7 @@ impl ProtocolDescription<'_> {
         Ok(Self::new(value))
     }
 
-    /// The sender rule that [`Self::is_well_formed`] checks, as `validate()` says it.
+    /// The sender rule that [`Self::is_well_formed`] checks, as `check()` says it.
     pub(crate) const SENDER_RULE: &'static str = "at least one complete protocol description";
     /// Returns whether a sender may send this value.
     pub fn is_well_formed(&self) -> bool {
@@ -14133,7 +14133,7 @@ impl Type6IeContainer<'_> {
         Ok(Self::new(value))
     }
 
-    /// The sender rule that [`Self::is_well_formed`] checks, as `validate()` says it.
+    /// The sender rule that [`Self::is_well_formed`] checks, as `check()` says it.
     pub(crate) const SENDER_RULE: &'static str =
         "1 to 4 different IEs with valid contents, in the order of their IEIs";
     /// Returns whether a sender may send this value: IEs that are not repeated.
@@ -14332,7 +14332,7 @@ impl SNssaiLocationValidityInformation<'_> {
         Ok(Self::new(value))
     }
 
-    /// The sender rule that [`Self::is_well_formed`] checks, as `validate()` says it.
+    /// The sender rule that [`Self::is_well_formed`] checks, as `check()` says it.
     pub(crate) const SENDER_RULE: &'static str = "1 to 16 S-NSSAIs, each with 1 to 300 NR CGIs";
     /// Returns whether a sender may send this value.
     pub fn is_well_formed(&self) -> bool {
@@ -17988,9 +17988,8 @@ mod tests {
         assert!(!UplinkDataStatus::new(vec![0x20, 0x00, 0x01]).is_well_formed());
         // §9.11.3.30: "a minimum of 0 and a maximum of 8 different LADNs";
         // an empty IE deletes the LADN information (§8.2.19).
-        use crate::common::Validate;
         let command = crate::nas_5gs::Message::decode(&[0x7e, 0x00, 0x54, 0x79, 0, 0]).unwrap();
-        assert!(command.validate().is_empty(), "{:?}", command.validate());
+        assert!(command.check().is_empty(), "{:?}", command.check());
     }
 
     #[test]
@@ -18845,7 +18844,7 @@ mod tests {
     #[test]
     fn test_qos_flow_descriptions_receiver_ignores_spare_bits() {
         // TS 24.501 Figure 9.11.4.12.2 and Table 9.11.4.12.1 spare bits: a
-        // receiver ignores them and validate() reports them to the sender.
+        // receiver ignores them and check() reports them to the sender.
         for (hex, canonical) in [
             ("2e0501c9790006c12041010109", "012041010109"),
             ("2e0501c9790006012141010109", "012041010109"),
@@ -19086,7 +19085,7 @@ mod tests {
     fn test_qos_rules_receiver_ignores_spare_bits() {
         // TS 24.501 Figures 9.11.4.13.2 to 9.11.4.13.4 and Table
         // 9.11.4.13.1 mark these bits spare; a receiver ignores them and
-        // validate() reports them to the sender.
+        // check() reports them to the sender.
         fn authorized_qos_rules(hex: &str) -> QosRules<'static> {
             match crate::nas_5gs::Message::decode_owned(&hex::decode(hex).unwrap()).unwrap() {
                 crate::nas_5gs::Message::Gsm(

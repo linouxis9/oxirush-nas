@@ -59,7 +59,7 @@ pub(crate) struct Bounded {
 }
 
 impl Bounded {
-    /// How many findings of one kind `validate()` lists for one message.
+    /// How many findings of one kind `check()` lists for one message.
     pub(crate) const LISTED: usize = 32;
 
     /// No finding yet.
@@ -367,24 +367,24 @@ pub(crate) trait ReceiverSyntaxCheck {
     }
 }
 
-/// Checks a message against the rules for its sender.
-///
-/// ```
-/// use oxirush_nas::Validate;
-/// use oxirush_nas::nas_5gs::Message;
-///
-/// // A REGISTRATION REJECT whose T3346 value is there twice
-/// let octets = hex::decode("7e0044165f012a5f012a").unwrap();
-/// let reject = Message::decode(&octets).unwrap();
-/// let findings = reject.validate();
-/// assert_eq!(findings[0].to_string(), "[Error] unknown_ies: IEI 0x5f was ignored as repeated");
-/// ```
-pub trait Validate {
-    /// Returns what is wrong with the message. The list is empty if nothing is.
-    ///
-    /// A message without a [`Severity::Error`] encodes.
-    fn validate(&self) -> Vec<ValidationError>;
+/// The rules for the sender of a message, behind its method `check()`.
+pub(crate) trait Validate {
+    fn check(&self) -> Vec<ValidationError>;
 }
+
+/// The public method `check()` of a type that implements [`Validate`].
+macro_rules! check_method {
+    () => {
+        /// Checks the message against the rules for its sender.
+        ///
+        /// The list is empty if the message breaks no rule. A message without a
+        /// [`Severity::Error`](crate::Severity::Error) encodes.
+        pub fn check(&self) -> Vec<crate::ValidationError> {
+            crate::common::Validate::check(self)
+        }
+    };
+}
+pub(crate) use check_method;
 
 #[cfg(test)]
 mod tests {

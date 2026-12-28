@@ -751,6 +751,8 @@ macro_rules! nas_message {
         }
 
         impl<'a> $name<'a> {
+            crate::common::check_method!();
+
             /// Creates the message from its mandatory IEs, in the order of the
             /// message table.
             pub fn new( $($mfield: $mtype),* ) -> Self {
@@ -1490,6 +1492,8 @@ macro_rules! nas_messages {
         }
 
         impl $message<'_> {
+            crate::common::check_method!();
+
             /// Copies the octets that the message borrows, so that you can keep
             /// it.
             pub fn into_owned(self) -> $message<'static> {

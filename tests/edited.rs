@@ -1,9 +1,9 @@
 //! A received message that is changed and encoded again: its receiver reads the IEs that it
 //! has, and no other. A message keeps the IEs that decode ignored, and writes them again.
 
+use oxirush_nas::Encode;
 use oxirush_nas::nas_5gs::{self, GmmMessage, GprsTimer2, RegistrationAccept, T3512Value};
 use oxirush_nas::nas_eps::{self, EmmMessage, TrackingAreaUpdateReject};
-use oxirush_nas::{Encode, Validate};
 
 /// A REGISTRATION ACCEPT with `edit` applied, and that its receiver reads.
 fn edited_5gs(octets: &str, edit: impl Fn(&mut RegistrationAccept<'_>)) -> String {
@@ -121,12 +121,12 @@ fn an_ie_that_is_taken_out_is_not_read_again() {
     // Nothing is left of the repetition in what the message says of itself
     let octets = hex::decode("7e004201015e01215e0122").unwrap();
     let mut message = nas_5gs::Message::decode(&octets).unwrap();
-    assert!(!message.validate().is_empty());
+    assert!(!message.check().is_empty());
     let nas_5gs::Message::Gmm(_, GmmMessage::RegistrationAccept(accept)) = &mut message else {
         panic!("{message:?}");
     };
     accept.t3512_value = None;
-    assert!(message.validate().is_empty());
+    assert!(message.check().is_empty());
     #[cfg(feature = "tree")]
     {
         let tree = message.to_tree();
@@ -191,7 +191,7 @@ fn sender_reports_a_known_iei_in_the_raw_list() {
     let message = nas_eps::Message::new_emm(reject);
     assert!(
         message
-            .validate()
+            .check()
             .iter()
             .any(|error| error.field == "unknown_ies")
     );
@@ -202,7 +202,7 @@ fn sender_reports_a_known_iei_in_the_raw_list() {
     let message = nas_5gs::Message::new_5gmm(reject);
     assert!(
         message
-            .validate()
+            .check()
             .iter()
             .any(|error| error.field == "unknown_ies")
     );
@@ -218,7 +218,7 @@ fn a_rebuilt_tree_keeps_ignored_fields_and_their_order() {
             let input = hex::decode(concat!($prefix, $later, "6a01055f01225f01235f")).unwrap();
             let received = $system::Message::decode(&input).unwrap();
             let mut rebuilt = $system::Message::from_tree(received.to_tree()).unwrap();
-            let findings = rebuilt.validate();
+            let findings = rebuilt.check();
             assert!(
                 findings
                     .iter()
@@ -272,7 +272,7 @@ fn replacing_raw_ies_preserves_the_iei_of_an_earlier_release() {
     assert!(message.unknown_ies().is_empty());
     assert!(
         message
-            .validate()
+            .check()
             .iter()
             .any(|error| error.field == "optional_ies")
     );
@@ -339,12 +339,12 @@ fn a_tree_can_write_a_truncated_unknown_ie_last() {
         if prefix == "7e0043" {
             let message = nas_5gs::Message::from_tree(tree).unwrap();
             assert_eq!(message.encode().unwrap(), expected);
-            assert!(!message.validate().is_empty());
+            assert!(!message.check().is_empty());
             assert_eq!(nas_5gs::Message::decode(&expected), Err(error));
         } else {
             let message = nas_eps::Message::from_tree(tree).unwrap();
             assert_eq!(message.encode().unwrap(), expected);
-            assert!(!message.validate().is_empty());
+            assert!(!message.check().is_empty());
             assert_eq!(nas_eps::Message::decode(&expected), Err(error));
         }
     }

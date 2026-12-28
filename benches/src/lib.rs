@@ -46,7 +46,6 @@
 //! environment, it writes `flamegraph.svg` instead.
 
 use oxirush_nas::Direction;
-use oxirush_nas::Validate as _;
 use oxirush_nas::{nas_5gs, nas_eps};
 use std::hint::black_box;
 
@@ -552,7 +551,7 @@ impl Input {
                         message(at).encode_into(&mut out).unwrap();
                         done(out)
                     }),
-                    operation("validate", count, move |at| done(message(at).validate())),
+                    operation("validate", count, move |at| done(message(at).check())),
                     operation("display", count, move |at| done(message(at).to_string())),
                     operation("clone", count, move |at| done(message(at).clone())),
                     operation("tree", count, move |at| done(message(at).to_tree())),
@@ -593,7 +592,7 @@ impl Input {
                         message(at).encode_into(&mut out).unwrap();
                         done(out)
                     }),
-                    operation("validate", count, move |at| done(message(at).validate())),
+                    operation("validate", count, move |at| done(message(at).check())),
                     operation("display", count, move |at| done(message(at).to_string())),
                     operation("clone", count, move |at| done(message(at).clone())),
                     operation("tree", count, move |at| done(message(at).to_tree())),
@@ -660,11 +659,11 @@ mod tests {
     }
 
     /// The messages that stand for what a network sends are ones that a
-    /// network may send: `validate()` finds no error in them.
+    /// network may send: `check()` finds no error in them.
     #[test]
     fn the_realistic_messages_are_valid() {
         let errors = |message: &nas_5gs::Message| -> Vec<String> {
-            (message.validate().iter())
+            (message.check().iter())
                 .filter(|finding| finding.severity == Severity::Error)
                 .map(|finding| finding.to_string())
                 .collect()

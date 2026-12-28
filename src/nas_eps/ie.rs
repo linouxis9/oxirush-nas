@@ -322,7 +322,7 @@ impl DrxParameter<'_> {
         ]))
     }
 
-    /// The sender rule that [`Self::is_well_formed`] checks, as `validate()` says it.
+    /// The sender rule that [`Self::is_well_formed`] checks, as `check()` says it.
     pub(crate) const SENDER_RULE: &'static str = "two octets: a split PG cycle code of at most \
                                                   98, and an S1 mode DRX value of 0 or 6 to 9 \
                                                   (TS 24.008 §10.5.5.6)";
@@ -363,7 +363,7 @@ impl VoiceDomainPreferenceAndUeUsageSetting<'_> {
         Ok(Self::new([u8::from(data_centric) << 2 | preference]))
     }
 
-    /// The sender rule that [`Self::is_well_formed`] checks, as `validate()` says it.
+    /// The sender rule that [`Self::is_well_formed`] checks, as `check()` says it.
     pub(crate) const SENDER_RULE: &'static str =
         "one octet with bits 8 to 4 clear (TS 24.008 §10.5.5.28)";
     /// Checks the spare bits of the voice preference octet (TS 24.008
@@ -394,7 +394,7 @@ impl Default for N1UeNetworkCapability<'_> {
 }
 
 impl N1UeNetworkCapability<'_> {
-    /// The sender rule that [`Self::is_well_formed`] checks, as `validate()` says it.
+    /// The sender rule that [`Self::is_well_formed`] checks, as `check()` says it.
     pub(crate) const SENDER_RULE: &'static str =
         "1 to 13 octets with octet 3 bit 8 clear and later octets spare";
     /// Returns whether a sender may send this value: 1 to 13 octets with zero
@@ -421,7 +421,7 @@ impl NetworkResourceIdentifierContainer<'_> {
         Ok(Self::new([(nri >> 2) as u8, ((nri & 0x03) << 6) as u8]))
     }
 
-    /// The sender rule that [`Self::is_well_formed`] checks, as `validate()` says it.
+    /// The sender rule that [`Self::is_well_formed`] checks, as `check()` says it.
     pub(crate) const SENDER_RULE: &'static str =
         "two octets with the six spare bits after the NRI clear (TS 24.008 §10.5.5.31)";
     /// Checks the six spare bits after the NRI (TS 24.008 §10.5.5.31).
@@ -788,7 +788,7 @@ impl CipheringKeyData<'_> {
         Ok(Self::new(value))
     }
 
-    /// The sender rule that [`Self::is_well_formed`] checks, as `validate()` says it.
+    /// The sender rule that [`Self::is_well_formed`] checks, as `check()` says it.
     pub(crate) const SENDER_RULE: &'static str =
         "1 to 16 complete ciphering data sets with the spare bits clear (TS 24.301 §9.9.3.56)";
     /// Returns whether a sender may send this value: complete data sets with
@@ -923,7 +923,7 @@ impl SAndFSatelliteOperationParameters<'_> {
         Ok(Self::new(value))
     }
 
-    /// The sender rule that [`Self::is_well_formed`] checks, as `validate()` says it.
+    /// The sender rule that [`Self::is_well_formed`] checks, as `check()` says it.
     pub(crate) const SENDER_RULE: &'static str = "a flags octet with bits 8 to 5 clear and a list mode that is not 3, then the duration, the time and the satellite list that the flags indicate, and nothing after them (TS 24.301 §9.9.3.73)";
     /// Returns whether a sender may send this value: the lengths of its flags,
     /// its times and its list (§9.9.3.73).
@@ -1310,7 +1310,7 @@ impl RemoteUeContextList<'_> {
         Ok(Self::new(value))
     }
 
-    /// The sender rule that [`Self::is_well_formed`] checks, as `validate()` says it.
+    /// The sender rule that [`Self::is_well_formed`] checks, as `check()` says it.
     pub(crate) const SENDER_RULE: &'static str = "at least one context, contexts that fill the \
                                                   value exactly, and values that encode to the \
                                                   same octets (TS 24.301 §9.9.4.20)";
@@ -1383,7 +1383,7 @@ impl PkmfAddress<'_> {
         Self::new(value)
     }
 
-    /// The sender rule that [`Self::is_well_formed`] checks, as `validate()` says it.
+    /// The sender rule that [`Self::is_well_formed`] checks, as `check()` says it.
     pub(crate) const SENDER_RULE: &'static str = "spare bits clear and exactly one address";
     /// Returns whether a sender may send this value: spare bits clear and
     /// exactly one address.
@@ -1815,7 +1815,7 @@ impl EpsMobileIdentity<'_> {
         self.value.first().map(|value| value & 0x08 != 0)
     }
 
-    /// The sender rule that [`Self::is_well_formed`] checks, as `validate()` says it.
+    /// The sender rule that [`Self::is_well_formed`] checks, as `check()` says it.
     pub(crate) const SENDER_RULE: &'static str = "an IMSI, an IMEI with a zero spare digit (TS 23.003 §6.2.1), or an eleven-octet GUTI whose first octet is 0xf6";
     /// Returns whether a sender may send this value: an IMSI, an IMEI whose
     /// last digit is zero, or a GUTI.
@@ -2074,7 +2074,7 @@ impl PdnAddress<'_> {
         self.ipv4() == Some([0; 4])
     }
 
-    /// The sender rule that [`Self::is_well_formed`] checks, as `validate()` says it.
+    /// The sender rule that [`Self::is_well_formed`] checks, as `check()` says it.
     pub(crate) const SENDER_RULE: &'static str =
         "an exactly sized value with spare bits and octets clear";
     /// Returns whether a sender may send this value: an exactly sized value
@@ -2303,7 +2303,7 @@ impl ApnAggregateMaximumBitRate<'_> {
         Some(value)
     }
 
-    /// The sender rule that [`Self::is_well_formed`] checks, as `validate()` says it.
+    /// The sender rule that [`Self::is_well_formed`] checks, as `check()` says it.
     pub(crate) const SENDER_RULE: &'static str = "downlink and uplink rates that are not zero, with extensions within their ranges and only after a rate of 0xfe (TS 24.301 §9.9.4.2)";
     /// Returns whether a sender may send this value (§9.9.4.2): 2, 4 or 6
     /// octets with defined values. The octet of a rate is 11111110 if its
@@ -2425,7 +2425,7 @@ impl ExtendedApnAggregateMaximumBitRate<'_> {
         )?))
     }
 
-    /// The sender rule that [`Self::is_well_formed`] checks, as `validate()` says it.
+    /// The sender rule that [`Self::is_well_formed`] checks, as `check()` says it.
     pub(crate) const SENDER_RULE: &'static str = "six octets using defined units (3 or above)";
     /// Returns whether a sender may send this value: six octets using defined
     /// units (3 or above).
@@ -2628,7 +2628,7 @@ impl EpsQualityOfService<'_> {
         EpsQos::from_bytes(&self.value)
     }
 
-    /// The sender rule that [`Self::is_well_formed`] checks, as `validate()` says it.
+    /// The sender rule that [`Self::is_well_formed`] checks, as `check()` says it.
     pub(crate) const SENDER_RULE: &'static str = "bit rates with extensions within their ranges, an extension only after a rate of 0xfe and an extension 2 only after an extension of 0xfa (TS 24.301 §9.9.4.3)";
     /// Returns whether a sender may send this value (§9.9.4.3): 1, 5, 9 or 13
     /// octets with defined values. The octet of a rate is 11111110 if its
@@ -2807,7 +2807,7 @@ impl QualityOfService<'_> {
         matches!(self.value.len(), 3 | 11 | 12 | 14 | 16 | 18 | 20)
     }
 
-    /// The sender rule that [`Self::is_well_formed`] checks, as `validate()` says it.
+    /// The sender rule that [`Self::is_well_formed`] checks, as `check()` says it.
     pub(crate) const SENDER_RULE: &'static str = "12 to 20 value octets in the specified pairs, with every network-assigned field using a defined code (TS 24.008 Table 10.5.156)";
     /// Returns whether a sender may send this value: 12 to 20 octets with
     /// defined codes. Extended octets come in pairs (TS 24.008 table 10.5.156).
@@ -2982,7 +2982,7 @@ impl ExtendedQualityOfService<'_> {
         Self::new(qos.to_bytes())
     }
 
-    /// The sender rule that [`Self::is_well_formed`] checks, as `validate()` says it.
+    /// The sender rule that [`Self::is_well_formed`] checks, as `check()` says it.
     pub(crate) const SENDER_RULE: &'static str = "ten octets using defined units (1 or above)";
     /// Returns whether a sender may send this value: ten octets using defined
     /// units (1 or above).
@@ -4064,7 +4064,7 @@ impl TrafficFlowTemplate<'_> {
         Ok(Self::new(value))
     }
 
-    /// The sender rule that [`Self::is_well_formed`] checks, as `validate()` says it.
+    /// The sender rule that [`Self::is_well_formed`] checks, as `check()` says it.
     pub(crate) const SENDER_RULE: &'static str = "a value that encodes to the same octets, and \
                                                   in a traffic flow aggregate another operation \
                                                   than \"ignore this IE\", which only a UE uses \
@@ -4101,7 +4101,7 @@ impl TrafficFlowAggregateDescription<'_> {
         Self::new([0x00])
     }
 
-    /// The sender rule that [`Self::is_well_formed`] checks, as `validate()` says it.
+    /// The sender rule that [`Self::is_well_formed`] checks, as `check()` says it.
     pub(crate) const SENDER_RULE: &'static str =
         "a value that encodes to the same octets, and the identifier 0 in new filters (§9.9.4.15)";
     /// Returns whether a sender may send this value. New filters have the
@@ -4201,7 +4201,7 @@ impl T3412ExtendedValue<'_> {
         Ok(Self::new([unit << 5 | value]))
     }
 
-    /// The sender rule that [`Self::is_well_formed`] checks, as `validate()` says it.
+    /// The sender rule that [`Self::is_well_formed`] checks, as `check()` says it.
     pub(crate) const SENDER_RULE: &'static str = "exactly one value octet, not using the deactivated unit (TS 24.008 Table 10.5.163a, NOTE 2)";
     /// Returns whether a sender may send this value: exactly one value octet,
     /// not using the deactivated unit (TS 24.008 Table 10.5.163a, NOTE 2).
@@ -4366,7 +4366,7 @@ impl EpsNetworkFeatureSupport<'_> {
         self.cp_ciot() && self.ohr_cp_ciot()
     }
 
-    /// The sender rule that [`Self::is_well_formed`] checks, as `validate()` says it.
+    /// The sender rule that [`Self::is_well_formed`] checks, as `check()` says it.
     pub(crate) const SENDER_RULE: &'static str =
         "1 to 3 octets, no reserved CS-LCS value, spare bit clear";
     /// Returns whether a sender may send this value: 1 to 3 octets with a
@@ -4394,7 +4394,7 @@ impl ReAttemptIndicator<'_> {
         Self::new([(u8::from(eplmnc_not_allowed) << 1) | u8::from(ratc_not_allowed)])
     }
 
-    /// The sender rule that [`Self::is_well_formed`] checks, as `validate()` says it.
+    /// The sender rule that [`Self::is_well_formed`] checks, as `check()` says it.
     pub(crate) const SENDER_RULE: &'static str = "one octet with the spare bits clear";
     /// Returns whether a sender may send this value: one octet with the spare
     /// bits clear.
@@ -4440,7 +4440,7 @@ impl HeaderCompressionConfigurationStatus<'_> {
         Ok(Self::new(value))
     }
 
-    /// The sender rule that [`Self::is_well_formed`] checks, as `validate()` says it.
+    /// The sender rule that [`Self::is_well_formed`] checks, as `check()` says it.
     pub(crate) const SENDER_RULE: &'static str = "two octets with the spare EBI(0) bit clear";
     /// Returns whether a sender may send this value: two octets with the spare
     /// EBI(0) bit clear.
@@ -4672,7 +4672,7 @@ impl Cli<'_> {
         digits.is_empty() || crate::common::ts24008::number_digits_are_well_formed(digits)
     }
 
-    /// The sender rule that [`Self::is_well_formed`] checks, as `validate()` says it.
+    /// The sender rule that [`Self::is_well_formed`] checks, as `check()` says it.
     pub(crate) const SENDER_RULE: &'static str =
         "at most 12 octets of BCD digits as TS 24.008 §10.5.4.9 writes them, the spare bits clear";
     /// Returns whether a sender may send this value: zero spare bits, and
@@ -4788,7 +4788,7 @@ impl NbS1DrxParameter<'_> {
         coded("drx-value", value, 4).map(|octet| Self::new([octet]))
     }
 
-    /// The sender rule that [`Self::is_well_formed`] checks, as `validate()` says it.
+    /// The sender rule that [`Self::is_well_formed`] checks, as `check()` says it.
     pub(crate) const SENDER_RULE: &'static str = "one octet with a defined value";
     /// Returns whether a sender may send this value: one octet with a defined
     /// value.
@@ -4924,7 +4924,7 @@ impl PacketFlowIdentifier<'_> {
         }
     }
 
-    /// The sender rule that [`Self::is_well_formed`] checks, as `validate()` says it.
+    /// The sender rule that [`Self::is_well_formed`] checks, as `check()` says it.
     pub(crate) const SENDER_RULE: &'static str =
         "one octet, spare bit clear, and not a reserved value";
     /// Returns whether a sender may send this value: one octet, spare bit
@@ -4961,7 +4961,7 @@ impl TransactionIdentifier<'_> {
         }
     }
 
-    /// The sender rule that [`Self::is_well_formed`] checks, as `validate()` says it.
+    /// The sender rule that [`Self::is_well_formed`] checks, as `check()` says it.
     pub(crate) const SENDER_RULE: &'static str =
         "spare bits clear, and the extension octet used only for TI values of 7 or greater";
     /// Returns whether a sender may send this value: zero spare bits, and an
@@ -5086,7 +5086,7 @@ impl HashMme<'_> {
         Self::new(hash)
     }
 
-    /// The sender rule that [`Self::is_well_formed`] checks, as `validate()` says it.
+    /// The sender rule that [`Self::is_well_formed`] checks, as `check()` says it.
     pub(crate) const SENDER_RULE: &'static str = "exactly eight octets";
     /// Returns whether a sender may send this value: exactly eight octets.
     pub fn is_well_formed(&self) -> bool {
@@ -5167,7 +5167,7 @@ impl UeAdditionalSecurityCapability<'_> {
         }
     }
 
-    /// The sender rule that [`Self::is_well_formed`] checks, as `validate()` says it.
+    /// The sender rule that [`Self::is_well_formed`] checks, as `check()` says it.
     pub(crate) const SENDER_RULE: &'static str = "exactly four octets";
     /// Returns whether a sender may send this value: exactly four octets.
     pub fn is_well_formed(&self) -> bool {
@@ -5228,7 +5228,7 @@ impl MsNetworkCapability<'_> {
                 .is_some_and(|octet| octet & (0x80 >> (algo - 3)) != 0)
     }
 
-    /// The sender rule that [`Self::is_well_formed`] checks, as `validate()` says it.
+    /// The sender rule that [`Self::is_well_formed`] checks, as `check()` says it.
     pub(crate) const SENDER_RULE: &'static str =
         "2 to 8 octets with GEA/1 clear and trailing spare octets zero";
     /// Returns whether a sender may send this value: 2 to 8 octets where GEA/1
@@ -5244,7 +5244,7 @@ impl MsNetworkCapability<'_> {
 }
 
 impl MobileStationClassmark3<'_> {
-    /// The sender rule that [`Self::is_well_formed`] checks, as `validate()` says it.
+    /// The sender rule that [`Self::is_well_formed`] checks, as `check()` says it.
     pub(crate) const SENDER_RULE: &'static str = "at most 32 octets";
     /// Returns whether a sender may send this value: at most 32 octets. The
     /// CSN.1 content is not decoded.
@@ -6288,14 +6288,13 @@ mod tests {
             !EpsQualityOfService::new(vec![1, 0xff, 0x01, 0x01, 0x01]).has_zero_maximum_bit_rates()
         );
         assert!(!EpsQualityOfService::new(vec![9]).has_zero_maximum_bit_rates());
-        use crate::common::Validate;
         let request = crate::nas_eps::Message::decode(&[
             0x02, 0x05, 0xd4, 0x05, 0x01, 0x00, 0x05, 0x01, 0xff, 0xff, 0x01, 0x01,
         ])
         .unwrap();
         assert!(
             request
-                .validate()
+                .check()
                 .iter()
                 .any(|error| error.field == "required_traffic_flow_qos")
         );

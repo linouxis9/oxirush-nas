@@ -7,7 +7,7 @@ src/free5gc_tests.rs.
 
 A line of each file is a message, in the same order. A message that the crate keeps as
 ciphered is counted, and compared by neither. Of the others: whether each reads it, an
-error that the crate's validate() finds counted as a refusal where free5GC refuses the
+error that the crate's check() finds counted as a refusal where free5GC refuses the
 message too, and a refusal of free5GC said of the mandatory or optional IE that it names;
 when both do, the message type, the mandatory IEs by their order and the optional IEs by
 their IEI, each by the octets of its value (the low half for an IE of half an octet). Each
@@ -89,8 +89,8 @@ def differences(ours, theirs):
 
 def refuse_both(ours, theirs):
     """Whether both find the message at fault: the crate does not decode it, or its
-    validate() finds an error of a receiver, and free5GC refuses it."""
-    return not theirs['accepted'] and ('error' in ours or bool(ours.get('validate')))
+    check() finds an error of a receiver, and free5GC refuses it."""
+    return not theirs['accepted'] and ('error' in ours or bool(ours.get('check')))
 
 
 def for_ie(error):

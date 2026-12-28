@@ -1086,7 +1086,6 @@ mod tests {
     fn count(count: u32) -> NasCount {
         NasCount::new(count).unwrap()
     }
-    use crate::common::Validate;
     use crate::nas_eps::{
         ControlPlaneServiceRequest, EmmMessage, EmmStatus, PdnConnectivityRequest,
         SecurityModeCommand, SecurityModeComplete,
@@ -1571,7 +1570,7 @@ mod tests {
             accept,
             Message::Emm(_, EmmMessage::AttachAccept(_))
         ));
-        assert!(accept.validate().is_empty());
+        assert!(accept.check().is_empty());
         let header = SecurityHeaderType::IntegrityProtectedAndCiphered;
         let wire = context()
             .protect(&accept, header, Direction::Downlink)
@@ -2402,7 +2401,7 @@ mod tests {
         let request = ServiceRequest::new(0xe0, 0);
         assert!(receiver.unprotect_service_request(&request).is_err());
         assert_eq!(receiver.count_ref(Direction::Uplink), 0);
-        assert!(!Message::ServiceRequest(request).validate().is_empty());
+        assert!(!Message::ServiceRequest(request).check().is_empty());
     }
 
     #[test]

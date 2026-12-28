@@ -1,12 +1,12 @@
 //! No text for a log shows a password, a key or the answer to a challenge:
-//! `Debug`, `Display`, the findings of `validate()` and the errors. The tree
+//! `Debug`, `Display`, the findings of `check()` and the errors. The tree
 //! does, because a file writes the message from it.
 #![cfg(feature = "tree")]
 
 use oxirush_nas::nas_5gs::{self, *};
 use oxirush_nas::nas_eps::{self, ProtocolConfigurationOptions};
+use oxirush_nas::tree as value;
 use oxirush_nas::tree::{self, Tree, Value};
-use oxirush_nas::{Validate, tree as value};
 
 /// The password "s3c" in hexadecimal, as every message below has it.
 const PASSWORD: &str = "733363";
@@ -226,7 +226,7 @@ macro_rules! check {
             hides("Debug", &format!("{message:?}"));
             hides("Debug", &format!("{message:#?}"));
             hides("Display", &message.to_string());
-            hides("validate", &format!("{:?}", message.validate()));
+            hides("validate", &format!("{:?}", message.check()));
             let tree = message.to_tree();
             assert!(tree.to_string().contains(PASSWORD), "{tree}");
             for place in secrets {

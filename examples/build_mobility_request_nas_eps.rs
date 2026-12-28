@@ -18,11 +18,9 @@
 //! Build a Tracking Area Update Request from scratch.
 //!
 //! Shows how to construct a GUTI, build the request with the UE network
-//! capability, check it with `validate()`, encode it, and verify the round
+//! capability, check it with `check()`, encode it, and verify the round
 //! trip. The 5GS counterpart is a mobility registration update Registration
 //! Request.
-
-use oxirush_nas::Validate;
 use oxirush_nas::identity::{GutiEps, Plmn};
 use oxirush_nas::nas_eps::*;
 
@@ -43,7 +41,7 @@ fn main() {
     let msg = Message::new_emm(request);
 
     // Check it against the rules of a sender
-    assert!(msg.validate().is_empty(), "{:?}", msg.validate());
+    assert!(msg.check().is_empty(), "{:?}", msg.check());
 
     // Encode to wire format
     let wire_bytes = msg.encode().expect("encode failed");

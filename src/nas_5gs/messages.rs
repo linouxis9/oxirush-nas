@@ -2853,7 +2853,7 @@ impl<'a> Message<'a> {
     /// let taken = Message::decode_with(&octets, options).unwrap();
     /// assert!(session(&taken).is_some());
     ///
-    /// // It is encoded in the order it came, and validate() says so
+    /// // It is encoded in the order it came, and check() says so
     /// assert_eq!(taken.encode().unwrap(), octets);
     /// ```
     pub fn decode_with(
@@ -2889,6 +2889,32 @@ impl<'a> Message<'a> {
     /// ```
     pub fn encode(&self) -> Result<Vec<u8>> {
         <Self as Encode>::encode(self)
+    }
+
+    /// Encodes the message at the end of `out`, which can be a buffer that you use again.
+    ///
+    /// # Errors
+    ///
+    /// The same as [`Self::encode`].
+    pub fn encode_into(&self, out: &mut Vec<u8>) -> Result<()> {
+        <Self as Encode>::encode_into(self, out)
+    }
+
+    /// Checks the message against the rules for its sender.
+    ///
+    /// The list is empty if the message breaks no rule. A message without a
+    /// [`Severity::Error`](crate::Severity::Error) encodes.
+    ///
+    /// ```
+    /// use oxirush_nas::nas_5gs::Message;
+    ///
+    /// // A REGISTRATION REJECT whose T3346 value is there twice
+    /// let octets = hex::decode("7e0044165f012a5f012a").unwrap();
+    /// let findings = Message::decode(&octets).unwrap().check();
+    /// assert_eq!(findings[0].to_string(), "[Error] unknown_ies: IEI 0x5f was ignored as repeated");
+    /// ```
+    pub fn check(&self) -> Vec<crate::ValidationError> {
+        crate::common::Validate::check(self)
     }
 }
 
@@ -2939,7 +2965,7 @@ impl Message<'_> {
 #[cfg(test)]
 mod envelope_tests {
     use super::*;
-    use crate::common::{UnknownIe, Validate};
+    use crate::common::UnknownIe;
 
     #[test]
     fn spare_half_octets_of_the_headers_are_kept() {
@@ -2981,7 +3007,7 @@ mod envelope_tests {
         wire.extend_from_slice(&hex::decode("7e005d020002a020e1360102").unwrap());
         let message = Message::decode(&wire).unwrap();
         assert!(
-            message.validate().iter().any(
+            message.check().iter().any(
                 |finding| finding.field == "message" || finding.field == "security_header_type"
             )
         );
@@ -3054,10 +3080,10 @@ mod envelope_tests {
                 return;
             };
             let _ = message.to_string();
-            let _ = message.validate();
+            let _ = message.check();
             if let Ok(inner) = message.decode_null_ciphered_payload() {
                 let _ = inner.to_string();
-                let _ = inner.validate();
+                let _ = inner.check();
             }
             let bytes = message.encode().expect("decodable PDU re-encodes");
             let again = Message::decode(&bytes).expect("canonical PDU decodes");
@@ -3113,7 +3139,7 @@ mod envelope_tests {
             );
             assert_eq!(
                 message
-                    .validate()
+                    .check()
                     .iter()
                     .any(|error| error.field == "unknown_ies"),
                 flagged,
@@ -3220,7 +3246,7 @@ mod envelope_tests {
         };
         assert!(accept.n3_qai.is_none());
         assert!(accept.unknown_ies.iter().any(|ie| ie.iei == 0x70));
-        assert!(message.validate().iter().any(|finding| {
+        assert!(message.check().iter().any(|finding| {
             finding.field == "unknown_ies" && finding.message.contains("malformed")
         }));
         assert_eq!(message.encode().unwrap(), wire);
@@ -3323,7 +3349,7 @@ mod envelope_tests {
         // message-table maximum of 74 whole octets (72 value octets).
         request.requested_nssai = Some(Nssai::new([1, 1].repeat(37)));
         assert!(request.requested_nssai.as_ref().unwrap().is_well_formed());
-        assert!(message.validate().iter().any(|finding| {
+        assert!(message.check().iter().any(|finding| {
             finding.severity == crate::common::Severity::Error
                 && finding.field == "requested_nssai"
                 && finding.message.contains("octets in the message")
@@ -3362,7 +3388,7 @@ mod envelope_tests {
     fn sender_validation_rejects_excess_network_feature_support() {
         let wire = hex::decode("7e0042010121050000000000").unwrap();
         let message = Message::decode(&wire).unwrap();
-        assert!(message.validate().iter().any(|finding| {
+        assert!(message.check().iter().any(|finding| {
             finding.severity == crate::common::Severity::Error
                 && finding.field == "fgs_network_feature_support"
         }));
@@ -3372,7 +3398,7 @@ mod envelope_tests {
     fn mobile_originated_qos_flow_description_rejects_eps_bearer_identity() {
         let wire = hex::decode("2e0101c9790006012041070150").unwrap();
         let message = Message::decode(&wire).unwrap();
-        assert!(message.validate().iter().any(|finding| {
+        assert!(message.check().iter().any(|finding| {
             finding.field == "requested_qos_flow_descriptions"
                 && finding.severity == crate::common::Severity::Error
         }));
@@ -3461,7 +3487,7 @@ mod envelope_tests {
     fn legacy_modification_complete_cause_is_receive_only() {
         let wire = hex::decode("2e0101cc591a").unwrap();
         let message = Message::decode(&wire).unwrap();
-        assert!(message.validate().iter().any(|finding| {
+        assert!(message.check().iter().any(|finding| {
             finding.severity == crate::common::Severity::Error && finding.field == "fgsm_cause"
         }));
         assert_eq!(message.encode().unwrap(), wire);
@@ -3476,7 +3502,7 @@ mod envelope_tests {
         };
         request.service_type.value = 0x0c;
         assert_eq!(request.service_type.service_type().effective().name(), None);
-        assert!(message.validate().iter().any(|finding| {
+        assert!(message.check().iter().any(|finding| {
             finding.severity == crate::common::Severity::Error && finding.field == "service_type"
         }));
     }
@@ -3524,7 +3550,7 @@ mod envelope_tests {
     #[test]
     fn unknown_ies_re_encode_in_linear_time() {
         // A REGISTRATION COMPLETE padded with 65000 one-octet unknown IEs
-        // (TS 24.501 §7.6.1). Re-encoding it, as validate() does, must not
+        // (TS 24.501 §7.6.1). Re-encoding it, as check() does, must not
         // take time quadratic in the number of IEs.
         let mut wire = vec![0x7e, 0x00, 0x43];
         wire.resize(65003, 0x81);
@@ -3695,7 +3721,7 @@ mod envelope_tests {
         octets.extend([0x10, 14]);
         octets.extend([0; 14]);
         let request = Message::decode(&octets).unwrap();
-        let findings = request.validate();
+        let findings = request.check();
         assert!(
             findings
                 .iter()

@@ -2107,7 +2107,7 @@ impl EsmHeader {
 impl EsmHeader {
     /// The octets of the header.
     fn octets(&self) -> Result<[u8; 3]> {
-        // The reserved PTI 255 is encodable; `validate()` reports it.
+        // The reserved PTI 255 is encodable; `check()` reports it.
         if self.protocol_discriminator != EPS_ESM_PROTOCOL_DISCRIMINATOR
             || self.eps_bearer_identity > 15
         {
@@ -2171,6 +2171,8 @@ pub struct ServiceRequest {
 crate::common::readable::readable!(struct ServiceRequest { security_header_type, ksi_and_sequence_number, message_authentication_code });
 
 impl ServiceRequest {
+    crate::common::check_method!();
+
     /// Creates a SERVICE REQUEST with security header type 12.
     pub fn new(ksi_and_sequence_number: u8, message_authentication_code: u16) -> Self {
         Self {
@@ -2287,6 +2289,8 @@ pub struct EmmTransport<'a> {
 pub type OwnedEmmTransport = EmmTransport<'static>;
 
 impl EmmTransport<'_> {
+    crate::common::check_method!();
+
     /// Copies the octets that the message borrows, so that you can keep it.
     pub fn into_owned(self) -> OwnedEmmTransport {
         EmmTransport {
@@ -2469,7 +2473,7 @@ impl oxirush_utils::fields::IntoOwned for Message<'_> {
 
 /// Sender rules pairing a security header type with the message it
 /// protects (§5.4.3.2, §5.4.3.3, Table 9.3.1 NOTE 4). Decoding accepts other
-/// pairings; `validate()` and [`Message::protect`] apply these rules.
+/// pairings; `check()` and [`Message::protect`] apply these rules.
 pub(crate) fn check_protected_inner(sht: SecurityHeaderType, inner: &Message<'_>) -> Result<()> {
     if let Message::Emm(_, message) = inner {
         match message {
@@ -3264,6 +3268,17 @@ impl<'a> Message<'a> {
         <Self as Encode>::encode(self)
     }
 
+    /// Encodes the message at the end of `out`, which can be a buffer that you use again.
+    ///
+    /// # Errors
+    ///
+    /// The same as [`Self::encode`].
+    pub fn encode_into(&self, out: &mut Vec<u8>) -> Result<()> {
+        <Self as Encode>::encode_into(self, out)
+    }
+
+    crate::common::check_method!();
+
     /// Returns the answer to a message that [`Self::decode`] refused with
     /// `error` (clause 7), or `None` if a receiver ignores the message.
     ///
@@ -3675,7 +3690,7 @@ impl<'a> Message<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::common::{Error, IeFault, IeName, UnknownIe, Validate};
+    use crate::common::{Error, IeFault, IeName, UnknownIe};
     use crate::nas_eps::PdnTypeValue;
     use oxirush_utils::identity::Algorithm;
 
@@ -3686,11 +3701,11 @@ mod tests {
         let wire = hex::decode("075e23094309512430325781f3").unwrap();
         assert_eq!(message.encode().unwrap(), wire);
         assert_eq!(Message::decode(&wire).unwrap().encode().unwrap(), wire);
-        assert!(message.validate().is_empty());
+        assert!(message.check().is_empty());
         let wrong_type = SecurityModeComplete::new().with_imeisv(MobileIdentity::new(vec![0; 9]));
         assert!(
             wrong_type
-                .validate()
+                .check()
                 .iter()
                 .any(|error| error.field == "imeisv")
         );
@@ -3709,23 +3724,13 @@ mod tests {
             KeySetIdentifier::new(0),
             MobileIdentity::from_tmsi(0x1234_5678),
         );
-        assert!(
-            !request
-                .validate()
-                .iter()
-                .any(|error| error.field == "m_tmsi")
-        );
+        assert!(!request.check().iter().any(|error| error.field == "m_tmsi"));
         let invalid = ExtendedServiceRequest::new(
             ServiceType::new(1),
             KeySetIdentifier::new(0),
             MobileIdentity::new(vec![0; 5]),
         );
-        assert!(
-            invalid
-                .validate()
-                .iter()
-                .any(|error| error.field == "m_tmsi")
-        );
+        assert!(invalid.check().iter().any(|error| error.field == "m_tmsi"));
 
         let invalid_guti = AttachRequest::new(
             EpsAttachType::new(1),
@@ -3737,7 +3742,7 @@ mod tests {
         .with_additional_guti(EpsMobileIdentity::new(vec![0; 11]));
         assert!(
             invalid_guti
-                .validate()
+                .check()
                 .iter()
                 .any(|error| error.field == "additional_guti")
         );
@@ -3940,7 +3945,7 @@ mod tests {
         assert_eq!(request.access_point_name.as_string(), None);
         assert!(
             message
-                .validate()
+                .check()
                 .iter()
                 .any(|error| error.field == "access_point_name")
         );
@@ -3965,7 +3970,7 @@ mod tests {
             let wire = capture_bytes(packet);
             let decoded = Message::decode(&wire).unwrap();
             assert_eq!(decoded.encode().unwrap(), wire, "packet {packet}");
-            assert!(decoded.validate().is_empty(), "packet {packet}");
+            assert!(decoded.check().is_empty(), "packet {packet}");
         }
     }
 
@@ -3977,7 +3982,7 @@ mod tests {
         ] {
             let message = Message::decode(wire).unwrap();
             assert!(
-                message.validate().iter().any(|error| {
+                message.check().iter().any(|error| {
                     error.field == "list_of_plmns_to_be_used_in_disaster_condition"
                 })
             );
@@ -3985,12 +3990,7 @@ mod tests {
         }
         let wire = [0x52, 0x01, 0xc5, 0x05, 0x01, 0x0b, 0x01, 0x00];
         let message = Message::decode(&wire).unwrap();
-        assert!(
-            message
-                .validate()
-                .iter()
-                .any(|error| error.field == "eps_qos")
-        );
+        assert!(message.check().iter().any(|error| error.field == "eps_qos"));
         assert_eq!(message.encode().unwrap(), wire);
     }
 
@@ -4006,7 +4006,7 @@ mod tests {
             request.traffic_flow_aggregate.tft().unwrap().operation,
             crate::nas_eps::TftOperation::Ignore
         );
-        assert!(message.validate().is_empty());
+        assert!(message.check().is_empty());
         assert_eq!(message.encode().unwrap(), wire);
     }
 
@@ -4016,7 +4016,7 @@ mod tests {
         let message = Message::decode(&wire).unwrap();
         assert!(
             message
-                .validate()
+                .check()
                 .iter()
                 .any(|error| error.field == "nbifom_container")
         );
@@ -4035,7 +4035,7 @@ mod tests {
         request.mobile_station_classmark_2 = Some(MobileStationClassmark2::new(vec![0x80, 0, 0]));
         assert!(
             request
-                .validate()
+                .check()
                 .iter()
                 .any(|error| error.field == "mobile_station_classmark_2")
         );
@@ -4045,12 +4045,12 @@ mod tests {
     fn transmitted_imei_requires_zero_spare_digit() {
         let conforming =
             IdentityResponse::new(MobileIdentity::from_imei_tac_snr("49015420323751").unwrap());
-        assert!(conforming.validate().is_empty());
+        assert!(conforming.check().is_empty());
         let interoperable =
             IdentityResponse::new(MobileIdentity::from_imei("490154203237518").unwrap());
         assert!(
             interoperable
-                .validate()
+                .check()
                 .iter()
                 .any(|error| error.field == "mobile_identity")
         );
@@ -4105,10 +4105,10 @@ mod tests {
                 return;
             };
             let _ = message.to_string();
-            let _ = message.validate();
+            let _ = message.check();
             if let Ok(inner) = message.decode_null_ciphered_payload() {
                 let _ = inner.to_string();
-                let _ = inner.validate();
+                let _ = inner.check();
             }
             let bytes = message.encode().expect("decodable PDU re-encodes");
             let again = Message::decode(&bytes).expect("canonical PDU decodes");
@@ -4179,13 +4179,13 @@ mod tests {
     #[test]
     fn reserved_service_request_header_is_reported_and_relayed() {
         // Table 9.3.1: SHT 1101-1111 is read as 1100. The received octets
-        // re-encode unchanged, and validate() reports the sender rule.
+        // re-encode unchanged, and check() reports the sender rule.
         let wire = [0xd7, 0x12, 0x34, 0x56];
         let message = Message::decode(&wire).unwrap();
         assert!(matches!(message, Message::ServiceRequest(_)));
         assert!(
             message
-                .validate()
+                .check()
                 .iter()
                 .any(|error| error.field == "security_header_type")
         );
@@ -4195,14 +4195,14 @@ mod tests {
     #[test]
     fn security_mode_command_under_another_header_type_is_reported() {
         // §5.4.3.2 is a sender rule, so the message decodes
-        // and validate() reports the pairing.
+        // and check() reports the pairing.
         let wire = [
             0x17, 0, 0, 0, 0, 0, 0x07, 0x5d, 0x11, 0x01, 0x02, 0xe0, 0xe0,
         ];
         let message = Message::decode(&wire).unwrap();
         assert!(
             message
-                .validate()
+                .check()
                 .iter()
                 .any(|error| error.field == "security_header_type")
         );
@@ -4235,7 +4235,7 @@ mod tests {
         assert!(reject.lower_bound_timer_value.is_some());
         assert!(reject.t3346_value.is_none());
         let in_order = Message::decode_owned(&pdu("0744 16 5F0121 1C0121")).unwrap();
-        assert!(in_order.validate().is_empty());
+        assert!(in_order.check().is_empty());
 
         // A syntactically incorrect first occurrence still wins. The later
         // valid-looking repetition is ignored, so receiver semantics remain
@@ -4381,7 +4381,7 @@ mod tests {
         let decoded = Message::decode(&wire).unwrap();
         assert!(
             decoded
-                .validate()
+                .check()
                 .iter()
                 .any(|finding| finding.field == "eps_mobile_identity")
         );
@@ -4389,7 +4389,7 @@ mod tests {
 
     fn findings_of(message: &Message) -> Vec<(&'static str, crate::common::Severity)> {
         message
-            .validate()
+            .check()
             .into_iter()
             .map(|finding| (finding.field, finding.severity))
             .collect()
@@ -4411,7 +4411,7 @@ mod tests {
             let decoded_envelope = Message::SecurityProtected(header.clone(), Box::new(decoded));
             assert!(
                 decoded_envelope
-                    .validate()
+                    .check()
                     .iter()
                     .any(|finding| finding.field == "security_header_type")
             );
@@ -4428,7 +4428,7 @@ mod tests {
         // §7.5.2: no diagnosis beyond presence and length at the EMM level.
         let wire = [0x07, 0x43, 0x00, 0x03, 0xff, 0xff, 0xff];
         let message = Message::decode(&wire).unwrap();
-        let findings = message.validate();
+        let findings = message.check();
         assert!(
             findings
                 .iter()
@@ -4451,7 +4451,7 @@ mod tests {
         assert_eq!(request.pdn_type.pdn_type().effective(), PdnTypeValue::Ipv6);
         assert!(
             message
-                .validate()
+                .check()
                 .iter()
                 .any(|error| error.field == "pdn_type")
         );
@@ -4464,7 +4464,7 @@ mod tests {
         let attach = Message::decode(&attach_wire).unwrap();
         assert!(
             attach
-                .validate()
+                .check()
                 .iter()
                 .any(|error| error.field == "eps_attach_type")
         );
@@ -4476,7 +4476,7 @@ mod tests {
         );
         assert!(
             update
-                .validate()
+                .check()
                 .iter()
                 .any(|error| error.field == "eps_update_type")
         );
@@ -4499,7 +4499,7 @@ mod tests {
         assert!(AccessPointName::from_string("a_b").is_err());
         assert!(
             message
-                .validate()
+                .check()
                 .iter()
                 .any(|error| error.field == "access_point_name")
         );
@@ -4512,7 +4512,7 @@ mod tests {
         assert_eq!(message.encode().unwrap(), wire);
         assert!(
             message
-                .validate()
+                .check()
                 .iter()
                 .any(|error| error.field == "protocol_configuration_options")
         );
@@ -4525,7 +4525,7 @@ mod tests {
         assert_eq!(message.encode().unwrap(), wire);
         assert!(
             message
-                .validate()
+                .check()
                 .iter()
                 .any(|error| error.field == "t3396_value")
         );
@@ -4541,7 +4541,7 @@ mod tests {
         assert_eq!(message.encode().unwrap(), wire);
         assert!(
             message
-                .validate()
+                .check()
                 .iter()
                 .any(|error| error.field == "radio_priority")
         );
@@ -4555,7 +4555,7 @@ mod tests {
         ];
         let message = Message::decode(&wire).unwrap();
         assert_eq!(message.encode().unwrap(), wire);
-        let errors = message.validate();
+        let errors = message.check();
         assert!(
             errors
                 .iter()
@@ -4575,7 +4575,7 @@ mod tests {
         assert_eq!(message.encode().unwrap(), wire);
         assert!(
             message
-                .validate()
+                .check()
                 .iter()
                 .any(|error| error.field == "replayed_ue_security_capabilities")
         );
@@ -4590,7 +4590,7 @@ mod tests {
         request.esm_message_container = Some(EsmMessageContainer::new(vec![0xff; 3]));
         assert!(
             request
-                .validate()
+                .check()
                 .iter()
                 .any(|error| error.field == "esm_message_container")
         );
@@ -4691,7 +4691,7 @@ mod tests {
             let message = Message::decode(&wire).unwrap();
             assert_eq!(message.encode().unwrap(), wire);
             assert!(
-                message.validate().iter().any(|error| error.field == field),
+                message.check().iter().any(|error| error.field == field),
                 "{field}"
             );
         }
@@ -4715,7 +4715,7 @@ mod tests {
         ];
         // Optional IEs follow chapter 8 table order, not builder call order.
         assert_eq!(pdu.encode().unwrap(), expected);
-        assert!(pdu.validate().is_empty());
+        assert!(pdu.check().is_empty());
         assert_eq!(
             Message::decode(&expected).unwrap().encode().unwrap(),
             expected
@@ -4795,7 +4795,7 @@ mod tests {
     fn findings(bytes: &[u8]) -> Vec<(&'static str, crate::common::Severity)> {
         Message::decode(bytes)
             .unwrap()
-            .validate()
+            .check()
             .into_iter()
             .map(|finding| (finding.field, finding.severity))
             .collect()
@@ -4826,7 +4826,7 @@ mod tests {
             let bytes = pdu(text);
             let message = Message::decode(&bytes).unwrap();
             assert_eq!(message.encode().unwrap(), bytes, "{text}");
-            assert!(message.validate().is_empty(), "{text}");
+            assert!(message.check().is_empty(), "{text}");
         }
         // T3: an unknown non-comprehension-required IE that overruns the PDU
         // is ignored and consumes the unknowable remainder (§7.6.1).
@@ -4939,7 +4939,7 @@ mod tests {
         assert_eq!(spare.encode().unwrap(), pdu("07 55 F1"));
         assert!(
             spare
-                .validate()
+                .check()
                 .iter()
                 .any(|finding| finding.field == "identity_type")
         );
@@ -5009,7 +5009,7 @@ mod tests {
         // Its IE contents are arbitrary, but no identity is reported.
         assert!(
             message
-                .validate()
+                .check()
                 .iter()
                 .all(|finding| finding.field != "eps_mobile_identity")
         );
@@ -5056,7 +5056,7 @@ mod tests {
             assert_eq!(message.encode().unwrap(), octets, "{octets:02x?}");
             let ignored = message.unknown_ies().len();
             let fields: Vec<_> = message
-                .validate()
+                .check()
                 .iter()
                 .map(|finding| finding.field)
                 .collect();
@@ -5158,12 +5158,7 @@ mod tests {
             panic!("MODIFY EPS BEARER CONTEXT REQUEST expected");
         };
         assert_eq!(request.new_qos.as_ref().unwrap().value, [0x0b, 0x11, 0x01]);
-        assert!(
-            message
-                .validate()
-                .iter()
-                .any(|error| error.field == "new_qos")
-        );
+        assert!(message.check().iter().any(|error| error.field == "new_qos"));
         assert_eq!(message.encode().unwrap(), legacy_qos);
 
         // TS 24.301 §9.9.4.20: identity type 000 is reserved. Its raw context
@@ -5176,7 +5171,7 @@ mod tests {
         assert!(report.remote_ue_context_connected.is_some());
         assert!(
             message
-                .validate()
+                .check()
                 .iter()
                 .any(|error| { error.field == "remote_ue_context_connected" })
         );
@@ -5199,7 +5194,7 @@ mod tests {
         let message = Message::decode(&header_compression).unwrap();
         assert!(
             message
-                .validate()
+                .check()
                 .iter()
                 .any(|error| { error.field == "header_compression_configuration" })
         );
@@ -5229,7 +5224,7 @@ mod tests {
             );
             assert_eq!(
                 message
-                    .validate()
+                    .check()
                     .iter()
                     .any(|error| error.field == "unknown_ies"),
                 flagged,
@@ -5248,7 +5243,7 @@ mod tests {
             UeNetworkCapability::new(vec![0]),
             EsmMessageContainer::new(vec![0x02, 0x01, 0xd0, 0x11]),
         );
-        let errors = request.validate();
+        let errors = request.check();
         assert!(!errors.is_empty());
         assert!(
             (errors.iter()).all(|error| error.field == "ue_network_capability"),
@@ -5268,7 +5263,7 @@ mod tests {
             ],
         ] {
             let message = Message::decode(pdu).unwrap();
-            assert!(!message.validate().is_empty(), "accepted {pdu:02x?}");
+            assert!(!message.check().is_empty(), "accepted {pdu:02x?}");
         }
     }
 
@@ -5311,7 +5306,7 @@ mod tests {
         assert!(
             !Message::decode(&[0x12, 0x01, 0xD0, 0x11])
                 .unwrap()
-                .validate()
+                .check()
                 .is_empty()
         );
         let header = EsmHeader::new(EsmMessageType::PdnConnectivityRequest, 3, 1);
@@ -5331,7 +5326,7 @@ mod tests {
         ));
         assert!(
             reserved_pti
-                .validate()
+                .check()
                 .iter()
                 .any(|error| error.field == "procedure_transaction_identity")
         );
@@ -5388,21 +5383,21 @@ mod tests {
         let wrong_ebi = Message::new_esm(request.clone(), 5, 1);
         assert!(
             wrong_ebi
-                .validate()
+                .check()
                 .iter()
                 .any(|error| error.field == "eps_bearer_identity")
         );
         let missing_pti = Message::new_esm(request, 0, 0);
         assert!(
             missing_pti
-                .validate()
+                .check()
                 .iter()
                 .any(|error| error.field == "procedure_transaction_identity")
         );
         let dummy = Message::new_esm(EsmDummyMessage::new(), 5, 0);
         assert!(
             dummy
-                .validate()
+                .check()
                 .iter()
                 .any(|error| error.field == "eps_bearer_identity")
         );
@@ -5426,7 +5421,7 @@ mod tests {
         let message = Message::decode(&invalid_ksi).unwrap();
         assert!(
             message
-                .validate()
+                .check()
                 .iter()
                 .any(|error| error.field == "nas_key_set_identifier_asme")
         );
@@ -5447,18 +5442,18 @@ mod tests {
         for wire in [tv.as_slice(), tlv.as_slice()] {
             let decoded = Message::decode(wire).unwrap();
             assert_eq!(decoded.encode().unwrap(), wire);
-            assert!(decoded.validate().is_empty());
+            assert!(decoded.check().is_empty());
         }
         // Octets beyond the defined value are ignored by
         // the typed getters (TS 24.007 §11.4.2) but kept for re-encoding,
-        // and validate() reports the sender error.
+        // and check() reports the sender error.
         let wire = &[0x07, 0x44, 0x02, 0x16, 0x03, 0x21, 0xaa, 0xbb][..];
         {
             let message = Message::decode(wire).unwrap();
             assert_eq!(message.encode().unwrap(), wire);
             assert!(
                 message
-                    .validate()
+                    .check()
                     .iter()
                     .any(|error| error.field == "t3402_value")
             );

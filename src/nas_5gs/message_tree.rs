@@ -726,7 +726,7 @@ impl Message<'_> {
     /// it, which the decoder ignored.
     ///
     /// [`Self::encode`] encodes the result, and
-    /// [`validate()`](crate::Validate::validate) says whether a
+    /// [`check()`](Self::check) says whether a
     /// sender may send it.
     ///
     /// ```

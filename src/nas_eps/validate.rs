@@ -15,15 +15,14 @@
    limitations under the License.
 */
 
-//! The rules of [`Validate`] for the 4G messages: the rules of each IE type,
+//! The rules of `check()` for the 4G messages: the rules of each IE type,
 //! and those of single messages.
 //!
 //! ```rust
-//! use oxirush_nas::Validate;
 //! use oxirush_nas::nas_eps::Message;
 //!
 //! let message = Message::decode(&[0x07, 0x60, 0x03]).unwrap();
-//! assert!(message.validate().is_empty());
+//! assert!(message.check().is_empty());
 //! ```
 
 use crate::common::{ReceiverSyntaxCheck, invalid_ie, with_optional_ie_checks};
@@ -121,7 +120,7 @@ impl ReceiverSyntaxCheck for UeNetworkCapability<'_> {
     }
 }
 
-// The rules of the IE types that `validate()` checks: the value lengths of
+// The rules of the IE types that `check()` checks: the value lengths of
 // their clauses, the values that a sender sets, and a receiver's grammar.
 crate::common::ie_rules! {
     AccessPointName<'_>: sender_apn, receiver, display;
@@ -323,7 +322,7 @@ fn check_extended_apn_ambr(
 // TS 24.301 V19.8.0 chapter 8/9 table definitions.
 
 impl Validate for AttachAccept<'_> {
-    fn validate(&self) -> Vec<ValidationError> {
+    fn check(&self) -> Vec<ValidationError> {
         let mut errors = self.sender_check_findings();
         if let Some(ie) = &self.guti {
             check_eps_ie_valid(
@@ -352,7 +351,7 @@ impl Validate for AttachAccept<'_> {
 }
 
 impl Validate for AttachComplete<'_> {
-    fn validate(&self) -> Vec<ValidationError> {
+    fn check(&self) -> Vec<ValidationError> {
         let mut errors = self.sender_check_findings();
         check_esm_message_container(
             &mut errors,
@@ -364,7 +363,7 @@ impl Validate for AttachComplete<'_> {
 }
 
 impl Validate for AttachReject<'_> {
-    fn validate(&self) -> Vec<ValidationError> {
+    fn check(&self) -> Vec<ValidationError> {
         let mut errors = self.sender_check_findings();
         if let Some(ie) = &self.esm_message_container {
             check_esm_message_container(&mut errors, &ie.value, Severity::Error);
@@ -374,7 +373,7 @@ impl Validate for AttachReject<'_> {
 }
 
 impl Validate for AttachRequest<'_> {
-    fn validate(&self) -> Vec<ValidationError> {
+    fn check(&self) -> Vec<ValidationError> {
         let mut errors = self.sender_check_findings();
         if let Some(ie) = &self.additional_guti {
             check_eps_ie_valid(
@@ -431,7 +430,7 @@ impl Validate for AttachRequest<'_> {
 }
 
 impl Validate for AuthenticationFailure<'_> {
-    fn validate(&self) -> Vec<ValidationError> {
+    fn check(&self) -> Vec<ValidationError> {
         let mut errors = self.sender_check_findings();
         if (self.emm_cause.value == 0x15) != self.authentication_failure_parameter.is_some() {
             errors.push(ValidationError {
@@ -445,7 +444,7 @@ impl Validate for AuthenticationFailure<'_> {
 }
 
 impl Validate for AuthenticationRequest<'_> {
-    fn validate(&self) -> Vec<ValidationError> {
+    fn check(&self) -> Vec<ValidationError> {
         let mut errors = self.sender_check_findings();
         check_eps_ie_valid(
             &mut errors,
@@ -468,7 +467,7 @@ impl ExtendedServiceRequest<'_> {
 }
 
 impl Validate for ExtendedServiceRequest<'_> {
-    fn validate(&self) -> Vec<ValidationError> {
+    fn check(&self) -> Vec<ValidationError> {
         let mut errors = self.sender_check_findings();
         check_eps_ie_valid(
             &mut errors,
@@ -501,7 +500,7 @@ impl Validate for ExtendedServiceRequest<'_> {
 }
 
 impl Validate for GutiReallocationCommand<'_> {
-    fn validate(&self) -> Vec<ValidationError> {
+    fn check(&self) -> Vec<ValidationError> {
         let mut errors = self.sender_check_findings();
         check_eps_ie_valid(
             &mut errors,
@@ -514,7 +513,7 @@ impl Validate for GutiReallocationCommand<'_> {
 }
 
 impl Validate for IdentityResponse<'_> {
-    fn validate(&self) -> Vec<ValidationError> {
+    fn check(&self) -> Vec<ValidationError> {
         let mut errors = self.sender_check_findings();
         check_eps_ie_valid(
             &mut errors,
@@ -527,7 +526,7 @@ impl Validate for IdentityResponse<'_> {
 }
 
 impl Validate for SecurityModeCommand<'_> {
-    fn validate(&self) -> Vec<ValidationError> {
+    fn check(&self) -> Vec<ValidationError> {
         let mut errors = self.sender_check_findings();
         check_eps_ie_valid(
             &mut errors,
@@ -558,7 +557,7 @@ impl Validate for SecurityModeCommand<'_> {
 }
 
 impl Validate for SecurityModeComplete<'_> {
-    fn validate(&self) -> Vec<ValidationError> {
+    fn check(&self) -> Vec<ValidationError> {
         let mut errors = self.sender_check_findings();
         if let Some(ie) = &self.imeisv {
             check_eps_ie_valid(
@@ -581,7 +580,7 @@ impl ServiceReject<'_> {
 }
 
 impl Validate for ServiceReject<'_> {
-    fn validate(&self) -> Vec<ValidationError> {
+    fn check(&self) -> Vec<ValidationError> {
         let mut errors = self.sender_check_findings();
         if self.has_conditional_ie_error() {
             errors.push(ValidationError {
@@ -596,7 +595,7 @@ impl Validate for ServiceReject<'_> {
 }
 
 impl Validate for TrackingAreaUpdateAccept<'_> {
-    fn validate(&self) -> Vec<ValidationError> {
+    fn check(&self) -> Vec<ValidationError> {
         let mut errors = self.sender_check_findings();
         if let Some(ie) = &self.guti {
             check_eps_ie_valid(
@@ -627,7 +626,7 @@ impl Validate for TrackingAreaUpdateAccept<'_> {
 }
 
 impl Validate for TrackingAreaUpdateRequest<'_> {
-    fn validate(&self) -> Vec<ValidationError> {
+    fn check(&self) -> Vec<ValidationError> {
         let mut errors = self.sender_check_findings();
         // A native key set identifier 0 to 6 (§5.5.3.2.2, §8.2.29.2).
         if let Some(ie) = &self.non_current_native_nas_key_set_identifier {
@@ -715,7 +714,7 @@ impl Validate for TrackingAreaUpdateRequest<'_> {
 }
 
 impl Validate for ControlPlaneServiceRequest<'_> {
-    fn validate(&self) -> Vec<ValidationError> {
+    fn check(&self) -> Vec<ValidationError> {
         let mut errors = self.sender_check_findings();
         if let Some(ie) = &self.esm_message_container {
             check_esm_message_container(&mut errors, &ie.value, Severity::Warning);
@@ -795,7 +794,7 @@ macro_rules! check_esm_options {
 }
 
 impl Validate for ActivateDedicatedEpsBearerContextAccept<'_> {
-    fn validate(&self) -> Vec<ValidationError> {
+    fn check(&self) -> Vec<ValidationError> {
         let mut errors = self.sender_check_findings();
         check_esm_options!(errors, self, Uplink, UeToNetwork);
         errors
@@ -803,7 +802,7 @@ impl Validate for ActivateDedicatedEpsBearerContextAccept<'_> {
 }
 
 impl Validate for ActivateDedicatedEpsBearerContextReject<'_> {
-    fn validate(&self) -> Vec<ValidationError> {
+    fn check(&self) -> Vec<ValidationError> {
         let mut errors = self.sender_check_findings();
         check_esm_options!(errors, self, Uplink, UeToNetwork);
         errors
@@ -811,7 +810,7 @@ impl Validate for ActivateDedicatedEpsBearerContextReject<'_> {
 }
 
 impl Validate for ActivateDedicatedEpsBearerContextRequest<'_> {
-    fn validate(&self) -> Vec<ValidationError> {
+    fn check(&self) -> Vec<ValidationError> {
         let mut errors = self.sender_check_findings();
         check_esm_options!(errors, self, Downlink, NetworkToUe);
         check_network_eps_qos(&mut errors, "eps_qos", &self.eps_qos);
@@ -821,7 +820,7 @@ impl Validate for ActivateDedicatedEpsBearerContextRequest<'_> {
 }
 
 impl Validate for ActivateDefaultEpsBearerContextAccept<'_> {
-    fn validate(&self) -> Vec<ValidationError> {
+    fn check(&self) -> Vec<ValidationError> {
         let mut errors = self.sender_check_findings();
         check_esm_options!(errors, self, Uplink);
         errors
@@ -829,7 +828,7 @@ impl Validate for ActivateDefaultEpsBearerContextAccept<'_> {
 }
 
 impl Validate for ActivateDefaultEpsBearerContextReject<'_> {
-    fn validate(&self) -> Vec<ValidationError> {
+    fn check(&self) -> Vec<ValidationError> {
         let mut errors = self.sender_check_findings();
         check_esm_options!(errors, self, Uplink);
         errors
@@ -837,7 +836,7 @@ impl Validate for ActivateDefaultEpsBearerContextReject<'_> {
 }
 
 impl Validate for ActivateDefaultEpsBearerContextRequest<'_> {
-    fn validate(&self) -> Vec<ValidationError> {
+    fn check(&self) -> Vec<ValidationError> {
         let mut errors = self.sender_check_findings();
         check_esm_options!(errors, self, Downlink, NetworkToUe);
         check_network_eps_qos(&mut errors, "eps_qos", &self.eps_qos);
@@ -847,7 +846,7 @@ impl Validate for ActivateDefaultEpsBearerContextRequest<'_> {
 }
 
 impl Validate for BearerResourceAllocationReject<'_> {
-    fn validate(&self) -> Vec<ValidationError> {
+    fn check(&self) -> Vec<ValidationError> {
         let mut errors = self.sender_check_findings();
         check_esm_options!(errors, self, Downlink, NetworkToUe);
         if self.re_attempt_indicator.is_some()
@@ -871,7 +870,7 @@ impl Validate for BearerResourceAllocationReject<'_> {
 }
 
 impl Validate for BearerResourceAllocationRequest<'_> {
-    fn validate(&self) -> Vec<ValidationError> {
+    fn check(&self) -> Vec<ValidationError> {
         let mut errors = self.sender_check_findings();
         check_esm_options!(errors, self, Uplink, UeToNetwork);
         check_extended_eps_qos(
@@ -884,7 +883,7 @@ impl Validate for BearerResourceAllocationRequest<'_> {
 }
 
 impl Validate for BearerResourceModificationReject<'_> {
-    fn validate(&self) -> Vec<ValidationError> {
+    fn check(&self) -> Vec<ValidationError> {
         let mut errors = self.sender_check_findings();
         check_esm_options!(errors, self, Downlink, NetworkToUe);
         if self.re_attempt_indicator.is_some()
@@ -901,7 +900,7 @@ impl Validate for BearerResourceModificationReject<'_> {
 }
 
 impl Validate for BearerResourceModificationRequest<'_> {
-    fn validate(&self) -> Vec<ValidationError> {
+    fn check(&self) -> Vec<ValidationError> {
         let mut errors = self.sender_check_findings();
         check_esm_options!(errors, self, Uplink, UeToNetwork);
         check_extended_eps_qos(
@@ -914,7 +913,7 @@ impl Validate for BearerResourceModificationRequest<'_> {
 }
 
 impl Validate for DeactivateEpsBearerContextAccept<'_> {
-    fn validate(&self) -> Vec<ValidationError> {
+    fn check(&self) -> Vec<ValidationError> {
         let mut errors = self.sender_check_findings();
         check_esm_options!(errors, self, Uplink);
         errors
@@ -922,7 +921,7 @@ impl Validate for DeactivateEpsBearerContextAccept<'_> {
 }
 
 impl Validate for DeactivateEpsBearerContextRequest<'_> {
-    fn validate(&self) -> Vec<ValidationError> {
+    fn check(&self) -> Vec<ValidationError> {
         let mut errors = self.sender_check_findings();
         check_esm_options!(errors, self, Downlink, NetworkToUe);
         if self.t3396_value.is_some() && self.esm_cause.value != 26 {
@@ -937,7 +936,7 @@ impl Validate for DeactivateEpsBearerContextRequest<'_> {
 }
 
 impl Validate for EsmInformationResponse<'_> {
-    fn validate(&self) -> Vec<ValidationError> {
+    fn check(&self) -> Vec<ValidationError> {
         let mut errors = self.sender_check_findings();
         check_esm_options!(errors, self, exclusive, Uplink);
         errors
@@ -945,7 +944,7 @@ impl Validate for EsmInformationResponse<'_> {
 }
 
 impl Validate for ModifyEpsBearerContextAccept<'_> {
-    fn validate(&self) -> Vec<ValidationError> {
+    fn check(&self) -> Vec<ValidationError> {
         let mut errors = self.sender_check_findings();
         check_esm_options!(errors, self, Uplink, UeToNetwork);
         errors
@@ -953,7 +952,7 @@ impl Validate for ModifyEpsBearerContextAccept<'_> {
 }
 
 impl Validate for ModifyEpsBearerContextReject<'_> {
-    fn validate(&self) -> Vec<ValidationError> {
+    fn check(&self) -> Vec<ValidationError> {
         let mut errors = self.sender_check_findings();
         check_esm_options!(errors, self, Uplink, UeToNetwork);
         errors
@@ -961,7 +960,7 @@ impl Validate for ModifyEpsBearerContextReject<'_> {
 }
 
 impl Validate for ModifyEpsBearerContextRequest<'_> {
-    fn validate(&self) -> Vec<ValidationError> {
+    fn check(&self) -> Vec<ValidationError> {
         let mut errors = self.sender_check_findings();
         check_esm_options!(errors, self, Downlink, NetworkToUe);
         if let Some(ie) = &self.new_eps_qos {
@@ -978,7 +977,7 @@ impl Validate for ModifyEpsBearerContextRequest<'_> {
 }
 
 impl Validate for PdnConnectivityReject<'_> {
-    fn validate(&self) -> Vec<ValidationError> {
+    fn check(&self) -> Vec<ValidationError> {
         let mut errors = self.sender_check_findings();
         check_esm_options!(errors, self, Downlink, NetworkToUe);
         if self.re_attempt_indicator.is_some()
@@ -1006,7 +1005,7 @@ impl Validate for PdnConnectivityReject<'_> {
 }
 
 impl Validate for PdnConnectivityRequest<'_> {
-    fn validate(&self) -> Vec<ValidationError> {
+    fn check(&self) -> Vec<ValidationError> {
         let mut errors = self.sender_check_findings();
         check_esm_options!(errors, self, exclusive, Uplink, UeToNetwork);
         if matches!(self.request_type.value, 3 | 4 | 6) && self.access_point_name.is_some() {
@@ -1021,7 +1020,7 @@ impl Validate for PdnConnectivityRequest<'_> {
 }
 
 impl Validate for PdnDisconnectReject<'_> {
-    fn validate(&self) -> Vec<ValidationError> {
+    fn check(&self) -> Vec<ValidationError> {
         let mut errors = self.sender_check_findings();
         check_esm_options!(errors, self, Downlink);
         errors
@@ -1029,7 +1028,7 @@ impl Validate for PdnDisconnectReject<'_> {
 }
 
 impl Validate for PdnDisconnectRequest<'_> {
-    fn validate(&self) -> Vec<ValidationError> {
+    fn check(&self) -> Vec<ValidationError> {
         let mut errors = self.sender_check_findings();
         check_esm_options!(errors, self, Uplink);
         errors
@@ -1041,7 +1040,7 @@ macro_rules! validate_from_table {
     ($($name:ty),+ $(,)?) => {
         $(
             impl Validate for $name {
-                fn validate(&self) -> Vec<ValidationError> {
+                fn check(&self) -> Vec<ValidationError> {
                     self.sender_check_findings()
                 }
             }
@@ -1078,10 +1077,10 @@ validate_from_table!(
 );
 
 impl Validate for EmmMessage<'_> {
-    fn validate(&self) -> Vec<ValidationError> {
+    fn check(&self) -> Vec<ValidationError> {
         let body = self.body();
         with_optional_ie_checks(
-            body.validate(),
+            body.check(),
             body.unknown_ies(),
             body.ie_order_findings(),
             UNKNOWN_TLVE_START,
@@ -1090,10 +1089,10 @@ impl Validate for EmmMessage<'_> {
 }
 
 impl Validate for EsmMessage<'_> {
-    fn validate(&self) -> Vec<ValidationError> {
+    fn check(&self) -> Vec<ValidationError> {
         let body = self.body();
         with_optional_ie_checks(
-            body.validate(),
+            body.check(),
             body.unknown_ies(),
             body.ie_order_findings(),
             UNKNOWN_TLVE_START,
@@ -1161,7 +1160,7 @@ fn short_container(field: &'static str, octets: &[u8]) -> ValidationError {
 }
 
 impl Validate for EmmTransport<'_> {
-    fn validate(&self) -> Vec<ValidationError> {
+    fn check(&self) -> Vec<ValidationError> {
         let mut errors = Vec::new();
         if self.security_header.security_header_type
             != SecurityHeaderType::SecurityHeaderForTheEmmTransportMessage
@@ -1203,11 +1202,11 @@ impl Validate for EmmTransport<'_> {
 impl EmmTransport<'_> {
     /// Checks the message for a direction. In a message from the network, the
     /// DDX bits are spare (table 9.9.3.74.1).
-    pub fn validate_with_direction(
+    pub fn check_with_direction(
         &self,
         direction: crate::common::Direction,
     ) -> Vec<ValidationError> {
-        let mut errors = self.validate();
+        let mut errors = self.check();
         if direction == crate::common::Direction::Downlink
             && let Some(data) = &self.data_container
             && !valid_emm_data_container(data, true)
@@ -1223,12 +1222,12 @@ impl EmmTransport<'_> {
 }
 
 impl Validate for Message<'_> {
-    fn validate(&self) -> Vec<ValidationError> {
+    fn check(&self) -> Vec<ValidationError> {
         let mut errors = match self {
-            Self::Emm(_, message) => message.validate(),
-            Self::Esm(_, message) => message.validate(),
+            Self::Emm(_, message) => message.check(),
+            Self::Esm(_, message) => message.check(),
             Self::SecurityProtected(header, inner) => {
-                let mut errors = inner.validate();
+                let mut errors = inner.check();
                 if check_protected_inner(header.security_header_type, inner).is_err() {
                     errors.push(ValidationError {
                         severity: Severity::Error,
@@ -1238,8 +1237,8 @@ impl Validate for Message<'_> {
                 }
                 errors
             }
-            Self::ServiceRequest(message) => message.validate(),
-            Self::EmmTransport(message) => message.validate(),
+            Self::ServiceRequest(message) => message.check(),
+            Self::EmmTransport(message) => message.check(),
             _ => Vec::new(),
         };
         if let Self::Esm(header, message) = self {
@@ -1334,7 +1333,7 @@ impl Validate for Message<'_> {
 }
 
 impl Validate for ServiceRequest {
-    fn validate(&self) -> Vec<ValidationError> {
+    fn check(&self) -> Vec<ValidationError> {
         let mut errors = Vec::new();
         let ksi = self.ksi_and_sequence_number >> 5;
         check_range(
@@ -1372,29 +1371,26 @@ mod tests {
     #[test]
     fn table_lengths_and_ie_type_rules_apply_to_message_fields() {
         let request = attach_request(vec![0xe0, 0xe0]);
-        assert!(request.validate().is_empty());
+        assert!(request.check().is_empty());
         // Table 8.2.4.1: a P-TMSI signature of three octets.
         let short = request
             .clone()
             .with_old_p_tmsi_signature(PTmsiSignature::new(vec![0; 2]));
-        assert_eq!(fields(&short.validate()), ["old_p_tmsi_signature"]);
+        assert_eq!(fields(&short.check()), ["old_p_tmsi_signature"]);
         // EPS attach type 4 and TMSI status 2 are not defined.
         let mut values = request.with_tmsi_status(TmsiStatus::new(2));
         values.eps_attach_type = EpsAttachType::new(4);
-        assert_eq!(
-            fields(&values.validate()),
-            ["eps_attach_type", "tmsi_status"]
-        );
+        assert_eq!(fields(&values.check()), ["eps_attach_type", "tmsi_status"]);
     }
 
     #[test]
     fn non_sat_lsp_is_a_defined_ue_network_capability_bit() {
         // TS 24.301 V19.8.0 defines octet 12 bit 1; other octet 12-15 bits are spare.
         let mut capability = vec![0xe0, 0xe0, 0, 0, 0, 0, 0, 0, 0, 0x01];
-        assert!(attach_request(capability.clone()).validate().is_empty());
+        assert!(attach_request(capability.clone()).check().is_empty());
         capability[9] = 0x02;
         assert_eq!(
-            fields(&attach_request(capability).validate()),
+            fields(&attach_request(capability).check()),
             ["ue_network_capability"]
         );
     }
@@ -1406,17 +1402,17 @@ mod tests {
             0x07, 0x4e, 0x0f, 0x1d, 0x06, 0x00, 0x02, 0xf8, 0x39, 0x00, 0x01,
         ];
         let message = Message::decode(&bytes).unwrap();
-        assert!(message.validate().is_empty());
+        assert!(message.check().is_empty());
     }
 
     #[test]
     fn longer_n1_ue_network_capability_is_valid() {
         let request = attach_request(vec![0xe0, 0xe0])
             .with_n1_ue_network_capability(N1UeNetworkCapability::new(vec![0x7f, 0, 0]));
-        assert!(request.validate().is_empty());
+        assert!(request.check().is_empty());
         let spare = attach_request(vec![0xe0, 0xe0])
             .with_n1_ue_network_capability(N1UeNetworkCapability::new(vec![0x80]));
-        assert_eq!(fields(&spare.validate()), ["n1_ue_network_capability"]);
+        assert_eq!(fields(&spare.check()), ["n1_ue_network_capability"]);
     }
 
     /// TFT errors are answered by the ESM procedure with the cause of
@@ -1497,12 +1493,12 @@ mod tests {
         let unassigned = EpsQualityOfService::new(vec![0x00]);
         assert!(unassigned.sender_check());
         let modify = ModifyEpsBearerContextRequest::new().with_new_eps_qos(unassigned.clone());
-        assert_eq!(fields(&modify.validate()), ["new_eps_qos"]);
+        assert_eq!(fields(&modify.check()), ["new_eps_qos"]);
         let assigned = modify.with_new_eps_qos(EpsQualityOfService::new(vec![0x09]));
-        assert!(assigned.validate().is_empty());
+        assert!(assigned.check().is_empty());
         let reserved = EpsQualityOfService::new(vec![0x01, 0x00, 0x01, 0x01, 0x01]);
         let modify = ModifyEpsBearerContextRequest::new().with_new_eps_qos(reserved);
-        assert_eq!(fields(&modify.validate()), ["new_eps_qos"]);
+        assert_eq!(fields(&modify.check()), ["new_eps_qos"]);
     }
 
     /// The non-current native key set identifier of a TRACKING AREA UPDATE
@@ -1519,14 +1515,10 @@ mod tests {
             .with_ue_network_capability(UeNetworkCapability::new(vec![0xe0, 0xe0]))
             .with_non_current_native_nas_key_set_identifier(KeySetIdentifier::new(ksi))
         };
-        assert!(
-            update(6).validate().is_empty(),
-            "{:?}",
-            update(6).validate()
-        );
+        assert!(update(6).check().is_empty(), "{:?}", update(6).check());
         for ksi in [7, 0x08, 0x0e] {
             assert_eq!(
-                fields(&update(ksi).validate()),
+                fields(&update(ksi).check()),
                 ["non_current_native_nas_key_set_identifier"]
             );
         }
@@ -1541,22 +1533,22 @@ mod tests {
                 UeSecurityCapability::new(vec![0xe0, 0xe0]),
             )
         };
-        assert!(command(0, 0x02).validate().is_empty());
-        let null_integrity = command(0, 0x00).validate();
+        assert!(command(0, 0x02).check().is_empty());
+        let null_integrity = command(0, 0x00).check();
         assert_eq!(
             fields(&null_integrity),
             ["selected_nas_security_algorithms"]
         );
         assert_eq!(null_integrity[0].severity, Severity::Warning);
-        let unspecified = command(0, 0x42).validate();
+        let unspecified = command(0, 0x42).check();
         assert_eq!(fields(&unspecified), ["selected_nas_security_algorithms"]);
         assert_eq!(unspecified[0].severity, Severity::Error);
         assert_eq!(
-            fields(&command(7, 0x02).validate()),
+            fields(&command(7, 0x02).check()),
             ["nas_key_set_identifier"]
         );
         assert_eq!(
-            fields(&command(0, 0x82).validate()),
+            fields(&command(0, 0x82).check()),
             ["selected_nas_security_algorithms"]
         );
         let bad_replay = SecurityModeCommand::new(
@@ -1565,7 +1557,7 @@ mod tests {
             UeSecurityCapability::new(vec![0xe0, 0xe0, 0, 0]),
         );
         assert_eq!(
-            fields(&bad_replay.validate()),
+            fields(&bad_replay.check()),
             ["replayed_ue_security_capabilities"]
         );
     }

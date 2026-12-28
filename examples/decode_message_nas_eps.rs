@@ -17,8 +17,6 @@
 
 //! Decode an EPS NAS Attach Request from raw bytes, display it,
 //! validate it, and round-trip encode it back.
-
-use oxirush_nas::Validate;
 use oxirush_nas::nas_eps::{EmmMessage, Message};
 
 fn main() {
@@ -35,7 +33,7 @@ fn main() {
     println!("{msg}");
 
     // Structural validation per TS 24.301
-    let issues = msg.validate();
+    let issues = msg.check();
     if issues.is_empty() {
         println!("\nValidation: OK (no issues)");
     } else {

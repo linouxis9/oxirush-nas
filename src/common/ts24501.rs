@@ -46,7 +46,7 @@ impl UeStatus<'_> {
         Self::new([(u8::from(n1_reg) << 1) | u8::from(s1_reg)])
     }
 
-    /// The sender rule that [`Self::is_well_formed`] checks, as `validate()` says it.
+    /// The sender rule that [`Self::is_well_formed`] checks, as `check()` says it.
     pub(crate) const SENDER_RULE: &'static str = "one octet with bits 8 to 3 clear";
     /// Returns whether a sender may send this value: one octet with bits 8 to 3
     /// clear.
@@ -181,7 +181,7 @@ impl RegistrationWaitRange<'_> {
         ]))
     }
 
-    /// The sender rule that [`Self::is_well_formed`] checks, as `validate()` says it.
+    /// The sender rule that [`Self::is_well_formed`] checks, as `check()` says it.
     pub(crate) const SENDER_RULE: &'static str =
         "two octets with defined units and minimum not above maximum";
     /// Returns whether a sender may send this value: two octets with defined
@@ -208,7 +208,7 @@ impl PlmnIdentity<'_> {
         Self::new(plmn.to_nas_octets())
     }
 
-    /// The sender rule that [`Self::is_well_formed`] checks, as `validate()` says it.
+    /// The sender rule that [`Self::is_well_formed`] checks, as `check()` says it.
     pub(crate) const SENDER_RULE: &'static str = "exactly three octets that decode";
     /// Returns whether a sender may send this value: exactly three octets that
     /// decode.

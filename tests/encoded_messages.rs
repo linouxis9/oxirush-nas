@@ -2,7 +2,7 @@
 //! These independently checked wire vectors need no external test tools.
 use std::collections::HashSet;
 
-use oxirush_nas::{Severity, Validate};
+use oxirush_nas::Severity;
 use oxirush_nas::{nas_5gs as f, nas_eps as e};
 
 fn rows(messages: &str) -> impl Iterator<Item = (&str, Vec<u8>)> {
@@ -23,7 +23,7 @@ fn every_supported_5gs_message_has_a_canonical_exact_byte_fixture() {
     for (name, wire) in rows(include_str!("fixtures/nas-5gs.tsv")) {
         let pdu = f::Message::decode(&wire).unwrap_or_else(|e| panic!("{name}: {e}"));
         let errors: Vec<_> = pdu
-            .validate()
+            .check()
             .into_iter()
             .filter(|finding| matches!(finding.severity, Severity::Error))
             .collect();
@@ -73,7 +73,7 @@ fn every_supported_eps_message_has_a_canonical_exact_byte_fixture() {
         )
         .unwrap_or_else(|e| panic!("{name}: {e}"));
         let errors: Vec<_> = pdu
-            .validate()
+            .check()
             .into_iter()
             .filter(|finding| matches!(finding.severity, Severity::Error))
             .collect();
@@ -136,13 +136,10 @@ fn nas_containers_recursively_decode_to_the_permitted_message_families() {
         let inner = f::Message::decode(wire).unwrap();
         assert_eq!(inner.encode().unwrap(), wire);
         assert!(
-            inner
-                .validate()
-                .iter()
-                .all(|i| i.severity != Severity::Error),
+            inner.check().iter().all(|i| i.severity != Severity::Error),
             "nested {}: {:?}",
             hex::encode(wire),
-            inner.validate()
+            inner.check()
         );
         match inner {
             f::Message::Gmm(header, _) => {
@@ -158,13 +155,10 @@ fn nas_containers_recursively_decode_to_the_permitted_message_families() {
         let inner = e::Message::decode(wire).unwrap();
         assert_eq!(inner.encode().unwrap(), wire);
         assert!(
-            inner
-                .validate()
-                .iter()
-                .all(|i| i.severity != Severity::Error),
+            inner.check().iter().all(|i| i.severity != Severity::Error),
             "nested {}: {:?}",
             hex::encode(wire),
-            inner.validate()
+            inner.check()
         );
         let e::Message::Esm(header, _) = inner else {
             panic!("expected ESM container")

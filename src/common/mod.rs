@@ -89,6 +89,7 @@ pub use unknown_ie::{IgnoredIeReason, UnknownIe, UnknownIes, UnknownIesIter};
 pub(crate) use validate::{
     Bounded, IeRules, ReceiverSyntaxCheck, ie_rules, joined, octet_range, with_optional_ie_checks,
 };
-pub use validate::{Severity, Validate, ValidationError};
+pub use validate::{Severity, ValidationError};
+pub(crate) use validate::{Validate, check_method};
 pub use value::{ValueError, ValueFault};
 pub(crate) use value::{coded, counted, sized, within, within_usize};

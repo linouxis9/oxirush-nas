@@ -81,12 +81,13 @@ fn reading(octets: &[u8]) -> Value {
         entry["optional"] = Value::Object(optional);
         entry["mandatory"] = json!(mandatory);
         // What a receiver of TS 24.501 diagnoses in the message
-        let errors: Vec<String> = crate::Validate::validate(&message)
+        let errors: Vec<String> = message
+            .check()
             .iter()
             .filter(|finding| finding.severity == crate::Severity::Error)
             .map(ToString::to_string)
             .collect();
-        entry["validate"] = json!(errors);
+        entry["check"] = json!(errors);
     }
     entry
 }

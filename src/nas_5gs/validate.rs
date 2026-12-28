@@ -15,16 +15,15 @@
    limitations under the License.
 */
 
-//! The rules of [`Validate`] for the 5G messages: the rules of each IE type,
+//! The rules of `check()` for the 5G messages: the rules of each IE type,
 //! and those of single messages.
 //!
 //! ```rust
-//! use oxirush_nas::Validate;
 //! use oxirush_nas::nas_5gs::Message;
 //!
 //! let bytes = hex::decode("7e004179000d0199f9070000000000000010022e08a020000000000000").unwrap();
 //! let msg = Message::decode(&bytes).unwrap();
-//! let errors = msg.validate();
+//! let errors = msg.check();
 //! assert!(errors.is_empty(), "Validation errors: {:?}", errors);
 //! ```
 
@@ -34,7 +33,7 @@ use crate::prelude::*;
 use crate::common::{ReceiverSyntaxCheck, joined, with_optional_ie_checks};
 pub(crate) use crate::common::{Severity, Validate, ValidationError};
 
-// The rules of the IE types that `validate()` checks: the value lengths of
+// The rules of the IE types that `check()` checks: the value lengths of
 // their clauses, the values that a sender sets, and a receiver's grammar.
 crate::common::ie_rules! {
     Abba<'_>: lengths(2, usize::MAX), display;
@@ -334,7 +333,7 @@ impl ReceiverSyntaxCheck for SorTransparentContainer<'_> {
 // ============================================================================
 
 impl Validate for Message<'_> {
-    fn validate(&self) -> Vec<ValidationError> {
+    fn check(&self) -> Vec<ValidationError> {
         let mut errors = match self {
             Message::Gmm(hdr, msg) => {
                 let mut errs = Vec::new();
@@ -361,7 +360,7 @@ impl Validate for Message<'_> {
                     });
                 }
                 push_header_spare(&mut errs, hdr.spare_half_octet);
-                joined(errs, msg.validate())
+                joined(errs, msg.check())
             }
             Message::Gsm(hdr, msg) => {
                 let mut errs = Vec::new();
@@ -396,7 +395,7 @@ impl Validate for Message<'_> {
                         message: format!("expected {expected}, found {pti}"),
                     });
                 }
-                joined(errs, msg.validate())
+                joined(errs, msg.check())
             }
             Message::SecurityProtected(hdr, inner) => {
                 let mut errs = Vec::new();
@@ -551,7 +550,7 @@ impl Validate for Message<'_> {
                         }
                     }
                 }
-                joined(errs, inner.validate())
+                joined(errs, inner.check())
             }
             Message::Opaque(_) => Vec::new(),
         };
@@ -569,11 +568,11 @@ impl Validate for Message<'_> {
 }
 
 impl Validate for GmmMessage<'_> {
-    fn validate(&self) -> Vec<ValidationError> {
+    fn check(&self) -> Vec<ValidationError> {
         let body = self.body();
         let unknown = body.unknown_ies();
         with_optional_ie_checks(
-            body.validate(),
+            body.check(),
             unknown,
             body.ie_order_findings(),
             UNKNOWN_TLVE_START,
@@ -582,11 +581,11 @@ impl Validate for GmmMessage<'_> {
 }
 
 impl Validate for GsmMessage<'_> {
-    fn validate(&self) -> Vec<ValidationError> {
+    fn check(&self) -> Vec<ValidationError> {
         let body = self.body();
         let unknown = body.unknown_ies();
         with_optional_ie_checks(
-            body.validate(),
+            body.check(),
             unknown,
             body.ie_order_findings(),
             UNKNOWN_TLVE_START,
@@ -598,7 +597,7 @@ macro_rules! impl_validate_empty {
     ($($name:ty),+ $(,)?) => {
         $(
             impl Validate for $name {
-                fn validate(&self) -> Vec<ValidationError> {
+                fn check(&self) -> Vec<ValidationError> {
                     self.sender_check_findings()
                 }
             }
@@ -610,7 +609,7 @@ macro_rules! impl_validate_mandatory_eap {
     ($($name:ty : $($code:ident)|+ $(=> $epco:ident)?),+ $(,)?) => {
         $(
             impl Validate for $name {
-                fn validate(&self) -> Vec<ValidationError> {
+                fn check(&self) -> Vec<ValidationError> {
                     let mut errors = self.sender_check_findings();
                     push_eap(&mut errors, Some(&self.eap_message), &[$(EapCode::$code),+]);
                     $(push_optional_epco(&mut errors, self.$epco.as_ref());)?
@@ -625,7 +624,7 @@ macro_rules! impl_validate_optional_eap {
     ($($name:ty : $($code:ident)|+ $(=> $epco:ident)?),+ $(,)?) => {
         $(
             impl Validate for $name {
-                fn validate(&self) -> Vec<ValidationError> {
+                fn check(&self) -> Vec<ValidationError> {
                     let mut errors = self.sender_check_findings();
                     push_eap(&mut errors, self.eap_message.as_ref(), &[$(EapCode::$code),+]);
                     $(push_optional_epco(&mut errors, self.$epco.as_ref());)?
@@ -640,7 +639,7 @@ macro_rules! impl_validate_snssai_eap {
     ($($name:ty : $($code:ident)|+),+ $(,)?) => {
         $(
             impl Validate for $name {
-                fn validate(&self) -> Vec<ValidationError> {
+                fn check(&self) -> Vec<ValidationError> {
                     let mut errors = self.sender_check_findings();
                     if self.s_nssai.value.len() > 4 || self.s_nssai.parse().is_none() {
                         errors.push(ValidationError {
@@ -662,7 +661,7 @@ macro_rules! impl_validate_optional_epco {
     ($($name:ty),+ $(,)?) => {
         $(
             impl Validate for $name {
-                fn validate(&self) -> Vec<ValidationError> {
+                fn check(&self) -> Vec<ValidationError> {
                     let mut errors = self.sender_check_findings();
                     push_optional_epco(&mut errors, self.extended_protocol_configuration_options.as_ref());
                     errors
@@ -826,7 +825,7 @@ fn push_optional_epco(
 // ============================================================================
 
 impl Validate for RegistrationRequest<'_> {
-    fn validate(&self) -> Vec<ValidationError> {
+    fn check(&self) -> Vec<ValidationError> {
         let mut errs = self.sender_check_findings();
 
         // Registration type must be 1-7
@@ -914,7 +913,7 @@ impl Validate for RegistrationRequest<'_> {
 }
 
 impl Validate for RegistrationAccept<'_> {
-    fn validate(&self) -> Vec<ValidationError> {
+    fn check(&self) -> Vec<ValidationError> {
         let mut errs = self.sender_check_findings();
         push_eap(&mut errs, self.eap_message.as_ref(), &[EapCode::Failure]);
 
@@ -950,7 +949,7 @@ impl Validate for RegistrationAccept<'_> {
 }
 
 impl Validate for RegistrationReject<'_> {
-    fn validate(&self) -> Vec<ValidationError> {
+    fn check(&self) -> Vec<ValidationError> {
         let mut errs = self.sender_check_findings();
         push_eap(&mut errs, self.eap_message.as_ref(), &[EapCode::Failure]);
         if GmmCause::new(self.fgmm_cause.value)
@@ -972,7 +971,7 @@ impl Validate for RegistrationReject<'_> {
 }
 
 impl Validate for ConfigurationUpdateCommand<'_> {
-    fn validate(&self) -> Vec<ValidationError> {
+    fn check(&self) -> Vec<ValidationError> {
         let mut errs = self.sender_check_findings();
         if let Some(container) = &self.service_level_aa_container {
             push_ie_strict_result(
@@ -989,7 +988,7 @@ impl Validate for ConfigurationUpdateCommand<'_> {
 }
 
 impl Validate for AuthenticationRequest<'_> {
-    fn validate(&self) -> Vec<ValidationError> {
+    fn check(&self) -> Vec<ValidationError> {
         let mut errs = self.sender_check_findings();
         push_eap(&mut errs, self.eap_message.as_ref(), &[EapCode::Request]);
 
@@ -1015,7 +1014,7 @@ impl Validate for AuthenticationRequest<'_> {
 }
 
 impl Validate for AuthenticationFailure<'_> {
-    fn validate(&self) -> Vec<ValidationError> {
+    fn check(&self) -> Vec<ValidationError> {
         let mut errs = self.sender_check_findings();
 
         // If cause is SynchFailure (0x15), AUTS must be present
@@ -1032,7 +1031,7 @@ impl Validate for AuthenticationFailure<'_> {
 }
 
 impl Validate for SecurityModeCommand<'_> {
-    fn validate(&self) -> Vec<ValidationError> {
+    fn check(&self) -> Vec<ValidationError> {
         let mut errs = self.sender_check_findings();
         push_eap(&mut errs, self.eap_message.as_ref(), &[EapCode::Success]);
 
@@ -1068,7 +1067,7 @@ impl Validate for SecurityModeCommand<'_> {
 }
 
 impl Validate for SecurityModeComplete<'_> {
-    fn validate(&self) -> Vec<ValidationError> {
+    fn check(&self) -> Vec<ValidationError> {
         let mut errors = self.sender_check_findings();
         // NAS message container should be present for initial registration
         // (contains the initial RegistrationRequest), but it's technically optional
@@ -1100,7 +1099,7 @@ impl Validate for SecurityModeComplete<'_> {
 }
 
 impl Validate for IdentityRequest<'_> {
-    fn validate(&self) -> Vec<ValidationError> {
+    fn check(&self) -> Vec<ValidationError> {
         let mut errs = self.sender_check_findings();
         if self.identity_type.value & 0xF8 != 0 {
             errs.push(ValidationError {
@@ -1122,7 +1121,7 @@ impl Validate for IdentityRequest<'_> {
 }
 
 impl Validate for IdentityResponse<'_> {
-    fn validate(&self) -> Vec<ValidationError> {
+    fn check(&self) -> Vec<ValidationError> {
         let mut errs = self.sender_check_findings();
         if self.mobile_identity.value.is_empty() {
             errs.push(ValidationError {
@@ -1147,7 +1146,7 @@ impl Validate for IdentityResponse<'_> {
 }
 
 impl Validate for ServiceRequest<'_> {
-    fn validate(&self) -> Vec<ValidationError> {
+    fn check(&self) -> Vec<ValidationError> {
         let mut errs = self.sender_check_findings();
         if ServiceTypeValue::named(self.service_type.service_type_raw() & 0x0F).is_none() {
             errs.push(ValidationError {
@@ -1183,7 +1182,7 @@ impl UlNasTransport<'_> {
 }
 
 impl Validate for UlNasTransport<'_> {
-    fn validate(&self) -> Vec<ValidationError> {
+    fn check(&self) -> Vec<ValidationError> {
         let mut errs = self.sender_check_findings();
 
         push_payload_container_type(&mut errs, Some(&self.payload_container_type));
@@ -1263,7 +1262,7 @@ fn missing_or_reserved(id: Option<&PduSessionIdentity2>) -> bool {
 }
 
 impl Validate for DlNasTransport<'_> {
-    fn validate(&self) -> Vec<ValidationError> {
+    fn check(&self) -> Vec<ValidationError> {
         let mut errs = self.sender_check_findings();
         if !errs.is_empty() && self.returns_invalid_session_id() {
             // The field's normal range is 1 to 15. Only this return may
@@ -1328,7 +1327,7 @@ impl ControlPlaneServiceRequest<'_> {
 }
 
 impl Validate for ControlPlaneServiceRequest<'_> {
-    fn validate(&self) -> Vec<ValidationError> {
+    fn check(&self) -> Vec<ValidationError> {
         let mut errs = self.sender_check_findings();
         push_payload_container_type(&mut errs, self.payload_container_type.as_ref());
 
@@ -1378,7 +1377,7 @@ impl Validate for ControlPlaneServiceRequest<'_> {
 }
 
 impl Validate for PduSessionEstablishmentRequest<'_> {
-    fn validate(&self) -> Vec<ValidationError> {
+    fn check(&self) -> Vec<ValidationError> {
         let mut errs = self.sender_check_findings();
         push_optional_epco(
             &mut errs,
@@ -1445,7 +1444,7 @@ impl Validate for PduSessionEstablishmentRequest<'_> {
 }
 
 impl Validate for PduSessionEstablishmentAccept<'_> {
-    fn validate(&self) -> Vec<ValidationError> {
+    fn check(&self) -> Vec<ValidationError> {
         let mut errs = self.sender_check_findings();
         if !self.selected_pdu_session_type.is_well_formed() {
             errs.push(ValidationError {
@@ -1506,7 +1505,7 @@ impl Validate for PduSessionEstablishmentAccept<'_> {
 }
 
 impl Validate for PduSessionEstablishmentReject<'_> {
-    fn validate(&self) -> Vec<ValidationError> {
+    fn check(&self) -> Vec<ValidationError> {
         let mut errs = self.sender_check_findings();
         push_optional_epco(
             &mut errs,
@@ -1532,7 +1531,7 @@ impl Validate for PduSessionEstablishmentReject<'_> {
 }
 
 impl Validate for PduSessionModificationRequest<'_> {
-    fn validate(&self) -> Vec<ValidationError> {
+    fn check(&self) -> Vec<ValidationError> {
         let mut errs = self.sender_check_findings();
         push_optional_epco(
             &mut errs,
@@ -1576,7 +1575,7 @@ impl Validate for PduSessionModificationRequest<'_> {
 }
 
 impl Validate for PduSessionModificationCommand<'_> {
-    fn validate(&self) -> Vec<ValidationError> {
+    fn check(&self) -> Vec<ValidationError> {
         let mut errs = self.sender_check_findings();
         push_optional_epco(
             &mut errs,
@@ -1597,7 +1596,7 @@ impl Validate for PduSessionModificationCommand<'_> {
 }
 
 impl Validate for PduSessionReleaseCommand<'_> {
-    fn validate(&self) -> Vec<ValidationError> {
+    fn check(&self) -> Vec<ValidationError> {
         let mut errs = self.sender_check_findings();
         push_optional_epco(
             &mut errs,
@@ -1616,7 +1615,7 @@ impl Validate for PduSessionReleaseCommand<'_> {
 }
 
 impl Validate for ServiceLevelAuthenticationCommand<'_> {
-    fn validate(&self) -> Vec<ValidationError> {
+    fn check(&self) -> Vec<ValidationError> {
         let mut errs = self.sender_check_findings();
         if self.service_level_aa_container.value.len() < 3 {
             errs.push(ValidationError {
@@ -1635,7 +1634,7 @@ impl Validate for ServiceLevelAuthenticationCommand<'_> {
 }
 
 impl Validate for ServiceLevelAuthenticationComplete<'_> {
-    fn validate(&self) -> Vec<ValidationError> {
+    fn check(&self) -> Vec<ValidationError> {
         let mut errs = self.sender_check_findings();
         if self.service_level_aa_container.value.len() < 3 {
             errs.push(ValidationError {
@@ -1654,7 +1653,7 @@ impl Validate for ServiceLevelAuthenticationComplete<'_> {
 }
 
 impl Validate for RelayKeyRequest<'_> {
-    fn validate(&self) -> Vec<ValidationError> {
+    fn check(&self) -> Vec<ValidationError> {
         let mut errors = self.sender_check_findings();
         if self.relay_key_request_parameters.parse().is_none() {
             errors.push(ValidationError {
@@ -1668,7 +1667,7 @@ impl Validate for RelayKeyRequest<'_> {
 }
 
 impl Validate for RelayKeyAccept<'_> {
-    fn validate(&self) -> Vec<ValidationError> {
+    fn check(&self) -> Vec<ValidationError> {
         let mut errors = self.sender_check_findings();
         if self.relay_key_response_parameters.parse().is_none() {
             errors.push(ValidationError {
@@ -1683,7 +1682,7 @@ impl Validate for RelayKeyAccept<'_> {
 }
 
 impl Validate for NotificationResponse<'_> {
-    fn validate(&self) -> Vec<ValidationError> {
+    fn check(&self) -> Vec<ValidationError> {
         let mut errors = self.sender_check_findings();
         if let Some(status) = &self.pdu_session_status
             && !(2..=32).contains(&status.value.len())
@@ -1699,7 +1698,7 @@ impl Validate for NotificationResponse<'_> {
 }
 
 impl Validate for RemoteUeReport<'_> {
-    fn validate(&self) -> Vec<ValidationError> {
+    fn check(&self) -> Vec<ValidationError> {
         let mut errors = self.sender_check_findings();
         for (field, list) in [
             (
@@ -1724,7 +1723,7 @@ impl Validate for RemoteUeReport<'_> {
 }
 
 impl Validate for PduSessionModificationComplete<'_> {
-    fn validate(&self) -> Vec<ValidationError> {
+    fn check(&self) -> Vec<ValidationError> {
         let mut errors = self.sender_check_findings();
         if self.fgsm_cause.is_some() {
             errors.push(ValidationError {
@@ -1755,7 +1754,7 @@ impl Validate for PduSessionModificationComplete<'_> {
 }
 
 impl Validate for DeregistrationRequestUeOriginating<'_> {
-    fn validate(&self) -> Vec<ValidationError> {
+    fn check(&self) -> Vec<ValidationError> {
         let mut errs = self.sender_check_findings();
 
         if self.de_registration_type.access_type().name().is_none() {
@@ -1782,7 +1781,7 @@ impl Validate for DeregistrationRequestUeOriginating<'_> {
 }
 
 impl Validate for DeregistrationRequestUeTerminated<'_> {
-    fn validate(&self) -> Vec<ValidationError> {
+    fn check(&self) -> Vec<ValidationError> {
         let mut errs = self.sender_check_findings();
 
         if self.de_registration_type.access_type().name().is_none() {
@@ -1801,7 +1800,7 @@ impl Validate for DeregistrationRequestUeTerminated<'_> {
 }
 
 impl Validate for Notification<'_> {
-    fn validate(&self) -> Vec<ValidationError> {
+    fn check(&self) -> Vec<ValidationError> {
         let mut errs = self.sender_check_findings();
 
         if !self.access_type.is_well_formed() {
@@ -1817,7 +1816,7 @@ impl Validate for Notification<'_> {
 }
 
 impl Validate for RegistrationComplete<'_> {
-    fn validate(&self) -> Vec<ValidationError> {
+    fn check(&self) -> Vec<ValidationError> {
         let mut errors = self.sender_check_findings();
         if let Some(container) = &self.sor_transparent_container {
             push_sor_direction(
@@ -1880,18 +1879,18 @@ mod tests {
         // A network name without its extension bit, as in
         // EPS EMM INFORMATION.
         let command = Message::decode(&[0x7e, 0x00, 0x54, 0x43, 0x02, 0x10, 0x41]).unwrap();
-        assert!(command.validate().iter().any(|error| {
+        assert!(command.check().iter().any(|error| {
             error.field == "full_name_for_network" && error.severity == Severity::Error
         }));
         // A two-octet UE status with spare bits set.
         let mut request =
             hex::decode("7e004179000d0199f9070000000000000010022e08a020000000000000").unwrap();
-        assert!(Message::decode(&request).unwrap().validate().is_empty());
+        assert!(Message::decode(&request).unwrap().check().is_empty());
         request.extend([0x2b, 0x02, 0xff, 0xff]);
         let request = Message::decode(&request).unwrap();
         assert!(
             request
-                .validate()
+                .check()
                 .iter()
                 .any(|error| error.field == "ue_status" && error.severity == Severity::Error)
         );
@@ -1920,7 +1919,7 @@ mod tests {
         assert_eq!(decoded.encode().unwrap(), wrong_ack);
         assert!(
             decoded
-                .validate()
+                .check()
                 .iter()
                 .any(|error| { error.field == "sor_transparent_container" })
         );
@@ -1933,7 +1932,7 @@ mod tests {
         assert_eq!(decoded.encode().unwrap(), wrong_information);
         assert!(
             decoded
-                .validate()
+                .check()
                 .iter()
                 .any(|error| { error.field == "sor_transparent_container" })
         );
@@ -1947,7 +1946,7 @@ mod tests {
             Message::decode(&[0x7e, 0x00, 0x44, 0x16, 0x5f, 0x01, 0x21, 0x5f, 0x01, 0x22]).unwrap();
         assert!(
             repeated
-                .validate()
+                .check()
                 .iter()
                 .any(|error| { error.field == "unknown_ies" && error.severity == Severity::Error })
         );
@@ -1956,7 +1955,7 @@ mod tests {
         assert_eq!(reordered.encode().unwrap(), wire);
         assert!(
             reordered
-                .validate()
+                .check()
                 .iter()
                 .any(|error| { error.field == "unknown_ies" && error.severity == Severity::Error })
         );
@@ -1967,7 +1966,7 @@ mod tests {
         let wire = [0x7e, 0x00, 0x5b, 0xf1];
         let message = Message::decode(&wire).unwrap();
         assert_eq!(message.encode().unwrap(), wire);
-        assert!(message.validate().iter().any(|error| {
+        assert!(message.check().iter().any(|error| {
             error.field == "identity_type" && error.message.contains("spare bits of zero")
         }));
     }
@@ -1977,7 +1976,7 @@ mod tests {
         let wire = [0x7e, 0x00, 0x67, 0xf2, 0x00, 0x01, 0x00];
         let message = Message::decode(&wire).unwrap();
         assert_eq!(message.encode().unwrap(), wire);
-        assert!(message.validate().iter().any(|error| {
+        assert!(message.check().iter().any(|error| {
             error.field == "payload_container_type" && error.message.contains("bits 8 to 5 clear")
         }));
     }
@@ -2052,19 +2051,19 @@ mod tests {
         let empty = PduSessionAuthenticationCommand::new(EapMessage::new(vec![]));
         assert!(
             empty
-                .validate()
+                .check()
                 .iter()
                 .any(|error| error.field == "eap_message")
         );
         let valid = PduSessionAuthenticationCommand::new(EapMessage::new(vec![
             0x01, 0x01, 0x00, 0x05, 0x01,
         ]));
-        assert!(valid.validate().is_empty());
+        assert!(valid.check().is_empty());
         let mismatched =
             PduSessionAuthenticationCommand::new(EapMessage::new(vec![0x03, 0x01, 0x00, 0x05]));
         assert!(
             mismatched
-                .validate()
+                .check()
                 .iter()
                 .any(|error| error.field == "eap_message")
         );
@@ -2076,12 +2075,12 @@ mod tests {
             ServiceReject::new(GmmCause::new(0x16)).with_eap_message(EapMessage::new(vec![]));
         assert!(
             empty
-                .validate()
+                .check()
                 .iter()
                 .any(|error| error.field == "eap_message")
         );
         let absent = ServiceReject::new(GmmCause::new(0x16));
-        assert!(absent.validate().is_empty());
+        assert!(absent.check().is_empty());
     }
 
     #[test]
@@ -2092,7 +2091,7 @@ mod tests {
         );
         assert!(
             request
-                .validate()
+                .check()
                 .iter()
                 .any(|error| error.field == "relay_key_request_parameters")
         );
@@ -2102,7 +2101,7 @@ mod tests {
         );
         assert!(
             accept
-                .validate()
+                .check()
                 .iter()
                 .any(|error| error.field == "relay_key_response_parameters")
         );
@@ -2110,12 +2109,7 @@ mod tests {
             SNssai::new(vec![]),
             EapMessage::new(vec![1, 1, 0, 5, 1]),
         );
-        assert!(
-            slice
-                .validate()
-                .iter()
-                .any(|error| error.field == "s_nssai")
-        );
+        assert!(slice.check().iter().any(|error| error.field == "s_nssai"));
     }
 
     #[test]
@@ -2124,13 +2118,13 @@ mod tests {
             NotificationResponse::new().with_pdu_session_status(PduSessionStatus::new(vec![]));
         assert!(
             invalid
-                .validate()
+                .check()
                 .iter()
                 .any(|error| error.field == "pdu_session_status")
         );
         let valid = NotificationResponse::new()
             .with_pdu_session_status(PduSessionStatus::from_sessions(&[1]).unwrap());
-        assert!(valid.validate().is_empty());
+        assert!(valid.check().is_empty());
     }
 
     #[test]
@@ -2139,7 +2133,7 @@ mod tests {
             .with_remote_ue_context_connected(RemoteUeContextList::new(vec![]));
         assert!(
             report
-                .validate()
+                .check()
                 .iter()
                 .any(|error| { error.field == "remote_ue_context_connected" })
         );
@@ -2154,7 +2148,7 @@ mod tests {
                 );
         assert!(
             request
-                .validate()
+                .check()
                 .iter()
                 .any(|error| { error.field == "extended_protocol_configuration_options" })
         );
@@ -2164,7 +2158,7 @@ mod tests {
             );
         assert!(
             malformed
-                .validate()
+                .check()
                 .iter()
                 .any(|error| { error.field == "extended_protocol_configuration_options" })
         );
@@ -2175,7 +2169,7 @@ mod tests {
                 );
         assert!(
             authentication
-                .validate()
+                .check()
                 .iter()
                 .any(|error| { error.field == "extended_protocol_configuration_options" })
         );
@@ -2185,7 +2179,7 @@ mod tests {
             );
         assert!(
             reject
-                .validate()
+                .check()
                 .iter()
                 .any(|error| { error.field == "extended_protocol_configuration_options" })
         );
@@ -2195,7 +2189,7 @@ mod tests {
             ));
         assert!(
             complete
-                .validate()
+                .check()
                 .iter()
                 .any(|error| { error.field == "port_management_information_container" })
         );
@@ -2205,26 +2199,21 @@ mod tests {
     fn security_mode_complete_requires_imeisv_identity() {
         let valid = SecurityModeComplete::new()
             .with_imeisv(MobileIdentity::from_imeisv("1234567890123456").unwrap());
-        assert!(valid.validate().is_empty());
+        assert!(valid.check().is_empty());
         let invalid = SecurityModeComplete::new().with_imeisv(MobileIdentity::new(vec![]));
-        assert!(
-            invalid
-                .validate()
-                .iter()
-                .any(|error| error.field == "imeisv")
-        );
+        assert!(invalid.check().iter().any(|error| error.field == "imeisv"));
     }
 
     #[test]
     fn transmitted_imei_requires_zero_spare_digit() {
         let conforming =
             IdentityResponse::new(MobileIdentity::from_imei_tac_snr("49015420323751").unwrap());
-        assert!(conforming.validate().is_empty());
+        assert!(conforming.check().is_empty());
         let interoperable =
             IdentityResponse::new(MobileIdentity::from_imei("490154203237518").unwrap());
         assert!(
             interoperable
-                .validate()
+                .check()
                 .iter()
                 .any(|error| error.field == "mobile_identity")
         );
@@ -2247,7 +2236,7 @@ mod tests {
             (&[0x7e, 0xa1, 0, 0, 0, 0, 0, 0x7e, 0xf0, 0x43][..], 2),
         ] {
             let message = Message::decode(wire).unwrap();
-            assert_eq!(spare(message.validate()), reported, "{wire:02x?}");
+            assert_eq!(spare(message.check()), reported, "{wire:02x?}");
         }
     }
 
@@ -2257,12 +2246,7 @@ mod tests {
         if let Message::Gmm(header, _) = &mut message {
             header.message_type = crate::nas_5gs::GmmMessageType::RegistrationRequest;
         }
-        assert!(
-            message
-                .validate()
-                .iter()
-                .any(|error| error.field == "message")
-        );
+        assert!(message.check().iter().any(|error| error.field == "message"));
     }
 
     #[test]
@@ -2275,7 +2259,7 @@ mod tests {
                 0x01, 0x02, 0xf8, 0x39, 0xf0, 0xff, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01,
             ]),
         );
-        let errs = msg.validate();
+        let errs = msg.check();
         assert!(errs.is_empty(), "Unexpected errors: {errs:?}");
     }
 
@@ -2286,7 +2270,7 @@ mod tests {
         // REGISTRATION ACCEPT, 3GPP access, T3512 of twice 320 hours.
         let wire = [0x7e, 0x00, 0x42, 0x01, 0x01, 0x5e, 0x01, 0xc2];
         let message = Message::decode(&wire).unwrap();
-        let fields: Vec<_> = message.validate().iter().map(|error| error.field).collect();
+        let fields: Vec<_> = message.check().iter().map(|error| error.field).collect();
         assert!(!fields.contains(&"t3512_value"), "{fields:?}");
     }
 
@@ -2304,7 +2288,7 @@ mod tests {
         };
         let fields = |ksi: u8| -> Vec<&'static str> {
             request(ksi)
-                .validate()
+                .check()
                 .iter()
                 .map(|error| error.field)
                 .collect()
@@ -2325,7 +2309,7 @@ mod tests {
             KeySetIdentifier::new(0),
             MobileIdentity::new(vec![0x01, 0x02]),
         );
-        let errs = msg.validate();
+        let errs = msg.check();
         assert!(
             errs.iter()
                 .any(|e| e.field == "fgs_registration_type" && e.severity == Severity::Error)
@@ -2338,7 +2322,7 @@ mod tests {
             KeySetIdentifier::new(0),
             Abba::new(vec![0x00]), // Only 1 byte, need 2
         );
-        let errs = msg.validate();
+        let errs = msg.check();
         assert!(
             errs.iter()
                 .any(|e| e.field == "abba" && e.severity == Severity::Error)
@@ -2349,11 +2333,11 @@ mod tests {
     fn authentication_request_requires_exactly_one_complete_mechanism() {
         let base =
             || AuthenticationRequest::new(KeySetIdentifier::new(0), Abba::new(vec![0x00, 0x00]));
-        assert!(base().validate().iter().any(|e| e.field == "eap_message"));
+        assert!(base().check().iter().any(|e| e.field == "eap_message"));
         assert!(
             base()
                 .with_authentication_parameter_rand(AuthenticationParameterRand::new(vec![0; 16]))
-                .validate()
+                .check()
                 .iter()
                 .any(|e| e.field == "authentication_parameter_rand")
         );
@@ -2361,13 +2345,13 @@ mod tests {
         let aka = base()
             .with_authentication_parameter_rand(AuthenticationParameterRand::new(vec![0; 16]))
             .with_authentication_parameter_autn(AuthenticationParameterAutn::new(vec![0; 16]));
-        assert!(aka.validate().is_empty());
+        assert!(aka.check().is_empty());
 
         let eap = base().with_eap_message(EapMessage::new(vec![1, 1, 0, 5, 1]));
-        assert!(eap.validate().is_empty());
+        assert!(eap.check().is_empty());
         assert!(
             aka.with_eap_message(EapMessage::new(vec![1, 1, 0, 5, 1]))
-                .validate()
+                .check()
                 .iter()
                 .any(|e| e.field == "eap_message")
         );
@@ -2379,7 +2363,7 @@ mod tests {
             UlNasTransport::new(PayloadContainerType::new(0), PayloadContainer::new(vec![1]));
         assert!(
             invalid
-                .validate()
+                .check()
                 .iter()
                 .any(|e| { e.field == "payload_container_type" && e.message.contains("reserved") })
         );
@@ -2392,7 +2376,7 @@ mod tests {
         .with_payload_container(PayloadContainer::new(vec![1]));
         assert!(
             registration
-                .validate()
+                .check()
                 .iter()
                 .any(|e| e.field == "payload_container_type")
         );
@@ -2400,7 +2384,7 @@ mod tests {
             PayloadContainerType::from_kind(PayloadContainerKind::Sms).unwrap(),
         );
         assert!(
-            wrong_kind.validate().iter().any(|e| {
+            wrong_kind.check().iter().any(|e| {
                 e.field == "payload_container_type" && e.message.contains("UE policy")
             })
         );
@@ -2411,14 +2395,14 @@ mod tests {
         for value in [0x0000, 0x0101, 0xFFFF] {
             let request =
                 PduSessionEstablishmentRequest::new(IntegrityProtectionMaximumDataRate::new(value));
-            assert!(request.validate().is_empty(), "0x{value:04x}");
+            assert!(request.check().is_empty(), "0x{value:04x}");
         }
         for value in [0x0002, 0x0200] {
             let request =
                 PduSessionEstablishmentRequest::new(IntegrityProtectionMaximumDataRate::new(value));
             assert!(
                 request
-                    .validate()
+                    .check()
                     .iter()
                     .any(|e| { e.field == "integrity_protection_maximum_data_rate" })
             );
@@ -2427,7 +2411,7 @@ mod tests {
             PduSessionEstablishmentRequest::new(IntegrityProtectionMaximumDataRate::new(0))
                 .with_pdu_session_type(PduSessionType::new(7))
                 .with_ssc_mode(SscMode::new(7));
-        let findings = request.validate();
+        let findings = request.check();
         assert!(findings.iter().any(|e| e.field == "pdu_session_type"));
         assert!(findings.iter().any(|e| e.field == "ssc_mode"));
 
@@ -2439,7 +2423,7 @@ mod tests {
         );
         assert!(
             accept
-                .validate()
+                .check()
                 .iter()
                 .any(|e| e.field == "selected_pdu_session_type")
         );
@@ -2453,7 +2437,7 @@ mod tests {
             accept.selected_ssc_mode.value = value;
             assert!(
                 accept
-                    .validate()
+                    .check()
                     .iter()
                     .any(|e| e.field == "selected_ssc_mode")
             );
@@ -2467,7 +2451,7 @@ mod tests {
             KeySetIdentifier::new(0),
             UeSecurityCapability::new(vec![0xE0, 0xE0]),
         );
-        let errs = msg.validate();
+        let errs = msg.check();
         assert!(
             errs.iter()
                 .any(|e| e.message.contains("NIA0") && e.severity == Severity::Warning)
@@ -2477,7 +2461,7 @@ mod tests {
     #[test]
     fn test_synch_failure_needs_auts() {
         let msg = AuthenticationFailure::new(GmmCause::new(0x15)); // SynchFailure, no AUTS
-        let errs = msg.validate();
+        let errs = msg.check();
         assert!(
             errs.iter()
                 .any(|e| e.field == "authentication_failure_parameter")
@@ -2491,7 +2475,7 @@ mod tests {
             PayloadContainer::new(vec![0x2E, 0x01, 0x01, 0xC1]),
         );
         // No PDU session ID set
-        let errs = msg.validate();
+        let errs = msg.check();
         assert!(errs.iter().any(|e| e.field == "pdu_session_id"));
     }
 
@@ -2509,8 +2493,8 @@ mod tests {
                 PayloadContainerType::from_kind(kind).unwrap(),
                 PayloadContainer::new(vec![0x01]),
             );
-            assert!(ul.validate().iter().any(|e| e.field == "pdu_session_id"));
-            assert!(dl.validate().iter().any(|e| e.field == "pdu_session_id"));
+            assert!(ul.check().iter().any(|e| e.field == "pdu_session_id"));
+            assert!(dl.check().iter().any(|e| e.field == "pdu_session_id"));
         }
 
         for kind in [
@@ -2523,7 +2507,7 @@ mod tests {
             );
             assert!(
                 message
-                    .validate()
+                    .check()
                     .iter()
                     .any(|e| e.field == "additional_information")
             );
@@ -2540,7 +2524,7 @@ mod tests {
             );
             assert!(
                 message
-                    .validate()
+                    .check()
                     .iter()
                     .any(|e| e.field == "additional_information")
             );
@@ -2554,20 +2538,20 @@ mod tests {
             PayloadContainer::new(vec![1]),
         )
         .with_request_type(RequestType::new(7));
-        assert!(request.validate().iter().any(|e| e.field == "request_type"));
+        assert!(request.check().iter().any(|e| e.field == "request_type"));
 
         // A spare bit of the access type, and the spare half octet beside it.
         for access_type in [AccessType::new(0x0A), AccessType::new(0xF2)] {
             let notification = Notification::new(access_type);
             assert!(
                 notification
-                    .validate()
+                    .check()
                     .iter()
                     .any(|e| e.field == "access_type")
             );
         }
         let decoded = Message::decode(&[0x7e, 0x00, 0x65, 0xfa]).unwrap();
-        assert!(decoded.validate().iter().any(|e| e.field == "access_type"));
+        assert!(decoded.check().iter().any(|e| e.field == "access_type"));
     }
 
     #[test]
@@ -2585,7 +2569,7 @@ mod tests {
             ReleaseAssistanceIndication::from_ddx(DownlinkDataExpected::NoFurtherData).unwrap(),
         );
 
-        let errs = msg.validate();
+        let errs = msg.check();
         assert!(
             errs.iter().any(|e| {
                 e.field == "ciot_small_data_container" && e.severity == Severity::Error
@@ -2604,7 +2588,7 @@ mod tests {
         capability[12] = 0x01;
         msg.fgmm_capability = Some(GmmCapability::new(capability));
 
-        let errs = msg.validate();
+        let errs = msg.check();
         assert!(
             errs.iter()
                 .any(|e| e.field == "fgmm_capability" && e.severity == Severity::Error)
@@ -2618,7 +2602,7 @@ mod tests {
                 MaximumNumberOfSupportedPacketFilters::new(vec![0x00, 0x01]),
             );
 
-        let errs = msg.validate();
+        let errs = msg.check();
         assert!(errs.iter().any(|e| {
             e.field == "maximum_number_of_supported_packet_filters" && e.severity == Severity::Error
         }));

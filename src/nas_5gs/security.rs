@@ -3269,14 +3269,6 @@ mod tests {
             NasConnection::try_from(AccessTypeValue::Non3GppAccess).unwrap(),
             NasConnection::Non3Gpp
         );
-        assert_eq!(
-            oxirush_security::Direction::from(Direction::Downlink),
-            oxirush_security::Direction::Downlink
-        );
-        assert_eq!(
-            Direction::from(oxirush_security::Direction::Uplink),
-            Direction::Uplink
-        );
     }
 
     #[test]

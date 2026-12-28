@@ -31,7 +31,6 @@
 //! prints as octets.
 //!
 //! ```rust
-//! use oxirush_nas::Validate;
 //! use oxirush_nas::identity::MobileIdentityType5gs;
 //! use oxirush_nas::nas_5gs::*;
 //!
@@ -62,7 +61,7 @@
 //!     assert_eq!((plmn.mcc(), plmn.mnc()), ("208", "93"));
 //!
 //!     // Check it, and encode it again
-//!     assert!(msg.validate().is_empty());
+//!     assert!(msg.check().is_empty());
 //!     assert_eq!(bytes, msg.encode()?);
 //!
 //!     // Build the answer: REGISTRATION REJECT, cause #22, T3346 of ten minutes.
@@ -250,7 +249,7 @@
 //! |----------|--------|
 //! | Spare bits that are set, or octets after the end of a value | Ignored |
 //! | An unknown IE | Skipped |
-//! | An unknown IE that the receiver must understand ("comprehension required") | Skipped. `validate()` reports it. It is an error if the message ends inside the IE |
+//! | An unknown IE that the receiver must understand ("comprehension required") | Skipped. `check()` reports it. It is an error if the message ends inside the IE |
 //! | An IE that is there twice | The first one counts |
 //! | An optional IE that is malformed or out of sequence | The message is read as if the IE was absent |
 //! | A malformed mandatory IE | An error. `decode_lenient` can recover the message when the IE is complete |
@@ -265,9 +264,9 @@
 //!
 //! - The crate runs no procedure, no timer and no transport.
 //!   [`nas_5gs::TIMERS`] and [`nas_eps::TIMERS`] have the timer values.
-//! - `validate()` checks one message. It does not know which messages came before.
+//! - `check()` checks one message. It does not know which messages came before.
 //! - `encode()` accepts values that the specification does not allow, so that a
-//!   test tool can send them. `validate()` reports them.
+//!   test tool can send them. `check()` reports them.
 //! - Persist security state securely. Restore the same algorithms and next COUNTs
 //!   for each access and direction. A context restored with null integrity needs
 //!   fresh authentication before selecting a non-null integrity algorithm.
@@ -352,7 +351,7 @@ struct Readme;
 // `nas_5gs::SecurityContext` and `nas_eps::SecurityContext`.
 pub use common::{
     Answer, Decode, DecodeOptions, Direction, Encode, Error, IeFault, IeName, IgnoredIeReason,
-    MAX_IE_VALUE_LENGTH, Octets, Result, Severity, UnknownIe, UnknownIes, UnknownIesIter, Validate,
+    MAX_IE_VALUE_LENGTH, Octets, Result, Severity, UnknownIe, UnknownIes, UnknownIesIter,
     ValidationError, ValueError, ValueFault,
 };
 #[cfg(feature = "security")]
@@ -376,7 +375,6 @@ pub use common::message_tree::{IeRow, Incomplete};
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use crate::nas_5gs::*;
 
     // Test container recursive decode
@@ -726,7 +724,7 @@ mod tests {
         let message = Message::decode(&protected).unwrap();
         assert!(
             message
-                .validate()
+                .check()
                 .iter()
                 .any(|finding| finding.field == "plain_fgs_nas_message")
         );

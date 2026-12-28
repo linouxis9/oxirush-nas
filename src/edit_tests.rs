@@ -1,9 +1,9 @@
 //! Any message that decodes, changed: a receiver reads the IEs that the message has, and no
-//! other, and a message in which `validate()` finds no error encodes.
+//! other, and a message in which `check()` finds no error encodes.
 
 use crate::common::message_tree::{Scope, TreeMessage};
 use crate::prelude::*;
-use crate::{Encode, Severity, Validate, nas_5gs, nas_eps};
+use crate::{Encode, Severity, common::Validate, nas_5gs, nas_eps};
 
 /// Numbers that look random, the same in each run (xorshift64*).
 struct Numbers(u64);
@@ -141,7 +141,7 @@ fn a_receiver_reads_the_ies_of_an_edited_message() {
     );
 }
 
-/// Checks that a message of `fixtures` whose IEs have any octets encodes where `validate()`
+/// Checks that a message of `fixtures` whose IEs have any octets encodes where `check()`
 /// has no error.
 fn validated<M: TreeMessage + Encode + Validate>(
     fixtures: &str,
@@ -168,7 +168,7 @@ fn validated<M: TreeMessage + Encode + Validate>(
                 let octets: Vec<u8> = (0..length).map(|_| numbers.below(256) as u8).collect();
                 message.slot(name).unwrap().set_octets(&octets);
                 let error = |finding: &crate::ValidationError| finding.severity == Severity::Error;
-                let valid = !message.validate().iter().any(error);
+                let valid = !message.check().iter().any(error);
                 let encodes = message.encode().is_ok();
                 assert!(encodes || !valid, "{fixture}: {name} of {length} octets");
                 sound += usize::from(valid);

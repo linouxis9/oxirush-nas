@@ -440,7 +440,7 @@
 //!
 //! `from_tree()` has no original message to compare. Both methods copy the
 //! supplied MAC without verifying it. Protect the plain message before sending.
-//! Use `validate()` to check the sender rules.
+//! Use `check()` to check the sender rules.
 //!
 //! **Octets.** `with_tree()` changes only the octets of the IEs that you
 //! edited. A message from `from_tree()` can differ from the original in three

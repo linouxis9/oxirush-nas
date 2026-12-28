@@ -1,9 +1,9 @@
-//! The findings of `validate()` for the 5GS messages: the headers of TS 24.501
+//! The findings of `check()` for the 5GS messages: the headers of TS 24.501
 //! §9.1 and §9.3, the rules of single messages, and the IEs that a receiver
 //! takes or ignores.
 
+use oxirush_nas::ValidationError;
 use oxirush_nas::nas_5gs::*;
-use oxirush_nas::{Validate, ValidationError};
 
 /// Whether a finding names `field`.
 fn names(errors: &[ValidationError], field: &str) -> bool {
@@ -47,7 +47,7 @@ fn a_security_header_type_with_a_new_context_goes_with_the_security_mode_message
     let command = || Message::new_5gmm(security_mode_command());
     let complete = || Message::new_5gmm(SecurityModeComplete::new());
     let other = || Message::new_5gmm(RegistrationComplete::new());
-    let header = |message: &Message| names(&message.validate(), "security_header_type");
+    let header = |message: &Message| names(&message.check(), "security_header_type");
     assert!(!header(&protected(
         Kind::IntegrityProtectedWithNewFiveGNasSecurityContext,
         command()
@@ -69,22 +69,22 @@ fn a_security_header_type_with_a_new_context_goes_with_the_security_mode_message
         Kind::IntegrityProtectedAndCipheredWithNewFiveGNasSecurityContext,
         complete(),
     );
-    assert!(!header(&clear), "{:?}", clear.validate());
-    assert!(names(&clear.validate(), "plain_fgs_nas_message"));
+    assert!(!header(&clear), "{:?}", clear.check());
+    assert!(names(&clear.check(), "plain_fgs_nas_message"));
     assert!(header(&protected(Kind::IntegrityProtected, complete())));
     // The outer header has the EPD of 5GMM and a security header type
     let plain = protected(Kind::IntegrityProtected, other());
-    assert!(plain.validate().is_empty(), "{:?}", plain.validate());
+    assert!(plain.check().is_empty(), "{:?}", plain.check());
     let mut wrapper = plain.clone();
     if let Message::SecurityProtected(header, _) = &mut wrapper {
         header.security_header_type = Kind::PlainFiveGsNasMessageNotSecurityProtected;
     }
-    assert!(names(&wrapper.validate(), "security_header_type"));
+    assert!(names(&wrapper.check(), "security_header_type"));
     let mut epd = plain;
     if let Message::SecurityProtected(header, _) = &mut epd {
         header.extended_protocol_discriminator = 0x2e;
     }
-    assert!(names(&epd.validate(), "extended_protocol_discriminator"));
+    assert!(names(&epd.check(), "extended_protocol_discriminator"));
 }
 
 #[test]
@@ -94,15 +94,15 @@ fn the_inner_message_of_an_envelope_is_a_plain_5gmm_message() {
     // Ciphertext goes under a ciphered header type, and is not empty
     let opaque = |kind, octets: Vec<u8>| protected(kind, Message::Opaque(octets.into()));
     assert!(!names(
-        &opaque(Kind::IntegrityProtectedAndCiphered, vec![1, 2]).validate(),
+        &opaque(Kind::IntegrityProtectedAndCiphered, vec![1, 2]).check(),
         field
     ));
     assert!(names(
-        &opaque(Kind::IntegrityProtected, vec![1, 2]).validate(),
+        &opaque(Kind::IntegrityProtected, vec![1, 2]).check(),
         field
     ));
     assert!(names(
-        &opaque(Kind::IntegrityProtectedAndCiphered, Vec::new()).validate(),
+        &opaque(Kind::IntegrityProtectedAndCiphered, Vec::new()).check(),
         field
     ));
     // The inner header has the EPD of 5GMM and no security header type
@@ -112,7 +112,7 @@ fn the_inner_message_of_an_envelope_is_a_plain_5gmm_message() {
     }
     let message = protected(Kind::IntegrityProtected, inner);
     assert!(names(
-        &message.validate(),
+        &message.check(),
         "plain_fgs_nas_message.extended_protocol_discriminator"
     ));
     let mut inner = Message::new_5gmm(RegistrationComplete::new());
@@ -121,7 +121,7 @@ fn the_inner_message_of_an_envelope_is_a_plain_5gmm_message() {
     }
     let message = protected(Kind::IntegrityProtected, inner);
     assert!(names(
-        &message.validate(),
+        &message.check(),
         "plain_fgs_nas_message.security_header_type"
     ));
 }
@@ -130,25 +130,21 @@ fn the_inner_message_of_an_envelope_is_a_plain_5gmm_message() {
 fn a_5gsm_message_has_a_pdu_session_identity_of_1_to_15_and_a_pti_for_a_ue_request() {
     // §9.4: PDU session identity values 1 to 15; §9.6: the PTI of a request
     // of the UE is assigned, and 255 is reserved
-    let release =
-        |psi, pti| Message::new_5gsm(PduSessionReleaseRequest::new(), psi, pti).validate();
+    let release = |psi, pti| Message::new_5gsm(PduSessionReleaseRequest::new(), psi, pti).check();
     assert!(release(15, 1).is_empty(), "{:?}", release(15, 1));
     assert!(names(&release(0, 1), "pdu_session_identity"));
     assert!(names(&release(16, 1), "pdu_session_identity"));
     assert!(names(&release(5, 0), "procedure_transaction_identity"));
     assert!(names(&release(5, 255), "procedure_transaction_identity"));
     let command = Message::new_5gsm(PduSessionReleaseCommand::new(GsmCause::new(36)), 5, 0);
-    assert!(!names(
-        &command.validate(),
-        "procedure_transaction_identity"
-    ));
+    assert!(!names(&command.check(), "procedure_transaction_identity"));
 }
 
 #[test]
 fn an_identity_request_asks_for_one_of_the_seven_identities() {
     // §9.11.3.3: 001 SUCI to 111 EUI-64; a sender does not write the unused
     // 000, nor the spare bit 4
-    let request = |value| IdentityRequest::new(IdentityType::new(value)).validate();
+    let request = |value| IdentityRequest::new(IdentityType::new(value)).check();
     assert!(request(1).is_empty());
     assert!(request(7).is_empty());
     assert!(names(&request(0), "identity_type"));
@@ -160,11 +156,11 @@ fn an_authentication_request_has_rand_and_autn_or_an_eap_message() {
     // §8.2.1.1
     let mut request = AuthenticationRequest::new(KeySetIdentifier::new(0), Abba::new(vec![0, 0]));
     request.authentication_parameter_rand = Some(AuthenticationParameterRand::new(vec![0; 16]));
-    let errors = request.validate();
+    let errors = request.check();
     assert!(names(&errors, "authentication_parameter_rand"));
     assert!(names(&errors, "eap_message"));
     request.authentication_parameter_autn = Some(AuthenticationParameterAutn::new(vec![0; 16]));
-    assert!(request.validate().is_empty(), "{:?}", request.validate());
+    assert!(request.check().is_empty(), "{:?}", request.check());
 }
 
 /// The findings that name `field`.
@@ -190,7 +186,7 @@ fn a_length_that_an_ie_breaks_is_said_by_its_clause_alone() {
         Some(Additional5gSecurityInformation::new(vec![0, 0]));
     let command = GmmMessage::SecurityModeCommand(Box::new(command));
     assert_eq!(
-        of(&command.validate(), "additional_5g_security_information"),
+        of(&command.check(), "additional_5g_security_information"),
         ["expected 1 octet"]
     );
 
@@ -200,7 +196,7 @@ fn a_length_that_an_ie_breaks_is_said_by_its_clause_alone() {
     transport.additional_information = Some(AdditionalInformation::new(Vec::new()));
     let transport = GmmMessage::DlNasTransport(Box::new(transport));
     assert_eq!(
-        of(&transport.validate(), "additional_information"),
+        of(&transport.check(), "additional_information"),
         ["expected at least 1 octet"]
     );
 
@@ -210,7 +206,7 @@ fn a_length_that_an_ie_breaks_is_said_by_its_clause_alone() {
     request.authentication_parameter_autn = Some(AuthenticationParameterAutn::new(vec![0; 16]));
     let request = GmmMessage::AuthenticationRequest(Box::new(request));
     assert!(says(
-        &request.validate(),
+        &request.check(),
         "authentication_parameter_rand",
         "expected 17 octets in the message"
     ));
@@ -221,7 +217,7 @@ fn a_length_that_an_ie_breaks_is_said_by_its_clause_alone() {
         Abba::new(vec![0]),
     )));
     for message in [&command, &transport, &request, &short] {
-        for error in message.validate() {
+        for error in message.check() {
             assert!(
                 !error.message.contains(&usize::MAX.to_string()),
                 "{}: {}",
@@ -248,9 +244,9 @@ fn the_length_of_an_ie_of_an_authentication_or_a_session_is_said_once() {
         "authentication_parameter_rand",
         "authentication_parameter_autn",
     ] {
-        once(request.validate(), field);
+        once(request.check(), field);
         once(
-            GmmMessage::AuthenticationRequest(Box::new(request.clone())).validate(),
+            GmmMessage::AuthenticationRequest(Box::new(request.clone())).check(),
             field,
         );
     }
@@ -259,9 +255,9 @@ fn the_length_of_an_ie_of_an_authentication_or_a_session_is_said_once() {
     failure.authentication_failure_parameter =
         Some(AuthenticationFailureParameter::new(vec![0; 13]));
     let field = "authentication_failure_parameter";
-    once(failure.validate(), field);
+    once(failure.check(), field);
     once(
-        GmmMessage::AuthenticationFailure(Box::new(failure)).validate(),
+        GmmMessage::AuthenticationFailure(Box::new(failure)).check(),
         field,
     );
 
@@ -274,18 +270,18 @@ fn the_length_of_an_ie_of_an_authentication_or_a_session_is_said_once() {
     );
     registration.ue_security_capability = Some(UeSecurityCapability::new(vec![0xe0]));
     let field = "ue_security_capability";
-    once(registration.validate(), field);
+    once(registration.check(), field);
     once(
-        GmmMessage::RegistrationRequest(Box::new(registration)).validate(),
+        GmmMessage::RegistrationRequest(Box::new(registration)).check(),
         field,
     );
 
     let mut command = security_mode_command();
     command.replayed_ue_security_capabilities = UeSecurityCapability::new(vec![0xe0]);
     let field = "replayed_ue_security_capabilities";
-    once(command.validate(), field);
+    once(command.check(), field);
     once(
-        GmmMessage::SecurityModeCommand(Box::new(command)).validate(),
+        GmmMessage::SecurityModeCommand(Box::new(command)).check(),
         field,
     );
 
@@ -296,9 +292,9 @@ fn the_length_of_an_ie_of_an_authentication_or_a_session_is_said_once() {
         SessionAmbr::new(vec![0x06, 0x00, 0x01, 0x06, 0x00]),
     );
     let field = "session_ambr";
-    once(accept.validate(), field);
+    once(accept.check(), field);
     once(
-        GsmMessage::PduSessionEstablishmentAccept(Box::new(accept)).validate(),
+        GsmMessage::PduSessionEstablishmentAccept(Box::new(accept)).check(),
         field,
     );
 }
@@ -309,14 +305,11 @@ fn replayed_ue_security_capabilities_have_two_octets_at_least() {
     command.replayed_ue_security_capabilities =
         UeSecurityCapability::new(vec![0xe0, 0xe0, 0xe0, 0xe0]);
     assert!(!names(
-        &command.validate(),
+        &command.check(),
         "replayed_ue_security_capabilities"
     ));
     command.replayed_ue_security_capabilities = UeSecurityCapability::new(vec![0xe0]);
-    assert!(names(
-        &command.validate(),
-        "replayed_ue_security_capabilities"
-    ));
+    assert!(names(&command.check(), "replayed_ue_security_capabilities"));
 }
 
 #[test]
@@ -327,13 +320,9 @@ fn a_ciot_small_data_container_goes_alone() {
     let mut request =
         ControlPlaneServiceRequest::new(ControlPlaneServiceType::new(0), KeySetIdentifier::new(0));
     request.ciot_small_data_container = Some(CiotSmallDataContainer::new(vec![0x01, 0xaa]));
-    assert!(
-        !names(&request.validate(), field),
-        "{:?}",
-        request.validate()
-    );
+    assert!(!names(&request.check(), field), "{:?}", request.check());
     request.pdu_session_id = Some(PduSessionIdentity2::new(1));
-    assert!(names(&request.validate(), field));
+    assert!(names(&request.check(), field));
 }
 
 #[test]
@@ -347,7 +336,7 @@ fn a_transport_has_a_pdu_session_identity_that_is_assigned() {
         .with_pdu_session_id(PduSessionIdentity2::from_pdu_session_id(identity))
         .with_old_pdu_session_id(PduSessionIdentity2::from_pdu_session_id(identity));
         for field in ["pdu_session_id", "old_pdu_session_id"] {
-            assert_eq!(names(&transport.validate(), field), !assigned, "{identity}");
+            assert_eq!(names(&transport.check(), field), !assigned, "{identity}");
         }
     }
 }
@@ -366,7 +355,7 @@ fn an_iei_of_an_earlier_version_is_read_and_not_sent() {
             let octets = hex::decode(format!("{message}{iei}070002f839000001")).unwrap();
             let received = Message::decode(&octets).unwrap();
             assert!(received.unknown_ies().is_empty());
-            let findings = received.validate();
+            let findings = received.check();
             let expected = current.map(|current| {
                 format!(
                     "expected IEI 0x{current}, found 0x{iei} of an earlier version of the \
@@ -393,14 +382,14 @@ fn a_deregistration_request_has_an_access_type() {
                 0xf2, 0x02, 0xf8, 0x39, 0xca, 0xfe, 0x00, 0x11, 0x22, 0x33, 0x44,
             ]),
         )
-        .validate()
+        .check()
     };
     assert!(originating(0x01).is_empty(), "{:?}", originating(0x01));
     // 11 is 3GPP access and non-3GPP access, which is no fault
     assert!(originating(0x03).is_empty(), "{:?}", originating(0x03));
     assert!(names(&originating(0x00), "de_registration_type"));
     let terminated =
-        |value| DeregistrationRequestUeTerminated::new(DeRegistrationType::new(value)).validate();
+        |value| DeregistrationRequestUeTerminated::new(DeRegistrationType::new(value)).check();
     assert!(terminated(0x01).is_empty());
     assert!(terminated(0x03).is_empty(), "{:?}", terminated(0x03));
     assert!(names(&terminated(0x00), "de_registration_type"));
@@ -409,9 +398,9 @@ fn a_deregistration_request_has_an_access_type() {
 #[test]
 fn a_cause_that_is_none_of_its_table_is_a_warning() {
     let reject = RegistrationReject::new(GmmCause::new(0xfe));
-    assert!(names(&reject.validate(), "fgmm_cause"));
+    assert!(names(&reject.check(), "fgmm_cause"));
     let reject = PduSessionEstablishmentReject::new(GsmCause::new(0xfe));
-    assert!(names(&reject.validate(), "fgsm_cause"));
+    assert!(names(&reject.check(), "fgsm_cause"));
 }
 
 #[test]
@@ -421,10 +410,10 @@ fn an_epco_of_a_5gsm_message_has_its_first_octet() {
     let empty = || Some(ExtendedProtocolConfigurationOptions::new(Vec::new()));
     let mut command = PduSessionModificationCommand::new();
     command.extended_protocol_configuration_options = empty();
-    assert!(names(&command.validate(), field));
+    assert!(names(&command.check(), field));
     let mut release = PduSessionReleaseCommand::new(GsmCause::new(36));
     release.extended_protocol_configuration_options = empty();
-    assert!(names(&release.validate(), field));
+    assert!(names(&release.check(), field));
 }
 
 #[test]
@@ -434,18 +423,18 @@ fn a_service_level_aa_container_of_an_authentication_message_has_three_octets_at
     let field = "service_level_aa_container";
     let short = "expected at least 3 octets";
     let container = ServiceLevelAaContainer::new(vec![0x10, 0x02, 0x00, 0x01]);
-    let command = ServiceLevelAuthenticationCommand::new(container.clone()).validate();
+    let command = ServiceLevelAuthenticationCommand::new(container.clone()).check();
     assert!(!says(&command, field, short), "{command:?}");
-    let complete = ServiceLevelAuthenticationComplete::new(container).validate();
+    let complete = ServiceLevelAuthenticationComplete::new(container).check();
     assert!(!says(&complete, field, short), "{complete:?}");
     let two = ServiceLevelAaContainer::new(vec![0x10, 0x00]);
     assert!(says(
-        &ServiceLevelAuthenticationCommand::new(two.clone()).validate(),
+        &ServiceLevelAuthenticationCommand::new(two.clone()).check(),
         field,
         short
     ));
     assert!(says(
-        &ServiceLevelAuthenticationComplete::new(two).validate(),
+        &ServiceLevelAuthenticationComplete::new(two).check(),
         field,
         short
     ));
@@ -457,7 +446,7 @@ fn a_remote_ue_context_list_of_a_report_has_thirteen_octets_at_least() {
     let report = |octets: usize| {
         let mut report = RemoteUeReport::new();
         report.remote_ue_context_connected = Some(RemoteUeContextList::new(vec![0; octets]));
-        names(&report.validate(), field)
+        names(&report.check(), field)
     };
     assert!(!report(13));
     assert!(report(12));
@@ -471,9 +460,9 @@ fn an_sor_container_of_a_registration_complete_is_one_from_the_ue() {
     complete.sor_transparent_container = Some(SorTransparentContainer::from_ack(
         false, false, false, [0; 16],
     ));
-    assert!(!names(&complete.validate(), field));
+    assert!(!names(&complete.check(), field));
     complete.sor_transparent_container = Some(SorTransparentContainer::new(vec![0x00; 19]));
-    assert!(names(&complete.validate(), field));
+    assert!(names(&complete.check(), field));
 }
 
 /// A multiple payloads container of one entry of the type `kind` with the
@@ -497,13 +486,13 @@ fn an_sor_container_of_a_nas_transport_is_one_of_its_direction() {
         PayloadContainerType::new(4),
         PayloadContainer::new(ack.clone()),
     );
-    assert!(!names(&uplink.validate(), field));
+    assert!(!names(&uplink.check(), field));
     let downlink = |kind: u8, payload: Vec<u8>| {
         DlNasTransport::new(
             PayloadContainerType::new(kind),
             PayloadContainer::new(payload),
         )
-        .validate()
+        .check()
     };
     assert!(names(&downlink(4, ack.clone()), field));
     // and of each SOR entry of multiple payloads (type 1111)
@@ -528,13 +517,9 @@ fn a_registration_request_carries_a_ue_policy_payload_alone() {
     );
     request.payload_container_type = Some(PayloadContainerType::new(5));
     request.payload_container = Some(PayloadContainer::new(vec![0x01, 0x04]));
-    assert!(
-        !names(&request.validate(), field),
-        "{:?}",
-        request.validate()
-    );
+    assert!(!names(&request.check(), field), "{:?}", request.check());
     request.payload_container_type = Some(PayloadContainerType::new(2));
-    assert!(names(&request.validate(), field));
+    assert!(names(&request.check(), field));
 }
 
 /// The message `$message` with `$field` set to `$value`, encoded and decoded
@@ -678,9 +663,9 @@ fn a_configuration_update_command_has_an_lp_wus_status_of_its_values() {
     // §9.11.3.112: the LP-WUS status in bit 1 alone
     let mut command = ConfigurationUpdateCommand::new();
     command.lp_wus_status = Some(LpWusStatus::new(0x02));
-    assert!(names(&command.validate(), "lp_wus_status"));
+    assert!(names(&command.check(), "lp_wus_status"));
     command.lp_wus_status = Some(LpWusStatus::from_disabled(true));
-    assert!(command.validate().is_empty(), "{:?}", command.validate());
+    assert!(command.check().is_empty(), "{:?}", command.check());
 }
 
 #[test]
@@ -691,12 +676,12 @@ fn a_pdu_address_has_the_octets_of_its_pdu_session_type() {
     request.suggested_interface_identifier =
         Some(PduAddress::from_ipv6_iid([1, 2, 3, 4, 5, 6, 7, 8]));
     assert!(
-        !names(&request.validate(), "suggested_interface_identifier"),
+        !names(&request.check(), "suggested_interface_identifier"),
         "{:?}",
-        request.validate()
+        request.check()
     );
     request.suggested_interface_identifier = Some(PduAddress::new(vec![0x02, 1, 2, 3]));
-    assert!(names(&request.validate(), "suggested_interface_identifier"));
+    assert!(names(&request.check(), "suggested_interface_identifier"));
     let mut accept = PduSessionEstablishmentAccept::new(
         PduSessionType::new(1),
         SscMode::new(1),
@@ -705,12 +690,12 @@ fn a_pdu_address_has_the_octets_of_its_pdu_session_type() {
     );
     accept.pdu_address = Some(PduAddress::from_ipv4([10, 0, 0, 1]));
     assert!(
-        !names(&accept.validate(), "pdu_address"),
+        !names(&accept.check(), "pdu_address"),
         "{:?}",
-        accept.validate()
+        accept.check()
     );
     accept.pdu_address = Some(PduAddress::new(vec![0x01, 10, 0]));
-    assert!(names(&accept.validate(), "pdu_address"));
+    assert!(names(&accept.check(), "pdu_address"));
 }
 
 #[test]
@@ -729,7 +714,7 @@ fn an_unknown_ie_is_one_ie_of_its_format() {
     ] {
         let mut complete = RegistrationComplete::new();
         complete.unknown_ies.push(iei, &data);
-        let errors = Message::new_5gmm(complete).validate();
+        let errors = Message::new_5gmm(complete).check();
         let fault = names(&errors, "unknown_ies");
         assert_eq!(!fault, sound, "{iei:#04x} {data:02x?}: {errors:?}");
     }

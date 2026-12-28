@@ -402,7 +402,7 @@ impl GprsTimer2<'_> {
         Self::new([(u8::from(crate::common::ts24008::GprsTimerUnit::Deactivated)) << 5])
     }
 
-    /// The sender rule that [`Self::is_well_formed`] checks, as `validate()` says it.
+    /// The sender rule that [`Self::is_well_formed`] checks, as `check()` says it.
     pub(crate) const SENDER_RULE: &'static str = "exactly one value octet";
     /// Returns whether a sender may send this value: exactly one value octet.
     pub fn is_well_formed(&self) -> bool {
@@ -491,7 +491,7 @@ impl GprsTimer3<'_> {
         Self::new([(u8::from(crate::common::ts24008::GprsTimer3Unit::Deactivated)) << 5])
     }
 
-    /// The sender rule that [`Self::is_well_formed`] checks, as `validate()` says it.
+    /// The sender rule that [`Self::is_well_formed`] checks, as `check()` says it.
     pub(crate) const SENDER_RULE: &'static str =
         "exactly one value octet without the 320-hour unit";
     /// Returns whether a sender may send this value: exactly one value octet
@@ -622,7 +622,7 @@ impl MobileStationClassmark2<'_> {
         self.value.get(1).map(|octet| (octet >> 4) & 0x03)
     }
 
-    /// The sender rule that [`Self::is_well_formed`] checks, as `validate()` says it.
+    /// The sender rule that [`Self::is_well_formed`] checks, as `check()` says it.
     pub(crate) const SENDER_RULE: &'static str = "three octets with the spare bits clear";
     /// Returns whether a sender may send this value: three octets with the
     /// spare bits clear.
@@ -1132,7 +1132,7 @@ impl NetworkName<'_> {
         self
     }
 
-    /// The sender rule that [`Self::is_well_formed`] checks, as `validate()` says it.
+    /// The sender rule that [`Self::is_well_formed`] checks, as `check()` says it.
     pub(crate) const SENDER_RULE: &'static str =
         "an extension bit of 1 and a defined coding scheme";
     /// Returns whether a sender may send this value: the extension bit set and
@@ -1163,7 +1163,7 @@ impl TimeZone {
         crate::common::ts24008::time_zone_octet("time-zone", quarter_hours).map(Self::new)
     }
 
-    /// The sender rule that [`Self::is_well_formed`] checks, as `validate()` says it.
+    /// The sender rule that [`Self::is_well_formed`] checks, as `check()` says it.
     pub(crate) const SENDER_RULE: &'static str = "the units digit is BCD";
     /// Returns whether a sender may send this value: the units digit is BCD.
     pub fn is_well_formed(&self) -> bool {
@@ -1227,7 +1227,7 @@ macro_rules! time_zone_and_time_ie {
                     Ok(self)
                 }
 
-                /// The sender rule that [`Self::is_well_formed`] checks, as `validate()` says it.
+                /// The sender rule that [`Self::is_well_formed`] checks, as `check()` says it.
                 pub(crate) const SENDER_RULE: &'static str = "seven octets of BCD digits with a month of 1 to 12, a day of 1 to 31, and a time of day within range (TS 23.040 §9.2.3.11)";
                 /// Returns whether a sender may send this value: seven octets
                 /// that are a date, a time of day and a time zone (TS 23.040
@@ -1301,7 +1301,7 @@ impl DaylightSavingTime<'_> {
         crate::common::coded("adjustment", adjustment, 2).map(|octet| Self::new([octet]))
     }
 
-    /// The sender rule that [`Self::is_well_formed`] checks, as `validate()` says it.
+    /// The sender rule that [`Self::is_well_formed`] checks, as `check()` says it.
     pub(crate) const SENDER_RULE: &'static str =
         "one octet with a defined value and spare bits clear";
     /// Returns whether a sender may send this value: one octet with a defined
@@ -1411,7 +1411,7 @@ impl EmergencyNumberList<'_> {
         Ok(Self::new(value))
     }
 
-    /// The sender rule that [`Self::is_well_formed`] checks, as `validate()` says it.
+    /// The sender rule that [`Self::is_well_formed`] checks, as `check()` says it.
     pub(crate) const SENDER_RULE: &'static str = "3 to 48 octets of complete entries with spare bits clear, at least one digit, and canonical digits";
     /// Returns whether a sender may send this value: 3 to 48 octets of complete
     /// entries, each with at least one digit.
@@ -1512,7 +1512,7 @@ impl ExtendedDrxParameters<'_> {
         (u32::from(self.paging_time_window()) + 1) * step
     }
 
-    /// The sender rule that [`Self::is_well_formed`] checks, as `validate()` says it.
+    /// The sender rule that [`Self::is_well_formed`] checks, as `check()` says it.
     pub(crate) const SENDER_RULE: &'static str = "one or two octets";
     /// Returns whether a sender may send this value: one or two octets.
     pub fn is_well_formed(&self) -> bool {
@@ -1557,7 +1557,7 @@ impl SupportedCodecList<'_> {
         Ok(Self::new(value))
     }
 
-    /// The sender rule that [`Self::is_well_formed`] checks, as `validate()` says it.
+    /// The sender rule that [`Self::is_well_formed`] checks, as `check()` says it.
     pub(crate) const SENDER_RULE: &'static str = "at least one complete entry";
     /// Returns whether a sender may send this value: at least one complete
     /// entry.

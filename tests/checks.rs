@@ -15,7 +15,7 @@
    limitations under the License.
 */
 
-//! What a message is checked for: the findings of `validate()` in each system,
+//! What a message is checked for: the findings of `check()` in each system,
 //! the IEs that a receiver takes or ignores, the contents of payload
 //! containers, and the words of `Display`.
 
@@ -32,7 +32,7 @@ mod payload;
 /// octets, independently of the 100-octet limit for the full name.
 #[test]
 fn sender_checks_apn_and_dnn_without_losing_received_labels() {
-    use oxirush_nas::{Validate, nas_5gs as f, nas_eps as e};
+    use oxirush_nas::{nas_5gs as f, nas_eps as e};
     let short = "a".repeat(62);
     let long = "a".repeat(63);
     for (name, valid) in [
@@ -85,7 +85,7 @@ fn sender_checks_apn_and_dnn_without_losing_received_labels() {
         );
         assert_eq!(
             !transport
-                .validate()
+                .check()
                 .iter()
                 .any(|e| e.field == "payload_container"),
             valid,
@@ -105,7 +105,7 @@ fn sender_checks_apn_and_dnn_without_losing_received_labels() {
         let received = f::Message::decode(&uplink).unwrap();
         assert_eq!(received.encode().unwrap(), uplink);
         assert!(received.unknown_ies().is_empty());
-        let issues = received.validate();
+        let issues = received.check();
         let problem = issues.iter().find(|e| e.field == "dnn");
         assert_eq!(problem.is_none(), valid, "{name}");
         if name == long {
@@ -132,7 +132,7 @@ fn sender_checks_apn_and_dnn_without_losing_received_labels() {
         assert!(received.unknown_ies().is_empty());
         assert_eq!(
             !received
-                .validate()
+                .check()
                 .iter()
                 .any(|e| e.field == "access_point_name"),
             valid,
@@ -146,7 +146,6 @@ fn sender_checks_apn_and_dnn_without_losing_received_labels() {
 #[test]
 fn assigned_tracking_areas_exclude_reserved_codes_in_both_systems() {
     use oxirush_nas::{
-        Validate,
         identity::{Plmn, Tai5gs, TaiEps},
         nas_5gs as f, nas_eps as e,
     };
@@ -186,7 +185,7 @@ fn assigned_tracking_areas_exclude_reserved_codes_in_both_systems() {
             assert!(received.unknown_ies().is_empty());
             assert_eq!(received.encode().unwrap(), wire);
             assert_eq!(
-                !received.validate().iter().any(|e| e.field == "tai_list"),
+                !received.check().iter().any(|e| e.field == "tai_list"),
                 valid
             );
         }
@@ -215,7 +214,7 @@ fn assigned_tracking_areas_exclude_reserved_codes_in_both_systems() {
             assert!(received.unknown_ies().is_empty());
             assert_eq!(received.encode().unwrap(), wire);
             assert_eq!(
-                !received.validate().iter().any(|e| e.field == "tai_list"),
+                !received.check().iter().any(|e| e.field == "tai_list"),
                 valid
             );
         }

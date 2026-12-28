@@ -496,11 +496,11 @@ fn a_refused_message_has_the_answer_of_clause_7() {
 
 /// A known optional IE that comes out of the order of its table is ignored
 /// by decode (§7.6.2) and taken with the option of a receiver that reads as
-/// other implementations do; `validate()` reports it either way, and the
+/// other implementations do; `check()` reports it either way, and the
 /// message is encoded as it came.
 #[test]
 fn an_ie_out_of_sequence_is_taken_with_the_option() {
-    use oxirush_nas::{DecodeOptions, Direction::Uplink, Validate};
+    use oxirush_nas::{DecodeOptions, Direction::Uplink};
     let options = DecodeOptions::STRICT.with_out_of_sequence();
     let findings = |findings: Vec<oxirush_nas::ValidationError>| {
         let findings = findings.into_iter().map(|finding| finding.message);
@@ -512,10 +512,10 @@ fn an_ie_out_of_sequence_is_taken_with_the_option() {
     let strict = f::Message::decode(&octets).unwrap();
     let taken = f::Message::decode_with(&octets, options).unwrap();
     assert!(
-        findings(strict.validate()).contains(&"IEI 0x12 was ignored as out of sequence".to_owned())
+        findings(strict.check()).contains(&"IEI 0x12 was ignored as out of sequence".to_owned())
     );
     assert!(
-        findings(taken.validate())
+        findings(taken.check())
             .contains(&"IEI 0x12 is not in the order of the message table".to_owned())
     );
     assert_eq!(taken.encode().unwrap(), octets);
@@ -569,11 +569,10 @@ fn the_text_of_a_message_has_the_ies_that_a_receiver_ignored() {
     );
 }
 
-/// A finding of `validate()` on an IE says the sender rule that the IE
+/// A finding of `check()` on an IE says the sender rule that the IE
 /// breaks, where it said that the IE had an invalid value or structure.
 #[test]
 fn a_finding_on_an_ie_says_the_rule_that_it_breaks() {
-    use oxirush_nas::Validate;
     let rule = |findings: Vec<oxirush_nas::ValidationError>, field: &str| {
         let finding = findings.into_iter().find(|finding| finding.field == field);
         finding.map(|finding| finding.message).unwrap_or_default()
@@ -584,7 +583,7 @@ fn a_finding_on_an_ie_says_the_rule_that_it_breaks() {
         &hex::decode("7e004179000b0202f839cafe00112233442e02a020").unwrap(),
     )
     .unwrap();
-    let message = rule(request.validate(), "fgs_mobile_identity");
+    let message = rule(request.check(), "fgs_mobile_identity");
     assert!(
         message.starts_with("expected an identity as TS 24.501 §9.11.3.4 codes it"),
         "{message}"
@@ -596,7 +595,7 @@ fn a_finding_on_an_ie_says_the_rule_that_it_breaks() {
         oxirush_nas::DecodeOptions::STRICT.with_direction(oxirush_nas::Direction::Uplink),
     )
     .unwrap();
-    let message = rule(attach.validate(), "drx_parameter");
+    let message = rule(attach.check(), "drx_parameter");
     assert_eq!(
         message,
         "expected two octets: a split PG cycle code of at most 98, and an S1 mode DRX value of 0 \
@@ -1209,7 +1208,7 @@ fn an_answer_outlives_the_octets_that_it_answers() {
 /// transaction identity even when a sender must never use it (TS 24.501 §7.3.1).
 #[test]
 fn the_5gsm_sender_checks_the_pti_of_each_procedure() {
-    use oxirush_nas::{Direction, Validate};
+    use oxirush_nas::Direction;
     for line in include_str!("fixtures/nas-5gs.tsv")
         .lines()
         .filter(|line| !line.starts_with('#'))
@@ -1232,7 +1231,7 @@ fn the_5gsm_sender_checks_the_pti_of_each_procedure() {
                 unreachable!()
             };
             header.procedure_transaction_identity = pti;
-            let findings = sent.validate();
+            let findings = sent.check();
             wire[2] = pti;
             let decoded = f::Message::decode(&wire);
             assert_eq!(decoded.is_err(), pti == 255, "{name}, PTI {pti}");
@@ -1267,7 +1266,7 @@ fn the_5gsm_sender_checks_the_pti_of_each_procedure() {
 /// dedicated bearer or a modification can have an unassigned PTI.
 #[test]
 fn the_esm_sender_checks_the_pti_of_bearer_requests() {
-    use oxirush_nas::{Direction, Validate};
+    use oxirush_nas::Direction;
     for encoded in [
         "5201c101090908696e7465726e657405010a000001",
         "6201c5050109062131ff023011",
@@ -1277,7 +1276,7 @@ fn the_esm_sender_checks_the_pti_of_bearer_requests() {
         for pti in [0, 1, 254, 255] {
             wire[1] = pti;
             let decoded = e::Message::decode(&wire);
-            let findings = decoded.as_ref().unwrap().validate();
+            let findings = decoded.as_ref().unwrap().check();
             let refused = findings
                 .iter()
                 .any(|e| e.field == "procedure_transaction_identity");
@@ -1353,7 +1352,6 @@ fn the_first_required_conditional_ie_must_be_syntactically_correct() {
 
 #[test]
 fn eap_shape_and_carrier_are_checked_without_losing_the_octets() {
-    use oxirush_nas::Validate;
     for (wire, accepted) in [
         ("2e0100c5000401010004", false),
         ("2e0100c500050101000501", true),
@@ -1369,7 +1367,7 @@ fn eap_shape_and_carrier_are_checked_without_losing_the_octets() {
     ] {
         let wire = hex::decode(wire).unwrap();
         let message = f::Message::decode(&wire).unwrap();
-        let findings = message.validate();
+        let findings = message.check();
         let error = findings.iter().any(|e| e.field == "eap_message");
         assert_eq!(!error, accepted, "{}", hex::encode(&wire));
         assert_eq!(message.encode().unwrap(), wire);
@@ -1720,7 +1718,7 @@ fn a_missing_pco_member_is_a_schema_name_even_in_a_sensitive_ie() {
 /// (TS 24.501 §§7.3.2 c), 5.4.5.3.2 and 5.4.5.3.3 g) 6)).
 #[test]
 fn the_network_can_return_an_unforwarded_uplink_with_its_original_identity() {
-    use oxirush_nas::{Direction::Downlink, Validate};
+    use oxirush_nas::Direction::Downlink;
     for id in [16, 255, 0, 1, 15] {
         let wire = [
             0x7e, 0, 0x68, 1, 0, 6, 0x2e, id, 1, 0xc1, 0xff, 0xff, 0x12, id, 0x58, 90,
@@ -1734,7 +1732,7 @@ fn the_network_can_return_an_unforwarded_uplink_with_its_original_identity() {
                 .is_none(),
             "ID {id}"
         );
-        let findings = message.validate();
+        let findings = message.check();
         assert!(findings.is_empty(), "ID {id}: {findings:?}");
         #[cfg(feature = "tree")]
         {
@@ -1759,7 +1757,7 @@ fn the_network_can_return_an_unforwarded_uplink_with_its_original_identity() {
     ] {
         let octets = hex::decode(wire).unwrap();
         let received = f::Message::decode(&octets);
-        let findings = received.as_ref().unwrap().validate();
+        let findings = received.as_ref().unwrap().check();
         assert!(findings.is_empty(), "{wire}: {findings:?}");
         let reply = f::Message::answer_to(&octets, &received, Downlink).into_message();
         assert!(reply.is_none(), "{wire}");
@@ -1776,10 +1774,7 @@ fn the_network_can_return_an_unforwarded_uplink_with_its_original_identity() {
         let message = received.as_ref().unwrap();
         assert_eq!(message.encode().unwrap(), octets);
         assert!(
-            message
-                .validate()
-                .iter()
-                .any(|e| e.field == "pdu_session_id"),
+            message.check().iter().any(|e| e.field == "pdu_session_id"),
             "{wire}"
         );
         let reply = f::Message::answer_to(&octets, &received, Downlink)

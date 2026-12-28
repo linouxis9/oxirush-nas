@@ -16,7 +16,6 @@ See [Installation](#installation).
 
 ```rust
 use oxirush_nas::nas_5gs::*;
-use oxirush_nas::Validate;
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     // Decode a REGISTRATION REQUEST
@@ -32,8 +31,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     assert_eq!(kind, RegistrationTypeValue::InitialRegistration);
     assert_eq!((plmn.mcc(), plmn.mnc()), ("208", "93"));
 
-    // `validate()` finds nothing wrong, and it encodes back to the same octets
-    assert!(msg.validate().is_empty());
+    // `check()` finds nothing wrong, and it encodes back to the same octets
+    assert!(msg.check().is_empty());
     assert_eq!(msg.encode()?, bytes);
 
     // The answer, a REGISTRATION REJECT with cause #22 and T3346 of ten minutes:
@@ -53,7 +52,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 - The codec covers TS 24.501 and TS 24.301 Release 19, with [two exceptions](#limits).
 - Decoding borrows the input buffer and copies skipped IEs. See
   [how to reuse the buffer](#receive-messages-into-one-buffer).
-- `validate()` checks sender rules. `answer_to()` returns a candidate reply to a faulty message.
+- `check()` checks sender rules. `answer_to()` returns a candidate reply to a faulty message.
 - The `security` feature adds integrity protection, ciphering, counters and replay protection.
 - The `tree` feature lets you inspect and edit messages by JSON path.
 - `no_std` with an allocator, and no `unsafe`.
@@ -336,7 +335,6 @@ The example shows the plain message before the UE protects it.
 
 ```rust
 use oxirush_nas::nas_5gs::*;
-use oxirush_nas::Validate;
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     // PDU SESSION ESTABLISHMENT REQUEST for PDU session 5, with PTI 1
@@ -344,7 +342,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let rate = IntegrityProtectionMaximumDataRate::from_rates(full, full);
     let (session_id, pti) = (5, 1);
     let request = Message::new_5gsm(PduSessionEstablishmentRequest::new(rate), session_id, pti);
-    assert!(request.validate().is_empty());
+    assert!(request.check().is_empty());
 
     // UL NAS TRANSPORT has it in its payload container
     let transport = UlNasTransport::new(
@@ -355,7 +353,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     .with_request_type(RequestType::from_request_type(RequestTypeValue::InitialRequest)?)
     .with_dnn(Dnn::from_string("internet")?);
     let transport = Message::new_5gmm(transport);
-    assert!(transport.validate().is_empty());
+    assert!(transport.check().is_empty());
     let octets = transport.encode()?;
     assert_eq!(
         hex::encode(&octets),
@@ -415,12 +413,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 ## Check a message
 
-`validate()` lists what is wrong with a message, built or decoded. A message
+`check()` lists what is wrong with a message, built or decoded. A message
 keeps the IEs that a receiver ignores, and encodes them again.
 
 ```rust
 use oxirush_nas::nas_5gs::Message;
-use oxirush_nas::Validate;
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     // REGISTRATION REJECT whose T3346 value is there twice, then an unknown IE
@@ -433,8 +430,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
          ignored: [0x5f repeated, 0x04 unknown])"
     );
 
-    // What `validate()` finds
-    let findings: Vec<String> = msg.validate().iter().map(ToString::to_string).collect();
+    // What `check()` finds
+    let findings: Vec<String> = msg.check().iter().map(ToString::to_string).collect();
     assert_eq!(
         findings,
         [
@@ -628,9 +625,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 - The crate runs no procedure, no timer and no transport. You keep the
   `SecurityContext` of each UE.
-- `validate()` checks one message. It does not know which messages came before.
+- `check()` checks one message. It does not know which messages came before.
 - `encode()` checks only that a value fits into its IE, so that a test tool can
-  send a wrong message. Call `validate()` first.
+  send a wrong message. Call `check()` first.
 - 11 IE types of 5GS and 19 of EPS have only octets in a tree
   ([list](https://docs.rs/oxirush-nas/latest/oxirush_nas/paths/index.html#ie-types-without-a-value)).
 - The VLAN ID and bits 2 and 3 of 5GMM capability octet 13 use Release 20

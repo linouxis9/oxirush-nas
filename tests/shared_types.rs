@@ -18,9 +18,9 @@
 //! An IE type that one NAS specification defines and the other reuses is one
 //! type, with the rules of its clause in both protocols.
 
+use oxirush_nas::ValidationError;
 use oxirush_nas::nas_5gs;
 use oxirush_nas::nas_eps;
-use oxirush_nas::{Validate, ValidationError};
 
 fn fields(errors: Vec<ValidationError>) -> Vec<&'static str> {
     errors.iter().map(|error| error.field).collect()
@@ -45,11 +45,11 @@ fn the_sender_rules_of_a_reused_type_hold_in_both_protocols() {
     )
     .with_old_guti_type(nas_eps::GutiType::new(1))
     .with_ue_network_capability(nas_eps::UeNetworkCapability::new(vec![0xe0, 0xe0]));
-    assert_eq!(fields(update.validate()), Vec::<&str>::new());
+    assert_eq!(fields(update.check()), Vec::<&str>::new());
     let spare = update.with_ue_status(nas_eps::UeStatus::new(vec![0xff]));
     let octets = nas_eps::Message::new_emm(spare).encode().unwrap();
     let message = nas_eps::Message::decode(&octets).unwrap();
-    assert_eq!(fields(message.validate()), ["ue_status"]);
+    assert_eq!(fields(message.check()), ["ue_status"]);
 
     // IMEISV request (TS 24.008 §10.5.5.10): 0 or 1, in 5GS too.
     let command = nas_5gs::SecurityModeCommand::new(
@@ -64,7 +64,7 @@ fn the_sender_rules_of_a_reused_type_hold_in_both_protocols() {
     for (command, expected) in [(requested, vec![]), (reserved, vec!["imeisv_request"])] {
         let octets = nas_5gs::Message::new_5gmm(command).encode().unwrap();
         let message = nas_5gs::Message::decode(&octets).unwrap();
-        assert_eq!(fields(message.validate()), expected);
+        assert_eq!(fields(message.check()), expected);
     }
 }
 

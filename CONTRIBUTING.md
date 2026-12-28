@@ -22,7 +22,7 @@ cargo test --release --features security --test key_wiping
 | `tests/encoded_messages.rs` | A message of every type |
 | `tests/captured.rs` | 170 messages that Open5GS, free5GC and PacketRusher sent |
 | `tests/clauses.rs`, `tests/eps_ies.rs` | The values of the IEs, against the clauses |
-| `tests/checks.rs` | `validate()`, and the IEs that a receiver ignores |
+| `tests/checks.rs` | `check()`, and the IEs that a receiver ignores |
 | `tests/edited.rs` | Received messages that are changed and encoded again |
 | `tests/trees.rs` | The JSON tree of each fixture |
 | `tests/depth.rs` | Containers inside each other, on a small stack |

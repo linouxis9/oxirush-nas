@@ -527,7 +527,7 @@ pub trait Decode<'a>: Sized {
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct DecodeOptions {
     /// Accepts an optional IE that is out of sequence. By default, a receiver
-    /// ignores it (§7.6.2). `validate()` reports it in both cases.
+    /// ignores it (§7.6.2). `check()` reports it in both cases.
     pub out_of_sequence: bool,
     /// The direction of the message. Only a DETACH REQUEST of 4G needs it: the
     /// UE and the network send this message with the same type. With `None`,

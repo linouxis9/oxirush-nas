@@ -106,10 +106,10 @@ fn type_six_container_ignores_malformed_inner_optional_ie() {
 
 #[test]
 fn unknown_comprehension_required_ie_is_kept_and_flagged_unless_cut_short() {
-    use oxirush_nas::{Severity, UnknownIes, Validate, ValidationError};
+    use oxirush_nas::{Severity, UnknownIes, ValidationError};
     // TS 24.501 and TS 24.301 7.5.1: the receiver answers an unknown IE
     // encoded as "comprehension required" (TS 24.007 11.2.5). The decoder
-    // keeps a well-framed one, flagged, and `validate()` reports it.
+    // keeps a well-framed one, flagged, and `check()` reports it.
     let flagged = |ies: &UnknownIes, findings: Vec<ValidationError>| {
         let ies: Vec<_> = ies.iter().collect();
         matches!(ies[..], [ie] if ie.is_comprehension_required())
@@ -133,7 +133,7 @@ fn unknown_comprehension_required_ie_is_kept_and_flagged_unless_cut_short() {
         ),
     ] {
         let message = Message::decode(wire).unwrap();
-        assert!(flagged(message.unknown_ies(), message.validate()));
+        assert!(flagged(message.unknown_ies(), message.check()));
         assert_eq!(message.encode().unwrap(), wire);
         assert_eq!(
             Message::decode(truncated).unwrap_err(),
@@ -151,7 +151,7 @@ fn unknown_comprehension_required_ie_is_kept_and_flagged_unless_cut_short() {
         ),
     ] {
         let message = oxirush_nas::nas_eps::Message::decode(wire).unwrap();
-        assert!(flagged(message.unknown_ies(), message.validate()));
+        assert!(flagged(message.unknown_ies(), message.check()));
         assert_eq!(message.encode().unwrap(), wire);
         assert_eq!(
             oxirush_nas::nas_eps::Message::decode(truncated).unwrap_err(),
@@ -164,9 +164,9 @@ fn unknown_comprehension_required_ie_is_kept_and_flagged_unless_cut_short() {
         0x7e, 0x01, 0, 0, 0, 0, 0, 0x7e, 0x00, 0x44, 0x16, 0x0f, 0x01, 0xaa,
     ];
     let message = Message::decode(&protected).unwrap();
-    assert!(flagged(message.unknown_ies(), message.validate()));
+    assert!(flagged(message.unknown_ies(), message.check()));
     let message = Message::decode(&[0x7e, 0x00, 0x44, 0x16, 0x49, 0x01, 0xaa]).unwrap();
-    assert!(!flagged(message.unknown_ies(), message.validate()));
+    assert!(!flagged(message.unknown_ies(), message.check()));
     assert_eq!(message.unknown_ies().len(), 1);
 }
 
@@ -276,11 +276,10 @@ fn latest_non3gpp_device_vlan_id_uses_the_high_twelve_bits() {
 }
 
 /// A message can be made of thousands of IEs that its table has no place
-/// for. It is kept as it came, each IE in its place, and `validate()`
+/// for. It is kept as it came, each IE in its place, and `check()`
 /// lists the first findings of each kind and counts the others.
 #[test]
 fn a_message_of_many_ies_that_it_has_no_place_for_is_kept_and_reported_shortly() {
-    use oxirush_nas::Validate;
     // REGISTRATION REJECT with a T3346 value, then that IE 999 times more,
     // then 1000 IEs of an IEI that the table does not have and that is
     // encoded as "comprehension required", then 5000 IEs of one octet.
@@ -303,7 +302,7 @@ fn a_message_of_many_ies_that_it_has_no_place_for_is_kept_and_reported_shortly()
         1000
     );
 
-    let findings = message.validate();
+    let findings = message.check();
     let texts: Vec<_> = (findings.iter())
         .filter(|finding| finding.field == "unknown_ies")
         .map(|finding| finding.message.as_str())
@@ -324,7 +323,7 @@ fn a_message_of_many_ies_that_it_has_no_place_for_is_kept_and_reported_shortly()
     let message = oxirush_nas::nas_eps::Message::decode(&wire).unwrap();
     assert_eq!(message.encode().unwrap(), wire);
     assert_eq!(message.unknown_ies().len(), 999 + 5000);
-    assert!(message.validate().len() <= 2 * 33);
+    assert!(message.check().len() <= 2 * 33);
 }
 
 /// An IE of an IEI that the table of a message does not have is skipped by

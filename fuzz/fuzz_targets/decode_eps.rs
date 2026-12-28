@@ -32,7 +32,7 @@
 //! mandatory IEs `decode` refuses with the IEs as they came, so that it
 //! encodes to its octets, with the refusal of `decode` first among its
 //! faults; and the answer that `answer_to` gives, in either direction, is a
-//! plain message that encodes, decodes to itself and has no `validate()`
+//! plain message that encodes, decodes to itself and has no `check()`
 //! error but for the identities of a session message, which it copies from
 //! the message that it answers.
 //!
@@ -42,7 +42,7 @@
 
 use libfuzzer_sys::fuzz_target;
 use oxirush_nas::nas_eps::{EmmMessage, Message};
-use oxirush_nas::{Direction, Error, Severity, Validate};
+use oxirush_nas::{Direction, Error, Severity};
 
 fuzz_target!(|octets: &[u8]| {
     let decoded = Message::decode(octets);
@@ -69,7 +69,7 @@ fuzz_target!(|octets: &[u8]| {
     };
     assert_eq!(message, again, "after {encoded:02x?}");
     assert_eq!(again.encode().as_ref(), Ok(&encoded));
-    let _ = message.validate();
+    let _ = message.check();
     let _ = message.to_string();
 });
 
@@ -119,7 +119,7 @@ fn receive(octets: &[u8], decoded: &Result<Message, Error>) {
             Ok(&answer),
             "{encoded:02x?}"
         );
-        let errors: Vec<_> = (answer.validate().into_iter())
+        let errors: Vec<_> = (answer.check().into_iter())
             .filter(|finding| finding.severity == Severity::Error)
             .filter(|finding| !IDENTITIES.contains(&finding.field))
             .collect();

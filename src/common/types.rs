@@ -272,7 +272,7 @@ impl Default for NetworkName<'_> {
 
 // ── Checks ──
 
-// The rules of the IE types that `validate()` checks: the value lengths of
+// The rules of the IE types that `check()` checks: the value lengths of
 // their clauses, the values that a sender sets, and a receiver's grammar.
 crate::common::ie_rules! {
     AccessTechnologyUtilizationControl<'_>: lengths(0, 3), sender;

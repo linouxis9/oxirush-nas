@@ -278,7 +278,7 @@ macro_rules! nas_security_algorithms_ie {
                 self.value = (self.value & ($field << 4)) | (code & 0x07);
             }
 
-            /// The sender rule that [`Self::is_well_formed`] checks, as `validate()` says it.
+            /// The sender rule that [`Self::is_well_formed`] checks, as `check()` says it.
             pub(crate) const SENDER_RULE: &'static str =
                 "bits 8 and 4 clear (spare in TS 24.301, reserved values in TS 24.501)";
             /// Returns whether a sender may send this value: bits 8 and 4 are
@@ -434,7 +434,7 @@ macro_rules! ue_network_capability_ie {
                     && self.value.get(10..).is_none_or(|spare| spare.iter().all(|&octet| octet == 0))
             }
 
-            /// The sender rule that [`Self::is_well_formed`] checks, as `validate()` says it.
+            /// The sender rule that [`Self::is_well_formed`] checks, as `check()` says it.
             pub(crate) const SENDER_RULE: &'static str = "2 to 13 value octets with zero spare bits";
             /// Returns whether a sender may send this value: 2 to 13 value
             /// octets with zero spare bits.
@@ -567,7 +567,7 @@ macro_rules! ue_security_capability_ie {
                     }
             }
 
-            /// The sender rule that [`Self::is_well_formed`] checks, as `validate()` says it.
+            /// The sender rule that [`Self::is_well_formed`] checks, as `check()` says it.
             pub(crate) const SENDER_RULE: &'static str = "2, 4, or 5 octets, zero spare bits, octet 5 only with a GEA algorithm, and octets 3-4 only with a UMTS or GPRS algorithm";
             /// Returns whether a sender may send this value: 2, 4 or 5 octets
             /// with zero spare bits, and no octet for algorithms that are not
@@ -897,7 +897,7 @@ impl EpsBearerContextStatus<'_> {
         Ok(self)
     }
 
-    /// The sender rule that [`Self::is_well_formed`] checks, as `validate()` says it.
+    /// The sender rule that [`Self::is_well_formed`] checks, as `check()` says it.
     pub(crate) const SENDER_RULE: &'static str = "two octets with the spare EBI(0) bit clear";
     /// Returns whether a sender may send this value: two octets with the spare
     /// EBI(0) bit clear.
@@ -934,7 +934,7 @@ impl ServingPlmnRateControl<'_> {
         self.rate() == Some(u16::MAX)
     }
 
-    /// The sender rule that [`Self::is_well_formed`] checks, as `validate()` says it.
+    /// The sender rule that [`Self::is_well_formed`] checks, as `check()` says it.
     pub(crate) const SENDER_RULE: &'static str = "exactly two octets with a rate of at least 10";
     /// Returns whether a sender may send this value: exactly two octets with a
     /// rate of at least 10.
@@ -1090,7 +1090,7 @@ macro_rules! header_compression_configuration_ie {
                     && self.value.len() <= 255
             }
 
-            /// The sender rule that [`Self::is_well_formed`] checks, as `validate()` says it.
+            /// The sender rule that [`Self::is_well_formed`] checks, as `check()` says it.
             pub(crate) const SENDER_RULE: &'static str =
                 "header constraints that hold and at least three value octets";
             /// Returns whether a sender may send this value:
@@ -1237,7 +1237,7 @@ impl ExtendedEmergencyNumberList<'_> {
         Ok(Self::new(value))
     }
 
-    /// The sender rule that [`Self::is_well_formed`] checks, as `validate()` says it.
+    /// The sender rule that [`Self::is_well_formed`] checks, as `check()` says it.
     pub(crate) const SENDER_RULE: &'static str =
         "spare bits clear, at least one number, complete entries, and canonical digits";
     /// Returns whether a sender may send this value: spare bits clear, at least
@@ -1331,7 +1331,7 @@ impl WusAssistanceInformation<'_> {
         crate::common::coded("paging-probability", probability, 5).map(|octet| Self::new([octet]))
     }
 
-    /// The sender rule that [`Self::is_well_formed`] checks, as `validate()` says it.
+    /// The sender rule that [`Self::is_well_formed`] checks, as `check()` says it.
     pub(crate) const SENDER_RULE: &'static str = "one octet with type 0 and a defined probability";
     /// Returns whether a sender may send this value: one octet with type 0 and
     /// a defined probability.
@@ -1366,7 +1366,7 @@ impl UeRequestType<'_> {
         crate::common::coded("request-type", request_type, 4).map(|octet| Self::new([octet]))
     }
 
-    /// The sender rule that [`Self::is_well_formed`] checks, as `validate()` says it.
+    /// The sender rule that [`Self::is_well_formed`] checks, as `check()` says it.
     pub(crate) const SENDER_RULE: &'static str =
         "one octet with a defined value and spare bits clear";
     /// Returns whether a sender may send this value: one octet with a defined
@@ -1440,7 +1440,7 @@ impl UnavailabilityInformation<'_> {
         Ok(Self::new(value))
     }
 
-    /// The sender rule that [`Self::is_well_formed`] checks, as `validate()` says it.
+    /// The sender rule that [`Self::is_well_formed`] checks, as `check()` says it.
     pub(crate) const SENDER_RULE: &'static str =
         "spare bits clear, a defined type, and exactly the indicated durations";
     /// Returns whether a sender may send this value: spare bits clear, a
@@ -1507,7 +1507,7 @@ impl UnavailabilityConfiguration<'_> {
         Ok(Self::new(value))
     }
 
-    /// The sender rule that [`Self::is_well_formed`] checks, as `validate()` says it.
+    /// The sender rule that [`Self::is_well_formed`] checks, as `check()` says it.
     pub(crate) const SENDER_RULE: &'static str =
         "spare bits clear and exactly the indicated durations";
     /// Returns whether a sender may send this value: spare bits clear and
@@ -1568,7 +1568,7 @@ impl AccessTechnologyUtilizationControl<'_> {
         Ok(Self::new([u8::from(equivalent_plmns), restricted_bitmap]))
     }
 
-    /// The sender rule that [`Self::is_well_formed`] checks, as `validate()` says it.
+    /// The sender rule that [`Self::is_well_formed`] checks, as `check()` says it.
     pub(crate) const SENDER_RULE: &'static str = "empty, or octets 3 and 4 (and an all-zero octet 5) with the spare bits clear and a defined type";
     /// Returns whether a sender may send this value: empty, or octets 3 and 4
     /// with a defined type and zero spare bits. Octet 5 can follow if it is
@@ -1836,7 +1836,7 @@ macro_rules! tai_list_ie {
                     .is_some_and(|last| (first..=last).all($tai::is_assignable_tac))
             }
 
-            /// The sender rule that [`Self::is_well_formed`] checks, as `validate()` says it.
+            /// The sender rule that [`Self::is_well_formed`] checks, as `check()` says it.
             pub(crate) const SENDER_RULE: &'static str = "one to sixteen tracking areas with assignable TACs in complete partial lists";
             /// Returns whether a sender may send this value: 1 to 16 tracking
             /// areas in complete partial lists. Each TAC must be assignable.
@@ -2101,7 +2101,7 @@ macro_rules! paging_restriction_ie {
                 Ok(Self::new(value))
             }
 
-            /// The sender rule that [`Self::is_well_formed`] checks, as `validate()` says it.
+            /// The sender rule that [`Self::is_well_formed`] checks, as `check()` says it.
             pub(crate) const SENDER_RULE: &'static str = "a type that is not reserved, spare \
                                                           bits of zero, and a bitmap if the type \
                                                           has one";
@@ -2162,7 +2162,7 @@ macro_rules! additional_request_result_ie {
                     .map(|octet| Self::new([octet]))
             }
 
-            /// The sender rule that [`Self::is_well_formed`] checks, as `validate()` says it.
+            /// The sender rule that [`Self::is_well_formed`] checks, as `check()` says it.
             pub(crate) const SENDER_RULE: &'static str = "one octet with a decision that is not \
                                                           reserved and spare bits of zero";
             /// Returns whether a sender may send this value: one octet with a
@@ -2203,7 +2203,7 @@ macro_rules! control_plane_only_indication_ie {
                     .ok_or(crate::common::ValueError::combination("cpoi", rule))
             }
 
-            /// The sender rule that [`Self::is_well_formed`] checks, as `validate()` says it.
+            /// The sender rule that [`Self::is_well_formed`] checks, as `check()` says it.
             pub(crate) const SENDER_RULE: &'static str = "CPOI set and spare bits of zero";
             /// Returns whether a sender may send this value: CPOI set and the
             /// spare bits zero.

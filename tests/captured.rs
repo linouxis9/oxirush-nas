@@ -3,7 +3,7 @@
 //! as the dissector of its capture named it, writes it back to its octets,
 //! and with the `security` feature verifies and deciphers what was on the
 //! wire with the keys and the NAS COUNT that are recorded beside it.
-use oxirush_nas::{Validate, nas_5gs as f, nas_eps as e};
+use oxirush_nas::{nas_5gs as f, nas_eps as e};
 
 /// One line of the fixture.
 struct Captured<'a> {
@@ -107,7 +107,7 @@ fn the_captured_messages_are_those_of_four_senders() {
 }
 
 /// Each plain message decodes to the message that the dissector of the
-/// capture names, has no finding of `validate()`, and encodes back to its
+/// capture names, has no finding of `check()`, and encodes back to its
 /// octets.
 #[test]
 fn each_captured_message_is_read_as_its_dissector_names_it_and_written_back() {
@@ -126,7 +126,7 @@ fn each_captured_message_is_read_as_its_dissector_names_it_and_written_back() {
                     }
                     other => panic!("{at}: {other:?}"),
                 };
-                (name, decoded.validate(), decoded.encode().unwrap())
+                (name, decoded.check(), decoded.encode().unwrap())
             }
             _ => {
                 let direction = match message.downlink {
@@ -147,7 +147,7 @@ fn each_captured_message_is_read_as_its_dissector_names_it_and_written_back() {
                     }
                     other => panic!("{at}: {other:?}"),
                 };
-                (name, decoded.validate(), decoded.encode().unwrap())
+                (name, decoded.check(), decoded.encode().unwrap())
             }
         };
         assert_eq!(name, message.name, "{at}");
@@ -164,7 +164,7 @@ fn each_captured_message_is_read_as_its_dissector_names_it_and_written_back() {
 /// The IMEISV of the SECURITY MODE COMPLETE that PacketRusher sent has 0000
 /// in the half octet after its 16 digits, where TS 24.501 §9.11.3.4 has a
 /// sender write 1111. The digits are read, since an IMEISV has no other
-/// number of them, and `validate()` reports the IE.
+/// number of them, and `check()` reports the IE.
 #[test]
 fn an_imeisv_with_zeros_after_its_digits_is_read_and_reported() {
     let all = captured();
@@ -196,7 +196,7 @@ fn an_imeisv_with_zeros_after_its_digits_is_read_and_reported() {
     let response = hex::decode("7e005c0009151100000000000000").unwrap();
     let decoded = f::Message::decode(&response).unwrap();
     let fields: Vec<_> = decoded
-        .validate()
+        .check()
         .iter()
         .map(|finding| finding.field)
         .collect();

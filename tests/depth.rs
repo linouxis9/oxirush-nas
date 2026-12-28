@@ -19,7 +19,7 @@
 //! 65,535 octets of the outermost. What a program does with a received message runs on a
 //! thread with a small stack.
 
-use oxirush_nas::{Validate, nas_5gs, nas_eps};
+use oxirush_nas::{nas_5gs, nas_eps};
 
 /// The stack of a thread that has little.
 const STACK: usize = 512 * 1024;
@@ -65,7 +65,7 @@ macro_rules! use_message {
             assert!(!message.to_string().is_empty());
             assert!(!format!("{message:?}").is_empty());
             assert!(!format!("{message:#?}").is_empty());
-            let _ = message.validate();
+            let _ = message.check();
             let _ = (message.unknown_ies().len(), message.innermost());
             assert_eq!(message.encode().unwrap(), octets);
             let copy = message.clone();

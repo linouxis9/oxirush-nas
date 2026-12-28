@@ -28,14 +28,14 @@
 use libfuzzer_sys::arbitrary::{self, Arbitrary};
 
 use oxirush_nas::tree::{self, Value};
-use oxirush_nas::{DecodeOptions, Direction, Error, IeRow, Severity, Validate};
+use oxirush_nas::{DecodeOptions, Direction, Error, IeRow, Severity, ValidationError};
 use oxirush_nas::{nas_5gs, nas_eps};
 use std::collections::BTreeMap;
 use std::fmt::{Debug, Display};
 use std::sync::LazyLock;
 
 /// A message of one system, with what the targets call of it.
-pub trait Message: Clone + PartialEq + Debug + Display + Validate + Sized + 'static {
+pub trait Message: Clone + PartialEq + Debug + Display + Sized + 'static {
     /// The messages of the fixtures and of the seeds of the system, as
     /// `name<TAB>octets` lines.
     const FIXTURES: [&'static str; 2];
@@ -48,6 +48,7 @@ pub trait Message: Clone + PartialEq + Debug + Display + Validate + Sized + 'sta
         Self::decode(octets)
     }
     fn encode(&self) -> Result<Vec<u8>, Error>;
+    fn check(&self) -> Vec<ValidationError>;
     fn with_tree(&self, tree: Value) -> Result<Self, Error>;
     fn set_ie(&mut self, name: &str, value: Option<Value>) -> Result<(), Error>;
     /// The names of the members that the tree of the message can have.
@@ -79,6 +80,9 @@ impl Message for nas_5gs::OwnedMessage {
     }
     fn encode(&self) -> Result<Vec<u8>, Error> {
         self.encode()
+    }
+    fn check(&self) -> Vec<ValidationError> {
+        self.check()
     }
     fn with_tree(&self, tree: Value) -> Result<Self, Error> {
         self.with_tree(tree)
@@ -155,6 +159,9 @@ impl Message for nas_eps::OwnedMessage {
     }
     fn encode(&self) -> Result<Vec<u8>, Error> {
         self.encode()
+    }
+    fn check(&self) -> Vec<ValidationError> {
+        self.check()
     }
     fn with_tree(&self, tree: Value) -> Result<Self, Error> {
         self.with_tree(tree)
@@ -379,9 +386,9 @@ pub fn changed<M: Message>(received: &M, number: u16) {
     }
 }
 
-/// Whether `message` has an error that `validate()` finds.
+/// Whether `message` has an error that `check()` finds.
 pub fn faulty<M: Message>(message: &M) -> bool {
-    let findings = message.validate();
+    let findings = message.check();
     findings
         .iter()
         .any(|finding| finding.severity == Severity::Error)
@@ -391,9 +398,9 @@ pub fn faulty<M: Message>(message: &M) -> bool {
 ///
 /// It encodes, unless it is a plain message under a header that says it is
 /// ciphered, which has no octets yet (`from_tree` says so), and a receiver reads the same octets back, with no
-/// difference to what the decoder keeps. A message that `validate()` finds
+/// difference to what the decoder keeps. A message that `check()` finds
 /// nothing wrong with is the message that the receiver reads: a difference
-/// is a rule of a sender that `validate()` does not check, or one that the
+/// is a rule of a sender that `check()` does not check, or one that the
 /// decoder reads otherwise. Its tree writes a message with the same tree
 /// that means the same, and edits it into itself.
 pub fn written<M: Message>(message: &M) {
@@ -412,14 +419,14 @@ pub fn written<M: Message>(message: &M) {
                 assert_eq!(
                     &read,
                     message,
-                    "validate() finds nothing wrong, and the receiver reads another message in {}",
+                    "check() finds nothing wrong, and the receiver reads another message in {}",
                     hex(&octets)
                 );
             }
         }
         Err(error) => assert!(
             !sound,
-            "validate() finds nothing wrong, and the receiver refuses {}: {error}: {message:?}",
+            "check() finds nothing wrong, and the receiver refuses {}: {error}: {message:?}",
             hex(&octets)
         ),
     }

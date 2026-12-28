@@ -24,7 +24,6 @@
 //! This example uses `hex` 0.4 and needs no optional NAS features.
 //!
 //! ```rust
-//! use oxirush_nas::Validate;
 //! use oxirush_nas::nas_eps::*;
 //!
 //! // Decode an ATTACH REQUEST with an IMSI and a PDN CONNECTIVITY REQUEST
@@ -38,7 +37,7 @@
 //! #      EIA0 EIA1 EIA2, esm-message-container: ESM (EBI=0, PTI=1) PdnConnectivityRequest \
 //! #      (request-type: initial, pdn-type: ipv4v6))"
 //! # );
-//! assert!(msg.validate().is_empty());
+//! assert!(msg.check().is_empty());
 //!
 //! // Read its IEs, and the ESM message in its container
 //! if let Message::Emm(_, EmmMessage::AttachRequest(request)) = &msg {

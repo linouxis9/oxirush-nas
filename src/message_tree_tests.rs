@@ -3850,7 +3850,7 @@ fn the_trees_without_octets_are_what_a_context_deciphered() {
     assert_eq!(fgs("integrity-protected"), Written::Octets);
     assert_eq!(fgs("integrity-protected-and-ciphered"), Written::NoOctets);
     // Which message goes under which header is a rule of a sender, which
-    // `validate()` has: the message has octets
+    // `check()` has: the message has octets
     assert_eq!(
         fgs("integrity-protected-with-new-5g-nas-security-context"),
         Written::Octets
@@ -4731,7 +4731,6 @@ fn the_short_request_and_emm_transport_refuse_a_stale_code() {
 
 #[test]
 fn a_repeated_timer_cannot_become_effective_after_rebuilding_the_tree() {
-    use crate::Validate;
     macro_rules! check {
         ($module:ident, $prefix:literal) => {{
             let input = hex::decode(concat!($prefix, "5f01216a01055f0122")).unwrap();
@@ -4744,10 +4743,10 @@ fn a_repeated_timer_cannot_become_effective_after_rebuilding_the_tree() {
             inserted
                 .set_ie("unknown-ies", Some(tree["unknown-ies"].clone()))
                 .unwrap();
-            let errors = original.validate();
+            let errors = original.check();
             assert!(errors.iter().any(|e| e.message.contains("repeated")));
             for mut message in [original, from_tree, from_json, inserted] {
-                let findings = message.validate();
+                let findings = message.check();
                 assert_eq!(findings.len(), errors.len());
                 assert!(findings.iter().any(|e| e.message.contains("repeated")));
                 message.set_ie("t3346-value", None).unwrap();
