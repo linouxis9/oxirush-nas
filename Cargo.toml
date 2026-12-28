@@ -36,11 +36,11 @@ tree = ["std", "oxirush-utils/tree"]
 pastey = "0.2"
 # The identities of the OxiRush crates: PLMN, digits, GUTI, TAI, SUPI, SUCI.
 # From Git until 0.6 is on crates.io.
-oxirush-utils = { version = "0.6", git = "https://github.com/linouxis9/oxirush-utils", rev = "fd9186bebf7611f2bd81d3b2073fab7081b23457", default-features = false, features = ["alloc", "fields"] }
+oxirush-utils = { version = "0.6", git = "https://github.com/linouxis9/oxirush-utils", rev = "d0721b88897bc57fc1ab5811db0ad6d5043b37d0", default-features = false, features = ["alloc", "fields"] }
 
 # Optional: NAS security envelope (integrity + ciphering). From Git until 0.6
 # is on crates.io.
-oxirush-security = { version = "0.6", git = "https://github.com/linouxis9/oxirush-security", rev = "3d70333e7af9e1863994081f92b9c03e03a8f645", default-features = false, optional = true }
+oxirush-security = { version = "0.6", git = "https://github.com/linouxis9/oxirush-security", rev = "957627c20411ed0de5f2c4a06e3719edc70bb1b2", default-features = false, optional = true }
 
 [dev-dependencies]
 serde_json = "1.0.154"

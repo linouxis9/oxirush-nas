@@ -80,7 +80,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 oxirush-nas = { git = "https://github.com/linouxis9/oxirush-nas", features = ["security", "tree"] }
 # For the registration example, which uses oxirush-security directly: the revision
 # that oxirush-nas takes, so that both have the same types
-oxirush-security = { git = "https://github.com/linouxis9/oxirush-security", rev = "3d70333e7af9e1863994081f92b9c03e03a8f645" }
+oxirush-security = { git = "https://github.com/linouxis9/oxirush-security", rev = "957627c20411ed0de5f2c4a06e3719edc70bb1b2" }
 hex = "0.4"
 ```
 
