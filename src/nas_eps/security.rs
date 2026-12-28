@@ -356,9 +356,6 @@ impl SecurityContext {
     /// Call it once for a pair of keys. See [`Self::reselect_algorithms`] for
     /// an existing KASME.
     ///
-    /// The integrity algorithm comes first. In
-    /// [`SecurityAlgorithms::from_algorithms`], the ciphering algorithm does.
-    ///
     /// # Errors
     ///
     /// [`Error::SecurityRefused`] if `integrity` is `Null` and `ciphering` is
@@ -381,9 +378,6 @@ impl SecurityContext {
     ///
     /// Call it once for a KASME. After that, use [`Self::reselect_algorithms`]
     /// or [`Self::restore_from_kasme`].
-    ///
-    /// The integrity algorithm comes first. In
-    /// [`SecurityAlgorithms::from_algorithms`], the ciphering algorithm does.
     ///
     /// # Errors
     ///
@@ -502,9 +496,6 @@ impl SecurityContext {
     /// saved COUNTs cannot show whether a counter wrapped. The restored
     /// context permits only EIA0 until the UE authenticates again.
     ///
-    /// The integrity algorithm comes first. In
-    /// [`SecurityAlgorithms::from_algorithms`], the ciphering algorithm does.
-    ///
     /// # Errors
     ///
     /// The same as [`Self::from_fresh_kasme`].
@@ -528,9 +519,6 @@ impl SecurityContext {
 
     /// Derives the NAS keys of other algorithms from the same KASME. The COUNTs
     /// do not change.
-    ///
-    /// The integrity algorithm comes first. In
-    /// [`SecurityAlgorithms::from_algorithms`], the ciphering algorithm does.
     ///
     /// # Errors
     ///
