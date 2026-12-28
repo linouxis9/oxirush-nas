@@ -1238,24 +1238,12 @@ impl Validate for UlNasTransport<'_> {
 }
 
 impl DlNasTransport<'_> {
-    /// A routing failure returns the uplink message and its original ID
-    /// (TS 24.501 §§7.3.2 c), 5.4.5.3.2 and 5.4.5.3.3 g) 6)). Read the
-    /// header directly because a reserved ID precludes normal 5GSM decoding.
+    /// Whether the message returns a payload with the invalid PDU session ID of
+    /// its UL NAS TRANSPORT (TS 24.501 §§5.4.5.3.2, 5.4.5.3.3 and 7.3.2 c).
     fn returns_invalid_session_id(&self) -> bool {
-        let (Some(id), Some(cause)) = (&self.pdu_session_id, &self.fgmm_cause) else {
-            return false;
-        };
-        if id.is_well_formed()
-            || !self.payload_container_type.is_n1_sm()
-            || cause.cause() != GmmCauseValue::PayloadWasNotForwarded
-        {
-            return false;
-        }
-        matches!(
-            self.payload_container.value.as_slice(),
-            [EXTENDED_PROTOCOL_DISCRIMINATOR_5GSM, session, _, kind, ..]
-                if *session == id.value && GsmMessageType::from(*kind).is_defined_in(crate::Direction::Uplink)
-        )
+        let cause = (self.fgmm_cause.as_ref()).map(|cause| cause.cause());
+        cause == Some(GmmCauseValue::PayloadWasNotForwarded)
+            && (self.pdu_session_id.as_ref()).is_some_and(|id| !id.is_well_formed())
     }
 
     /// A required PDU session ID must be present and syntactically valid

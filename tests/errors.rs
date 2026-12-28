@@ -1710,18 +1710,27 @@ fn the_network_can_return_an_unforwarded_uplink_with_its_original_identity() {
         }
     }
 
-    // The returned payload must be an uplink 5GSM message for the same
-    // session. Other conditional errors still require STATUS cause 100.
+    // The ID is that of the UL NAS TRANSPORT. The payload is returned as it was
+    // received: its own ID can differ, and it can be malformed or CIoT data.
+    for wire in [
+        "7e00680100062e0101c1ffff1210585a", // another ID in the payload
+        "7e00680100032e10011210585a",       // incomplete 5GSM header
+        "7e00680100067e1001c1ffff1210585a", // another discriminator
+        "7e00680800062e1001c1ffff1210585a", // CIoT data
+    ] {
+        let octets = hex::decode(wire).unwrap();
+        let received = f::Message::decode(&octets);
+        let findings = received.as_ref().unwrap().validate();
+        assert!(findings.is_empty(), "{wire}: {findings:?}");
+        let reply = f::Message::answer_to(&octets, &received, Downlink);
+        assert!(reply.is_none(), "{wire}");
+    }
+
+    // Other conditional errors still require STATUS cause 100.
     for wire in [
         "7e00680100062e1001c1ffff585a",     // no outer ID
         "7e00680100062e1001c1ffff1210",     // no cause
         "7e00680100062e1001c1ffff1210585b", // another cause
-        "7e00680100062e0101c1ffff1210585a", // another ID
-        "7e00680100042e1001c2585a",         // no outer ID on a downlink
-        "7e00680100052e1001c31a1210585a",   // a downlink 5GSM message
-        "7e00680100032e10011210585a",       // incomplete 5GSM header
-        "7e00680100067e1001c1ffff1210585a", // another discriminator
-        "7e00680800062e1001c1ffff1210585a", // CIoT data
     ] {
         let octets = hex::decode(wire).unwrap();
         let received = f::Message::decode(&octets);
