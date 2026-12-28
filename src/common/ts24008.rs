@@ -849,9 +849,9 @@ pub(crate) fn pco_two_octet_length(identifier: u16, direction: PcoDirection) -> 
 }
 
 impl Pco {
-    fn parse(value: &[u8], direction: PcoDirection, reject_invalid: bool) -> Option<Self> {
-        let (&first, mut remaining) = value.split_first()?;
-        let mut entries = Vec::new();
+    /// The units of the octets after octet 3, or `None` if one is cut short.
+    pub(crate) fn units(mut remaining: &[u8], direction: PcoDirection) -> Option<Vec<PcoEntry>> {
+        let mut units = Vec::new();
         while !remaining.is_empty() {
             let (identifier, rest) = remaining.split_first_chunk::<2>()?;
             let identifier = u16::from_be_bytes(*identifier);
@@ -865,26 +865,13 @@ impl Pco {
             if rest.len() < length {
                 return None;
             }
-            let entry = PcoEntry {
+            units.push(PcoEntry {
                 identifier,
                 contents: rest[..length].to_vec(),
-            };
-            let usable = if reject_invalid {
-                entry.is_well_formed(direction)
-            } else {
-                entry.is_receiver_usable(direction)
-            };
-            if usable {
-                entries.push(entry);
-            } else if reject_invalid {
-                return None;
-            }
+            });
             remaining = &rest[length..];
         }
-        Some(Self {
-            configuration_protocol: first & 0x07,
-            entries,
-        })
+        Some(units)
     }
 
     /// Parses the options that `direction` sends.
@@ -892,15 +879,25 @@ impl Pco {
     /// It ignores the extension bit and the spare bits, and skips a container
     /// with invalid contents. It returns `None` if a unit is cut short.
     pub fn from_bytes(value: &[u8], direction: PcoDirection) -> Option<Self> {
-        Self::parse(value, direction, false)
+        let (&first, units) = value.split_first()?;
+        let mut entries = Self::units(units, direction)?;
+        entries.retain(|entry| entry.is_receiver_usable(direction));
+        Some(Self {
+            configuration_protocol: first & 0x07,
+            entries,
+        })
     }
 
     /// Parses as [`Self::from_bytes`], also requiring the extension bit set and
     /// the spare bits clear.
     pub fn from_bytes_strict(value: &[u8], direction: PcoDirection) -> Option<Self> {
-        (value.first()? & 0xf8 == 0x80)
-            .then(|| Self::parse(value, direction, true))
-            .flatten()
+        let (&first, units) = value.split_first()?;
+        let entries = Self::units(units, direction)?;
+        let valid = first & 0xf8 == 0x80 && entries.iter().all(|e| e.is_well_formed(direction));
+        valid.then_some(Self {
+            configuration_protocol: first & 0x07,
+            entries,
+        })
     }
 
     /// Encodes the options for `direction`. The configuration protocol must be

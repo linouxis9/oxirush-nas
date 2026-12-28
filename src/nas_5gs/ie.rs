@@ -6603,7 +6603,8 @@ impl ServiceLevelAaContainer<'_> {
         )?;
         let result = Self::new(value);
         if result.validate_strict().is_err() {
-            let rule = "defined values, each parameter at most once, and a payload right after its type";
+            let rule =
+                "defined values, each parameter at most once, and a payload right after its type";
             return Err(ValueError::combination("service-level-aa-container", rule));
         }
         Ok(result)
@@ -7470,8 +7471,7 @@ impl MappedEpsBearerContexts<'_> {
     }
 
     /// The sender rule that [`Self::is_well_formed`] checks, as `validate()` says it.
-    pub(crate) const SENDER_RULE: &'static str =
-        "complete contexts of different EPS bearers, with the parameters that their operation \
+    pub(crate) const SENDER_RULE: &'static str = "complete contexts of different EPS bearers, with the parameters that their operation \
          codes allow";
     /// Returns whether a sender may send this value.
     pub fn is_well_formed(&self) -> bool {
@@ -8677,8 +8677,7 @@ impl NssrgInformation<'_> {
     }
 
     /// The sender rule that [`Self::is_well_formed`] checks, as `validate()` says it.
-    pub(crate) const SENDER_RULE: &'static str =
-        "1 to 16 S-NSSAIs, each with 1 to 16 NSSRG values";
+    pub(crate) const SENDER_RULE: &'static str = "1 to 16 S-NSSAIs, each with 1 to 16 NSSRG values";
     /// Returns whether a sender may send this value: complete entries with
     /// valid S-NSSAIs, whose number is allowed.
     pub fn is_well_formed(&self) -> bool {
@@ -8981,8 +8980,7 @@ impl OperatorDefinedAccessCategoryDefinitions<'_> {
     }
 
     /// The sender rule that [`Self::is_well_formed`] checks, as `validate()` says it.
-    pub(crate) const SENDER_RULE: &'static str =
-        "complete definitions with valid criteria";
+    pub(crate) const SENDER_RULE: &'static str = "complete definitions with valid criteria";
     /// Returns whether a sender may send this value.
     pub fn is_well_formed(&self) -> bool {
         self.try_definitions().is_some_and(|definitions| {
@@ -9121,8 +9119,7 @@ impl LadnInformation<'_> {
     }
 
     /// The sender rule that [`Self::is_well_formed`] checks, as `validate()` says it.
-    pub(crate) const SENDER_RULE: &'static str =
-        "nothing, or 1 to 8 DNNs, each with its TAI list";
+    pub(crate) const SENDER_RULE: &'static str = "nothing, or 1 to 8 DNNs, each with its TAI list";
     /// Returns whether a sender may send this value. An empty value deletes the
     /// LADN information (§9.11.3.30).
     pub fn is_well_formed(&self) -> bool {
@@ -11818,7 +11815,8 @@ impl N3Qai<'_> {
     }
 
     /// The sender rule that [`Self::is_well_formed`] checks, as `validate()` says it.
-    pub(crate) const SENDER_RULE: &'static str = "complete entries, each with QFIs and different parameters";
+    pub(crate) const SENDER_RULE: &'static str =
+        "complete entries, each with QFIs and different parameters";
     /// Returns whether a sender may send this value.
     pub fn is_well_formed(&self) -> bool {
         self.try_entries().is_some_and(|entries| {
@@ -13595,8 +13593,7 @@ impl ProtocolDescription<'_> {
     }
 
     /// The sender rule that [`Self::is_well_formed`] checks, as `validate()` says it.
-    pub(crate) const SENDER_RULE: &'static str =
-        "at least one complete protocol description";
+    pub(crate) const SENDER_RULE: &'static str = "at least one complete protocol description";
     /// Returns whether a sender may send this value.
     pub fn is_well_formed(&self) -> bool {
         let entries = self.entries();
@@ -14205,7 +14202,8 @@ impl Type6IeContainer<'_> {
     }
 
     /// The sender rule that [`Self::is_well_formed`] checks, as `validate()` says it.
-    pub(crate) const SENDER_RULE: &'static str = "1 to 4 different IEs with valid contents, in the order of their IEIs";
+    pub(crate) const SENDER_RULE: &'static str =
+        "1 to 4 different IEs with valid contents, in the order of their IEIs";
     /// Returns whether a sender may send this value: IEs that are not repeated.
     pub fn is_well_formed(&self) -> bool {
         let entries = self.entries();
@@ -16020,8 +16018,48 @@ mod shown {
     impl fmt::Display for ServiceLevelAaContainer<'_> {
         fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
             match self.parameters() {
-                Ok(parameters) => write!(f, "{parameters:?}"),
+                Ok(parameters) => display::List(&parameters).fmt(f),
                 Err(_) => display::Hidden(self.value.len()).fmt(f),
+            }
+        }
+    }
+
+    /// Formats the parameter as its tree: `{device-id: 1}`. A payload and an
+    /// unknown parameter print their length.
+    impl fmt::Display for ServiceLevelAaParameter {
+        fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+            let hidden = |octets: &[u8]| display::Hidden(octets.len());
+            match self {
+                Self::DeviceId(device) => write!(f, "{{device-id: {device}}}"),
+                Self::ServerAddress(address) => write!(f, "{{server-address: {address}}}"),
+                Self::Response(ServiceLevelAaResponse { c2ar, slar }) => {
+                    write!(f, "{{response: {{c2ar: {c2ar}, slar: {slar}}}}}")
+                }
+                Self::PayloadType(kind) => write!(f, "{{payload-type: {kind}}}"),
+                Self::Payload(payload) => write!(f, "{{payload: {}}}", hidden(payload)),
+                Self::PendingIndication(pending) => write!(f, "{{pending-indication: {pending}}}"),
+                Self::ServiceStatusIndication(status) => {
+                    write!(f, "{{service-status-indication: {status}}}")
+                }
+                Self::Unknown {
+                    parameter_type,
+                    contents,
+                } => write!(f, "{{unknown {parameter_type:#04x}: {}}}", hidden(contents)),
+            }
+        }
+    }
+
+    impl fmt::Display for ServiceLevelAaServerAddress {
+        fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+            let ip = |octets: [u8; 4]| core::net::Ipv4Addr::from(octets);
+            match self {
+                Self::Ipv4(ipv4) => ip(*ipv4).fmt(f),
+                Self::Ipv6(ipv6) => core::net::Ipv6Addr::from(*ipv6).fmt(f),
+                Self::Ipv4v6 { ipv4, ipv6 } => {
+                    write!(f, "{} {}", ip(*ipv4), core::net::Ipv6Addr::from(*ipv6))
+                }
+                Self::Fqdn(name) => f.write_str(name),
+                Self::Unknown { contents, .. } => display::Octets(contents).fmt(f),
             }
         }
     }

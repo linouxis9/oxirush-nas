@@ -169,6 +169,44 @@ fn a_5gs_message_shows_its_payload_its_rules_and_its_flags() {
     );
 }
 
+/// The options that hold no password are shown. PAP, CHAP, EAP and unknown units show their
+/// length.
+#[test]
+fn protocol_configuration_options_show_each_unit() {
+    let shown = |hex: &str| f::ExtendedProtocolConfigurationOptions::new(octets(hex)).to_string();
+    // DNS server, MTU, a request without contents, PAP and an operator container
+    assert_eq!(
+        shown("80000d04080808080010020578000300c0230401020304ff000101"),
+        "[0x000d: 08080808, 0x0010: 0578, 0x0003, 0xc023: hidden (4 octets), 0xff00: hidden (1 \
+         octet)]"
+    );
+    let eps = e::ProtocolConfigurationOptions::new(octets("80000d0408080808"));
+    assert_eq!(eps.to_string(), "[0x000d: 08080808]");
+    // A unit that is cut short, and one whose length has two octets from the network alone
+    assert_eq!(shown("80000d04080808"), "hidden (7 octets)");
+    assert_eq!(shown("8000230001c02301"), "hidden (8 octets)");
+}
+
+#[test]
+fn a_service_level_aa_container_shows_its_parameters() {
+    use f::ServiceLevelAaParameter as Parameter;
+    let response = f::ServiceLevelAaResponse::new(
+        f::ServiceLevelAaResponseC2AuthorizationResult::Successful,
+        f::ServiceLevelAaResponseResult::NoInformation,
+    );
+    let container = f::ServiceLevelAaContainer::from_parameters(&[
+        Parameter::DeviceId("uav-1".into()),
+        Parameter::ServerAddress(f::ServiceLevelAaServerAddress::Ipv4([192, 0, 2, 1])),
+        Parameter::Response(response),
+        Parameter::Payload(vec![1, 2, 3]),
+    ]);
+    assert_eq!(
+        container.unwrap().to_string(),
+        "[{device-id: uav-1}, {server-address: 192.0.2.1}, {response: {c2ar: successful, slar: \
+         no information}}, {payload: hidden (3 octets)}]"
+    );
+}
+
 /// Without the tree, an IE whose type has no `Display` of its own shows its
 /// octets.
 #[cfg(not(feature = "tree"))]

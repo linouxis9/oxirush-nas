@@ -28,11 +28,11 @@
 //!   `imsi-...`, and a TAI as `208-93-000001`;
 //! - a list whole up to four entries, then its first three and how many
 //!   more;
-//! - octets that can hold a key or a password, as those of the protocol
-//!   configuration options, by their count;
+//! - octets that can hold a key or a password by their count: of the protocol
+//!   configuration options, the units of PAP, CHAP and EAP, for example;
 //! - other octets whole up to sixteen, then their count.
 
-use crate::common::ts24008::GprsTimerValue;
+use crate::common::ts24008::{GprsTimerValue, Pco, PcoDirection};
 use crate::common::types::*;
 use core::fmt::{self, Display as _};
 
@@ -367,17 +367,36 @@ pub(crate) use debug_verified;
 
 // ── The IEs of TS 24.008 that both systems have, one type for both ──
 
-/// The length of the options, which can hold the password of PAP.
+/// The units of the protocol configuration options: `[0x000d: 08080808, 0xc023:
+/// hidden (9 octets)]`. A unit that can hold a password prints its length.
+fn options(f: &mut fmt::Formatter<'_>, value: &[u8]) -> fmt::Result {
+    let units = |direction| Pco::units(value.get(1..)?, direction);
+    // The width of some lengths depends on the direction, which the IE does not
+    // have. A wrong one could print a password as another unit.
+    let units = match (units(PcoDirection::Uplink), units(PcoDirection::Downlink)) {
+        (Some(uplink), Some(downlink)) if uplink == downlink => uplink,
+        _ => return Hidden(value.len()).fmt(f),
+    };
+    f.write_str("[")?;
+    for (index, unit) in units.iter().enumerate() {
+        let comma = if index > 0 { ", " } else { "" };
+        write!(f, "{comma}{:#06x}", unit.identifier)?;
+        if !unit.contents.is_empty() {
+            write!(f, ": {}", unit.shown())?;
+        }
+    }
+    f.write_str("]")
+}
+
 impl fmt::Display for ExtendedProtocolConfigurationOptions<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        Hidden(self.value.len()).fmt(f)
+        options(f, &self.value)
     }
 }
 
-/// The length of the options, which can hold the password of PAP.
 impl fmt::Display for crate::nas_eps::ProtocolConfigurationOptions<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        Hidden(self.value.len()).fmt(f)
+        options(f, &self.value)
     }
 }
 
