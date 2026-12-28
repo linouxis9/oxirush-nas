@@ -1238,12 +1238,11 @@ impl SecurityContext {
             }
             Some(&other) => return Err(Error::UnknownProtocolDiscriminator(other)),
         }
-        if data.len() < PROTECTED_HEADER {
-            return Err(crate::common::short_header(PROTECTED_HEADER, data.len()));
-        }
+        let short = || crate::common::short_header(PROTECTED_HEADER, data.len());
 
-        // Bits 8-5 of octet 2 are a spare half octet (Figure 9.1.1-2).
-        let sht = SecurityHeaderType::try_from(data[1] & 0x0f)?;
+        // Bits 8-5 of octet 2 are a spare half octet (Figure 9.1.1-2). The type comes
+        // before the length: some plain messages are shorter than the header.
+        let sht = SecurityHeaderType::try_from(data.get(1).ok_or_else(short)? & 0x0f)?;
 
         if sht == SecurityHeaderType::PlainFiveGsNasMessageNotSecurityProtected {
             return Err(Error::DecodingError(
@@ -1251,6 +1250,9 @@ impl SecurityContext {
             ));
         }
 
+        if data.len() < PROTECTED_HEADER {
+            return Err(short());
+        }
         if data.len() == PROTECTED_HEADER {
             return Err(Error::DecodingError(
                 "expected a message after the security header, found none".into(),
@@ -3332,6 +3334,18 @@ mod tests {
             };
             assert_eq!(error.to_string(), expected);
         }
+        // A plain 5GMM STATUS of 4 octets is plain, not short
+        let error = receiver
+            .unprotect(
+                &[0x7e, 0, 0x64, 3],
+                Direction::Downlink,
+                NasConnection::ThreeGpp,
+            )
+            .unwrap_err();
+        assert_eq!(
+            error.to_string(),
+            "cannot decode: expected a protected message, found a plain one"
+        );
         // A message of 4G names its decoder, whatever its length
         let error = receiver
             .unprotect(&[0x27, 0x01], Direction::Downlink, NasConnection::ThreeGpp)

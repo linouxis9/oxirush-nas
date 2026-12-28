@@ -1019,19 +1019,19 @@ impl SecurityContext {
         data: &[u8],
         direction: Direction,
     ) -> Result<([u8; PROTECTED_HEADER], SecurityHeaderType, NasCount)> {
-        match data.first().map(|first| (first & 0x0f, *first)) {
-            None | Some((EPS_EMM_PROTOCOL_DISCRIMINATOR, _)) => {}
-            Some((EPS_ESM_PROTOCOL_DISCRIMINATOR, _)) => {
+        let short = || crate::common::short_header(PROTECTED_HEADER, data.len());
+        let first = *data.first().ok_or_else(short)?;
+        match first & 0x0f {
+            EPS_EMM_PROTOCOL_DISCRIMINATOR => {}
+            EPS_ESM_PROTOCOL_DISCRIMINATOR => {
                 return Err(Error::DecodingError(
                     "expected a protected message, found a plain ESM message".into(),
                 ));
             }
-            Some((_, other)) => return Err(Error::UnknownProtocolDiscriminator(other)),
+            _ => return Err(Error::UnknownProtocolDiscriminator(first)),
         }
-        let Some(&header) = data.first_chunk() else {
-            return Err(crate::common::short_header(PROTECTED_HEADER, data.len()));
-        };
-        let sht = SecurityHeaderType::try_from(data[0] >> 4)?;
+        // Before the length: a SERVICE REQUEST and some plain messages are shorter
+        let sht = SecurityHeaderType::try_from(first >> 4)?;
         if !matches!(
             sht,
             SecurityHeaderType::IntegrityProtected
@@ -1050,6 +1050,7 @@ impl SecurityContext {
                     .into(),
             }));
         }
+        let header = *data.first_chunk().ok_or_else(short)?;
         // TS 24.301 §4.4.3.3 commits the received NAS COUNT after successful
         // integrity verification. Inner syntax and header-pairing checks must
         // not make an authenticated COUNT reusable.
@@ -2405,6 +2406,19 @@ mod tests {
     #[test]
     fn service_request_without_security_context_ksi_is_rejected() {
         let mut receiver = context();
+        // The other functions name the one that reads it, though it has 4 octets
+        let error = receiver.unprotect(&[0xc7, 0, 0, 0], Direction::Uplink);
+        assert_eq!(
+            error.unwrap_err().to_string(),
+            "cannot decode: expected a protected message, found a SERVICE REQUEST (use \
+             `unprotect_service_request`)"
+        );
+        // An ATTACH REJECT of 3 octets is plain, not short
+        let error = receiver.unprotect(&[0x07, 0x44, 3], Direction::Downlink);
+        assert_eq!(
+            error.unwrap_err().to_string(),
+            "cannot decode: expected a protected message, found a plain one"
+        );
         let request = ServiceRequest::new(0xe0, 0);
         assert!(receiver.unprotect_service_request(&request).is_err());
         assert_eq!(receiver.count_ref(Direction::Uplink), 0);
