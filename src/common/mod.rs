@@ -19,7 +19,6 @@
 
 mod answer;
 mod codec;
-mod direction;
 pub(crate) mod display;
 pub(crate) mod enums;
 pub(crate) mod field_table;
@@ -59,7 +58,6 @@ pub(crate) use codec::{
     Faults, Keeping, Reader, Reading, Writer, decode_boxed, decode_keeping, too_short, trailing,
     wide_half_octet,
 };
-pub use direction::Direction;
 pub(crate) use identity::{of_type, receiver_identity};
 #[cfg(all(test, feature = "tree"))]
 pub(crate) use ie_macros::IeFormat;
@@ -77,6 +75,7 @@ pub(crate) use message_macros::{
     nas_message_impl_default, nas_messages,
 };
 pub use oxirush_utils::fields::Octets;
+pub use oxirush_utils::identity::Direction;
 pub use plmn::Plmn;
 pub(crate) use plmn::{TaiParts, plmn_at, plmn_sequence_ie};
 #[cfg(feature = "security")]

@@ -453,7 +453,7 @@ impl<S: System> Core<S> {
         octets: &[u8],
     ) -> u32 {
         let bearer = S::bearer(connection);
-        (self.keys.integrity_context).mac(count, bearer, direction.into(), octets)
+        (self.keys.integrity_context).mac(count, bearer, direction, octets)
     }
 
     /// Cipher or decipher `octets` with `count`.
@@ -465,7 +465,7 @@ impl<S: System> Core<S> {
         octets: &mut [u8],
     ) {
         let bearer = S::bearer(connection);
-        (self.keys.ciphering_context).cipher(count, bearer, direction.into(), octets);
+        (self.keys.ciphering_context).cipher(count, bearer, direction, octets);
     }
 
     /// Whether `received` is the code that `expected` is, in a time that does

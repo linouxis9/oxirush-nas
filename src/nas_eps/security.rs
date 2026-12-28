@@ -121,20 +121,12 @@ fn cipher_control_plane_container(
         &mut request.esm_message_container,
         &mut request.nas_message_container,
     ) {
-        (Some(container), None) => eps::nas_cipher(
-            key,
-            count,
-            direction.into(),
-            &mut container.value,
-            algorithm,
-        ),
-        (None, Some(container)) => eps::nas_cipher(
-            key,
-            count,
-            direction.into(),
-            &mut container.value,
-            algorithm,
-        ),
+        (Some(container), None) => {
+            eps::nas_cipher(key, count, direction, &mut container.value, algorithm)
+        }
+        (None, Some(container)) => {
+            eps::nas_cipher(key, count, direction, &mut container.value, algorithm)
+        }
         _ => {
             return Err(Error::DecodingError(
                 "expected one message container for partial ciphering".into(),
@@ -1361,7 +1353,7 @@ mod tests {
                     eps::nas_cipher(
                         &KNasEnc::new(&[0x22; 16]),
                         count(0x1234),
-                        direction.into(),
+                        direction,
                         &mut payload,
                         Algorithm::Aes,
                     );
@@ -1372,7 +1364,7 @@ mod tests {
                 let mac = eps::nas_mac(
                     &KNasInt::new(&[0x11; 16]),
                     count(0x1234),
-                    direction.into(),
+                    direction,
                     &wire[5..],
                     Algorithm::Aes,
                 );
@@ -1381,7 +1373,7 @@ mod tests {
                     eps::nas_cipher(
                         &KNasEnc::new(&[0x22; 16]),
                         count(0x1234),
-                        direction.into(),
+                        direction,
                         &mut payload,
                         Algorithm::Aes,
                     );
@@ -1509,7 +1501,7 @@ mod tests {
             let mac = eps::nas_mac(
                 &KNasInt::new(&[0x11; 16]),
                 NasCount::MAX,
-                direction.into(),
+                direction,
                 &wire[5..],
                 Algorithm::Aes,
             );
@@ -1546,7 +1538,7 @@ mod tests {
         let expected_mac = eps::nas_mac(
             &KNasInt::new(&[0x11; 16]),
             NasCount::ZERO,
-            Direction::Uplink.into(),
+            Direction::Uplink,
             &wire[5..],
             Algorithm::Aes,
         );
@@ -2124,7 +2116,7 @@ mod tests {
             let mac = eps::nas_mac(
                 &sender.core.keys.integrity,
                 NasCount::ZERO,
-                Direction::Uplink.into(),
+                Direction::Uplink,
                 &[&[0], plain.as_slice()].concat(),
                 Algorithm::Aes,
             );
@@ -2181,7 +2173,7 @@ mod tests {
         let mac = eps::nas_mac(
             &KNasInt::new(&[0x11; 16]),
             NasCount::ZERO,
-            Direction::Downlink.into(),
+            Direction::Downlink,
             &[&[0], plain.as_slice()].concat(),
             Algorithm::Aes,
         );
@@ -2285,7 +2277,7 @@ mod tests {
             eps::nas_cipher(
                 &KNasEnc::new(&[0x22; 16]),
                 NasCount::ZERO,
-                direction.into(),
+                direction,
                 &mut payload,
                 Algorithm::Aes,
             );
@@ -2294,7 +2286,7 @@ mod tests {
             let mac = eps::nas_mac(
                 &KNasInt::new(&[0x11; 16]),
                 NasCount::ZERO,
-                direction.into(),
+                direction,
                 &mac_input,
                 Algorithm::Aes,
             );
@@ -2364,7 +2356,7 @@ mod tests {
         let mac = eps::nas_mac(
             &KNasInt::new(&key),
             NasCount::ZERO,
-            Direction::Uplink.into(),
+            Direction::Uplink,
             &mac_input,
             Algorithm::Aes,
         );

@@ -1647,7 +1647,7 @@ mod tests {
                             &KNasEnc::new(&[0x37; 16]),
                             count(0x1234),
                             access,
-                            direction.into(),
+                            direction,
                             &mut payload,
                             Algorithm::Aes,
                         );
@@ -1659,7 +1659,7 @@ mod tests {
                         &KNasInt::new(&[0x29; 16]),
                         count(0x1234),
                         access,
-                        direction.into(),
+                        direction,
                         &wire[6..],
                         Algorithm::Aes,
                     );
@@ -1669,7 +1669,7 @@ mod tests {
                             &KNasEnc::new(&[0x37; 16]),
                             count(0x1234),
                             access,
-                            direction.into(),
+                            direction,
                             &mut payload,
                             Algorithm::Aes,
                         );
@@ -1806,7 +1806,7 @@ mod tests {
                     &KNasInt::new(&[0x29; 16]),
                     NasCount::MAX,
                     access,
-                    direction.into(),
+                    direction,
                     &wire[6..],
                     Algorithm::Aes,
                 );
@@ -1851,7 +1851,7 @@ mod tests {
             &KNasInt::new(&[0x21; 16]),
             count(0x0102),
             NasConnection::ThreeGpp,
-            Direction::Uplink.into(),
+            Direction::Uplink,
             &pdu[5..],
             Algorithm::Aes,
         );
@@ -1897,7 +1897,7 @@ mod tests {
             &KNasInt::new(&[0x21; 16]),
             NasCount::ZERO,
             NasConnection::ThreeGpp,
-            Direction::Uplink.into(),
+            Direction::Uplink,
             &mac_input,
             Algorithm::Aes,
         );
@@ -3234,7 +3234,7 @@ mod tests {
             &KNasInt::new(&key),
             NasCount::ZERO,
             NasConnection::ThreeGpp,
-            Direction::Uplink.into(),
+            Direction::Uplink,
             &bad_inner[6..],
             Algorithm::Aes,
         );
@@ -3260,7 +3260,7 @@ mod tests {
     }
 
     #[test]
-    fn the_connection_of_an_access_type_and_the_direction_convert() {
+    fn the_connection_of_an_access_type_converts() {
         assert_eq!(
             NasConnection::try_from(AccessTypeValue::ThreeGppAccess).unwrap(),
             NasConnection::ThreeGpp
@@ -3296,7 +3296,7 @@ mod tests {
             &KNasInt::new(&[0x29; 16]),
             count(0),
             NasConnection::ThreeGpp,
-            Direction::Downlink.into(),
+            Direction::Downlink,
             &wire[6..],
             Algorithm::Aes,
         );
