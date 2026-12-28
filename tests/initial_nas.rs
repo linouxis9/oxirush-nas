@@ -99,6 +99,15 @@ fn an_initial_message_is_sent_and_read_as_the_vectors_have_it() {
             verified.security_header_type,
             SecurityHeaderType::IntegrityProtected
         );
+        let mut buffer = vector.protected.clone();
+        let mut amf = context(&vector);
+        let in_place =
+            amf.unprotect_in_place(&mut buffer, Direction::Uplink, NasConnection::ThreeGpp);
+        let in_place = in_place.unwrap();
+        assert_eq!(in_place.message, verified.message, "{name}");
+        assert_eq!(in_place.sent, verified.sent, "{name}");
+        assert_eq!(in_place.plain, verified.plain[..], "{name}");
+        assert_eq!(in_place.count, verified.count, "{name}");
         // What was sent is the plain message under the header
         let cleartext = Message::decode(&vector.protected[7..]).unwrap();
         match name.contains("cleartext") {
