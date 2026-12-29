@@ -49,6 +49,7 @@ A decoded message now borrows the received octets, so decoding copies less. See
 - `with_<flag>()` for each flag of an IE: `MicoIndication::default().with_raai(true)`.
 - `PcoId`: the names of the protocol configuration options. `Pco::request()` writes those of a
   UE. `dns_servers()`, `p_cscf_addresses()` and `ipv4_link_mtu()` read those of the network.
+  `Pco::default()` has no unit.
 - `with_eps_algorithms()` of a `UeSecurityCapability`.
 - `Message::encode_into()` encodes at the end of a buffer.
 - `Message::ignored_ies()` pairs each skipped IE with its reason in wire order.

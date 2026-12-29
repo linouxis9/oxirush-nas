@@ -899,7 +899,7 @@ impl PcoEntry {
 /// Protocol configuration options value: the configuration protocol and
 /// the units that follow it.
 #[non_exhaustive]
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Pco {
     /// The configuration protocol (octet 3, bits 3 to 1). A receiver reads
     /// every value as PPP, which is 0.
