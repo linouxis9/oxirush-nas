@@ -150,7 +150,7 @@ fn a_flag_or_a_short_field_of_a_later_ie_is_its_bits() {
         assert_eq!(
             (
                 cause.satellite_nr_not_allowed(),
-                cause.satellite_nr_allowed()
+                !cause.satellite_nr_not_allowed()
             ),
             (set, !set)
         );

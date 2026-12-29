@@ -20,13 +20,13 @@
 //! Shows how to construct a GUTI, build the request with the UE security
 //! capability, check it with `check()`, encode it, and verify the round
 //! trip. The EPS counterpart is a Tracking Area Update Request.
-use oxirush_nas::identity::{Algorithm, Guti5g, Plmn};
+use oxirush_nas::identity::{Algorithm, Guami, Guti5g, Plmn};
 use oxirush_nas::nas_5gs::*;
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     // Build a 5G-GUTI
     let plmn = Plmn::new("208", "93")?; // 2-digit MNC (93)
-    let guti = Guti5g::new(plmn, 0x02, 0x0040, 0x00, 0xCAFEBABE)?;
+    let guti = Guti5g::new(Guami::new(plmn, 0x02, 0x0040, 0x00)?, 0xCAFEBABE);
 
     // Mobility registration updating with ngKSI 0, 5G-EA0 to 2 and 5G-IA0 to 2
     let registration_type = RegistrationTypeValue::MobilityRegistrationUpdating;

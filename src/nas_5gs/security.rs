@@ -765,7 +765,7 @@ impl SecurityContext {
     /// ```rust
     /// use oxirush_nas::identity::Algorithm;
     /// use oxirush_nas::Direction;
-    /// use oxirush_nas::identity::{Guti5g, Plmn};
+    /// use oxirush_nas::identity::{Guami, Guti5g, Plmn};
     /// use oxirush_nas::nas_5gs::*;
     ///
     /// let kamf = KAmf::new(&[0x11; 32]);
@@ -774,7 +774,8 @@ impl SecurityContext {
     /// let mut amf = SecurityContext::from_fresh_kamf(&kamf, nia, nea)?;
     ///
     /// // A mobility registration update with a requested NSSAI
-    /// let guti = Guti5g::new(Plmn::new("208", "93")?, 1, 1, 0, 0xc000_0001)?;
+    /// let guami = Guami::new(Plmn::new("208", "93")?, 1, 1, 0)?;
+    /// let guti = Guti5g::new(guami, 0xc000_0001);
     /// let kind = RegistrationTypeValue::MobilityRegistrationUpdating;
     /// let nssai = Nssai::from_snssais(&[SNssai::from_sst_sd(1, None)])?;
     /// let request = RegistrationRequest::new(kind, KeySetIdentifierValue::Native(0), guti)

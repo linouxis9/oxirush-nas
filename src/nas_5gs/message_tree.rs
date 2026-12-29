@@ -23,7 +23,7 @@ use crate::common::refusal::Refusal;
 use crate::common::{AnyBody, Direction, Encode, Error, Result};
 use crate::nas_5gs::{GmmMessage, GmmMessageType, GsmMessage, GsmMessageType, Message};
 use crate::prelude::*;
-use oxirush_utils::identity::{ProtectionScheme, Pti};
+use oxirush_utils::identity::{Guami, ProtectionScheme, Pti};
 use oxirush_utils::tree::Error as Tree;
 
 /// Visit the IEs of `body` in `scope`, with `ie` in the place of the field
@@ -945,8 +945,8 @@ impl GsmMessageType {
 // by the matching constructor or setters.
 
 use crate::common::message_tree::{
-    Code, RatesForm, built_ie, code_ie, container_ie, decoded_ie, fields_ie, listed_ie, named_ie,
-    numbers, octets, shared_ies, supported, timer_ie, write_code,
+    Code, built_ie, code_ie, container_ie, decoded_ie, fields_ie, listed_ie, named_ie, numbers,
+    octets, shared_ies, supported, timer_ie, write_code,
 };
 use crate::common::ts24301::KeySetIdentifierValue;
 use crate::common::{decode_labels, encode_labels, within};
@@ -1724,8 +1724,8 @@ decoded_ie!(
                 amf_pointer,
                 tmsi,
             } = guti;
-            let guti = Guti5g::new(plmn, amf_region_id, amf_set_id, amf_pointer, tmsi)?;
-            Ok(MobileIdentity::from(guti))
+            let amf = Guami::new(plmn, amf_region_id, amf_set_id, amf_pointer)?;
+            Ok(MobileIdentity::from(Guti5g::new(amf, tmsi)))
         }
         MobileIdentityForm::Imei(imei) => MobileIdentity::from_imei(&imei),
         MobileIdentityForm::STmsi(s_tmsi) => {
@@ -2077,9 +2077,9 @@ decoded_ie!(
     |_, sessions| PduSessionReactivationResult::from_failed_sessions(&sessions)
 );
 decoded_ie!(
-    SessionAmbr<'_>: RatesForm,
-    |ie| ie.parsed().map(RatesForm::from),
-    |_, rates| SessionAmbr::from_kbps(rates.into()),
+    SessionAmbr<'_>: Rates,
+    |ie| ie.parsed(),
+    |_, rates| SessionAmbr::from_kbps(rates),
     // The two rates are all that a session AMBR with units of the table
     // means: the unit that counts each of them says no more.
     meant: |ie| ie.is_well_formed()
@@ -2147,7 +2147,7 @@ decoded_ie!(
 );
 decoded_ie!(
     QosRules<'_>: Vec<QosRule>,
-    |ie| ie.validate_strict().is_ok().then(|| ie.rules()),
+    |ie| ie.parsed().filter(|_| ie.is_well_formed()),
     |_, rules| QosRules::from_rules(&rules)
 );
 decoded_ie!(

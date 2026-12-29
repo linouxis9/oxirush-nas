@@ -251,18 +251,12 @@ fn no_text_of_a_message_shows_a_password() {
 #[test]
 fn no_text_of_a_decoded_value_shows_a_password() {
     let password = hex::decode(PASSWORD).unwrap();
-    let pap = PcoEntry {
-        identifier: PcoId::Pap,
-        contents: password.clone(),
-    };
+    let pap = PcoEntry::new(PcoId::Pap, password.clone());
     assert_eq!(
         format!("{pap:?}"),
         "PcoEntry { identifier: Pap, contents: hidden (3 octets) }"
     );
-    let dns = PcoEntry {
-        identifier: PcoId::DnsServerIpv4,
-        contents: vec![192, 0, 2, 1],
-    };
+    let dns = PcoEntry::new(PcoId::DnsServerIpv4, [192, 0, 2, 1]);
     assert_eq!(
         format!("{dns:?}"),
         "PcoEntry { identifier: DnsServerIpv4, contents: c0000201 }"

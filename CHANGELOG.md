@@ -49,6 +49,8 @@ A decoded message now borrows the received octets, so decoding copies less. See
 - `with_<flag>()` for each flag of an IE: `MicoIndication::default().with_raai(true)`.
 - `comprehended()` of a `Message`: the message, or `Error::NotComprehended` with the IEI of an
   unknown IE that the receiver must understand. `answer_to_refused()` answers this error.
+- `PcoEntry::new(PcoId::DnsServerIpv4, [8, 8, 8, 8])`: a unit of the protocol configuration
+  options from its identifier and its contents.
 - `PcoId`: the names of the protocol configuration options. `Pco::request()` writes those of a
   UE. `dns_servers()`, `p_cscf_addresses()` and `ipv4_link_mtu()` read those of the network.
   `Pco::default()` has no unit.
@@ -116,6 +118,18 @@ A decoded message now borrows the received octets, so decoding copies less. See
 - **Breaking:** the readers of a whole value return a `Result` with the reason, such as
   `pco()`, `parse()`, `qos()` and `try_parse_all()`. They returned an `Option`. `tft()`
   replaces `parse_tft()`.
+- **Breaking:** `rules()` of `QosRules` returns a `Result`. It is an error if one of the rules
+  cannot be read, and `parse_rules()` gives each rule or its error. `descriptions()` of
+  `QosFlowDescriptions` replaces `try_descriptions()` and does the same.
+- **Breaking:** a GUTI is made of the identity of its AMF or MME and a TMSI:
+  `Guti5g::new(Guami::new(plmn, region, set, pointer)?, tmsi)` and
+  `GutiEps::new(Gummei::new(plmn, group, code), m_tmsi)`.
+- **Breaking:** an IE of one flag has one constructor, `from_<flag>()`:
+  `LpWusStatus::from_lp_wus_disabled()` replaces `from_disabled()`, and
+  `ExtendedGmmCause` has `satellite_nr_not_allowed()` and its constructor, and no longer their
+  opposites.
+  `ImeisvRequest` has a value: `ImeisvRequest::from(ImeisvRequestValue::Requested)`.
+- `Debug` of an identity is its text: `Plmn` prints `208-93` and `Pti` prints `1`.
 - **Breaking:** a `PcoEntry` has a `PcoId` as its `identifier`, not a number. `Pco::new()` takes
   the entries alone.
 - **Breaking:** the IPv4 and IPv6 addresses of a PDU or PDN address are `Ipv4Addr` and
@@ -233,7 +247,7 @@ A decoded message now borrows the received octets, so decoding copies less. See
   `encode()` wrote the second one.
 - `answer_to_refused()` gave no answer to a protected message of the other direction.
 - `rules()` of the QoS rules returned rules that a UE refuses, such as a new rule without a
-  precedence. It now returns the rules that `parse_rules()` accepts.
+  precedence. It now returns the error of such a rule.
 - `check()` accepted a PDU session identity of 0 or above 15 in a NAS TRANSPORT.
 - `check()` reported a wrong value of an IE two or three times. It reports it once.
 - `check()` accepted spare bits in the DRX parameters, an NSSAI inclusion mode, an Ethernet
@@ -275,6 +289,15 @@ A decoded message now borrows the received octets, so decoding copies less. See
 | `transport.payload_container.decode_as_n1_sm_message()?` | `transport.decode_5gsm()?` |
 | `EsmMessageContainer::from_esm_message(&message)?` | `EsmMessageContainer::from_esm(&message)?` |
 | `container.decode_as_esm_message()?` | `container.decode_esm()?` |
+| `rules.rules()` | `rules.rules()?` |
+| `descriptions.try_descriptions().ok_or(..)?` | `descriptions.descriptions()?` |
+| `PcoEntry { identifier: 0x000d, contents }` | `PcoEntry::new(PcoId::DnsServerIpv4, contents)` |
+| `Guti5g::new(plmn, region, set, pointer, tmsi)?` | `Guti5g::new(Guami::new(plmn, region, set, pointer)?, tmsi)` |
+| `GutiEps::new(plmn, group, code, m_tmsi)` | `GutiEps::new(Gummei::new(plmn, group, code), m_tmsi)` |
+| `LpWusStatus::from_disabled(true)` | `LpWusStatus::from_lp_wus_disabled(true)` |
+| `cause.satellite_nr_allowed()` | `!cause.satellite_nr_not_allowed()` |
+| `ExtendedGmmCause::from_satellite_nr_allowed(true)` | `ExtendedGmmCause::from_satellite_nr_not_allowed(false)` |
+| `ImeisvRequest::from_requested(true)` | `ImeisvRequest::from(ImeisvRequestValue::Requested)` |
 | `PduSessionIdentity2::from_pdu_session_id(5)` | `PduSessionIdentity2::from(PduSessionId(5))` |
 | `SessionAmbr::from_kbps(downlink, uplink)?` | `SessionAmbr::from_kbps(Rates { uplink, downlink })?` |
 | `SessionAmbrValue` and `ApnAmbrValue`, with `ul_kbps` and `dl_kbps` | `Rates`, with `uplink` and `downlink` |

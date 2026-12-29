@@ -673,7 +673,7 @@ fn a_configuration_update_command_has_an_lp_wus_status_of_its_values() {
     let mut command = ConfigurationUpdateCommand::new();
     command.lp_wus_status = Some(LpWusStatus::new(0x02));
     assert!(names(&command.check(), "lp_wus_status"));
-    command.lp_wus_status = Some(LpWusStatus::from_disabled(true));
+    command.lp_wus_status = Some(LpWusStatus::from_lp_wus_disabled(true));
     assert!(command.check().is_empty(), "{:?}", command.check());
 }
 

@@ -21,7 +21,9 @@
 use oxirush_nas::ValueError;
 use oxirush_nas::identity::Plmn;
 use oxirush_nas::identity::{Algorithm, EpsBearerId, PduSessionId, Rates};
-use oxirush_nas::identity::{Guti5g, MobileIdentityType5gs, ProtectionScheme, STmsi5g, Tai5gs};
+use oxirush_nas::identity::{
+    Guami, Guti5g, MobileIdentityType5gs, ProtectionScheme, STmsi5g, Tai5gs,
+};
 use oxirush_nas::nas_5gs::*;
 use oxirush_nas::nas_eps;
 
@@ -59,10 +61,10 @@ fn identities_refuse_fields_that_are_out_of_range() {
     let plmn = Plmn::new("208", "93").unwrap();
     // An AMF set identifier of ten bits and an AMF pointer of six: a GUTI
     // and a 5G-S-TMSI are checked when they are made.
-    let guti = Guti5g::new(plmn, 1, 0x3ff, 0x3f, 1).unwrap();
+    let guti = Guti5g::new(Guami::new(plmn, 1, 0x3ff, 0x3f).unwrap(), 1);
     assert_eq!(MobileIdentity::from(guti).as_guti(), Some(guti));
-    assert!(Guti5g::new(plmn, 1, 0x400, 0, 1).is_err());
-    assert!(Guti5g::new(plmn, 1, 0, 0x40, 1).is_err());
+    assert!(Guami::new(plmn, 1, 0x400, 0).is_err());
+    assert!(Guami::new(plmn, 1, 0, 0x40).is_err());
     let s_tmsi = STmsi5g::new(0x3ff, 0x3f, 1).unwrap();
     assert_eq!(MobileIdentity::from(s_tmsi).as_s_tmsi(), Some(s_tmsi));
     assert!(STmsi5g::new(0x400, 0, 1).is_err());

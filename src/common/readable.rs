@@ -32,7 +32,8 @@
 use crate::common::refusal::Refusal;
 use crate::prelude::*;
 use core::net::{Ipv4Addr, Ipv6Addr};
-use oxirush_utils::tree::{ErrorKind, Map, Takes, Value};
+use oxirush_utils::identity::Rates;
+use oxirush_utils::tree::{ErrorKind, Map, Takes, Tree, Value};
 
 /// The letters and the digits of a name, in lower case: those of any way to
 /// write it.
@@ -667,6 +668,26 @@ macro_rules! readable_identity {
 }
 
 readable_identity!(PduSessionId EpsBearerId Pti);
+
+/// The rates of an AMBR, with the members of their tree.
+impl Readable for Rates {
+    const TAKES: &'static Takes =
+        &Takes::Members(None, &[("dl-kbps", u64::TAKES), ("ul-kbps", u64::TAKES)]);
+
+    fn shown(&self, _: &'static str) -> Value {
+        self.to_tree()
+    }
+
+    fn read(value: &Value) -> Result<Self, Refusal> {
+        let mut read = [None; 2];
+        members_into(value, "Rates", &["dl-kbps", "ul-kbps"], &mut read)?;
+        let [downlink, uplink] = read;
+        Ok(Self {
+            downlink: member(downlink, "dl-kbps")?,
+            uplink: member(uplink, "ul-kbps")?,
+        })
+    }
+}
 
 impl Readable for usize {
     const TAKES: &'static Takes = &Takes::Number(usize::MAX as u64);

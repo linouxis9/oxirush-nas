@@ -1231,13 +1231,13 @@ impl EsmMessageType {
 // by the matching constructor or setters.
 
 use crate::common::message_tree::{
-    Code, RatesForm, built_ie, code_ie, configuration_options_ie, container_ie, decoded_ie,
-    fields_ie, named_ie, shared_ies, supported, timer_ie, write_code,
+    Code, built_ie, code_ie, configuration_options_ie, container_ie, decoded_ie, fields_ie,
+    named_ie, shared_ies, supported, timer_ie, write_code,
 };
 use crate::common::ts24301::KeySetIdentifierValue;
 use crate::nas_eps::*;
 use core::net::IpAddr;
-use oxirush_utils::identity::{EpsBearerId, Pti};
+use oxirush_utils::identity::{EpsBearerId, Gummei, Pti, Rates};
 
 // The IEs that TS 24.501 and TS 24.301 have alike.
 shared_ies!();
@@ -1475,12 +1475,10 @@ decoded_ie!(
     |_, identity| match identity {
         EpsMobileIdentityForm::Imsi(imsi) => EpsMobileIdentity::from_imsi(&imsi),
         EpsMobileIdentityForm::Imei(imei) => EpsMobileIdentity::from_imei(&imei),
-        EpsMobileIdentityForm::Guti(guti) => Ok(EpsMobileIdentity::from(GutiEps::new(
-            guti.plmn,
-            guti.mme_group_id,
-            guti.mme_code,
-            guti.m_tmsi,
-        ))),
+        EpsMobileIdentityForm::Guti(guti) => {
+            let mme = Gummei::new(guti.plmn, guti.mme_group_id, guti.mme_code);
+            Ok(EpsMobileIdentity::from(GutiEps::new(mme, guti.m_tmsi)))
+        }
     }
 );
 
@@ -1609,9 +1607,9 @@ decoded_ie!(
     |_, address| Ok(PdnAddress::from(address))
 );
 decoded_ie!(
-    ApnAggregateMaximumBitRate<'_>: RatesForm,
-    |ie| ie.parsed().map(RatesForm::from),
-    |_, rates| ApnAggregateMaximumBitRate::from_kbps(rates.into())
+    ApnAggregateMaximumBitRate<'_>: Rates,
+    |ie| ie.parsed(),
+    |_, rates| ApnAggregateMaximumBitRate::from_kbps(rates)
 );
 decoded_ie!(
     ExtendedApnAggregateMaximumBitRate<'_>: ExtendedApnAmbr,

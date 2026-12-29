@@ -21,13 +21,13 @@
 //! capability, check it with `check()`, encode it, and verify the round
 //! trip. The 5GS counterpart is a mobility registration update Registration
 //! Request.
-use oxirush_nas::identity::{Algorithm, GutiEps, Plmn};
+use oxirush_nas::identity::{Algorithm, Gummei, GutiEps, Plmn};
 use oxirush_nas::nas_eps::*;
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     // Build an EPS GUTI with the same PLMN and TMSI as the 5GS counterpart.
     let plmn = Plmn::new("208", "93")?;
-    let guti = GutiEps::new(plmn, 0x0040, 0, 0xcafe_babe);
+    let guti = GutiEps::new(Gummei::new(plmn, 0x0040, 0), 0xcafe_babe);
 
     // TA updating with KSI 0; a non-periodic update carries the UE network
     // capability, and every update carries the old GUTI type.

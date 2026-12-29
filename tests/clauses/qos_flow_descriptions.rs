@@ -77,7 +77,7 @@ fn description_bytes(description: &QosFlowDescription) -> Vec<u8> {
 /// The one description of these octets.
 fn description_of(octets: &[u8]) -> QosFlowDescription {
     let descriptions = QosFlowDescriptions::new(octets.to_vec())
-        .try_descriptions()
+        .descriptions()
         .unwrap();
     assert_eq!(descriptions.len(), 1);
     descriptions.into_iter().next().unwrap()

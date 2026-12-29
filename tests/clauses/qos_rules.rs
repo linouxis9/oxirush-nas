@@ -38,7 +38,7 @@ fn assert_coded(rule: QosRule, octets: &str) {
     let ie = QosRules::from_rules(std::slice::from_ref(&rule)).unwrap();
     assert_eq!(hex::encode(&ie.value), octets);
     let received = QosRules::new(hex::decode(octets).unwrap());
-    assert_eq!(received.rules(), std::slice::from_ref(&rule));
+    assert_eq!(received.rules(), Ok(vec![rule.clone()]));
     assert_eq!(received.parse_rules(), [Ok(rule)]);
     assert!(received.validate_strict().is_ok());
 }
@@ -449,13 +449,13 @@ fn a_packet_filter_has_components_that_go_together() {
     for (what, components) in allowed {
         let rule = rule_with(components);
         let ie = QosRules::from_rules(std::slice::from_ref(&rule));
-        assert_eq!(ie.map(|ie| ie.rules()).ok(), Some(vec![rule]), "{what}");
+        assert_eq!(ie.unwrap().rules(), Ok(vec![rule]), "{what}");
     }
 }
 
-/// `rules()` has the rules of `parse_rules()` without an error.
+/// `rules()` is an error if one of the rules is, and `parse_rules()` has the sound ones.
 #[test]
-fn a_rule_with_an_error_is_not_among_the_rules() {
+fn a_rule_with_an_error_is_an_error_of_the_rules() {
     let sound = "02 0006 21 31 01 01 ff 01";
     for faulty in [
         // A rule that is created without its precedence and its QFI, and one with an octet
@@ -468,10 +468,14 @@ fn a_rule_with_an_error_is_not_among_the_rules() {
     ] {
         let octets: String = [faulty, sound].concat().split_whitespace().collect();
         let received = QosRules::new(hex::decode(octets).unwrap());
-        let [Err(_), Ok(rule)] = &received.parse_rules()[..] else {
-            panic!("{faulty}: {:?}", received.parse_rules());
-        };
-        assert_eq!(received.rules(), std::slice::from_ref(rule), "{faulty}");
+        let parsed = received.parse_rules();
+        assert!(
+            matches!(parsed[..], [Err(_), Ok(_)]),
+            "{faulty}: {parsed:?}"
+        );
+        let error = received.rules().unwrap_err().to_string();
+        let expected = "invalid QoS rules: expected one complete rule or more, found";
+        assert!(error.contains(expected), "{faulty}: {error}");
     }
 }
 
@@ -688,7 +692,10 @@ fn the_pcp_and_the_dei_of_an_extended_tag_are_there_when_their_indicators_say() 
     assert_coded(rule, &octets);
     // The spare DEI bit of a DEI that is not there is not read
     let (rule, octets) = rule_of(vec![extended(false, false, 0, false)], "8b 01");
-    assert_eq!(QosRules::new(hex::decode(octets).unwrap()).rules(), [rule]);
+    assert_eq!(
+        QosRules::new(hex::decode(octets).unwrap()).rules(),
+        Ok(vec![rule])
+    );
 }
 
 #[test]
@@ -722,7 +729,7 @@ fn an_srtp_entry_ends_where_its_length_says() {
     ] {
         let (_, octets) = rule_of(vec![], contents);
         let received = QosRules::new(hex::decode(octets).unwrap());
-        assert!(received.rules().is_empty(), "{contents}");
+        assert!(received.rules().is_err(), "{contents}");
         let parsed = received.parse_rules();
         let error = parsed[0].as_ref().map(|_| ()).unwrap_err().error;
         assert_eq!(error, SyntacticalPacketFilter, "{contents}");
@@ -737,7 +744,7 @@ fn a_rule_runs_to_the_end_of_its_length() {
         QosRules::new(hex::decode(octets).unwrap())
     };
     // A rule of no octet, and rules longer than the IE: an error with the DQR bit of
-    // the header octet when the rule has one, and no rule for the lenient reader
+    // the header octet when the rule has one
     for (octets, dqr) in [
         ("01000030", None),
         ("01000930", Some(true)),
@@ -749,13 +756,13 @@ fn a_rule_runs_to_the_end_of_its_length() {
         let error = parsed[0].as_ref().unwrap_err();
         assert_eq!((error.rule_id, error.dqr), (1, dqr), "{octets}");
         assert_eq!(error.error, SyntacticalQosOperation, "{octets}");
-        assert!(received.rules().is_empty(), "{octets}");
+        assert!(received.rules().is_err(), "{octets}");
     }
     // A reserved operation, and a rule that deletes with more than its header
     // octet, are not rules
     for octets in ["01000100", "010001e0", "0100024001"] {
         let received = ie(octets);
-        assert!(received.rules().is_empty(), "{octets}");
+        assert!(received.rules().is_err(), "{octets}");
         let error = received.parse_rules()[0]
             .as_ref()
             .map(|_| ())
@@ -763,11 +770,11 @@ fn a_rule_runs_to_the_end_of_its_length() {
             .error;
         assert_eq!(error, SyntacticalQosOperation, "{octets}");
     }
-    let deleted = [
+    let deleted = vec![
         QosRule::new(1, QosRuleOpCode::Delete),
         QosRule::new(2, QosRuleOpCode::Delete),
     ];
-    assert_eq!(ie("01000140 02000140").rules(), deleted);
+    assert_eq!(ie("01000140 02000140").rules(), Ok(deleted));
     // A packet filter that ends the rule, and a precedence without a QFI that does
     let filter = QosPacketFilter::Match {
         direction: QosPacketFilterDirection::Downlink,
@@ -776,15 +783,20 @@ fn a_rule_runs_to_the_end_of_its_length() {
     };
     let added = QosRule::new(1, QosRuleOpCode::ModifyAdd).with_packet_filters(vec![filter]);
     let received = ie("010005 61 11 02 3011");
-    assert_eq!(received.rules(), std::slice::from_ref(&added));
+    assert_eq!(received.rules(), Ok(vec![added.clone()]));
     assert_eq!(received.parse_rules(), [Ok(added.clone())]);
     let added = added.with_precedence(10);
     let received = ie("010006 61 11 02 3011 0a");
-    assert_eq!(received.rules(), std::slice::from_ref(&added));
+    assert_eq!(received.rules(), Ok(vec![added.clone()]));
     assert_eq!(received.parse_rules(), [Ok(added)]);
-    // The strict check says that no rule could be read
-    let error = ie("01000100").validate_strict().unwrap_err().to_string();
-    assert!(error.contains("expected complete QoS rules"), "{error}");
+    // The strict check has the error of the rules, and no rule is one too
+    for octets in ["01000100", ""] {
+        let received = ie(octets);
+        assert_eq!(
+            received.validate_strict(),
+            Err(received.rules().unwrap_err())
+        );
+    }
 }
 
 #[test]

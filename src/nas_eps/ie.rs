@@ -6038,7 +6038,7 @@ mod shown {
 mod tests {
     use super::*;
     use crate::Direction;
-    use oxirush_utils::identity::Algorithm;
+    use oxirush_utils::identity::{Algorithm, Gummei};
 
     #[test]
     fn remaining_scalar_eps_ie_wire_values() {
@@ -6613,7 +6613,7 @@ mod tests {
         assert!(MobileIdentity::from_tmsi(7).is_well_formed());
 
         let plmn = Plmn::from_digits([2, 0, 8], &[9, 3]).unwrap();
-        let guti = GutiEps::new(plmn, 0x8001, 1, 0xc000_0001);
+        let guti = GutiEps::new(Gummei::new(plmn, 0x8001, 1), 0xc000_0001);
         let mut received = guti.to_nas_octets().to_vec();
         received.push(0);
         let identity = EpsMobileIdentity::new(received);
@@ -7166,7 +7166,7 @@ mod tests {
         assert_eq!(IdentityType2::new(7).identity_type(), IdentityType::Imsi);
         assert_eq!(IdentityType2::new(5).identity_type_strict(), None);
         assert_eq!(IdentityType2::new(7).identity_type_strict(), None);
-        assert!(ImeisvRequest::from_requested(true).is_requested());
+        assert!(ImeisvRequest::from(ImeisvRequestValue::Requested).is_requested());
         assert!(!ImeisvRequest::new(2).is_requested());
         assert_eq!(
             RequestType::from(RequestTypeValue::EmergencyHandover)
@@ -7502,9 +7502,7 @@ mod tests {
             Some("123456789012345")
         );
         let guti = GutiEps::new(
-            Plmn::from_digits([2, 0, 8], &[9, 3]).unwrap(),
-            0x1234,
-            0x56,
+            Gummei::new(Plmn::new("208", "93").unwrap(), 0x1234, 0x56),
             0x789a_bcde,
         );
         assert_eq!(hex::encode(guti.to_nas_octets()), "f602f839123456789abcde");
@@ -7725,14 +7723,8 @@ mod tests {
         let pco = Pco {
             configuration_protocol: 0,
             entries: vec![
-                PcoEntry {
-                    identifier: PcoId::LongQosRules,
-                    contents: vec![0xaa, 0xbb],
-                },
-                PcoEntry {
-                    identifier: PcoId::Other(0x0041),
-                    contents: vec![0xcc],
-                },
+                PcoEntry::new(PcoId::LongQosRules, [0xaa, 0xbb]),
+                PcoEntry::new(PcoId::Other(0x0041), [0xcc]),
             ],
         };
         let downlink = pco.to_bytes(Direction::Downlink).unwrap();
@@ -7755,10 +7747,7 @@ mod tests {
             ProtocolConfigurationOptions::from_pco(
                 &Pco {
                     configuration_protocol: 0,
-                    entries: vec![PcoEntry {
-                        identifier: PcoId::Other(0x0041),
-                        contents: vec![0; 250]
-                    }]
+                    entries: vec![PcoEntry::new(PcoId::Other(0x0041), [0; 250])]
                 },
                 Direction::Uplink
             )
@@ -7798,10 +7787,7 @@ mod tests {
 
         let invalid_sender = Pco {
             configuration_protocol: 0,
-            entries: vec![PcoEntry {
-                identifier: PcoId::Ipv4LinkMtu,
-                contents: vec![0x05],
-            }],
+            entries: vec![PcoEntry::new(PcoId::Ipv4LinkMtu, [0x05])],
         };
         assert!(invalid_sender.to_bytes(Direction::Downlink).is_err());
     }

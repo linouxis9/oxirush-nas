@@ -200,10 +200,11 @@ nas_ie_lve!(
     /// interfaces write it.
     ///
     /// ```
-    /// use oxirush_nas::identity::{Guti5g, MobileIdentityType5gs, Plmn};
+    /// use oxirush_nas::identity::{Guami, Guti5g, MobileIdentityType5gs, Plmn};
     /// use oxirush_nas::nas_5gs::MobileIdentity;
     ///
-    /// let guti = Guti5g::new(Plmn::new("208", "93")?, 0xca, 0x3fe, 0, 0x1122_3344)?;
+    /// let guami = Guami::new(Plmn::new("208", "93")?, 0xca, 0x3fe, 0)?;
+    /// let guti = Guti5g::new(guami, 0x1122_3344);
     /// let identity = MobileIdentity::from(guti);
     /// assert_eq!(hex::encode(&identity.value), "f202f839caff8011223344");
     /// assert_eq!(identity.identity_type(), Some(MobileIdentityType5gs::Guti));

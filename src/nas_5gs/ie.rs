@@ -4395,7 +4395,7 @@ impl QosRule {
     /// assert_eq!(hex::encode(&rules.value), "01000631310101ff01");
     ///
     /// // A UE reads them
-    /// for rule in rules.rules() {
+    /// for rule in rules.rules()? {
     ///     assert_eq!((rule.rule_id, rule.qfi, rule.precedence), (1, Some(1), Some(255)));
     ///     assert!(rule.dqr && matches!(rule.packet_filters[..], [QosPacketFilter::Match { .. }]));
     /// }
@@ -5146,10 +5146,30 @@ fn parse_qos_rule_body(rule_id: u8, body: &[u8]) -> core::result::Result<QosRule
 }
 
 impl QosRules<'_> {
-    /// Returns the rules without an error. Use [`Self::parse_rules`] to answer
-    /// the other ones.
-    pub fn rules(&self) -> Vec<QosRule> {
-        self.parse_rules().into_iter().flatten().collect()
+    /// Returns the rules.
+    ///
+    /// [`Self::parse_rules`] returns the error of each rule.
+    ///
+    /// # Errors
+    ///
+    /// The octets of the IE are malformed.
+    pub fn rules(&self) -> crate::common::Result<Vec<QosRule>> {
+        crate::common::whole(
+            self.parsed(),
+            "QoS rules",
+            "one complete rule or more",
+            &self.value,
+        )
+    }
+
+    pub(crate) fn parsed(&self) -> Option<Vec<QosRule>> {
+        if self.value.is_empty() {
+            return None;
+        }
+        self.parse_rules()
+            .into_iter()
+            .collect::<core::result::Result<_, _>>()
+            .ok()
     }
 
     /// Creates the IE from at least one rule.
@@ -5298,12 +5318,8 @@ impl QosRules<'_> {
 
     /// Returns an error if a sender may not send these rules (§9.11.4.13).
     pub fn validate_strict(&self) -> Result<()> {
-        let rules = self.rules();
-        if !self.value.is_empty() && rules.is_empty() {
-            return Err(Error::DecodingError("expected complete QoS rules".into()));
-        }
-        let rebuilt =
-            Self::from_rules(&rules).map_err(|error| Error::DecodingError(error.to_string()))?;
+        let rebuilt = Self::from_rules(&self.rules()?)
+            .map_err(|error| Error::DecodingError(error.to_string()))?;
         if rebuilt.value != self.value {
             return Err(Error::DecodingError(
                 "expected QoS rules that encode to the same octets".into(),
@@ -5635,7 +5651,7 @@ impl QosFlowDescriptions<'_> {
     /// # Errors
     ///
     /// The octets of the IE are malformed.
-    pub fn try_descriptions(&self) -> crate::common::Result<Vec<QosFlowDescription>> {
+    pub fn descriptions(&self) -> crate::common::Result<Vec<QosFlowDescription>> {
         crate::common::whole(
             self.parsed(),
             "QoS flow descriptions",
@@ -14949,16 +14965,6 @@ oxirush_utils::bits! {
 crate::common::field_table::table_ie!(ExtendedGmmCause, octets, 1..=1, receives 1);
 
 impl ExtendedGmmCause<'_> {
-    /// Returns whether satellite NG-RAN is allowed in the PLMN.
-    pub fn satellite_nr_allowed(&self) -> bool {
-        !self.satellite_nr_not_allowed()
-    }
-
-    /// Creates the IE from whether satellite NG-RAN is allowed in the PLMN.
-    pub fn from_satellite_nr_allowed(allowed: bool) -> Self {
-        Self::new([if allowed { 0x00 } else { 0x01 }])
-    }
-
     /// Creates the IE from whether satellite NG-RAN is not allowed in the PLMN.
     pub fn from_satellite_nr_not_allowed(not_allowed: bool) -> Self {
         Self::new([if not_allowed { 0x01 } else { 0x00 }])
@@ -15065,7 +15071,7 @@ crate::common::field_table::table_ie!(LpWusStatus, octet, 1..=1, receives 1);
 
 impl LpWusStatus {
     /// Creates the IE from whether the low-power wake-up signal is disabled.
-    pub fn from_disabled(disabled: bool) -> Self {
+    pub fn from_lp_wus_disabled(disabled: bool) -> Self {
         Self::new(if disabled { 0x01 } else { 0x00 })
     }
 
@@ -15926,8 +15932,7 @@ mod shown {
 #[cfg(test)]
 mod tests {
     use crate::common::{Encode, IeName};
-    use oxirush_utils::identity::Algorithm;
-    use oxirush_utils::identity::ProtectionScheme;
+    use oxirush_utils::identity::{Algorithm, Guami, ProtectionScheme};
 
     #[test]
     fn bit_setters_extend_the_value_that_is_encoded() {
@@ -16040,7 +16045,7 @@ mod tests {
     fn test_guti_roundtrip() {
         let plmn = Plmn::from_digits([2, 0, 8], &[9, 3]).unwrap();
         // The AMF set ID has 10 bits and the AMF pointer 6
-        let guti = Guti5g::new(plmn, 0x02, 0x40, 0x00, 0xC00002DF).unwrap();
+        let guti = Guti5g::new(Guami::new(plmn, 0x02, 0x40, 0x00).unwrap(), 0xC00002DF);
         let identity = MobileIdentity::from(guti);
         assert_eq!(identity.identity_type(), Some(MobileIdentityType5gs::Guti));
         assert_eq!(identity.as_guti(), Some(guti));
@@ -17006,7 +17011,7 @@ mod tests {
         assert_eq!(probability.ue_paging_probability_information(), Some(20));
         assert!(LpWuspsAssistanceInformation::from_ue_paging_probability_information(21).is_err());
 
-        let status = LpWusStatus::from_disabled(true);
+        let status = LpWusStatus::from_lp_wus_disabled(true);
         assert!(status.lp_wus_disabled());
         assert!(status.spare_bits_are_zero());
         assert!(status.validate_strict().is_ok());
@@ -17437,17 +17442,17 @@ mod tests {
     #[test]
     fn test_mobile_identity_receiver_prefix_and_checked_builders() {
         let plmn = Plmn::from_digits([2, 0, 8], &[9, 3]).unwrap();
-        let guti = Guti5g::new(plmn, 1, 0x03ff, 0x3f, 1).unwrap();
+        let guti = Guti5g::new(Guami::new(plmn, 1, 0x03ff, 0x3f).unwrap(), 1);
         let mut raw = MobileIdentity::from(guti).value;
         raw.push(0xaa);
         assert_eq!(MobileIdentity::new(raw).as_guti(), Some(guti));
         // The AMF set ID has 10 bits and the AMF pointer 6
         assert_eq!(
-            Guti5g::new(plmn, 1, 0x0400, 0x3f, 1).unwrap_err().member,
+            Guami::new(plmn, 1, 0x0400, 0x3f).unwrap_err().member,
             "amf-set-id"
         );
         assert_eq!(
-            Guti5g::new(plmn, 1, 0x03ff, 0x40, 1).unwrap_err().member,
+            Guami::new(plmn, 1, 0x03ff, 0x40).unwrap_err().member,
             "amf-pointer"
         );
 
@@ -17529,7 +17534,7 @@ mod tests {
         assert!(Nssai::from_snssais(&[SNssai::new(Vec::new())]).is_err());
 
         let malformed = QosFlowDescriptions::new(hex::decode("01204101020900").unwrap());
-        assert!(malformed.try_descriptions().is_err());
+        assert!(malformed.descriptions().is_err());
 
         let invalid_five_qi = [QosFlowDescription {
             qfi: 1,
@@ -18458,8 +18463,8 @@ mod tests {
 
     #[test]
     fn test_extended_5gmm_cause() {
-        let ie = ExtendedGmmCause::from_satellite_nr_allowed(true);
-        assert!(ie.satellite_nr_allowed());
+        let ie = ExtendedGmmCause::from_satellite_nr_not_allowed(false);
+        assert!(!ie.satellite_nr_not_allowed());
         assert!(ie.spare_bits_are_zero());
         assert!(ie.validate_strict().is_ok());
         assert!(ExtendedGmmCause::new(vec![0x02]).validate_strict().is_err());
@@ -18741,7 +18746,7 @@ mod tests {
         }];
 
         let ie = QosFlowDescriptions::from_descriptions(&descriptions);
-        assert_eq!(ie.unwrap().try_descriptions(), Ok(descriptions));
+        assert_eq!(ie.unwrap().descriptions(), Ok(descriptions));
     }
 
     #[test]
@@ -18768,7 +18773,7 @@ mod tests {
             QosFlowParameter::MfbrDl(rate(10)),
         ]);
         let ie = QosFlowDescriptions::from_descriptions(core::slice::from_ref(&one_zero)).unwrap();
-        assert_eq!(ie.try_descriptions(), Ok(vec![one_zero]));
+        assert_eq!(ie.descriptions(), Ok(vec![one_zero]));
 
         let both_zero = description(vec![
             QosFlowParameter::FiveQi(1),
@@ -18785,7 +18790,7 @@ mod tests {
             .unwrap(),
         );
         assert_eq!(
-            received.try_descriptions().unwrap_err().to_string(),
+            received.descriptions().unwrap_err().to_string(),
             "cannot decode: invalid QoS flow descriptions: expected one complete description or \
              more, found 26 octets"
         );
@@ -18812,10 +18817,7 @@ mod tests {
             e_flag: true,
             params: vec![QosFlowParameter::FiveQi(9)],
         };
-        assert_eq!(
-            descriptions.try_descriptions(),
-            Ok(vec![description.clone()])
-        );
+        assert_eq!(descriptions.descriptions(), Ok(vec![description.clone()]));
         assert_eq!(
             QosFlowDescriptions::from_descriptions(&[description])
                 .unwrap()
@@ -18850,7 +18852,7 @@ mod tests {
             assert!(!descriptions.is_well_formed(), "{hex}");
             assert_eq!(
                 QosFlowDescriptions::from_descriptions(
-                    &descriptions.try_descriptions().unwrap_or_default()
+                    &descriptions.descriptions().unwrap_or_default()
                 )
                 .unwrap()
                 .value,
@@ -18988,7 +18990,7 @@ mod tests {
         }];
 
         let ie = QosRules::from_rules(&rules).unwrap();
-        assert_eq!(ie.rules(), rules);
+        assert_eq!(ie.rules(), Ok(rules));
         assert!(ie.validate_strict().is_ok());
     }
 
@@ -19007,7 +19009,7 @@ mod tests {
         };
         let rules = request.requested_qos_rules.unwrap();
         assert!(rules.is_well_formed());
-        let parsed = rules.rules();
+        let parsed = rules.rules().unwrap();
         assert_eq!(parsed[0].packet_filters[0].identifier(), 0);
         assert_eq!(parsed[0].qfi, Some(0));
 
@@ -19032,7 +19034,7 @@ mod tests {
             segregation: Some(true),
         };
         let ie = QosRules::from_rules(core::slice::from_ref(&two_new_filters)).unwrap();
-        assert_eq!(ie.rules(), [two_new_filters]);
+        assert_eq!(ie.rules(), Ok(vec![two_new_filters]));
     }
 
     #[test]
@@ -19060,7 +19062,7 @@ mod tests {
             qfi: Some(2),
             segregation: Some(false),
         };
-        assert_eq!(rules.rules(), core::slice::from_ref(&rule));
+        assert_eq!(rules.rules(), Ok(vec![rule.clone()]));
         assert_eq!(QosRules::from_rules(&[rule]), Ok(rules));
     }
 
@@ -19111,7 +19113,7 @@ mod tests {
             let rules = authorized_qos_rules(hex);
             assert!(!rules.is_well_formed(), "{hex}");
             assert_eq!(
-                QosRules::from_rules(&rules.rules()).unwrap().value,
+                QosRules::from_rules(&rules.rules().unwrap()).unwrap().value,
                 hex::decode(canonical).unwrap(),
                 "{hex}"
             );

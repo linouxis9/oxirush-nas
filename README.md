@@ -103,12 +103,12 @@ Use the `identity` module that this crate re-exports. The following example
 needs only `oxirush-nas`.
 
 ```rust
-use oxirush_nas::identity::{Guti5g, Plmn};
+use oxirush_nas::identity::{Guami, Guti5g, Plmn};
 use oxirush_nas::nas_5gs::MobileIdentity;
 
 fn main() -> Result<(), oxirush_nas::identity::Error> {
     let plmn = Plmn::new("208", "93")?;
-    let guti = Guti5g::new(plmn, 1, 1, 2, 0x1122_3344)?;
+    let guti = Guti5g::new(Guami::new(plmn, 1, 1, 2)?, 0x1122_3344);
     assert_eq!(MobileIdentity::from(guti).as_guti(), Some(guti));
     Ok(())
 }
@@ -154,7 +154,7 @@ The example uses the authentication and key derivation functions of
 
 ```rust
 use oxirush_nas::Direction;
-use oxirush_nas::identity::{Algorithm, Guti5g, Plmn, Suci, Supi};
+use oxirush_nas::identity::{Algorithm, Guami, Guti5g, Plmn, Suci, Supi};
 use oxirush_nas::nas_5gs::*;
 use oxirush_security::milenage::{Amf, K, Milenage, Opc, Sqn};
 use oxirush_security::nas_5gs::{ResStar, derive_kamf, derive_kausf, derive_kseaf};
@@ -247,7 +247,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     // REGISTRATION ACCEPT: a 5G-GUTI, two tracking areas and a slice, ciphered
     let plmn = Plmn::new("208", "93")?;
-    let guti = Guti5g::new(plmn, 0xca, 0x3fe, 0, 0x1122_3344)?;
+    let guti = Guti5g::new(Guami::new(plmn, 0xca, 0x3fe, 0)?, 0x1122_3344);
     let accept = RegistrationAccept::new(RegistrationResultValue::ThreeGppAccess)
         .with_fg_guti(guti)
         .with_tai_list(TrackingAreaIdentityList::from_plmn_tacs(&plmn, &[1, 2])?)
@@ -293,6 +293,10 @@ Each message is a struct with a public field for each IE. An optional IE is an
 `new()`, `with_<ie>()` and `set_<ie>()` take the IE, or its value where the IE is
 one value, such as `GmmCauseValue::Congestion`. A value is not refused if it does not fit:
 `check()` reports it.
+
+An IE of one flag is made from the flag: `GutiType::from_mapped(false)`. An IE of several
+starts with `default()`, which has none of them set, and `with_<flag>()` sets each:
+`MicoIndication::default().with_raai(true)`.
 
 A Rust name cannot start with a digit. A field writes `5gs`, `5gmm`, `5gsm` and `5g` as
 `fgs`, `fgmm`, `fgsm` and `fg`. A type leaves out the 5: `GmmCause`, `GsmCause`.
@@ -385,7 +389,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .with_qfi(9);
 
     // The options for the UE: a DNS server
-    let dns = PcoEntry { identifier: PcoId::DnsServerIpv4, contents: vec![192, 0, 2, 53] };
+    let dns = PcoEntry::new(PcoId::DnsServerIpv4, [192, 0, 2, 53]);
     let options = ExtendedProtocolConfigurationOptions::from_pco(
         &Pco::new(vec![dns]),
         Direction::Downlink,
@@ -411,7 +415,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let accept = accept.body::<PduSessionEstablishmentAccept>()?;
     assert_eq!(accept.pdu_address()?.ipv4(), Some(Ipv4Addr::new(10, 45, 0, 2)));
     assert_eq!(accept.session_ambr.parse()?.downlink, 200_000);
-    assert_eq!(accept.authorized_qos_rules.rules()[0].qfi, Some(9));
+    assert_eq!(accept.authorized_qos_rules.rules()?[0].qfi, Some(9));
     let options = accept.extended_protocol_configuration_options()?.pco(Direction::Downlink)?;
     assert_eq!(options.dns_servers().next(), Some(Ipv4Addr::new(192, 0, 2, 53).into()));
     Ok(())

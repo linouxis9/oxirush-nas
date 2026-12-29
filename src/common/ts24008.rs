@@ -529,11 +529,6 @@ impl ImeisvRequest {
     pub fn is_requested(&self) -> bool {
         self.request_raw() == 1
     }
-
-    /// Creates the IE from a flag.
-    pub fn from_requested(requested: bool) -> Self {
-        Self::new(u8::from(requested))
-    }
 }
 
 crate::common::from_value!(ImeisvRequestValue => ImeisvRequest, 3);
@@ -823,6 +818,21 @@ fn pco_reserved_container(identifier: u16, direction: Direction) -> bool {
 }
 
 impl PcoEntry {
+    /// Creates a unit.
+    ///
+    /// ```
+    /// use oxirush_nas::nas_5gs::{PcoEntry, PcoId};
+    ///
+    /// let dns = PcoEntry::new(PcoId::DnsServerIpv4, [192, 0, 2, 53]);
+    /// assert_eq!(dns.contents, [192, 0, 2, 53]);
+    /// ```
+    pub fn new(identifier: PcoId, contents: impl Into<Vec<u8>>) -> Self {
+        Self {
+            identifier,
+            contents: contents.into(),
+        }
+    }
+
     /// The contents in hexadecimal, or their length if they can hold a secret.
     pub(crate) fn shown(&self) -> String {
         use crate::common::display::{Hex, Hidden};
@@ -936,10 +946,7 @@ impl Pco {
     /// # Ok::<(), oxirush_nas::Error>(())
     /// ```
     pub fn request(identifiers: impl IntoIterator<Item = PcoId>) -> Self {
-        let entry = |identifier| PcoEntry {
-            identifier,
-            contents: Vec::new(),
-        };
+        let entry = |identifier| PcoEntry::new(identifier, []);
         Self::new(identifiers.into_iter().map(entry).collect())
     }
 
@@ -1012,10 +1019,7 @@ impl Pco {
             if rest.len() < length {
                 return None;
             }
-            units.push(PcoEntry {
-                identifier: identifier.into(),
-                contents: rest[..length].to_vec(),
-            });
+            units.push(PcoEntry::new(identifier.into(), rest[..length].to_vec()));
             remaining = &rest[length..];
         }
         Some(())
@@ -1986,94 +1990,37 @@ mod tests {
 
         // V19.5 late-release containers have direction-specific rules.
         for entry in [
-            PcoEntry {
-                identifier: PcoId::Other(0x0032),
-                contents: vec![],
-            },
-            PcoEntry {
-                identifier: PcoId::Other(0x0039),
-                contents: vec![1],
-            },
-            PcoEntry {
-                identifier: PcoId::Other(0x0039),
-                contents: vec![2],
-            },
-            PcoEntry {
-                identifier: PcoId::Other(0x003a),
-                contents: vec![],
-            },
-            PcoEntry {
-                identifier: PcoId::Other(0x003a),
-                contents: vec![7],
-            },
+            PcoEntry::new(PcoId::Other(0x0032), []),
+            PcoEntry::new(PcoId::Other(0x0039), [1]),
+            PcoEntry::new(PcoId::Other(0x0039), [2]),
+            PcoEntry::new(PcoId::Other(0x003a), []),
+            PcoEntry::new(PcoId::Other(0x003a), [7]),
         ] {
             assert!(entry.is_well_formed(Direction::Uplink), "{entry:?}");
         }
         for entry in [
-            PcoEntry {
-                identifier: PcoId::Other(0x0032),
-                contents: vec![0],
-            },
-            PcoEntry {
-                identifier: PcoId::Other(0x0039),
-                contents: vec![],
-            },
-            PcoEntry {
-                identifier: PcoId::Other(0x0039),
-                contents: vec![3],
-            },
-            PcoEntry {
-                identifier: PcoId::Other(0x003a),
-                contents: vec![8],
-            },
-            PcoEntry {
-                identifier: PcoId::Other(0x003a),
-                contents: vec![0, 0],
-            },
+            PcoEntry::new(PcoId::Other(0x0032), [0]),
+            PcoEntry::new(PcoId::Other(0x0039), []),
+            PcoEntry::new(PcoId::Other(0x0039), [3]),
+            PcoEntry::new(PcoId::Other(0x003a), [8]),
+            PcoEntry::new(PcoId::Other(0x003a), [0, 0]),
         ] {
             assert!(!entry.is_well_formed(Direction::Uplink), "{entry:?}");
         }
         for entry in [
-            PcoEntry {
-                identifier: PcoId::Other(0x0027),
-                contents: vec![b'a'],
-            },
-            PcoEntry {
-                identifier: PcoId::Other(0x0036),
-                contents: vec![0; 4],
-            },
-            PcoEntry {
-                identifier: PcoId::Other(0x0036),
-                contents: vec![0; 9],
-            },
-            PcoEntry {
-                identifier: PcoId::Other(0x003b),
-                contents: vec![0; 8],
-            },
-            PcoEntry {
-                identifier: PcoId::Other(0x003c),
-                contents: vec![0; 32],
-            },
+            PcoEntry::new(PcoId::Other(0x0027), *b"a"),
+            PcoEntry::new(PcoId::Other(0x0036), [0; 4]),
+            PcoEntry::new(PcoId::Other(0x0036), [0; 9]),
+            PcoEntry::new(PcoId::Other(0x003b), [0; 8]),
+            PcoEntry::new(PcoId::Other(0x003c), [0; 32]),
         ] {
             assert!(entry.is_well_formed(Direction::Downlink), "{entry:?}");
         }
         for entry in [
-            PcoEntry {
-                identifier: PcoId::Other(0x0027),
-                contents: vec![],
-            },
-            PcoEntry {
-                identifier: PcoId::Other(0x0036),
-                contents: vec![0; 3],
-            },
-            PcoEntry {
-                identifier: PcoId::Other(0x003b),
-                contents: vec![0; 7],
-            },
-            PcoEntry {
-                identifier: PcoId::Other(0x003c),
-                contents: vec![0; 31],
-            },
+            PcoEntry::new(PcoId::Other(0x0027), []),
+            PcoEntry::new(PcoId::Other(0x0036), [0; 3]),
+            PcoEntry::new(PcoId::Other(0x003b), [0; 7]),
+            PcoEntry::new(PcoId::Other(0x003c), [0; 31]),
         ] {
             assert!(!entry.is_well_formed(Direction::Downlink), "{entry:?}");
         }
@@ -2099,19 +2046,10 @@ mod tests {
             (Direction::Downlink, 0x0039),
             (Direction::Downlink, 0x0058),
         ] {
-            let entry = PcoEntry {
-                identifier: PcoId::Other(identifier),
-                contents: vec![],
-            };
+            let entry = PcoEntry::new(PcoId::Other(identifier), []);
             assert!(!entry.is_well_formed(direction));
         }
-        assert!(
-            PcoEntry {
-                identifier: PcoId::Other(0xff00),
-                contents: vec![0xaa],
-            }
-            .is_well_formed(Direction::Uplink)
-        );
+        assert!(PcoEntry::new(PcoId::Other(0xff00), [0xaa]).is_well_formed(Direction::Uplink));
 
         // A downlink empty indicator also survives forbidden contents.
         let downlink_indicator = [0x80, 0x00, 0x0f, 0x01, 0xaa];
@@ -2127,10 +2065,7 @@ mod tests {
     fn pco_with_ppp() -> Pco {
         Pco {
             configuration_protocol: 0,
-            entries: vec![PcoEntry {
-                identifier: PcoId::Other(0x0056),
-                contents: vec![0; 300],
-            }],
+            entries: vec![PcoEntry::new(PcoId::Other(0x0056), [0; 300])],
         }
     }
 
@@ -2324,10 +2259,7 @@ mod tests {
     #[test]
     fn a_pco_container_has_the_contents_of_its_identifier() {
         use Direction::{Downlink, Uplink};
-        let entry = |identifier, contents: &[u8]| PcoEntry {
-            identifier,
-            contents: contents.to_vec(),
-        };
+        let entry = |identifier, contents: &[u8]| PcoEntry::new(identifier, contents);
         for (direction, identifier, good, bad) in [
             (Uplink, 0x0017, &[1][..], &[3][..]),
             (Uplink, 0x001a, &[15], &[0]),

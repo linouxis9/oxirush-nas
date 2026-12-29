@@ -116,10 +116,7 @@ fn protocol_configuration_options_have_names() {
             .all(|entry| entry.contents.is_empty())
     );
 
-    let entry = |identifier, contents: &[u8]| PcoEntry {
-        identifier,
-        contents: contents.to_vec(),
-    };
+    let entry = |identifier, contents: &[u8]| PcoEntry::new(identifier, contents);
     let dns = [192, 0, 2, 53];
     let ipv6 = Ipv6Addr::new(0x2001, 0xdb8, 0, 0, 0, 0, 0, 0x53);
     let answer = Pco::new(vec![

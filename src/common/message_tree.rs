@@ -683,33 +683,6 @@ pub(crate) struct ExtendedEmergencyNumbers {
 #[cfg(feature = "tree")]
 crate::common::readable::readable!(struct ExtendedEmergencyNumbers { valid_only_in_plmn, numbers });
 
-/// The rates of an AMBR as a tree writes them.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct RatesForm {
-    dl_kbps: u64,
-    ul_kbps: u64,
-}
-
-crate::common::readable::readable!(struct RatesForm { dl_kbps, ul_kbps });
-
-impl From<Rates> for RatesForm {
-    fn from(rates: Rates) -> Self {
-        Self {
-            dl_kbps: rates.downlink,
-            ul_kbps: rates.uplink,
-        }
-    }
-}
-
-impl From<RatesForm> for Rates {
-    fn from(form: RatesForm) -> Self {
-        Self {
-            uplink: form.ul_kbps,
-            downlink: form.dl_kbps,
-        }
-    }
-}
-
 /// A unit of the protocol configuration options (TS 24.008 §10.5.6.3): a
 /// container of the additional parameters list by the name that Table
 /// 10.5.154 gives its identifier in the direction of the message. A
@@ -757,7 +730,7 @@ pub(crate) enum ConfigurationUnit {
         plmn: PlmnText,
     },
     QosRules(Vec<QosRule>),
-    SessionAmbr(RatesForm),
+    SessionAmbr(Rates),
     QosFlowDescriptions(Vec<QosFlowDescription>),
     /// Another protocol or container.
     Container {
@@ -767,7 +740,7 @@ pub(crate) enum ConfigurationUnit {
 }
 
 #[cfg(feature = "tree")]
-crate::common::readable::readable!(enum ConfigurationUnit { PCscfIpv6AddressRequest, ImCnSubsystemSignallingFlag, DnsServerIpv6AddressRequest, MsSupportOfNetworkRequestedBearerControl, IpAddressAllocationViaNasSignalling, Ipv4AddressAllocationViaDhcpv4, PCscfIpv4AddressRequest, DnsServerIpv4AddressRequest, MsisdnRequest, Ipv4LinkMtuRequest, MsSupportOfLocalAddressInTft, PCscfReselectionSupport, NonIpLinkMtuRequest, EthernetFramePayloadMtuRequest, PCscfIpv6Address(Ipv6Addr), DnsServerIpv6Address(Ipv6Addr), SelectedBearerControlMode(BearerControlMode), PCscfIpv4Address(Ipv4Addr), DnsServerIpv4Address(Ipv4Addr), Ipv4LinkMtu(u16), NetworkSupportOfLocalAddressInTft, NonIpLinkMtu(u16), EthernetFramePayloadMtu(u16), PduSessionId(u8), FgsmCause(GsmCauseValue), SNssai { sst, sd, mapped_sst, mapped_sd, plmn }, QosRules(Vec<QosRule>), SessionAmbr(RatesForm), QosFlowDescriptions(Vec<QosFlowDescription>), Container { identifier, contents } });
+crate::common::readable::readable!(enum ConfigurationUnit { PCscfIpv6AddressRequest, ImCnSubsystemSignallingFlag, DnsServerIpv6AddressRequest, MsSupportOfNetworkRequestedBearerControl, IpAddressAllocationViaNasSignalling, Ipv4AddressAllocationViaDhcpv4, PCscfIpv4AddressRequest, DnsServerIpv4AddressRequest, MsisdnRequest, Ipv4LinkMtuRequest, MsSupportOfLocalAddressInTft, PCscfReselectionSupport, NonIpLinkMtuRequest, EthernetFramePayloadMtuRequest, PCscfIpv6Address(Ipv6Addr), DnsServerIpv6Address(Ipv6Addr), SelectedBearerControlMode(BearerControlMode), PCscfIpv4Address(Ipv4Addr), DnsServerIpv4Address(Ipv4Addr), Ipv4LinkMtu(u16), NetworkSupportOfLocalAddressInTft, NonIpLinkMtu(u16), EthernetFramePayloadMtu(u16), PduSessionId(u8), FgsmCause(GsmCauseValue), SNssai { sst, sd, mapped_sst, mapped_sd, plmn }, QosRules(Vec<QosRule>), SessionAmbr(Rates), QosFlowDescriptions(Vec<QosFlowDescription>), Container { identifier, contents } });
 
 /// The selected bearer control mode (TS 24.008 Table 10.5.154).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -857,12 +830,10 @@ impl ConfigurationUnit {
             }
             (0x001c, _) => {
                 let rules = QosRules::new(contents.to_vec());
-                (rules.validate_strict().is_ok()).then(|| Self::QosRules(rules.rules()))
+                let parsed = rules.parsed().filter(|_| rules.is_well_formed());
+                parsed.map(Self::QosRules)
             }
-            (0x001d, _) => {
-                let rates = SessionAmbr::new(contents.to_vec()).parsed()?;
-                Some(Self::SessionAmbr(rates.into()))
-            }
+            (0x001d, _) => (SessionAmbr::new(contents.to_vec()).parsed()).map(Self::SessionAmbr),
             (0x001f, _) => (QosFlowDescriptions::new(contents.to_vec()).parsed())
                 .map(Self::QosFlowDescriptions),
             _ => None,
@@ -934,7 +905,7 @@ impl ConfigurationUnit {
                 (Some(Downlink), 0x001c, rules)
             }
             Self::SessionAmbr(ambr) => {
-                let ambr = SessionAmbr::from_kbps(ambr.clone().into());
+                let ambr = SessionAmbr::from_kbps(*ambr);
                 (
                     Some(Downlink),
                     0x001d,
@@ -970,10 +941,7 @@ impl ConfigurationUnit {
                 };
                 Err(why.into())
             }
-            _ => Ok(PcoEntry {
-                identifier: identifier.into(),
-                contents,
-            }),
+            _ => Ok(PcoEntry::new(identifier.into(), contents)),
         }
     }
 
@@ -992,10 +960,7 @@ impl ConfigurationUnit {
     fn named(identifier: u16, direction: Direction) -> Option<String> {
         ([&[][..], &[1], &[0; 2], &[0; 4], &[0; 16]].into_iter())
             .map(|contents| {
-                let entry = PcoEntry {
-                    identifier: identifier.into(),
-                    contents: contents.to_vec(),
-                };
+                let entry = PcoEntry::new(identifier.into(), contents);
                 Self::of(&entry, direction)
             })
             .find(|unit| !matches!(unit, Self::Container { .. }))

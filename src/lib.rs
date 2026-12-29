@@ -105,12 +105,12 @@
 //! and methods that read and write their meaning.
 //!
 //! ```rust
-//! use oxirush_nas::identity::{Guti5g, Plmn};
+//! use oxirush_nas::identity::{Guami, Guti5g, Plmn};
 //! use oxirush_nas::nas_5gs::*;
 //!
 //! // A 5G-GUTI, two tracking areas of one PLMN and two S-NSSAIs
 //! let plmn = Plmn::new("208", "93")?;
-//! let guti = Guti5g::new(plmn, 0xca, 0x3fe, 0, 0x1122_3344)?;
+//! let guti = Guti5g::new(Guami::new(plmn, 0xca, 0x3fe, 0)?, 0x1122_3344);
 //! let tacs = [1, 2];
 //! let slices = [SNssai::from_sst_sd(1, None), SNssai::from_sst_sd(1, Some([1, 2, 3]))];
 //!
@@ -672,16 +672,11 @@ mod tests {
         let msg = Message::new_5gmm(messages::DeregistrationRequestUeOriginating::new(
             DeRegistrationType::new(0x09), // switch_off=1, 3GPP access
             KeySetIdentifier::new(0),
-            MobileIdentity::from(
-                Guti5g::new(
-                    Plmn::from_digits([2, 0, 8], &[9, 3]).unwrap(),
-                    0x02,
-                    0x40,
-                    0x00,
-                    0xDEADBEEF,
-                )
-                .unwrap(),
-            ),
+            MobileIdentity::from(Guti5g::new(
+                crate::identity::Guami::new(Plmn::new("208", "93").unwrap(), 0x02, 0x40, 0x00)
+                    .unwrap(),
+                0xDEADBEEF,
+            )),
         ));
         let encoded = msg.encode().unwrap();
         let decoded = Message::decode(&encoded).unwrap();

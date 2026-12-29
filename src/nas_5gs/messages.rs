@@ -454,12 +454,12 @@ nas_message! {
     /// Registration Accept (TS 24.501 §8.2.7).
     ///
     /// ```
-    /// use oxirush_nas::identity::{Guti5g, Plmn};
+    /// use oxirush_nas::identity::{Guami, Guti5g, Plmn};
     /// use oxirush_nas::nas_5gs::*;
     ///
     /// // An ACCEPT on 3GPP access, with the 5G-GUTI that the AMF assigns
     /// let plmn = Plmn::new("208", "93")?;
-    /// let guti = Guti5g::new(plmn, 0xca, 0x3fe, 0, 0x1122_3344)?;
+    /// let guti = Guti5g::new(Guami::new(plmn, 0xca, 0x3fe, 0)?, 0x1122_3344);
     /// let result = RegistrationResult::from(RegistrationResultValue::ThreeGppAccess);
     /// let accept = RegistrationAccept::new(result)
     ///     .with_fg_guti(MobileIdentity::from(guti));
@@ -3511,7 +3511,7 @@ mod envelope_tests {
             panic!("expected PDU SESSION MODIFICATION REQUEST");
         };
         let descriptions = request.requested_qos_flow_descriptions.unwrap();
-        assert!(descriptions.try_descriptions().is_err());
+        assert!(descriptions.descriptions().is_err());
         let [Err(error)] = descriptions.parse_descriptions()[..] else {
             panic!("expected one QoS flow description error");
         };
