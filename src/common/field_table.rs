@@ -302,13 +302,19 @@ mod tree {
             }
             let members = crate::common::message_tree::members(value)?;
             let built = octets.is_empty();
+            // The tree of a message has its members in the order of the rows. So the search
+            // begins after the row of the previous member, and goes on from the first row.
+            let mut next = 0;
             for (name, written) in members {
-                let Some(row) =
-                    (self.rows.iter()).find(|row| readable::same_name(row.member, name))
+                let Some(at) = (next..self.rows.len())
+                    .chain(0..next)
+                    .find(|&at| readable::same_name(self.rows[at].member, name))
                 else {
                     let names: Vec<&str> = self.rows.iter().map(|row| row.member).collect();
                     return Err(readable::unknown(name, &names, "member"));
                 };
+                next = at + 1;
+                let row = &self.rows[at];
                 let number = row.read(written).map_err(|error| error.at(row.member))?;
                 if built || row.get(octets) != number {
                     if octets.len() < row.octets() {

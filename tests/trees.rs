@@ -290,6 +290,38 @@ fn a_flag_that_a_tree_does_not_write_is_not_set() {
     assert!(error.contains("the E bit and parameters"), "{error}");
 }
 
+/// The members of an IE can have any order in a tree.
+#[test]
+fn the_members_of_an_ie_can_have_any_order() {
+    let octets = hex::decode("7e004179000b0102f839f0ff000021436510033700ff").unwrap();
+    let message = nas_5gs::Message::decode(&octets).unwrap();
+    let tree = message.to_tree();
+    let written = |members: &[(&str, &tree::Value)]| {
+        let mut capability = tree::Map::new();
+        for (name, value) in members {
+            capability.insert(name.to_string(), (*value).clone());
+        }
+        let mut tree = tree.clone();
+        tree["5gmm-capability"] = capability.into();
+        nas_5gs::Message::from_tree(tree)
+    };
+    let mut members: Vec<_> = tree["5gmm-capability"]
+        .as_object()
+        .unwrap()
+        .iter()
+        .collect();
+    assert!(members.len() > 16, "{members:?}");
+    members.reverse();
+    assert_eq!(written(&members).unwrap(), message);
+    // The last member is first, and the others are in their order.
+    members[1..].reverse();
+    assert_eq!(written(&members).unwrap(), message);
+
+    members.push(("no-such-flag", members[0].1));
+    let error = written(&members).unwrap_err().to_string();
+    assert!(error.contains("no-such-flag"), "{error}");
+}
+
 /// Each path of the trees of the fixtures of a system passes `check_path`, and
 /// a value that has names there has one of them, or a number.
 macro_rules! paths_of_the_fixtures {

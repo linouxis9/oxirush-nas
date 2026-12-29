@@ -200,6 +200,8 @@ A decoded message now borrows the received octets, so decoding copies less. See
 - `decode()`, `encode()` and `from_tree()` run fewer instructions:
   [figures](benches/README.md#instructions).
 - `decode()`, `encode()` and `protect()` allocate once for most messages.
+- `to_tree()` and `from_tree()` take less time for an IE with many flags, such as the 5GMM
+  capability.
 
 ### Fixed
 
