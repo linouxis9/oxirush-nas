@@ -216,28 +216,25 @@ crate::common::from_value!(EsmCauseValue => EsmCause);
 // END TS24301 IE
 
 impl EsmMessageContainer<'_> {
-    /// Decodes the plain ESM message in the container.
-    pub fn decode_as_esm_message(&self) -> crate::common::Result<crate::nas_eps::Message<'_>> {
-        use crate::nas_eps::Message;
-        let message = Message::decode(&self.value)?;
-        if matches!(message, Message::Esm(..)) {
-            Ok(message)
-        } else {
-            Err(crate::common::Error::DecodingError(
-                "expected an ESM message in the container".into(),
-            ))
-        }
+    /// Creates the container that carries `message`, an ESM message.
+    ///
+    /// # Errors
+    ///
+    /// `message` is not an ESM message, or it does not encode.
+    pub fn from_esm(message: &crate::nas_eps::Message<'_>) -> crate::common::Result<Self> {
+        message.esm_header()?;
+        Ok(Self::new(message.encode()?))
     }
 
-    /// Creates the IE from a plain ESM message.
-    pub fn from_esm_message(message: &crate::nas_eps::Message) -> crate::common::Result<Self> {
-        use crate::nas_eps::Message;
-        if !matches!(message, Message::Esm(..)) {
-            return Err(crate::common::Error::EncodingError(
-                "expected a plain ESM message for the container".into(),
-            ));
-        }
-        Ok(Self::new(message.encode()?))
+    /// Decodes the ESM message in the container.
+    ///
+    /// # Errors
+    ///
+    /// It is no ESM message.
+    pub fn decode_esm(&self) -> crate::common::Result<crate::nas_eps::Message<'_>> {
+        let message = crate::nas_eps::Message::decode(&self.value)?;
+        message.esm_header()?;
+        Ok(message)
     }
 }
 
@@ -6018,7 +6015,7 @@ mod shown {
     /// What an ESM message container carries: the ESM message, or its length.
     impl fmt::Display for EsmMessageContainer<'_> {
         fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-            match self.decode_as_esm_message() {
+            match self.decode_esm() {
                 Ok(message) => message.fmt(f),
                 Err(_) => display::Hidden(self.value.len()).fmt(f),
             }

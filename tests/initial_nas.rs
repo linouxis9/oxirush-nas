@@ -418,7 +418,7 @@ fn an_eps_control_plane_service_request_is_partially_ciphered() {
     };
     let container = received.esm_message_container.unwrap();
     assert!(matches!(
-        container.decode_as_esm_message().unwrap(),
+        container.decode_esm().unwrap(),
         e::Message::Esm(_, e::EsmMessage::EsmDataTransport(_))
     ));
 }

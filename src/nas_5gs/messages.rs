@@ -2040,6 +2040,33 @@ impl<'a> Message<'a> {
         /// ```
     }
 
+    /// Returns the header of a 5GSM message: its PDU session identity, its PTI and its type.
+    ///
+    /// ```
+    /// use oxirush_nas::nas_5gs::*;
+    ///
+    /// // A PDU SESSION RELEASE COMMAND for session 5, PTI 1, cause #36
+    /// let command = Message::decode(&[0x2e, 0x05, 0x01, 0xd3, 0x24])?;
+    /// let header = command.gsm_header()?;
+    /// let (session, pti) = (header.pdu_session_identity, header.procedure_transaction_identity);
+    /// let answer = Message::new_5gsm(PduSessionReleaseComplete::new(), session, pti);
+    /// assert_eq!(answer.encode()?, [0x2e, 0x05, 0x01, 0xd4]);
+    /// # Ok::<(), oxirush_nas::Error>(())
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// It is no 5GSM message.
+    pub fn gsm_header(&self) -> core::result::Result<&GsmHeader, crate::WrongMessage> {
+        match self {
+            Self::Gsm(header, _) => Ok(header),
+            other => Err(crate::WrongMessage {
+                expected: "a 5GSM message",
+                found: Some(other.body_name()),
+            }),
+        }
+    }
+
     pub(crate) fn body_name(&self) -> &'static str {
         match self {
             Self::Gmm(_, message) => message.name(),

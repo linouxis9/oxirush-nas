@@ -40,6 +40,8 @@ A decoded message now borrows the received octets, so decoding copies less. See
 - `UlNasTransport::from_5gsm()` and `DlNasTransport::from_5gsm()`: put a 5GSM message into a
   NAS TRANSPORT. The PDU session ID and the payload container type come from it.
   `decode_5gsm()` reads it.
+- `gsm_header()` and `esm_header()` of a `Message`: the PDU session or EPS bearer identity and
+  the PTI, to answer the message.
 - `check()` compares the PDU session ID of a NAS TRANSPORT with that of its 5GSM message, and
   reports N1 SM information that is no 5GSM message.
 - `check_path()` and `enumerated_at()` of `nas_5gs` and `nas_eps`: check a path before there is
@@ -268,6 +270,8 @@ A decoded message now borrows the received octets, so decoding copies less. See
 | `Message::new_5gsm(request, 5, 1)` | `Message::new_5gsm(request, PduSessionId(5), Pti(1))` |
 | `PayloadContainer::from_n1_sm_message(&message)?`, then `UlNasTransport::new(..)` | `UlNasTransport::from_5gsm(&message)?` |
 | `transport.payload_container.decode_as_n1_sm_message()?` | `transport.decode_5gsm()?` |
+| `EsmMessageContainer::from_esm_message(&message)?` | `EsmMessageContainer::from_esm(&message)?` |
+| `container.decode_as_esm_message()?` | `container.decode_esm()?` |
 | `PduSessionIdentity2::from_pdu_session_id(5)` | `PduSessionIdentity2::from(PduSessionId(5))` |
 | `SessionAmbr::from_kbps(downlink, uplink)?` | `SessionAmbr::from_kbps(Rates { uplink, downlink })?` |
 | `SessionAmbrValue` and `ApnAmbrValue`, with `ul_kbps` and `dl_kbps` | `Rates`, with `uplink` and `downlink` |

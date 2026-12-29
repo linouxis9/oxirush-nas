@@ -202,7 +202,7 @@ nas_message! {
     /// assert_eq!(request.eps_attach_type.attach_type(), AttachType::EpsAttach);
     /// assert_eq!(request.eps_mobile_identity.to_string(), "imsi-208930000000001");
     /// assert!(request.ue_network_capability.supports_eea(Algorithm::Aes));
-    /// let esm = request.esm_message_container.decode_as_esm_message()?;
+    /// let esm = request.esm_message_container.decode_esm()?;
     /// assert!(matches!(esm, Message::Esm(_, EsmMessage::PdnConnectivityRequest(_))));
     /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
@@ -2710,6 +2710,33 @@ impl<'a> Message<'a> {
         /// ```
     }
 
+    /// Returns the header of an ESM message: its EPS bearer identity, its PTI and its type.
+    ///
+    /// ```
+    /// use oxirush_nas::nas_eps::*;
+    ///
+    /// // A DEACTIVATE EPS BEARER CONTEXT REQUEST for bearer 5, cause #36
+    /// let request = Message::decode(&[0x52, 0x00, 0xcd, 0x24])?;
+    /// let header = request.esm_header()?;
+    /// let (bearer, pti) = (header.eps_bearer_identity, header.procedure_transaction_identity);
+    /// let answer = Message::new_esm(DeactivateEpsBearerContextAccept::new(), bearer, pti);
+    /// assert_eq!(answer.encode()?, [0x52, 0x00, 0xce]);
+    /// # Ok::<(), oxirush_nas::Error>(())
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// It is no ESM message.
+    pub fn esm_header(&self) -> core::result::Result<&EsmHeader, crate::WrongMessage> {
+        match self {
+            Self::Esm(header, _) => Ok(header),
+            other => Err(crate::WrongMessage {
+                expected: "an ESM message",
+                found: Some(other.body_name()),
+            }),
+        }
+    }
+
     fn body_name(&self) -> &'static str {
         match self {
             Self::Emm(_, message) => message.name(),
@@ -3897,10 +3924,8 @@ mod tests {
                 (capability.supports_eea(Algorithm::Aes)
                     && capability.supports_eia(Algorithm::Aes))
             );
-            let Message::Esm(esm, EsmMessage::PdnConnectivityRequest(pdn)) = request
-                .esm_message_container
-                .decode_as_esm_message()
-                .unwrap()
+            let Message::Esm(esm, EsmMessage::PdnConnectivityRequest(pdn)) =
+                request.esm_message_container.decode_esm().unwrap()
             else {
                 panic!("frame {attach} does not carry PDN CONNECTIVITY REQUEST");
             };
@@ -4228,12 +4253,9 @@ mod tests {
             let Message::Emm(_, EmmMessage::AttachRequest(request)) = *inner else {
                 panic!("packet {packet} is not an ATTACH REQUEST");
             };
-            let esm = request
-                .esm_message_container
-                .decode_as_esm_message()
-                .unwrap();
+            let esm = request.esm_message_container.decode_esm().unwrap();
             assert_eq!(
-                EsmMessageContainer::from_esm_message(&esm).unwrap().value,
+                EsmMessageContainer::from_esm(&esm).unwrap().value,
                 request.esm_message_container.value
             );
             assert!(matches!(

@@ -38,11 +38,7 @@ macro_rules! carries_5gsm {
             ///
             /// `message` is not a 5GSM message, or it does not encode.
             pub fn from_5gsm(message: &Message<'_>) -> Result<Self> {
-                let Message::Gsm(header, _) = message else {
-                    let found = message.body_name();
-                    let expected = "expected a 5GSM message";
-                    return Err(Error::EncodingError(format!("{expected}, found {found}")));
-                };
+                let header = message.gsm_header()?;
                 let container = PayloadContainer::new(message.encode()?);
                 Ok(Self::new(PayloadContainerKind::N1SmInformation, container)
                     .with_pdu_session_id(header.pdu_session_identity))
@@ -72,13 +68,9 @@ carries_5gsm!(UlNasTransport DlNasTransport);
 
 /// Decodes the octets of N1 SM information.
 pub(crate) fn n1_sm_message(octets: &[u8]) -> Result<Message<'_>> {
-    match Message::decode(octets)? {
-        message @ Message::Gsm(..) => Ok(message),
-        other => Err(Error::DecodingError(format!(
-            "expected a 5GSM message, found {}",
-            other.body_name()
-        ))),
-    }
+    let message = Message::decode(octets)?;
+    message.gsm_header()?;
+    Ok(message)
 }
 
 #[non_exhaustive]

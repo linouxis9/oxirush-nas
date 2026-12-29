@@ -45,7 +45,7 @@
 //! assert_eq!(request.eps_mobile_identity.to_string(), "imsi-208930000000001");
 //! assert!(request.ue_network_capability.supports_eea(Algorithm::Aes));
 //!
-//! let esm = request.esm_message_container.decode_as_esm_message()?;
+//! let esm = request.esm_message_container.decode_esm()?;
 //! # #[cfg(feature = "tree")]
 //! # assert_eq!(
 //! #     esm.to_string(),
@@ -157,7 +157,7 @@
 //! // The UE acknowledges bearer 5 without a PTI. It keeps its uplink COUNT.
 //! let bearer = ActivateDefaultEpsBearerContextAccept::new();
 //! let answer = Message::new_esm(bearer, EpsBearerId(5), Pti(0));
-//! let container = EsmMessageContainer::from_esm_message(&answer)?;
+//! let container = EsmMessageContainer::from_esm(&answer)?;
 //! let complete = Message::new_emm(AttachComplete::new(container));
 //! let sent = ue_context.protect(&complete, header, Direction::Uplink)?;
 //! let verified = mme_context.unprotect(&sent, Direction::Uplink)?;

@@ -1264,8 +1264,8 @@ configuration_options_ie!(ProtocolConfigurationOptions<'_>);
 // A container of a plain NAS message: the tree of the message.
 container_ie!(
     EsmMessageContainer<'_>: Message,
-    |ie| ie.decode_as_esm_message().ok(),
-    |message| EsmMessageContainer::from_esm_message(message)
+    |ie| ie.decode_esm().ok(),
+    |message| EsmMessageContainer::from_esm(message)
 );
 container_ie!(
     ReplayedNasMessageContainer<'_>: Message,

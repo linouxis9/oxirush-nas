@@ -55,7 +55,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             println!("IMSI: {imsi}");
         }
 
-        if let Ok(esm) = request.esm_message_container.decode_as_esm_message() {
+        if let Ok(esm) = request.esm_message_container.decode_esm() {
             println!("ESM container: {esm}");
         }
     }

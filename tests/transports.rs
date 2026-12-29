@@ -48,7 +48,7 @@ fn a_transport_carries_only_a_5gsm_message() {
     let error = UlNasTransport::from_5gsm(&status).unwrap_err();
     assert_eq!(
         error.to_string(),
-        "cannot encode: expected a 5GSM message, found GmmStatus"
+        "expected a 5GSM message, found GmmStatus"
     );
 
     let sms = UlNasTransport::new(
@@ -72,7 +72,7 @@ fn check_reports_a_container_that_is_no_5gsm_message() {
     .with_pdu_session_id(PduSessionId(5));
     assert_eq!(
         findings(transport),
-        ["[Error] payload_container: cannot decode: expected a 5GSM message, found GmmStatus"]
+        ["[Error] payload_container: expected a 5GSM message, found GmmStatus"]
     );
 
     // The content of another type is not a 5GSM message
