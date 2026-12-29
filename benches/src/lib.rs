@@ -674,7 +674,10 @@ mod tests {
         let transport = dl_nas_transport();
         let transport = decode_5gs(&transport);
         assert_eq!(errors(&transport), [""; 0]);
-        let transport = transport.innermost().body::<nas_5gs::DlNasTransport>().unwrap();
+        let transport = transport
+            .innermost()
+            .body::<nas_5gs::DlNasTransport>()
+            .unwrap();
         let session = transport.decode_5gsm().unwrap();
         assert_eq!(errors(&session), [""; 0]);
         // Every IE of the REGISTRATION ACCEPT has a value in a tree.
