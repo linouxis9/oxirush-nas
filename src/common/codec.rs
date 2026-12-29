@@ -132,6 +132,16 @@ pub enum Error {
         octets: usize,
     },
 
+    /// The message has an unknown IE that the receiver must understand. A
+    /// receiver answers with cause #96 (§7.5.1).
+    ///
+    /// `Message::decode` accepts the message. `Message::comprehended` returns
+    /// this error.
+    NotComprehended {
+        /// The IEI of the IE.
+        iei: u8,
+    },
+
     /// Every NAS COUNT of this direction was used. The context needs new keys
     /// (§4.4.3.5).
     ///
@@ -212,6 +222,9 @@ impl fmt::Debug for Error {
                 .field("iei", iei)
                 .field("octets", octets)
                 .finish(),
+            Self::NotComprehended { iei } => (f.debug_struct("NotComprehended"))
+                .field("iei", iei)
+                .finish(),
             Self::NasCountExhausted => f.write_str("NasCountExhausted"),
             Self::AuthenticMessageRefused { error, plain } => (f
                 .debug_struct("AuthenticMessageRefused"))
@@ -272,6 +285,10 @@ impl fmt::Display for Error {
                 "the unknown IE {iei:#04x}, encoded as \"comprehension required\", is cut \
                  short: the message ends {octets} octet{} after its start",
                 if *octets == 1 { "" } else { "s" }
+            ),
+            Self::NotComprehended { iei } => write!(
+                f,
+                "the unknown IE {iei:#04x} is encoded as \"comprehension required\""
             ),
             Self::NasCountExhausted => {
                 f.write_str("no NAS COUNT that is certainly unused is left for these keys")

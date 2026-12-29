@@ -47,6 +47,8 @@ A decoded message now borrows the received octets, so decoding copies less. See
 - `check_path()` and `enumerated_at()` of `nas_5gs` and `nas_eps`: check a path before there is
   a message, and list the names that its value can have.
 - `with_<flag>()` for each flag of an IE: `MicoIndication::default().with_raai(true)`.
+- `comprehended()` of a `Message`: the message, or `Error::NotComprehended` with the IEI of an
+  unknown IE that the receiver must understand. `answer_to_refused()` answers this error.
 - `PcoId`: the names of the protocol configuration options. `Pco::request()` writes those of a
   UE. `dns_servers()`, `p_cscf_addresses()` and `ipv4_link_mtu()` read those of the network.
   `Pco::default()` has no unit.

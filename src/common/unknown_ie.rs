@@ -46,7 +46,7 @@ impl UnknownIe<'_> {
     ///
     /// These are the IEIs `00` to `0f`, `7e` and `7f`. A receiver that does not
     /// know such an IE answers with cause #96 (§7.5.1). `Message::decode`
-    /// accepts the message, so check this on its `unknown_ies()`.
+    /// accepts the message, and `Message::comprehended` refuses it.
     pub fn is_comprehension_required(&self) -> bool {
         self.iei <= 0x0f || matches!(self.iei, 0x7e | 0x7f)
     }

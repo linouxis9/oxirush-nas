@@ -104,6 +104,39 @@ fn type_six_container_ignores_malformed_inner_optional_ie() {
     );
 }
 
+/// `comprehended()` refuses the first unknown IE that is encoded as "comprehension required",
+/// and the answer to its error is that to the message (TS 24.501 and TS 24.301 §7.5.1).
+#[test]
+fn a_message_with_an_ie_to_comprehend_is_refused_with_its_iei() {
+    use oxirush_nas::{Answer, Direction, nas_5gs, nas_eps};
+    // The unknown IEs 0x5f, that a receiver skips, 0x0f and 0x01
+    let unknown = [0x5f, 0x01, 0xaa, 0x0f, 0x01, 0xaa, 0x01, 0x00];
+    let refused = Error::NotComprehended { iei: 0x0f };
+    let text = "the unknown IE 0x0f is encoded as \"comprehension required\"";
+    assert_eq!(refused.to_string(), text);
+
+    let octets = [&[0x7e, 0x00, 0x44, 0x16][..], &unknown].concat();
+    let message = nas_5gs::Message::decode(&octets);
+    let answer = nas_5gs::Message::answer_to(&octets, &message, Direction::Downlink);
+    let error = message.unwrap().comprehended().unwrap_err();
+    assert_eq!(error, refused);
+    let same = nas_5gs::Message::answer_to_refused(&octets, &error, Direction::Downlink);
+    assert_eq!(answer, Answer::Send(same.unwrap()));
+
+    let octets = [&[0x07, 0x44, 0x16][..], &unknown].concat();
+    let message = nas_eps::Message::decode(&octets);
+    let answer = nas_eps::Message::answer_to(&octets, &message, Direction::Downlink);
+    let error = message.unwrap().comprehended().unwrap_err();
+    assert_eq!(error, refused);
+    let same = nas_eps::Message::answer_to_refused(&octets, &error, Direction::Downlink);
+    assert_eq!(answer, Answer::Send(same.unwrap()));
+
+    // Without them the message comes back
+    let octets = [0x7e, 0x00, 0x44, 0x16, 0x5f, 0x01, 0xaa];
+    let message = nas_5gs::Message::decode(&octets).unwrap();
+    assert_eq!(message.clone().comprehended(), Ok(message));
+}
+
 #[test]
 fn unknown_comprehension_required_ie_is_kept_and_flagged_unless_cut_short() {
     use oxirush_nas::{Severity, UnknownIes, ValidationError};

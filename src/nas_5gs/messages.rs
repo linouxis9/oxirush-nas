@@ -2083,6 +2083,33 @@ impl<'a> Message<'a> {
             .map_or(&crate::common::NO_UNKNOWN_IES, |body| body.unknown_ies())
     }
 
+    /// Returns the message, unless it has an unknown IE that the receiver must
+    /// understand (§7.5.1).
+    ///
+    /// [`Self::decode`] accepts such a message. [`Self::answer_to`] returns the
+    /// answer to it.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::NotComprehended`]: the IEI of the first such IE.
+    ///
+    /// ```
+    /// use oxirush_nas::Error;
+    /// use oxirush_nas::nas_5gs::Message;
+    ///
+    /// // A REGISTRATION COMPLETE with the unknown IE 0x03
+    /// let message = Message::decode(&[0x7e, 0x00, 0x43, 0x03, 0x01, 0x00])?;
+    /// assert_eq!(message.comprehended(), Err(Error::NotComprehended { iei: 0x03 }));
+    /// # Ok::<(), Error>(())
+    /// ```
+    pub fn comprehended(self) -> Result<Self> {
+        let mut unknown = self.unknown_ies().iter();
+        match unknown.find(|ie| ie.is_comprehension_required()) {
+            Some(ie) => Err(Error::NotComprehended { iei: ie.iei }),
+            None => Ok(self),
+        }
+    }
+
     /// Returns the raw IEs in wire order and why the decoder skipped each one.
     ///
     /// An unknown IEI or a raw IE added by hand has no recorded reason.
@@ -2540,8 +2567,9 @@ impl<'a> Message<'a> {
         <Self as Decode<'a>>::decode(octets)
     }
 
-    /// Returns the answer to a message that [`Self::decode`] refused with
-    /// `error` (clause 7), or `None` if a receiver ignores the message.
+    /// Returns the answer to a message that [`Self::decode`] or
+    /// [`Self::comprehended`] refused with `error` (clause 7), or `None` if a
+    /// receiver ignores the message.
     ///
     /// `direction` is that of the received message: `Uplink` for a network,
     /// `Downlink` for a UE. The answer is plain. Protect it before you send it.
@@ -2550,7 +2578,7 @@ impl<'a> Message<'a> {
     /// |---------|--------|
     /// | `MessageTooShort` | None (§7.2.1) |
     /// | `UnknownMessageType`, `UnknownSessionMessageType` | A STATUS message, cause #97 (§7.4) |
-    /// | `InvalidMandatoryIe`, `UnknownIeCutShort` | A STATUS message or the message of §7.5.3, cause #96. Cause #97 if the type is of the other direction (§7.4) |
+    /// | `InvalidMandatoryIe`, `UnknownIeCutShort`, `NotComprehended` | A STATUS message or the message of §7.5.3, cause #96. Cause #97 if the type is of the other direction (§7.4) |
     /// | `ReservedPduSessionIdentity`, or any of these errors in a 5GSM message with a wrong identity | The answer of §7.3. See [`Self::answer_to`] |
     /// | `AuthenticMessageRefused` | The answer to the error inside |
     /// | Any other | None |
@@ -2608,7 +2636,9 @@ impl<'a> Message<'a> {
         };
         let faulty = matches!(
             error,
-            Error::InvalidMandatoryIe { .. } | Error::UnknownIeCutShort { .. }
+            Error::InvalidMandatoryIe { .. }
+                | Error::UnknownIeCutShort { .. }
+                | Error::NotComprehended { .. }
         );
         let unknown = matches!(
             error,
