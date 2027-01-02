@@ -61,6 +61,9 @@ A decoded message now borrows the received octets, so decoding copies less. See
 - `OwnedMessage::decode_owned()` and `decode_owned_with()`: decode a message to keep.
 - `into_owned()` on every message and IE that borrows, and an alias for each such type:
   `OwnedMessage`, `OwnedRegistrationRequest`, `OwnedDnn`. They are `Send + 'static`.
+- `n1_to_n1_container()` and `verify_n1_to_n1_container()` of a `nas_5gs::SecurityContext`:
+  the NAS container of a handover to another AMF, with a new KAMF or other algorithms
+  (TS 24.501 §4.4.2.3).
 - `unprotect_in_place()` of a `SecurityContext`: deciphers in the buffer of the received
   message, without an allocation for the octets.
 - `selected_algorithms()` of a `SecurityContext`: the algorithms as the IE of a SECURITY

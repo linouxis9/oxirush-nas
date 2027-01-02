@@ -122,7 +122,8 @@ mod scan {
 
     /// What a case does with its contexts, by the letters of `steps`: `p`
     /// protects four ciphered messages, `u` verifies each, `i` protects one
-    /// without ciphering, `r` selects the algorithms again, and `k` keeps the
+    /// without ciphering, `r` selects the algorithms again, `h` hands the UE of
+    /// 5GS over with the same KAMF and then with a new one, and `k` keeps the
     /// contexts instead of dropping them, which the scan must then find.
     #[inline(never)]
     fn work(system: &str, algorithm: u8, steps: &str) {
@@ -135,8 +136,10 @@ mod scan {
             use oxirush_nas::Direction;
             use oxirush_nas::identity::Algorithm;
             use oxirush_nas::nas_5gs::{
-                KAmf, Message, NasConnection, SecurityContext, SecurityHeaderType as Header,
+                KAmf, KeySetIdentifier, Message, NasConnection, SecurityContext,
+                SecurityHeaderType as Header,
             };
+            use oxirush_security::nas_5gs::derive_kamf_prime_handover;
             let access = NasConnection::ThreeGpp;
             let (nia, nea) = match algorithm {
                 1 => (Algorithm::Snow3g, Algorithm::Snow3g),
@@ -166,6 +169,17 @@ mod scan {
             }
             if has('r') {
                 sender.reselect_algorithms(&kamf, nia, nea).unwrap();
+            }
+            if has('h') {
+                let ngksi = KeySetIdentifier::new(1);
+                let same = sender.n1_to_n1_container(None, ngksi).unwrap();
+                let (ue, _) = receiver.verify_n1_to_n1_container(&kamf, &same).unwrap();
+                let count = ue.nas_count(Direction::Downlink, access).unwrap();
+                let kamf = derive_kamf_prime_handover(&kamf, count);
+                let mut amf = SecurityContext::from_fresh_kamf(&kamf, nia, nea).unwrap();
+                let new = amf.n1_to_n1_container(Some(count), ngksi).unwrap();
+                let kamf = KAmf::from_slice(&master[..]).unwrap();
+                ue.verify_n1_to_n1_container(&kamf, &new).unwrap();
             }
             if has('k') {
                 std::hint::black_box(Box::leak(Box::new((sender, receiver))));
@@ -354,7 +368,7 @@ mod scan {
                      kept\n{printed}"
                 );
 
-                for steps in ["c", "ci", "cp", "cpu", "cr", "cpur"] {
+                for steps in ["c", "ci", "cp", "cpu", "cr", "ch", "cpur"] {
                     let printed = process(&format!("case {system} {algorithm} {steps} {keys}"));
                     cases += 1;
                     let keys_left = found(&printed);

@@ -30,16 +30,16 @@ use crate::nas_5gs::{
     EXTENDED_PROTOCOL_DISCRIMINATOR_5GMM, EXTENDED_PROTOCOL_DISCRIMINATOR_5GSM, Error, Result,
 };
 use crate::nas_5gs::{
-    KeySetIdentifier, N1ModeToS1ModeNasTransparentContainer,
-    OwnedS1ModeToN1ModeNasTransparentContainer, S1ModeToN1ModeNasTransparentContainer,
-    SecurityAlgorithms,
+    IntraN1ModeNasTransparentContainer, KeySetIdentifier, N1ModeToS1ModeNasTransparentContainer,
+    OwnedIntraN1ModeNasTransparentContainer, OwnedS1ModeToN1ModeNasTransparentContainer,
+    S1ModeToN1ModeNasTransparentContainer, SecurityAlgorithms,
 };
 use crate::prelude::*;
 use core::fmt;
 use oxirush_security::NasCount;
 use oxirush_security::nas_5gs::{
-    KAmf, KNasEnc, KNasInt, NasConnection, derive_knas_enc, derive_knas_int,
-    derive_mapped_kamf_handover, derive_mapped_kamf_idle,
+    KAmf, KNasEnc, KNasInt, NasConnection, derive_kamf_prime_handover, derive_knas_enc,
+    derive_knas_int, derive_mapped_kamf_handover, derive_mapped_kamf_idle,
 };
 use oxirush_security::nas_eps::{KAsme, Nh};
 use oxirush_utils::fields::Octets;
@@ -253,6 +253,7 @@ impl TryFrom<AccessTypeValue> for NasConnection {
 /// | [`Self::from_fresh_kamf`] | After an authentication |
 /// | [`Self::restore_from_kamf`] | After a restart, from the COUNTs that you saved |
 /// | [`Self::reselect_algorithms`] | To change the algorithms and keep the KAMF |
+/// | [`Self::verify_n1_to_n1_container`] | In the UE, after a handover that changes the KAMF or the algorithms |
 /// | [`Self::from_mapped_kamf_idle`], [`Self::from_mapped_kamf_handover`] | When the UE moves from 4G |
 ///
 /// Never start again at COUNT zero with the same KAMF: two messages with the
@@ -1326,10 +1327,136 @@ impl SecurityContext {
     }
 }
 
-/// The NAS transparent containers of a handover between 5G and 4G. The UE
-/// receives them in the handover command. Each uses a downlink COUNT of 3GPP
-/// access.
+/// The NAS transparent containers of a handover: within 5G, and between 5G and
+/// 4G. The UE receives them in the handover command. Each uses a downlink COUNT
+/// of 3GPP access.
 impl SecurityContext {
+    /// Creates the container of a handover within 5G, in the target AMF. This
+    /// context is the one that the UE takes with the handover.
+    ///
+    /// - With a new KAMF, this context is the one of KAMF', from
+    ///   [`Self::from_fresh_kamf`]. `derived_at` is the COUNT that KAMF' was
+    ///   derived with.
+    /// - With the same KAMF and other algorithms, this context is the one of
+    ///   [`Self::reselect_algorithms`], and `derived_at` is `None`.
+    ///
+    /// `ngksi` is the ngKSI that the UE has: the handover does not change it. The
+    /// downlink COUNT of this context advances by one.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::NasCountExhausted`] if every downlink COUNT was used.
+    ///
+    /// ```
+    /// use oxirush_nas::identity::Algorithm;
+    /// use oxirush_nas::nas_5gs::*;
+    /// use oxirush_nas::{Direction, NasCount};
+    /// use oxirush_security::nas_5gs::derive_kamf_prime_handover;
+    ///
+    /// // The context of the source AMF and of the UE, whose next downlink COUNT is 4
+    /// let kamf = KAmf::new(&[0x11; 32]);
+    /// let (nia, nea) = (Algorithm::Aes, Algorithm::Snow3g);
+    /// let count = NasCount::new(4)?;
+    /// let counts = (Some(NasCount::ZERO), Some(count));
+    /// let ue = SecurityContext::restore_from_kamf(&kamf, nia, nea, counts, counts)?;
+    ///
+    /// // The target AMF has a new KAMF
+    /// let new_kamf = derive_kamf_prime_handover(&kamf, count);
+    /// let mut amf = SecurityContext::from_fresh_kamf(&new_kamf, nia, nea)?;
+    /// let ngksi = KeySetIdentifierValue::Native(1).into();
+    /// let container = amf.n1_to_n1_container(Some(count), ngksi)?;
+    ///
+    /// // The UE derives the same, and keeps its old context after an error
+    /// let (ue, ue_kamf) = ue.verify_n1_to_n1_container(&kamf, &container)?;
+    /// assert_eq!(ue_kamf.as_octets(), new_kamf.as_octets());
+    /// let next = |context: &SecurityContext| {
+    ///     context.nas_count(Direction::Downlink, NasConnection::ThreeGpp)
+    /// };
+    /// assert_eq!((next(&amf), next(&ue)), (NasCount::new(1).ok(), NasCount::new(1).ok()));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    pub fn n1_to_n1_container(
+        &mut self,
+        derived_at: Option<NasCount>,
+        ngksi: KeySetIdentifier,
+    ) -> Result<OwnedIntraN1ModeNasTransparentContainer> {
+        let (downlink, three_gpp) = (Direction::Downlink, NasConnection::ThreeGpp);
+        let count = self.core.count(downlink, three_gpp).to_send()?;
+        let mut container = IntraN1ModeNasTransparentContainer::from_fields(
+            0,
+            self.selected_algorithms(),
+            derived_at.is_some(),
+            ngksi,
+            derived_at.unwrap_or(count).sequence_number(),
+        );
+        let code = self.container_code(&container.value[4..]);
+        container.set_message_authentication_code(code);
+        self.core.advance(downlink, three_gpp, count);
+        Ok(container)
+    }
+
+    /// Verifies the container of a handover within 5G, in the UE.
+    ///
+    /// `kamf` is the KAMF of this context. Returns the context to go on with and
+    /// its KAMF. If the container says that the AMF has a new KAMF, they are the
+    /// context of KAMF', with the uplink COUNTs at zero. Else they are this
+    /// context with the algorithms of the container, and its KAMF.
+    ///
+    /// This context does not change. Keep it after an error. Compare the ngKSI of
+    /// the container with yours before.
+    ///
+    /// A UE must not use the same container twice. If the KAMF is the same, a
+    /// repeated container looks like one that is 256 COUNTs later, because it has
+    /// only 8 bits of the COUNT. The MAC does not show the difference.
+    ///
+    /// # Errors
+    ///
+    /// - [`Error::BufferTooShort`]: the container has fewer than 7 octets.
+    /// - [`Error::SecurityRefused`]: the container selects NIA0, and this context
+    ///   has another integrity algorithm.
+    /// - [`Error::DecodingError`]: the container selects a reserved algorithm.
+    /// - [`Error::IntegrityCheckFailed`]: the MAC is wrong. With a new KAMF, so
+    ///   is the MAC of a container that came before.
+    /// - [`Error::NasCountExhausted`]: every downlink COUNT was used.
+    pub fn verify_n1_to_n1_container(
+        &self,
+        kamf: &KAmf,
+        container: &IntraN1ModeNasTransparentContainer,
+    ) -> Result<(Self, KAmf)> {
+        let (downlink, three_gpp) = (Direction::Downlink, NasConnection::ThreeGpp);
+        let [a, b, c, d, algorithms, _, number, ..] = container.value[..] else {
+            return Err(Error::BufferTooShort);
+        };
+        let selected = SecurityAlgorithms::new(algorithms);
+        let (integrity, ciphering) = (selected.integrity()?, selected.ciphering()?);
+        if integrity == Algorithm::Null && self.core.integrity != Algorithm::Null {
+            return Err(Error::SecurityRefused(format!(
+                "invalid algorithms: expected an integrity algorithm other than NIA0, as the \
+                 context has NIA{}",
+                u8::from(self.core.integrity)
+            )));
+        }
+        let wraps = self.core.wraps();
+        let count = (self.core.count(downlink, three_gpp)).received(number, 8, wraps)?;
+        let (mut context, kamf, count) = oxirush_security::wiped(|| {
+            if container.k_amf_change_flag() == Some(true) {
+                let kamf = derive_kamf_prime_handover(kamf, count);
+                let mut context = Self::from_fresh_kamf(&kamf, integrity, ciphering)?;
+                context.set_replay_window(self.replay_window())?;
+                Ok((context, kamf, NasCount::ZERO))
+            } else {
+                let core = self.core.clone();
+                let mut context = Self { core };
+                context.reselect_algorithms(kamf, integrity, ciphering)?;
+                Ok::<_, Error>((context, kamf.clone(), count))
+            }
+        })?;
+        let code = context.container_code(&container.value[4..]);
+        context.core.check(&[a, b, c, d], &code.to_be_bytes())?;
+        context.core.advance(downlink, three_gpp, count);
+        Ok((context, kamf))
+    }
+
     /// Creates the container of a handover from 5G to 4G, in the AMF.
     ///
     /// Also returns the COUNT to derive KASME' with, with

@@ -751,6 +751,168 @@ fn downlink(context: &f::SecurityContext) -> Option<NasCount> {
     context.nas_count(Direction::Downlink, f::NasConnection::ThreeGpp)
 }
 
+/// The target AMF of a handover with a new KAMF: its context of KAMF', derived with
+/// `count`, and its container.
+fn with_new_kamf(
+    algorithms: (Algorithm, Algorithm),
+    count: NasCount,
+) -> (
+    f::SecurityContext,
+    f::OwnedIntraN1ModeNasTransparentContainer,
+) {
+    let kamf = f::KAmf::new(&MASTER);
+    let kamf = oxirush_security::nas_5gs::derive_kamf_prime_handover(&kamf, count);
+    let (nia, nea) = algorithms;
+    let mut amf = f::SecurityContext::from_fresh_kamf(&kamf, nia, nea).unwrap();
+    let ngksi = f::KeySetIdentifierValue::Native(2).into();
+    let container = amf.n1_to_n1_container(Some(count), ngksi).unwrap();
+    (amf, container)
+}
+
+fn uplink(context: &f::SecurityContext) -> Option<NasCount> {
+    context.nas_count(Direction::Uplink, f::NasConnection::ThreeGpp)
+}
+
+/// TS 24.501 §4.4.2.3, §4.4.3.1 b) and §9.11.2.6, TS 33.501 §6.9.2.3.3 and §6.9.2.3.4:
+/// with a new KAMF, the container has the 8 low bits of the COUNT of the source AMF,
+/// and a code of the new KNASint at the COUNT 2^32 - 1, downlink, bearer 1, over its
+/// octets from octet 7 on. Each NAS COUNT then starts at 0, which the container used
+/// downlink.
+#[test]
+fn the_intra_n1_mode_container_of_a_new_kamf_starts_the_counts_again() {
+    let (nia, nea) = (Algorithm::Aes, Algorithm::Aes);
+    let count = NasCount::new(0x0001fe).unwrap();
+    let (mut amf, container) = with_new_kamf((nia, nea), count);
+    // KAMF' is the HMAC-SHA-256 of KAMF over 72 01 00 01 00 00 01 fe 00 04 (Annex
+    // A.13), KNASint the end of that of KAMF' over 69 02 00 01 02 00 01 (Annex A.8),
+    // fa77e5a9349f4dc8edc9647f8dd35c5f, by Python. The code is the AES-CMAC of that
+    // key, by OpenSSL 3, of ff ff ff ff 0c 00 00 00 (TS 33.401 Annex B.2.3) and octets
+    // 7 to 9: NEA2 and NIA2, KACF with the native ngKSI 2, and the sequence number
+    assert_eq!(hex::encode(&container.value), "a58722a42212fe");
+    let new_kamf = "b7c19df9ff16fa255703266851e806edde86859be31b13e4cd1eb5cc9465a6a8";
+    assert_eq!((uplink(&amf), downlink(&amf)), (next(0), next(1)));
+
+    // The UE received every COUNT below 01 f0: it finds 01 fe by the sequence number
+    let kamf = f::KAmf::new(&MASTER);
+    let mut ue = fctx(nia, nea, 0x0001f0);
+    ue.set_replay_window(8).unwrap();
+    let (mut ue, ue_kamf) = ue.verify_n1_to_n1_container(&kamf, &container).unwrap();
+    assert_eq!(hex::encode(ue_kamf.as_octets()), new_kamf);
+    assert_eq!((uplink(&ue), downlink(&ue)), (next(0), next(1)));
+    assert_eq!(ue.replay_window(), 8);
+
+    // Both go on with the new keys
+    let status = f::Message::decode(&[0x7e, 0x00, 0x64, 0x16]).unwrap();
+    let (header, access) = (
+        f::SecurityHeaderType::IntegrityProtectedAndCiphered,
+        f::NasConnection::ThreeGpp,
+    );
+    let sent = amf.protect(&status, header, Direction::Downlink, access);
+    let received = ue.unprotect(&sent.unwrap(), Direction::Downlink, access);
+    assert_eq!(received.unwrap().message, status);
+    let sent = ue.protect(&status, header, Direction::Uplink, access);
+    let received = amf.unprotect(&sent.unwrap(), Direction::Uplink, access);
+    assert_eq!(received.unwrap().count, NasCount::ZERO);
+}
+
+/// TS 24.501 §4.4.2.3, §4.4.3.1 a): with the same KAMF and other algorithms, the
+/// container has the COUNT of the context itself, and every COUNT goes on.
+#[test]
+fn the_intra_n1_mode_container_of_the_same_kamf_keeps_the_counts() {
+    let kamf = f::KAmf::new(&MASTER);
+    let (old, new) = (Algorithm::Snow3g, Algorithm::Aes);
+    let mut amf = fctx(old, old, 0x0001fe);
+    amf.reselect_algorithms(&kamf, new, new).unwrap();
+    let ngksi = f::KeySetIdentifierValue::Native(2).into();
+    let container = amf.n1_to_n1_container(None, ngksi).unwrap();
+    // The values of the test above, with KNASint of KAMF itself,
+    // 614477dc95280660592183c4e8df8872, and without KACF
+    assert_eq!(hex::encode(&container.value), "efa617492202fe");
+    assert_eq!(
+        (uplink(&amf), downlink(&amf)),
+        (next(0x0001fe), next(0x0001ff))
+    );
+
+    let ue = fctx(old, old, 0x0001f0);
+    let (ue, ue_kamf) = ue.verify_n1_to_n1_container(&kamf, &container).unwrap();
+    assert_eq!(ue_kamf.as_octets(), &MASTER);
+    assert_eq!(
+        (uplink(&ue), downlink(&ue)),
+        (next(0x0001f0), next(0x0001ff))
+    );
+    assert_eq!(ue.integrity_algorithm(), new);
+    assert_eq!(ue.ciphering_algorithm(), new);
+}
+
+/// TS 24.501 §4.4.2.3: a container without a valid COUNT or a valid MAC is discarded.
+#[test]
+fn an_intra_n1_mode_container_that_does_not_verify_is_refused() {
+    use oxirush_nas::Error;
+    let kamf = f::KAmf::new(&MASTER);
+    let (nia, nea) = (Algorithm::Aes, Algorithm::Aes);
+    let count = NasCount::new(0x0001fe).unwrap();
+    let (_, container) = with_new_kamf((nia, nea), count);
+    let verify = |next: u32, container: &f::IntraN1ModeNasTransparentContainer| {
+        fctx(nia, nea, next).verify_n1_to_n1_container(&kamf, container)
+    };
+    // A bit of the code, of the algorithms, of KACF, of the ngKSI, of a spare bit and
+    // of the sequence number
+    for (octet, bit) in [
+        (0, 0x80),
+        (3, 1),
+        (4, 0x10),
+        (4, 1),
+        (5, 0x10),
+        (5, 1),
+        (5, 0x80),
+        (6, 1),
+    ] {
+        let mut changed = container.clone();
+        changed.value[octet] ^= bit;
+        let refused = verify(0x0001fe, &changed).unwrap_err();
+        assert_eq!(refused, Error::IntegrityCheckFailed, "{octet} {bit:#x}");
+    }
+    // Every octet after octet 6 is under the code (§4.4.3.3, note)
+    let mut longer = container.clone();
+    longer.value.push(0);
+    let refused = verify(0x0001fe, &longer).unwrap_err();
+    assert_eq!(refused, Error::IntegrityCheckFailed);
+    // A COUNT that the UE received before: it takes 02 fe, whose KAMF' is another
+    let refused = verify(0x0001ff, &container).unwrap_err();
+    assert_eq!(refused, Error::IntegrityCheckFailed);
+
+    let mut short = container.clone();
+    short.value.truncate(6);
+    assert_eq!(verify(0x0001fe, &short).unwrap_err(), Error::BufferTooShort);
+    let mut reserved = container.clone();
+    reserved.value[4] = 0x24;
+    let refused = verify(0x0001fe, &reserved).unwrap_err();
+    assert!(matches!(refused, Error::DecodingError(_)), "{refused}");
+    // NIA0 has the code 0: anyone can write such a container
+    let null = Algorithm::Null;
+    let (_, unprotected) = with_new_kamf((null, null), count);
+    assert_eq!(unprotected.message_authentication_code(), Some(0));
+    let refused = verify(0x0001fe, &unprotected).unwrap_err();
+    assert!(matches!(refused, Error::SecurityRefused(_)), "{refused}");
+    let emergency = fctx(null, null, 0x0001fe);
+    assert!(
+        emergency
+            .verify_n1_to_n1_container(&kamf, &unprotected)
+            .is_ok()
+    );
+
+    // No downlink COUNT is left, in the UE and in the AMF
+    let last = with_new_kamf((nia, nea), NasCount::MAX).1;
+    assert!(verify(0xffffff, &last).is_ok());
+    assert_eq!(
+        verify(0x1000000, &last).unwrap_err(),
+        Error::NasCountExhausted
+    );
+    let ngksi = f::KeySetIdentifierValue::Native(2).into();
+    let refused = fctx(nia, nea, 0x1000000).n1_to_n1_container(None, ngksi);
+    assert_eq!(refused.unwrap_err(), Error::NasCountExhausted);
+}
+
 /// TS 24.501 §4.4.2.2 and §9.11.2.9, TS 33.501 §8.4.2 step 3 and §6.9.2.3.3: the
 /// AMF puts in the S1 mode to N1 mode NAS transparent container the algorithms of
 /// the mapped context, the NCC of the NH of KAMF' and the ngKSI, and a code of
